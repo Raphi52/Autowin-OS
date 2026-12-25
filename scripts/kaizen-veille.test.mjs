@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
@@ -8,6 +9,7 @@ import {
   formeDuGeste,
   lecteurDErreurs,
   jourParis,
+  lancementsMaintenance,
   normaliserCause,
   refusDeLaFiche,
   releverLaJournee,
@@ -345,6 +347,113 @@ describe('relevé des ratés de la veille', () => {
       expect(sortie).not.toContain('FAUXFAUX')
       expect(r.gestes).toEqual([{ geste: '[REDACTED]', fois: 5, fils: ['conv-1'] }])
       expect(r.fils[0].recadrage[0]).toContain('[REDACTED]')
+    })
+  })
+})
+
+describe('les lancements manuels de /maintenance', () => {
+  const saisie = (iso, conversationId, texte) => ({ ts: T(iso), conversationId, texte })
+
+  it('rend date et fil, du plus récent au plus ancien, 5 au plus', () => {
+    const lignes = [3, 1, 6, 2, 5, 4].map((j) =>
+      saisie(`2026-12-0${j}T08:00:00Z`, `conv-${j}`, '/maintenance')
+    )
+    expect(lancementsMaintenance(lignes).map((l) => l.conversationId)).toEqual([
+      'conv-6',
+      'conv-5',
+      'conv-4',
+      'conv-3',
+      'conv-2'
+    ])
+    expect(lancementsMaintenance(lignes)[0].le).toBe('2026-12-06T08:00:00.000Z')
+  })
+
+  it.each([
+    '/maintenance',
+    '  /Maintenance du jour',
+    'fais la maintenance',
+    'État de santé de l’app',
+    "etat de sante de l'application ?"
+  ])('« %s » est un lancement', (texte) => {
+    expect(lancementsMaintenance([saisie('2026-12-01T08:00:00Z', 'conv-1', texte)])).toHaveLength(1)
+  })
+
+  it.each([
+    'Trouve pourquoi /maintenance n’a jamais tourné',
+    '/maintenance-serveur',
+    '/maintenances',
+    'ne fais pas la maintenance'
+  ])('« %s » n’en est pas un', (texte) => {
+    expect(lancementsMaintenance([saisie('2026-12-01T08:00:00Z', 'conv-1', texte)])).toEqual([])
+  })
+
+  it('ignore une ligne sans texte ou à date illisible, et lit les autres', () => {
+    const lignes = [
+      null,
+      { ts: 1, conversationId: 'conv-1' },
+      { ts: 'hier', conversationId: 'conv-2', texte: '/maintenance' },
+      { ts: 9e15, conversationId: 'conv-3', texte: '/maintenance' },
+      saisie('2026-12-01T08:00:00Z', 'conv-4', '/maintenance')
+    ]
+    expect(lancementsMaintenance(lignes).map((l) => l.conversationId)).toEqual(['conv-4'])
+  })
+
+  it('retrouve le vrai fil d’une saisie de fil neuf ; sans lien, le fil reste inconnu', () => {
+    const lignes = [
+      saisie('2026-12-01T08:00:00Z', 'nouvelle-conversation', '/maintenance'),
+      { conversationId: 'conv-7', turnId: 't', saisieTs: T('2026-12-01T08:00:00Z') },
+      saisie('2026-12-02T08:00:00Z', 'nouvelle-conversation', '/maintenance')
+    ]
+    expect(lancementsMaintenance(lignes)).toEqual([
+      { le: '2026-12-02T08:00:00.000Z' },
+      { le: '2026-12-01T08:00:00.000Z', conversationId: 'conv-7' }
+    ])
+  })
+
+  it('deux lancements dans le même fil font deux entrées', () => {
+    const lignes = [1, 2].map((j) => saisie(`2026-12-0${j}T08:00:00Z`, 'conv-1', '/maintenance'))
+    expect(lancementsMaintenance(lignes).map((l) => l.le.slice(0, 10))).toEqual([
+      '2026-12-02',
+      '2026-12-01'
+    ])
+  })
+
+  describe('en ligne de commande', () => {
+    const jouer = (contenu) => {
+      const dossier = mkdtempSync(join(tmpdir(), 'maintenance-'))
+      try {
+        if (contenu !== undefined)
+          writeFileSync(join(dossier, 'saisies-utilisateur.jsonl'), contenu)
+        return spawnSync(
+          process.execPath,
+          ['scripts/kaizen-veille.mjs', '--lancements-maintenance', '--donnees', dossier],
+          { encoding: 'utf8' }
+        )
+      } finally {
+        rmSync(dossier, { recursive: true, force: true })
+      }
+    }
+
+    it('affiche date et fil, jamais le texte tapé, malgré une ligne coupée', () => {
+      const ligne = JSON.stringify(
+        saisie('2026-12-01T08:00:00Z', 'conv-1', '/maintenance mdp: secret123')
+      )
+      const r = jouer(`{"ts":1,"tex\n${ligne}\n`)
+      expect(r.status).toBe(0)
+      expect(r.stdout).toContain('2026-12-01T08:00:00.000Z — conv-1')
+      expect(r.stdout + r.stderr).not.toContain('secret123')
+    })
+
+    it('aucun lancement : le dit, code 0', () => {
+      const r = jouer('')
+      expect(r.status).toBe(0)
+      expect(r.stdout).toMatch(/Aucun lancement manuel/)
+    })
+
+    it('relevé des saisies introuvable : erreur nommée, code 2', () => {
+      const r = jouer(undefined)
+      expect(r.status).toBe(2)
+      expect(r.stderr).toMatch(/introuvable/)
     })
   })
 })

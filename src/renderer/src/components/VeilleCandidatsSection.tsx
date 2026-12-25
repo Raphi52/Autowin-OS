@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CandidatVeille, StatutMarquable } from '../../../main/veille/candidats'
 import type { StockVeille } from '../../../main/veille/candidats-store'
 import { trierParPertinence, type TriVeille } from './veille-tri'
@@ -9,7 +9,11 @@ import { formaterDate } from '../langue'
 import { useTextesTickets, type CleTickets } from '../textes-ecrans/tickets'
 
 /**
- * Les candidats de veille, prêts à être promptés en un clic.
+ * La veille : au plus 3 propositions vérifiées dans le code, à « Prendre » ou à « Écarter ».
+ *
+ * Le reste du stock (nouveautés des concurrents, passages précédents) est replié derrière « Voir les
+ * autres pistes ». « pris » n'est enregistré qu'une fois le fil ouvert : l'inverse ferait disparaître
+ * une piste que personne n'a en main.
  *
  * Chaque ligne porte sa SOURCE cliquable et l'extrait lu. Ce n'est pas de la décoration : c'est ce qui
  * permet de vérifier en deux secondes qu'une feature annoncée existe vraiment, sans avoir à croire
@@ -27,7 +31,7 @@ export interface VeilleCandidatsSectionProps {
   /** Injectable pour les tests : sinon la vue parlerait au vrai IPC. */
   charger?: () => Promise<StockVeille>
   marquer?: (id: string, statut: StatutMarquable) => Promise<StockVeille>
-  /** Injectable pour les tests : l'envoi réel passe par l'événement de pré-remplissage. */
+  /** Injectable pour les tests : ouvre le fil de la piste, et LÈVE s'il n'a pas pu l'être. */
   prompter?: (candidat: CandidatVeille) => Promise<void> | void
   /**
    * « En générer plus » : déclenche la passe INTERNE côté main (scout local sur les traces d'usage
@@ -81,19 +85,20 @@ async function ouvrirConversationScoutParDefaut(): Promise<string | undefined> {
 }
 
 /** L'envoi réel : création de conversation puis pré-remplissage, exactement comme pour un ticket. */
-async function prompterParDefaut(candidat: CandidatVeille): Promise<void> {
+async function prompterParDefaut(candidat: CandidatVeille, sansModele: string): Promise<void> {
   /*
     Le fournisseur vient de la configuration de RÔLES, comme pour le traitement d'un ticket : la
     conversation doit s'ouvrir sur le modèle que l'utilisateur a choisi, pas sur un défaut inventé ici.
     Sans fournisseur résolu on n'ouvre RIEN — mieux vaut ne rien faire que créer une conversation
-    inutilisable, qu'il faudrait ensuite supprimer à la main.
+    inutilisable, qu'il faudrait ensuite supprimer à la main — et on LÈVE : sortir en silence ferait
+    enregistrer « pris » sans aucun fil.
   */
   const roleMap = await window.api.roles()
   const provider =
     roleMap.orchestrator?.provider ??
     roleMap.subagent?.provider ??
     Object.values(roleMap)[0]?.provider
-  if (!provider) return
+  if (!provider) throw new Error(sansModele)
   const conversation = await window.api.conversationsCreate({
     title: `[veille] ${candidat.titre}`.slice(0, 80),
     category: provider,
@@ -112,7 +117,15 @@ async function prompterParDefaut(candidat: CandidatVeille): Promise<void> {
   )
 }
 
-/** Une ligne de candidat. Extraite pour que les DEUX colonnes rendent exactement la même chose. */
+/** Pourquoi ce candidat ne peut plus être pris, ou `undefined` s'il peut l'être. */
+function raisonBlocage(candidat: CandidatVeille): CleTickets | undefined {
+  if (candidat.blocage === 'age') return 'veille.raisonAge'
+  return candidat.blocage === 'ligne' || candidat.statut === 'perime'
+    ? 'veille.raisonPerime'
+    : undefined
+}
+
+/** Une ligne de candidat. Extraite pour que propositions et colonnes rendent exactement la même chose. */
 function LigneCandidat({
   candidat,
   onPrompter,
@@ -126,6 +139,7 @@ function LigneCandidat({
   // étendu ; les autres retombent honnêtement sur ce qu'ils ont (titre, citation, ancrage).
   const [deplie, setDeplie] = useState(false)
   const { t } = useTextesTickets()
+  const blocage = raisonBlocage(candidat)
   return (
     <li className={`veille-ligne is-${candidat.statut}`}>
       <div className="veille-ligne-tete">
@@ -183,15 +197,20 @@ function LigneCandidat({
         </div>
       )}
       <div className="veille-actions">
-        <a href={candidat.url} target="_blank" rel="noreferrer" className="veille-source">
-          {t('veille.ouvrirSource')}
-        </a>
+        {/^https?:/.test(candidat.url) ? (
+          <a href={candidat.url} target="_blank" rel="noreferrer" className="veille-source">
+            {t('veille.ouvrirSource')}
+          </a>
+        ) : (
+          // Une piste interne cite un fichier du dépôt : ce n'est pas une page qu'un lien peut ouvrir.
+          <code className="veille-source">{candidat.url}</code>
+        )}
         <button
           type="button"
           className="veille-prompter"
           onClick={() => onPrompter(candidat)}
-          disabled={candidat.statut === 'perime'}
-          title={candidat.statut === 'perime' ? t('veille.raisonPerime') : undefined}
+          disabled={blocage !== undefined || candidat.statut === 'prompte'}
+          title={blocage && t(blocage)}
         >
           {t('veille.prompter')}
         </button>
@@ -207,6 +226,9 @@ function LigneCandidat({
   )
 }
 
+const messageDe = (cause: unknown): string =>
+  cause instanceof Error ? cause.message : String(cause)
+
 type LectureVeille = { stock: StockVeille } | { erreur: string }
 
 /**
@@ -220,7 +242,7 @@ async function lireLeStock(
   try {
     return { stock: await lecteur() }
   } catch (cause) {
-    return { erreur: cause instanceof Error ? cause.message : String(cause) }
+    return { erreur: messageDe(cause) }
   }
 }
 
@@ -235,6 +257,7 @@ export function VeilleCandidatsSection({
   const [stock, setStock] = useState<StockVeille>()
   const [erreur, setErreur] = useState<string>()
   const [voirEcartes, setVoirEcartes] = useState(false)
+  const [voirReste, setVoirReste] = useState(false)
   /** Ce qu'un clic n'a PAS fait, dit en clair : un bouton muet se lirait comme une panne. */
   const [avis, setAvis] = useState<string>()
   // Par défaut on trie par pertinence : la vue existe pour décider quoi reprendre en premier.
@@ -276,11 +299,26 @@ export function VeilleCandidatsSection({
       await lanceur(conversationId)
       await lire()
     } catch (cause) {
-      setErreur(cause instanceof Error ? cause.message : String(cause))
+      setErreur(messageDe(cause))
     } finally {
       setGeneration(false)
     }
   }, [generer, ouvrirConversationScout, lire])
+
+  /** Pistes dont un choix est en cours : posé dès le clic, avant toute attente, contre le double clic. */
+  const choixEnCours = useRef(new Set<string>())
+  /** Pistes dont le fil est ouvert mais le choix pas encore enregistré : on n'en rouvre pas un second. */
+  const filsOuverts = useRef(new Set<string>())
+  const choisir = async (id: string, choix: () => Promise<void>): Promise<void> => {
+    if (choixEnCours.current.has(id)) return
+    choixEnCours.current.add(id)
+    setAvis(undefined)
+    try {
+      await choix()
+    } finally {
+      choixEnCours.current.delete(id)
+    }
+  }
 
   const changerStatut = async (
     candidat: CandidatVeille,
@@ -311,10 +349,15 @@ export function VeilleCandidatsSection({
     )
   }
 
+  // Les propositions sont CHOISIES côté main, où se vérifie la ligne citée ; la vue ne fait qu'afficher.
+  const propositions = stock.propositions ?? []
+  const aTrancher = propositions.filter((c) => c.statut === 'nouveau').length
+  const proposees = new Set(propositions.map((c) => c.id))
+  const reste = stock.candidats.filter((c) => !proposees.has(c.id))
   // Écartés et périmés sont masqués ensemble par défaut : ni l'un ni l'autre n'est à reprendre.
   const masque = (c: CandidatVeille): boolean => c.statut === 'ecarte' || c.statut === 'perime'
   const visibles = trierParPertinence(
-    stock.candidats.filter((c) => voirEcartes || !masque(c)),
+    reste.filter((c) => voirEcartes || !masque(c)),
     tri
   )
   const ajouts = visibles.filter((c) => c.type === 'ajout')
@@ -326,31 +369,57 @@ export function VeilleCandidatsSection({
    * citée est encore dans son fichier. La vue peut être ouverte depuis des heures — le défaut a pu
    * être corrigé entre l'affichage et le clic (cas réel, servi trois semaines après).
    */
-  const lancerPrompt = async (candidat: CandidatVeille): Promise<void> => {
+  const ouvrirLeFil = async (candidat: CandidatVeille): Promise<boolean> => {
     const lecteur = charger ?? ((): Promise<StockVeille> => window.api.veilleSnapshot())
     let frais: StockVeille
     try {
       frais = await lecteur()
     } catch (cause) {
-      setErreur(cause instanceof Error ? cause.message : String(cause))
-      return
+      setAvis(t('veille.nonEnvoye', { titre: candidat.titre, raison: messageDe(cause) }))
+      return false
     }
     setStock(frais)
     const actuel = frais.candidats.find((c) => c.id === candidat.id)
-    if (!actuel || actuel.statut === 'perime') {
+    const blocage = actuel && raisonBlocage(actuel)
+    if (!actuel || blocage) {
       setAvis(
-        actuel
-          ? t('veille.nonEnvoye', { titre: candidat.titre, raison: t('veille.raisonPerime') })
+        blocage
+          ? t('veille.nonEnvoye', { titre: candidat.titre, raison: t(blocage) })
           : t('veille.horsStock', { titre: candidat.titre })
       )
-      return
+      return false
     }
-    setAvis(undefined)
-    void (prompter ?? prompterParDefaut)(actuel)
-    void changerStatut(actuel, 'prompte')
+    try {
+      await (prompter ? prompter(actuel) : prompterParDefaut(actuel, t('veille.sansModele')))
+    } catch (cause) {
+      setAvis(t('veille.nonEnvoye', { titre: actuel.titre, raison: messageDe(cause) }))
+      return false
+    }
+    return true
   }
-  const ecartes = stock.candidats.filter((c) => c.statut === 'ecarte').length
-  const perimes = stock.candidats.filter((c) => c.statut === 'perime').length
+  const prendre = (candidat: CandidatVeille): Promise<void> =>
+    choisir(candidat.id, async () => {
+      if (!filsOuverts.current.has(candidat.id)) {
+        if (!(await ouvrirLeFil(candidat))) return
+        filsOuverts.current.add(candidat.id)
+      }
+      try {
+        await changerStatut(candidat, 'prompte')
+        filsOuverts.current.delete(candidat.id)
+      } catch (cause) {
+        setAvis(t('veille.prisNonNote', { titre: candidat.titre, raison: messageDe(cause) }))
+      }
+    })
+  const ecarter = (candidat: CandidatVeille): Promise<void> =>
+    choisir(candidat.id, async () => {
+      try {
+        await changerStatut(candidat, 'ecarte')
+      } catch (cause) {
+        setAvis(t('veille.nonEcarte', { titre: candidat.titre, raison: messageDe(cause) }))
+      }
+    })
+  const ecartes = reste.filter((c) => c.statut === 'ecarte').length
+  const perimes = reste.filter((c) => c.statut === 'perime').length
   const masques = [
     ...(ecartes > 0
       ? [t(ecartes > 1 ? 'veille.masques.ecartes' : 'veille.masques.ecarte', { n: ecartes })]
@@ -361,11 +430,11 @@ export function VeilleCandidatsSection({
   ].join(' · ')
 
   return (
-    <section className="veille" data-testid="veille-section">
+    <section className={`veille${voirReste ? ' montre-reste' : ''}`} data-testid="veille-section">
       <header className="veille-head">
         <div className="veille-compte" data-testid="veille-compte">
-          <b>{visibles.length}</b>
-          <span>{visibles.length === 1 ? t('veille.candidat') : t('veille.candidats')}</span>
+          <b>{aTrancher}</b>
+          <span>{aTrancher === 1 ? t('veille.proposition') : t('veille.propositions')}</span>
         </div>
         <div className="veille-meta">
           {stock.dernierePasse ? (
@@ -375,22 +444,6 @@ export function VeilleCandidatsSection({
           ) : (
             // Jamais lu ≠ rien trouvé. Le dire évite de prendre une veille jamais lancée pour un calme plat.
             <span data-testid="veille-jamais-lue">{t('veille.jamaisLue')}</span>
-          )}
-          <label className="veille-tri">
-            {t('veille.trierPar')}
-            <select
-              value={tri}
-              onChange={(e) => setTri(e.target.value as TriVeille)}
-              data-testid="veille-tri"
-            >
-              <option value="pertinence">{t('veille.tri.pertinence')}</option>
-              <option value="date">{t('veille.tri.date')}</option>
-            </select>
-          </label>
-          {masques && (
-            <button type="button" onClick={() => setVoirEcartes((v) => !v)}>
-              {voirEcartes ? t('veille.masquer') : t('veille.voir')} {masques}
-            </button>
           )}
           <button type="button" onClick={() => void lire()} data-testid="veille-actualiser">
             {t('veille.actualiser')}
@@ -437,58 +490,106 @@ export function VeilleCandidatsSection({
         </div>
       )}
 
-      {visibles.length === 0 ? (
-        <p className="veille-message" data-testid="veille-vide">
-          {t('veille.vide')}
-        </p>
-      ) : (
-        /*
-          DEUX colonnes : ce qui s'ajoute d'un côté, ce qui se corrige de l'autre.
-          Les deux sont utiles pour des raisons différentes — un ajout se reprend, une correction dit où
-          un concurrent bute. Les mélanger noyait les ajouts : mesuré, 19 corrections pour 2 ajouts dans
-          un seul changelog.
-        */
-        <div className="veille-colonnes" data-testid="veille-colonnes">
-          <div className="veille-colonne" data-testid="veille-colonne-ajouts">
-            <h3>
-              {t('veille.nouveautes')} <b>{ajouts.length}</b>
-            </h3>
-            {ajouts.length === 0 ? (
-              <p className="veille-message">{t('veille.aucunAjout')}</p>
-            ) : (
-              <ul className="veille-liste" data-testid="veille-liste">
-                {ajouts.map((candidat) => (
-                  <LigneCandidat
-                    key={candidat.id}
-                    candidat={candidat}
-                    onPrompter={(c) => void lancerPrompt(c)}
-                    onEcarter={(c) => void changerStatut(c, 'ecarte')}
-                  />
-                ))}
-              </ul>
+      <div className="veille-corps">
+        {propositions.length > 0 ? (
+          <ul className="veille-liste" data-testid="veille-propositions">
+            {propositions.map((candidat) => (
+              <LigneCandidat
+                key={candidat.id}
+                candidat={candidat}
+                onPrompter={(c) => void prendre(c)}
+                onEcarter={(c) => void ecarter(c)}
+              />
+            ))}
+          </ul>
+        ) : (
+          <p className="veille-message" data-testid="veille-vide">
+            {t(stock.candidats.length === 0 ? 'veille.vide' : 'veille.aucuneProposition')}
+          </p>
+        )}
+
+        {reste.length > 0 && (
+          <div className="veille-reste-outils">
+            <button
+              type="button"
+              aria-expanded={voirReste}
+              onClick={() => setVoirReste((v) => !v)}
+              data-testid="veille-reste"
+            >
+              {t(voirReste ? 'veille.replierReste' : 'veille.voirReste', { n: reste.length })}
+            </button>
+            {voirReste && (
+              <>
+                <label className="veille-tri">
+                  {t('veille.trierPar')}
+                  <select
+                    value={tri}
+                    onChange={(e) => setTri(e.target.value as TriVeille)}
+                    data-testid="veille-tri"
+                  >
+                    <option value="pertinence">{t('veille.tri.pertinence')}</option>
+                    <option value="date">{t('veille.tri.date')}</option>
+                  </select>
+                </label>
+                {masques && (
+                  <button type="button" onClick={() => setVoirEcartes((v) => !v)}>
+                    {voirEcartes ? t('veille.masquer') : t('veille.voir')} {masques}
+                  </button>
+                )}
+              </>
             )}
           </div>
-          <div className="veille-colonne" data-testid="veille-colonne-corrections">
-            <h3>
-              {t('veille.corrections')} <b>{corrections.length}</b>
-            </h3>
-            {corrections.length === 0 ? (
-              <p className="veille-message">{t('veille.aucuneCorrection')}</p>
-            ) : (
-              <ul className="veille-liste" data-testid="veille-liste-corrections">
-                {corrections.map((candidat) => (
-                  <LigneCandidat
-                    key={candidat.id}
-                    candidat={candidat}
-                    onPrompter={(c) => void lancerPrompt(c)}
-                    onEcarter={(c) => void changerStatut(c, 'ecarte')}
-                  />
-                ))}
-              </ul>
-            )}
+        )}
+
+        {voirReste && reste.length > 0 && (
+          /*
+            DEUX colonnes : ce qui s'ajoute d'un côté, ce qui se corrige de l'autre.
+            Les deux sont utiles pour des raisons différentes — un ajout se reprend, une correction dit où
+            un concurrent bute. Les mélanger noyait les ajouts : mesuré, 19 corrections pour 2 ajouts dans
+            un seul changelog.
+          */
+          <div className="veille-colonnes" data-testid="veille-colonnes">
+            <div className="veille-colonne" data-testid="veille-colonne-ajouts">
+              <h3>
+                {t('veille.nouveautes')} <b>{ajouts.length}</b>
+              </h3>
+              {ajouts.length === 0 ? (
+                <p className="veille-message">{t('veille.aucunAjout')}</p>
+              ) : (
+                <ul className="veille-liste" data-testid="veille-liste">
+                  {ajouts.map((candidat) => (
+                    <LigneCandidat
+                      key={candidat.id}
+                      candidat={candidat}
+                      onPrompter={(c) => void prendre(c)}
+                      onEcarter={(c) => void ecarter(c)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="veille-colonne" data-testid="veille-colonne-corrections">
+              <h3>
+                {t('veille.corrections')} <b>{corrections.length}</b>
+              </h3>
+              {corrections.length === 0 ? (
+                <p className="veille-message">{t('veille.aucuneCorrection')}</p>
+              ) : (
+                <ul className="veille-liste" data-testid="veille-liste-corrections">
+                  {corrections.map((candidat) => (
+                    <LigneCandidat
+                      key={candidat.id}
+                      candidat={candidat}
+                      onPrompter={(c) => void prendre(c)}
+                      onEcarter={(c) => void ecarter(c)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </section>
   )
 }

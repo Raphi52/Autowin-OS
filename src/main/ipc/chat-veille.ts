@@ -131,6 +131,7 @@ export function demarrerLeDispatchEtLaVeille(
   bus.taskManager = {
     create: (input) => scheduledTasks.create(input),
     list: () => scheduledTasks.listTasks(),
+    occurrences: (id) => scheduledTasks.listOccurrences(id),
     // `task_update` / `task_delete` (2026-10-31) : les boutons de l'écran, pas un second chemin.
     get: (id) => scheduledTasks.getTask(id),
     update: (id, input) => scheduledTasks.update(id, input),

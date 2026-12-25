@@ -12,6 +12,7 @@
  *   node scripts/kaizen-veille.mjs --jour 2026-11-07 --json
  *   node scripts/kaizen-veille.mjs --depuis 2026-11-03 [--jusqu-a 2026-11-07]
  *   node scripts/kaizen-veille.mjs --donnees <dossier autowin-os>
+ *   node scripts/kaizen-veille.mjs --lancements-maintenance  # les /maintenance tapés à la main
  *
  * Signaux (poids entre crochets) :
  *   recadrage  [3] l'utilisateur a corrigé ou relancé (« marche pas », « toujours », « pk », « non »…)
@@ -358,6 +359,36 @@ export function releverLaJournee(jour, traces, lireFiche, outils) {
   return releverLaPeriode({ du: jour, au: jour }, traces, lireFiche, outils)
 }
 
+/** Les formules qu'annonce skills/maintenance/SKILL.md, en DÉBUT de saisie : citée, ce n'en est pas une. */
+const LANCEMENT_MAINTENANCE =
+  /^\s*(?:\/maintenance(?![\w/-])|fais la maintenance\b|[ée]tat de sant[ée] de l['’]app(?:lication)?(?!\p{L}))/iu
+
+/**
+ * Les 5 derniers `/maintenance` tapés à la main : l'historique des tâches ne connaît que les passages
+ * programmés. Ne rend que l'instant et le fil, jamais le texte tapé, qui peut porter un secret.
+ * La 1re saisie d'un fil neuf est écrite avant que le fil existe : son vrai numéro vient de la ligne de
+ * rattachement (`saisieTs`, src/main/store/journal-saisie.ts) ; sans elle, `conversationId` est absent.
+ */
+export function lancementsMaintenance(saisies) {
+  const rattaches = new Map()
+  for (const s of saisies) if (s?.saisieTs) rattaches.set(s.saisieTs, s.conversationId)
+  return saisies
+    .filter(
+      (s) =>
+        typeof s?.texte === 'string' &&
+        LANCEMENT_MAINTENANCE.test(s.texte) &&
+        typeof s.ts === 'number' &&
+        !Number.isNaN(new Date(s.ts).getTime())
+    )
+    .sort((a, b) => b.ts - a.ts)
+    .slice(0, 5)
+    .map((s) => {
+      const fil =
+        s.conversationId === 'nouvelle-conversation' ? rattaches.get(s.ts) : s.conversationId
+      return { le: new Date(s.ts).toISOString(), ...(fil ? { conversationId: fil } : {}) }
+    })
+}
+
 export function lireTraces(dossier) {
   return {
     saisies: lignesJson(join(dossier, 'saisies-utilisateur.jsonl')),
@@ -513,6 +544,13 @@ async function principal(argv) {
   if (!existsSync(join(dossier, 'saisies-utilisateur.jsonl'))) {
     console.error(`Dossier de données introuvable ou vide : ${dossier} (option --donnees)`)
     return 2
+  }
+  if (argv.includes('--lancements-maintenance')) {
+    const lancements = lancementsMaintenance(lignesJson(join(dossier, 'saisies-utilisateur.jsonl')))
+    for (const { le, conversationId } of lancements)
+      console.log(`${le} — ${conversationId ?? 'fil inconnu'}`)
+    if (!lancements.length) console.log('Aucun lancement manuel de /maintenance relevé.')
+    return 0
   }
   const jour = arg('--jour')
   const au = jour ?? arg('--jusqu-a') ?? hier()

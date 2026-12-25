@@ -20,8 +20,19 @@ décision. Un bulletin qui répète celui d'hier sans rien de neuf est un échec
 « rien de neuf depuis <date> » et arrête-toi — une passe vide doit coûter peu.
 
 ## Procédure (dans cet ordre, lecture seule jusqu'à l'étape 4)
-0. **Relire la veille.** `conversation_read` sur CETTE conversation (le bulletin précédent) et
-   `brain_query "maintenance"`. Chaque constat d'hier reçoit un statut : `résolu` (preuve) ·
+0. **Relire la veille.** Le bulletin précédent n'est pas forcément dans le fil courant. Deux
+   sources donnent chacune des dates et des fils :
+   - passages programmés : `task_list`, tâche « Maintenance quotidienne », champ
+     `dernierPassageReussi` (pas son `conversationId`, qui peut désigner un fil neuf et vide) ;
+   - lancements à la main : `node scripts/kaizen-veille.mjs --lancements-maintenance`.
+
+   Réunis-les du plus récent au plus ancien, ignore le lancement EN COURS et les « fil inconnu »,
+   puis ouvre les fils dans cet ordre avec `conversation_read`, 5 au plus. Arrête-toi au premier où
+   une réponse de l'ASSISTANT est un bulletin `# Maintenance — AAAA-MM-JJ` ; un titre cité depuis un
+   autre fil ne compte pas. Ne cherche pas par mot-clé : d'autres fils citent ce titre. Aucun
+   bulletin : écris « pas de bulletin précédent », traite la passe comme une première et n'invente
+   aucun écart avec la veille. Puis `brain_query "maintenance"`.
+   Chaque constat d'hier reçoit un statut : `résolu` (preuve) ·
    `toujours là` · `aggravé`. Ne redécouvre pas ce qui est déjà listé. La cause RÉPARÉE lors d'une
    passe précédente se juge sur le relevé des ratés (axe 1) : elle n'est `résolue` que si elle n'y
    revient plus — c'est la preuve que la réparation a tenu, pas seulement qu'elle est passée au vert.
@@ -53,7 +64,7 @@ décision. Un bulletin qui répète celui d'hier sans rien de neuf est un échec
 ## Format du bulletin
 ```
 # Maintenance — AAAA-MM-JJ
-Santé : 🟢/🟠/🔴 · Δ depuis hier : N nouveaux · N résolus · N aggravés
+Santé : 🟢/🟠/🔴 · Δ depuis hier : N nouveaux · N résolus · N aggravés (ou « pas de bulletin précédent »)
 ## Ratés d'hier         (cause · fois · fils · statut vs hier — la réparée d'hier revient-elle ?)
 ## Réparé aujourd'hui   (fichier · cause · preuve : commande + exit code)
 ## Top constats         (table : axe · constat · preuve · statut vs hier · action proposée)

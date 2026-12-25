@@ -13,6 +13,7 @@ describe('scout interne — candidats d’ajout nés de l’app', () => {
     const prompt = construirePromptScoutInterne(params)
     expect(prompt).toContain('C:/donnees')
     expect(prompt).toContain('C:/depot')
+    expect(prompt).toContain('3 candidats au maximum')
     expect(prompt).toContain('src/...:ligne')
     expect(prompt).toContain('RECOPIÉE MOT POUR MOT')
     expect(prompt).toContain('MÉTHODE OBLIGATOIRE')

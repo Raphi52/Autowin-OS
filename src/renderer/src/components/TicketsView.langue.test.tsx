@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_TICKET_SOURCE, type TicketItem, type TicketPage } from '../../../shared/tickets'
+import type { CandidatVeille } from '../../../main/veille/candidats'
 import type { StockVeille } from '../../../main/veille/candidats-store'
 import { TicketsView } from './TicketsView'
 import { VeilleCandidatsSection } from './VeilleCandidatsSection'
@@ -33,21 +34,22 @@ const fiche = (id: string): TicketItem => ({
   fields: {}
 })
 
+const piste: CandidatVeille = {
+  id: 'codex|https://x.test/releases|support mcp',
+  concurrent: 'Codex',
+  titre: 'Support MCP distant',
+  url: 'https://x.test/releases',
+  dateSource: '2026-08-07',
+  citation: 'Added support for remote MCP servers',
+  type: 'ajout',
+  prompt: 'Étudie cette nouveauté',
+  vuLe: '2026-08-13T00:00:00.000Z',
+  statut: 'nouveau'
+}
+
 const stockVeille: StockVeille = {
-  candidats: [
-    {
-      id: 'codex|https://x.test/releases|support mcp',
-      concurrent: 'Codex',
-      titre: 'Support MCP distant',
-      url: 'https://x.test/releases',
-      dateSource: '2026-08-07',
-      citation: 'Added support for remote MCP servers',
-      type: 'ajout',
-      prompt: 'Étudie cette nouveauté',
-      vuLe: '2026-08-13T00:00:00.000Z',
-      statut: 'nouveau'
-    }
-  ],
+  candidats: [piste],
+  propositions: [piste],
   echecs: [
     {
       concurrent: 'Cursor',
@@ -150,7 +152,7 @@ describe('tickets — langue', () => {
     api()
     appliquerLangue('en')
     const zone = await monter('veille')
-    expect(parTestId(zone, 'veille-compte')?.textContent).toBe('1candidate')
+    expect(parTestId(zone, 'veille-compte')?.textContent).toBe('1proposal to decide')
     expect(parTestId(zone, 'veille-actualiser')?.textContent).toBe('Refresh')
     expect(parTestId(zone, 'veille-generer')?.textContent).toBe('Generate more')
     expect(parTestId(zone, 'veille-jamais-lue')?.textContent).toBe('no reading done yet')
@@ -158,7 +160,7 @@ describe('tickets — langue', () => {
       '1 source silent at the last reading'
     )
     expect(parTestId(zone, 'veille-pertinence-absente')?.textContent).toBe('not scored')
-    expect(zone.querySelector('.veille-prompter')?.textContent).toBe('Prompt in Autowin')
+    expect(zone.querySelector('.veille-prompter')?.textContent).toBe('Take')
     expect(zone.querySelector('a.veille-source')?.textContent).toBe('open the source')
     expect(zone.querySelector('.veille-statut')?.textContent).toBe('new')
 

@@ -7,6 +7,7 @@ import {
   type TaskCreateDeps
 } from './task-create-command'
 import { TaskStore } from './task-store'
+import type { TaskOccurrence } from './types'
 
 const valide = {
   title: 'Rapport',
@@ -38,6 +39,7 @@ function banc(): {
     deps: {
       create: (i) => store.create(i),
       list: () => store.listTasks(),
+      occurrences: (id) => store.listOccurrences(id),
       get: (id) => store.getTask(id),
       update: (id, i) => store.update(id, i),
       remove: (id) => store.remove(id),
@@ -195,5 +197,60 @@ describe('task_create — rien que l’utilisateur ne puisse supprimer dans le T
   it('sans Task Manager câblé : refus nommé', async () => {
     const r = await createTaskFromCommand({ task: valide }, undefined)
     expect(r).toEqual({ ok: false, reason: expect.stringMatching(/indisponible/) })
+  })
+})
+
+describe('task_list — le dernier passage réussi', () => {
+  const passage = (
+    jour: number,
+    status: TaskOccurrence['status'],
+    conversationId?: string
+  ): TaskOccurrence => ({
+    id: `o${jour}`,
+    taskId: 't',
+    scheduledFor: Date.UTC(2026, 9, jour, 8, 30),
+    finishedAt: Date.UTC(2026, 9, jour, 8, 40),
+    claimedAt: 0,
+    mode: 'active-only',
+    status,
+    ...(conversationId ? { conversationId } : {})
+  })
+  const lire = (occurrences: TaskOccurrence[]): unknown => {
+    const { store, deps } = banc()
+    store.create({
+      ...valide,
+      destination: { kind: 'existing', conversationId: 'conv-neuf' }
+    } as never)
+    const r = listTasksFromCommand({ ...deps, occurrences: () => occurrences })
+    if (!r.ok) throw new Error(r.reason)
+    expect(r.tasks[0].conversationId).toBe('conv-neuf')
+    return r.tasks[0].dernierPassageReussi
+  }
+
+  it('rend l’ancien fil, même quand la tâche est attachée à un fil neuf en cours', () => {
+    expect(
+      lire([passage(31, 'running', 'conv-neuf'), passage(30, 'completed', 'conv-ancien')])
+    ).toEqual({ le: '2026-10-30T08:40:00.000Z', conversationId: 'conv-ancien' })
+  })
+
+  it('plusieurs réussis : le plus récent, quel que soit l’ordre reçu', () => {
+    const reussis = [passage(10, 'completed', 'a'), passage(20, 'completed', 'b')]
+    expect(lire(reussis)).toMatchObject({ conversationId: 'b' })
+    expect(lire([...reussis].reverse())).toMatchObject({ conversationId: 'b' })
+  })
+
+  it('un réussi sans fil noté laisse la place au précédent qui en a un', () => {
+    expect(lire([passage(20, 'completed'), passage(10, 'completed', 'a')])).toMatchObject({
+      conversationId: 'a'
+    })
+  })
+
+  it.each(['claimed', 'running', 'failed', 'cancelled', 'missed'] as const)(
+    'un passage « %s » n’est pas un bulletin : champ absent',
+    (statut) => expect(lire([passage(20, statut, 'a')])).toBeUndefined()
+  )
+
+  it('aucun passage : champ absent', () => {
+    expect(lire([])).toBeUndefined()
   })
 })
