@@ -1,8 +1,19 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  basculerClaudeCli,
+  emplacementNpm,
   imageEnCours,
   maybeUpdateClaudeCli,
   versionInstallee,
@@ -264,5 +275,167 @@ describe('mise a jour automatique du CLI Claude', () => {
     const reprogrammations = source.match(/setTimeout\(tenterMiseAJourCli,[^)]*\)/g) ?? []
     expect(reprogrammations).toEqual(['setTimeout(tenterMiseAJourCli, REESSAI_MISE_A_JOUR_CLI_MS)'])
     expect(source).not.toMatch(/setInterval\(tenterMiseAJourCli/)
+  })
+})
+
+/**
+ * LA MISE À JOUR PASSE MÊME QUAND claude.exe TOURNE (2026-12-25). Vécu : Claude Code resté en
+ * 2.1.314 du 30/10 au 25/12 alors que la 2.1.358 portait Opus 5.6 et Sonnet 5.6 — six claude.exe
+ * tournaient en permanence (agents du chat), et chaque démarrage REPORTAIT la mise à jour. Mesuré le
+ * même jour sur une copie : le dossier d'un claude.exe en marche se renomme, le processus continue.
+ * Aucun test ne lance npm ni le vrai CLI : l'installation et la version sont simulées, les
+ * renommages et suppressions sont réels, dans un dossier temporaire.
+ */
+describe('bascule du CLI Claude quand le binaire est occupé', () => {
+  const dirs: string[] = []
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  })
+
+  /** Un préfixe npm global avec Claude Code installé, comme `%APPDATA%\npm`. */
+  const prefixeNpm = (): { prefixe: string; scope: string; bin: string } => {
+    const prefixe = mkdtempSync(join(tmpdir(), 'autowin-bascule-'))
+    dirs.push(prefixe)
+    const scope = join(prefixe, 'node_modules', '@anthropic-ai')
+    mkdirSync(join(scope, 'claude-code', 'bin'), { recursive: true })
+    const bin = join(scope, 'claude-code', 'bin', 'claude.exe')
+    writeFileSync(bin, 'ancien')
+    return { prefixe, scope, bin }
+  }
+
+  /** Installation simulée : pose le paquet neuf là où `npm install -g --prefix` le mettrait. */
+  const installerNeuf = async (preparation: string): Promise<void> => {
+    const bin = join(preparation, 'node_modules', '@anthropic-ai', 'claude-code', 'bin')
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'claude.exe'), 'neuf')
+  }
+
+  it('reconnaît une installation npm globale, et rien d’autre', () => {
+    const racine = join('C:', 'npm')
+    const scope = join(racine, 'node_modules', '@anthropic-ai')
+    expect(emplacementNpm(join(scope, 'claude-code', 'bin', 'claude.exe'))).toEqual({
+      prefixe: racine,
+      scope,
+      paquet: join(scope, 'claude-code')
+    })
+    expect(emplacementNpm(join('C:', 'Users', 'x', '.local', 'bin', 'claude.exe'))).toBeUndefined()
+    expect(emplacementNpm('claude')).toBeUndefined()
+  })
+
+  it('installe à côté, vérifie que la version neuve répond, puis échange les dossiers', async () => {
+    const { prefixe, scope, bin } = prefixeNpm()
+
+    const resultat = await basculerClaudeCli(bin, '2.1.358', {
+      installer: installerNeuf,
+      versionLancee: async () => '2.1.358 (Claude Code)',
+      maintenant: () => 1_000
+    })
+
+    expect(resultat.outcome).toBe('updated')
+    expect(readFileSync(bin, 'utf8')).toBe('neuf')
+    // L'ancien paquet reste à côté : les claude.exe lancés avant la bascule en vivent encore.
+    expect(readFileSync(join(scope, '.claude-code-ancien-1000', 'bin', 'claude.exe'), 'utf8')).toBe(
+      'ancien'
+    )
+    // Le dossier de préparation ne reste pas dans le préfixe npm.
+    expect(readdirSync(prefixe)).toEqual(['node_modules'])
+  })
+
+  it('une version neuve qui ne répond pas la bonne version ne remplace RIEN', async () => {
+    const { prefixe, scope, bin } = prefixeNpm()
+
+    const resultat = await basculerClaudeCli(bin, '2.1.358', {
+      installer: installerNeuf,
+      versionLancee: async () => '2.1.35 (Claude Code)',
+      maintenant: () => 1_000
+    })
+
+    expect(resultat.outcome).toBe('failed')
+    expect(resultat.detail).toMatch(/2\.1\.35 .*2\.1\.358/)
+    expect(readFileSync(bin, 'utf8')).toBe('ancien')
+    expect(readdirSync(scope)).toEqual(['claude-code'])
+    expect(readdirSync(prefixe)).toEqual(['node_modules'])
+  })
+
+  it('une installation à côté qui échoue ne remplace rien et ne laisse rien', async () => {
+    const { prefixe, scope, bin } = prefixeNpm()
+
+    const resultat = await basculerClaudeCli(bin, '2.1.358', {
+      installer: async () => {
+        throw new Error('npm ERR! network')
+      },
+      versionLancee: async () => '2.1.358 (Claude Code)',
+      maintenant: () => 1_000
+    })
+
+    expect(resultat).toMatchObject({ outcome: 'failed', detail: expect.stringMatching(/network/) })
+    expect(readFileSync(bin, 'utf8')).toBe('ancien')
+    expect(readdirSync(scope)).toEqual(['claude-code'])
+    expect(readdirSync(prefixe)).toEqual(['node_modules'])
+  })
+
+  it('un échange qui échoue à mi-chemin remet l’ancien paquet en place', async () => {
+    const { scope, bin } = prefixeNpm()
+    let appels = 0
+    const renommer = (de: string, vers: string): void => {
+      appels++
+      if (appels === 2) throw Object.assign(new Error('EPERM simulé'), { code: 'EPERM' })
+      renameSync(de, vers)
+    }
+
+    const resultat = await basculerClaudeCli(bin, '2.1.358', {
+      installer: installerNeuf,
+      versionLancee: async () => '2.1.358 (Claude Code)',
+      renommer,
+      maintenant: () => 1_000
+    })
+
+    expect(resultat.outcome).toBe('failed')
+    expect(resultat.detail).toMatch(/EPERM simulé/)
+    expect(readFileSync(bin, 'utf8')).toBe('ancien')
+    expect(readdirSync(scope)).toEqual(['claude-code'])
+  })
+
+  it('purge les anciens paquets de plus d’un jour, garde les récents', async () => {
+    const { scope, bin } = prefixeNpm()
+    const jour = 24 * 60 * 60 * 1000
+    mkdirSync(join(scope, '.claude-code-ancien-1000'))
+    mkdirSync(join(scope, `.claude-code-ancien-${2 * jour}`))
+
+    await basculerClaudeCli(bin, '2.1.358', {
+      installer: installerNeuf,
+      versionLancee: async () => '2.1.358 (Claude Code)',
+      maintenant: () => 2 * jour + 1_000
+    })
+
+    expect(existsSync(join(scope, '.claude-code-ancien-1000'))).toBe(false)
+    expect(existsSync(join(scope, `.claude-code-ancien-${2 * jour}`))).toBe(true)
+    expect(existsSync(join(scope, `.claude-code-ancien-${2 * jour + 1_000}`))).toBe(true)
+  })
+
+  it('binaire occupé, version publiée connue, installation npm : bascule au lieu de reporter', async () => {
+    const { bin } = prefixeNpm()
+    const stampDir = mkdtempSync(join(tmpdir(), 'autowin-cli-update-'))
+    dirs.push(stampDir)
+    const stampPath = join(stampDir, 'claude-cli-update.json')
+    const run = vi.fn(async () => ({ code: 0, output: 'ok' }))
+    const basculer = vi.fn(async () => ({ outcome: 'updated' as const, detail: 'bascule' }))
+
+    const resultat = await maybeUpdateClaudeCli(stampPath, {
+      run,
+      bin,
+      now: 7,
+      binaireEnUsage: async () => true,
+      versions: async () => ({ installee: '2.1.314', publiee: '2.1.358' }),
+      basculer
+    })
+
+    expect(resultat).toEqual({ outcome: 'updated', detail: 'bascule' })
+    expect(basculer).toHaveBeenCalledWith(bin, '2.1.358')
+    expect(run).not.toHaveBeenCalled()
+    expect(JSON.parse(readFileSync(stampPath, 'utf8'))).toEqual({
+      attemptedAt: 7,
+      publiee: '2.1.358'
+    })
   })
 })

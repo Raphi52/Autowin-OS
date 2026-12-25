@@ -1579,8 +1579,9 @@ if (!isolatedTestInstance && !headlessTestInstance) {
 // le binaire installe restait en 2.1.251. On ne bloque PAS le demarrage dessus ; quand la mise a jour
 // aboutit, la taille/date du binaire changent, donc le rafraichissement suivant du catalogue rescanne
 // et les nouveaux modeles apparaissent sans redemarrer l'app.
-// Binaire occupe (agents survivants, autre session Claude Code) : la mise a jour echouait a coup sur
-// et bloquait 12 h (vecu le 2026-10-01). Elle est REPORTEE et retentee toutes les 15 min.
+// Binaire occupe (agents survivants, autre session Claude Code) : `claude update` echoue a coup sur
+// (vecu le 2026-10-01). Une installation npm bascule alors a cote (`basculerClaudeCli`) ; seule une
+// autre installation, ou une version publiee illisible, est REPORTEE et retentee toutes les 15 min.
 const REESSAI_MISE_A_JOUR_CLI_MS = 15 * 60_000
 // Verification AU DEMARRAGE seulement (choix de l'utilisateur) : aucune minuterie tant que l'app reste
 // ouverte. Le demarrage compare la version installee a la version publiee, donc un redemarrage suffit

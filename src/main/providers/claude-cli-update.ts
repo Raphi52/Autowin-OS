@@ -11,16 +11,25 @@
 // TAILLE et sa DATE (`claude-cli-catalog.ts`), qui changent toutes deux a la mise a jour ; c'est
 // `index.ts` qui relit alors le catalogue (`refresh(true)` sur `updated`). Aucune minuterie ne le
 // relit : une mise a jour faite HORS de l'app n'y parait qu'au redemarrage ou par
-// `scripts/cli-claude-modeles.mts --maj` (mesure du 2026-12-21, conv-3054, Opus 5.6).
+// `scripts/cli-claude-modeles.mts --maj` (mesure du 2026-12-21, Opus 5.6).
 //
 // UNE PUBLICATION NOUVELLE PASSE LA FENETRE. Un nouveau modele arrive avec une nouvelle version du
 // CLI : attendre 12 h la retardait d'autant. Quand la version installee et la version publiee sur npm
 // sont lisibles, une version publiee jamais tentee declenche la mise a jour tout de suite ; une
 // version deja a jour ne lance rien. Une publication deja tentee (canal « stable », installation qui
 // n'avance pas) retombe sous la fenetre, pour ne pas relancer `claude update` en boucle.
+//
+// UN BINAIRE OCCUPE NE BLOQUE PLUS LA MISE A JOUR (2026-12-25). `claude update` refuse quand un
+// claude.exe tourne, et sur un poste ou les agents du chat tournent en permanence, la mise a jour
+// etait reportee a chaque demarrage : Claude Code est reste en 2.1.314 du 30/10 au 25/12, sans
+// Opus 5.6 ni Sonnet 5.6 (2.1.358). Dans ce cas, `basculerClaudeCli` installe la version publiee
+// dans un dossier voisin, verifie qu'elle repond, puis echange les deux dossiers par renommage :
+// Windows renomme le dossier d'un exe en marche (mesure le meme jour sur une copie de claude.exe),
+// et les processus deja lances continuent sur l'ancien paquet, garde un jour a cote.
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import { execFileHorsFil, type ErreurHorsFil } from '../gel/execution-hors-fil'
 import { resolveClaudeBin, signalerMiseAJourClaudeCli } from './claude'
 
@@ -137,6 +146,8 @@ export async function maybeUpdateClaudeCli(
     binaireEnUsage?: (bin: string) => Promise<boolean>
     /** Versions installee et publiee ; absent = seule la fenetre decide (comportement d'avant). */
     versions?: (bin: string) => Promise<VersionsCli>
+    /** Mise a jour d'un binaire occupe ; injectable pour que les tests ne lancent pas npm. */
+    basculer?: (bin: string, publiee: string) => Promise<ClaudeCliUpdateResult>
   } = {}
 ): Promise<ClaudeCliUpdateResult> {
   const now = options.now ?? Date.now()
@@ -151,9 +162,14 @@ export async function maybeUpdateClaudeCli(
   if (installee && publiee && installee === publiee) return { outcome: 'skipped' }
   const publicationJamaisTentee = Boolean(installee && publiee && stamp?.publiee !== publiee)
   if (dansLaFenetre && !publicationJamaisTentee) return { outcome: 'skipped' }
-  // Binaire occupe : la mise a jour echouerait a coup sur. On ne lance rien et on ne MARQUE rien,
-  // pour que la tentative suivante n'attende pas la fenetre entiere.
+  // Binaire occupe : `claude update` echouerait a coup sur. Version publiee connue et paquet npm :
+  // bascule a cote, sans attendre que les claude.exe se taisent. Sinon on ne lance rien et on ne
+  // MARQUE rien, pour que la tentative suivante n'attende pas la fenetre entiere.
   if (await (options.binaireEnUsage?.(bin) ?? Promise.resolve(false)).catch(() => false)) {
+    if (publiee && emplacementNpm(bin)) {
+      writeStamp(stampPath, now, publiee)
+      return (options.basculer ?? basculerClaudeCli)(bin, publiee)
+    }
     return {
       outcome: 'postponed',
       detail: 'binaire du CLI en cours d’utilisation (agents ou sessions ouvertes)'
@@ -226,5 +242,174 @@ async function runClaudeUpdate(bin: string): Promise<{ code: number | null; outp
     if (typeof e.code === 'number')
       return { code: e.code, output: (e.stdout ?? '') + (e.stderr ?? '') }
     throw erreur
+  }
+}
+
+/** Dossiers d'une installation npm globale de Claude Code. */
+export interface EmplacementNpm {
+  /** Le préfixe npm (`%APPDATA%\npm`), qui porte aussi les lanceurs `claude.cmd`. */
+  prefixe: string
+  /** `<prefixe>\node_modules\@anthropic-ai`, où vivent le paquet et ses anciennes versions. */
+  scope: string
+  /** `<scope>\claude-code`, le dossier que les lanceurs désignent. */
+  paquet: string
+}
+
+/**
+ * `<prefixe>/node_modules/@anthropic-ai/claude-code/bin/claude.exe` → ses dossiers. Tout autre
+ * emplacement (installateur natif, `CLAUDE_BIN`) rend `undefined` : on ne bascule que ce qu'on sait
+ * reconstruire à l'identique.
+ */
+export function emplacementNpm(bin: string): EmplacementNpm | undefined {
+  const dossierBin = dirname(bin)
+  const paquet = dirname(dossierBin)
+  const scope = dirname(paquet)
+  const nodeModules = dirname(scope)
+  const attendus: Array<[string, string]> = [
+    [dossierBin, 'bin'],
+    [paquet, 'claude-code'],
+    [scope, '@anthropic-ai'],
+    [nodeModules, 'node_modules']
+  ]
+  if (attendus.some(([dossier, nom]) => basename(dossier).toLowerCase() !== nom)) return undefined
+  return { prefixe: dirname(nodeModules), scope, paquet }
+}
+
+/** Ancien paquet gardé après une bascule, suivi de l'heure de la bascule (ms). */
+const PREFIXE_ANCIEN = '.claude-code-ancien-'
+/** Installation à côté, dans le préfixe npm : même disque, donc un renommage et non une copie. */
+const PREFIXE_PREPARATION = '.autowin-maj-claude-'
+/** Un ancien paquet n'est retiré qu'après ce délai : les claude.exe lancés avant ont fini leur tour. */
+const GARDE_ANCIEN_MS = 24 * 60 * 60 * 1000
+/** Le paquet Windows pèse ~300 Mo : son téléchargement dépasse le plafond de `claude update`. */
+const INSTALLATION_TIMEOUT_MS = 600_000
+
+export interface DependancesBascule {
+  /** Installe `@anthropic-ai/claude-code@<version>` en global sous le préfixe donné. */
+  installer: (prefixe: string, version: string) => Promise<void>
+  /** Sortie de `<bin> --version`, ex. « 2.1.358 (Claude Code) ». */
+  versionLancee: (bin: string) => Promise<string>
+  renommer: (de: string, vers: string) => void
+  supprimer: (chemin: string) => Promise<void>
+  maintenant: () => number
+}
+
+/** Sous Windows, `npm` est un `.cmd` : il passe par le shell, et un chemin s'y cite. */
+async function installerAvecNpm(prefixe: string, version: string): Promise<void> {
+  const windows = process.platform === 'win32'
+  await execFileHorsFil(
+    'npm',
+    [
+      'install',
+      '--global',
+      '--prefix',
+      windows ? `"${prefixe}"` : prefixe,
+      '--no-audit',
+      '--no-fund',
+      `${PAQUET_CLI}@${version}`
+    ],
+    {
+      windowsHide: true,
+      shell: windows,
+      timeout: INSTALLATION_TIMEOUT_MS,
+      maxBuffer: 16 * 1024 * 1024
+    }
+  )
+}
+
+async function versionDuBinaire(bin: string): Promise<string> {
+  const { stdout } = await execFileHorsFil(bin, ['--version'], {
+    windowsHide: true,
+    timeout: 60_000
+  })
+  return stdout.trim()
+}
+
+const BASCULE_REELLE: DependancesBascule = {
+  installer: installerAvecNpm,
+  versionLancee: versionDuBinaire,
+  renommer: renameSync,
+  supprimer: (chemin) => supprimerArbreAsync(chemin),
+  maintenant: Date.now
+}
+
+/** Les anciens paquets de plus d'un jour ; un échec (fichier tenu) les laisse pour la fois suivante. */
+async function purgerAnciens(
+  lieu: EmplacementNpm,
+  d: DependancesBascule,
+  maintenant: number
+): Promise<void> {
+  let noms: string[]
+  try {
+    noms = readdirSync(lieu.scope)
+  } catch {
+    return
+  }
+  for (const nom of noms) {
+    if (!nom.startsWith(PREFIXE_ANCIEN)) continue
+    const horodatage = Number(nom.slice(PREFIXE_ANCIEN.length))
+    if (!Number.isFinite(horodatage) || maintenant - horodatage < GARDE_ANCIEN_MS) continue
+    await d.supprimer(join(lieu.scope, nom)).catch(() => undefined)
+  }
+}
+
+/**
+ * Met Claude Code à la version publiée SANS attendre que ses claude.exe se taisent : installation
+ * complète dans un dossier voisin, contrôle que le binaire neuf répond la version attendue, puis
+ * échange des dossiers par deux renommages. Rien n'est remplacé tant que la version neuve n'a pas
+ * répondu ; un échange interrompu remet l'ancien paquet en place. Les lanceurs (`claude.cmd`)
+ * désignent le même chemin avant et après : ils ne changent pas.
+ */
+export async function basculerClaudeCli(
+  bin: string,
+  publiee: string,
+  dependances: Partial<DependancesBascule> = {}
+): Promise<ClaudeCliUpdateResult> {
+  const d: DependancesBascule = { ...BASCULE_REELLE, ...dependances }
+  const lieu = emplacementNpm(bin)
+  if (!lieu) {
+    return {
+      outcome: 'failed',
+      detail: `bascule impossible : ${bin} n'est pas une installation npm`
+    }
+  }
+  const maintenant = d.maintenant()
+  await purgerAnciens(lieu, d, maintenant)
+  const preparation = join(lieu.prefixe, `${PREFIXE_PREPARATION}${maintenant}`)
+  try {
+    await d.installer(preparation, publiee)
+    const neuf = join(preparation, 'node_modules', '@anthropic-ai', 'claude-code')
+    const repond = (await d.versionLancee(join(neuf, 'bin', 'claude.exe'))).trim()
+    if (repond.split(/\s+/)[0] !== publiee) {
+      return {
+        outcome: 'failed',
+        detail: `la version installée à côté répond « ${repond} », pas ${publiee} : rien n'est remplacé`
+      }
+    }
+    const ancien = join(lieu.scope, `${PREFIXE_ANCIEN}${maintenant}`)
+    d.renommer(lieu.paquet, ancien)
+    try {
+      d.renommer(neuf, lieu.paquet)
+    } catch (erreur) {
+      d.renommer(ancien, lieu.paquet)
+      throw erreur
+    }
+    return {
+      outcome: 'updated',
+      detail: `Claude Code ${publiee} en place sans attendre les claude.exe en cours ; ancien paquet gardé un jour dans ${ancien}`
+    }
+  } catch (erreur) {
+    const e = erreur as Partial<ErreurHorsFil>
+    const sortie = `${e.stdout ?? ''}\n${e.stderr ?? ''}`
+      .split(/[\r\n]+/)
+      .map((ligne) => ligne.trim())
+      .filter(Boolean)
+      .pop()
+    return {
+      outcome: 'failed',
+      detail: `bascule vers ${publiee} : ${sortie ?? (erreur instanceof Error ? erreur.message : String(erreur))}`
+    }
+  } finally {
+    await d.supprimer(preparation).catch(() => undefined)
   }
 }

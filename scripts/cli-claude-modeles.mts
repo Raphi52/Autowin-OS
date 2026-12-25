@@ -3,16 +3,21 @@
  * cli-claude-modeles — quels modèles Claude Autowin peut-il proposer, et un nouveau attend-il une mise à jour de Claude Code ?
  *
  *   npx tsx scripts/cli-claude-modeles.mts          versions installée et publiée, modèles connus
- *   npx tsx scripts/cli-claude-modeles.mts --maj    lance `claude update` si une version plus neuve
+ *   npx tsx scripts/cli-claude-modeles.mts --maj    met Claude Code à jour si une version plus neuve
  *                                                   est publiée, puis dit les modèles gagnés
  *   … --json                                        même résultat, en JSON
  *
  * POURQUOI : la liste de modèles d'Autowin se lit dans le BINAIRE de Claude Code installé
  * (`src/main/providers/claude-cli-catalog.ts`), et Claude Code ne se met à jour qu'au démarrage de
  * l'app (`src/main/index.ts`, `tenterMiseAJourCli`, choix de l'utilisateur : aucune minuterie). Un
- * modèle publié pendant que l'app tourne n'apparaît donc pas. Vécu le 2026-12-21 (conv-3054) :
+ * modèle publié pendant que l'app tourne n'apparaît donc pas. Vécu le 2026-12-21 :
  * « ajoute opus 5.6 » — `claude-opus-5-6` n'existait que dans Claude Code 2.1.354, publié à 19 h 16
  * ce jour-là, quand le poste avait encore la 2.1.353. Rien à coder pour un nouveau modèle.
+ *
+ * CLAUDE.EXE EN COURS : `claude update` refuse alors de remplacer le binaire. Vécu le 2026-12-25 :
+ * six claude.exe tournaient en permanence et Claude Code était resté en 2.1.314 depuis le 30/10.
+ * Le script passe alors par `basculerClaudeCli` (installation à côté puis échange des dossiers,
+ * `src/main/providers/claude-cli-update.ts`), comme le démarrage de l'app.
  *
  * L'APP OUVERTE NE RELIT PAS SA LISTE TOUTE SEULE : `ModelCatalogRefresher` (`model-refresh.ts`)
  * n'a aucune minuterie, ses « 60 s » ne sont qu'une durée de fraîcheur, et seule SA propre mise à
@@ -28,7 +33,13 @@
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { scanClaudeCliModelIds } from '../src/main/providers/claude-cli-catalog'
-import { versionInstallee, versionPubliee } from '../src/main/providers/claude-cli-update'
+import {
+  basculerClaudeCli,
+  claudeExeEnCours,
+  emplacementNpm,
+  versionInstallee,
+  versionPubliee
+} from '../src/main/providers/claude-cli-update'
 import { findClaudeExecutable } from '../src/main/providers/claude'
 import { compareClaudeVersions, parseClaudeVersion } from '../src/main/modeles/model-aliases'
 import { portCdp } from './cdp-port.mjs'
@@ -45,8 +56,11 @@ export interface Dependances {
   lireInstallee: (bin: string) => string | undefined
   lirePubliee: () => Promise<string | undefined>
   scanner: (bin: string) => string[]
-  /** Lance `claude update` ; rend la dernière ligne utile de sa sortie. */
-  mettreAJour: (bin: string) => string
+  /**
+   * Met Claude Code à jour vers `publiee` (inconnue : sa dernière version) ; rend la dernière ligne
+   * utile de sa sortie, jette sur un échec.
+   */
+  mettreAJour: (bin: string, publiee: string | undefined) => string | Promise<string>
   /**
    * Identifiants servis par l'app ouverte (`forcer` = elle relit d'abord sa liste) ; `undefined`
    * quand aucune app n'est jointe.
@@ -115,7 +129,12 @@ const vraies: Dependances = {
   lireInstallee: versionInstallee,
   lirePubliee: () => versionPubliee(),
   scanner: scanClaudeCliModelIds,
-  mettreAJour: (bin) => {
+  mettreAJour: async (bin, publiee) => {
+    if (publiee && emplacementNpm(bin) && (await claudeExeEnCours(bin))) {
+      const bascule = await basculerClaudeCli(bin, publiee)
+      if (bascule.outcome !== 'updated') throw new Error(bascule.detail ?? 'bascule échouée')
+      return bascule.detail ?? ''
+    }
     try {
       const sortie = execFileSync(bin, ['update'], {
         encoding: 'utf8',
@@ -205,7 +224,7 @@ export async function mettreAJourSiPublie(deps: Dependances = vraies): Promise<R
   }
   let detail: string
   try {
-    detail = deps.mettreAJour(avant.bin)
+    detail = await deps.mettreAJour(avant.bin, avant.publiee)
   } catch (erreur) {
     const message = erreur instanceof Error ? erreur.message : String(erreur)
     return { avant, apres: avant, issue: 'echec', detail: message, gagnes: [] }
