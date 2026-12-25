@@ -27,6 +27,12 @@ export type ShellCommandKind = 'mutation' | 'verification' | 'inspection'
  */
 const LAUNCHER =
   /^(?:sudo|command|time|nice)\s+|^(?:env|set)\s+[\w.]+=\S*\s+|^timeout\s+(?:(?:-[ks]|--kill-after|--signal)\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*\d+(?:\.\d+)?[smhd]?\s+/i
+/**
+ * Affectations d'environnement en tête (`CI=1 A="b c" npx vitest`) : le verbe réel est derrière.
+ * Une valeur ouvrant une substitution (`X=$(echo vitest)`) n'est pas retirée : son contenu
+ * passerait pour la commande lancée.
+ */
+const AFFECTATIONS_EN_TETE = /^(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s"'`(])*\s+)+/
 /** Lanceurs qui portent la commande dans un ARGUMENT : `pwsh -c "…"`, `bash -c '…'`, `cmd /c …`. */
 const LAUNCHER_WITH_INLINE =
   /^(?:pwsh|powershell|pwsh\.exe|powershell\.exe|bash|sh|zsh|cmd|cmd\.exe)\s+(?:-c|-Command|\/c|\/C)\s+(.+)$/i
@@ -144,9 +150,25 @@ function isMutatingDotnet(args: string[]): boolean {
 
 function isVerifyingScript(args: string[]): boolean {
   const verb = (args[0] ?? '').toLowerCase()
-  if (verb === 'test' || verb === 't') return true
+  if (verb === 'test' || verb === 't' || verb.startsWith('test:')) return true
   if (verb !== 'run' && verb !== 'run-script') return false
-  return ['test', 'typecheck', 'build', 'lint', 'check'].includes((args[1] ?? '').toLowerCase())
+  const script = (args[1] ?? '').toLowerCase()
+  return (
+    ['test', 'typecheck', 'build', 'lint', 'check'].includes(script) || script.startsWith('test:')
+  )
+}
+
+/** `playwright` sert aussi à installer des navigateurs ou à enregistrer : seul `test` vérifie. */
+const isPlaywrightTest = firstIs('test')
+
+function isVerifyingNpx(args: string[]): boolean {
+  if ((args[0] ?? '').toLowerCase() === 'playwright') return isPlaywrightTest(args.slice(1))
+  return firstIs('vitest', 'jest', 'tsc', 'eslint', 'pytest')(args)
+}
+
+/** `cargo +stable test` : la chaîne d'outils choisie par rustup précède le sous-verbe. */
+function isCargoTest(args: string[]): boolean {
+  return firstIs('test')(args[0]?.startsWith('+') ? args.slice(1) : args)
 }
 
 /**
@@ -362,8 +384,9 @@ const VERIFYING: Record<string, Rule> = {
   'npm.cmd': isVerifyingScript,
   pnpm: isVerifyingScript,
   yarn: isVerifyingScript,
-  npx: firstIs('vitest', 'jest', 'tsc', 'eslint', 'pytest'),
-  cargo: firstIs('test'),
+  npx: isVerifyingNpx,
+  playwright: isPlaywrightTest,
+  cargo: isCargoTest,
   go: firstIs('test'),
   dotnet: firstIs('test'),
   node: isNodeTest,
@@ -461,7 +484,7 @@ function tokensOf(segment: string): string[] {
         .trim()
       continue
     }
-    const stripped = current.replace(LAUNCHER, '')
+    const stripped = current.replace(AFFECTATIONS_EN_TETE, '').replace(LAUNCHER, '')
     if (stripped === current) break
     current = stripped.trim()
   }
