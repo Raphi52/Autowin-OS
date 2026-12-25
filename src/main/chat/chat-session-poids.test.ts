@@ -22,8 +22,30 @@ describe('coupe de session par poids', () => {
     expect(coupesParPoids([tour(10_000), tour(491_636)], 200_000)).toBe(1)
   })
 
-  it('ne recompte pas le meme depassement tour apres tour', () => {
-    expect(coupesParPoids([tour(300_000), tour(400_000), tour(500_000)], 200_000)).toBe(1)
+  it('recompte chaque tour qui finit encore trop lourd — sa session, deja neuve, est a couper', () => {
+    // Mesure sur conv-254 : 14 tours lourds de suite, de 398 100 a 742 353 tokens, sans une coupe.
+    expect(coupesParPoids([tour(300_000), tour(400_000), tour(500_000)], 200_000)).toBe(3)
+  })
+
+  it('un tour leger apres un tour lourd ne coupe rien : la session neuve est gardee', () => {
+    const lourd = [tour(300_000)]
+    expect(coupesParPoids([...lourd, tour(12_000), tour(90_000)], 200_000)).toBe(
+      coupesParPoids(lourd, 200_000)
+    )
+  })
+
+  it('un tour ecrit en plusieurs lignes ne compte qu une fois, meme si l une arrive en retard', () => {
+    const ligne = (turnId: string, derniereEntree: number) => ({
+      kind: 'chat-usage',
+      turnId,
+      derniereEntree
+    })
+    expect(
+      coupesParPoids(
+        [ligne('a', 547_633), ligne('a', 562_019), ligne('b', 20_000), ligne('a', 563_000)],
+        200_000
+      )
+    ).toBe(1)
   })
 
   it('recompte apres un retour sous le seuil — la session a ete coupee entre-temps', () => {

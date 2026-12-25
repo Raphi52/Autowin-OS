@@ -12,9 +12,11 @@
  * session CLI est oubliee, et le tour repart sur le fil aplati d'Autowin — les bulles finales et
  * les resultats d'action resumes (`flattenChatPartsForModel`), borne a 40 messages / 60 k tokens.
  *
- * FRANCHISSEMENTS, PAS DEPASSEMENTS : on compte les passages sous -> au-dessus du seuil. Compter
- * les depassements bruts re-perimerait la session a chaque tour tant qu'une vieille ligne lourde
- * reste dans le journal.
+ * UN TOUR LOURD, UNE COUPE : on compte les TOURS finis au-dessus du seuil. La session d'un tour
+ * lourd est toujours coupee, donc le tour suivant part d'une session neuve ; s'il finit lourd lui
+ * aussi, c'est cette session neuve qui est a couper. Ne compter que les passages sous -> au-dessus
+ * laissait un fil reste lourd sans aucune coupe : 14 tours de suite, de 398 100 a 742 353 tokens.
+ * Une vieille ligne lourde ne re-perime rien : le compte ne monte qu'avec un nouveau tour lourd.
  */
 
 /** Ce que la coupe lit d'une entree du journal d'activite. */
@@ -22,6 +24,8 @@ export interface OccupationTour {
   readonly kind?: string
   /** Occupation de la fenetre au DERNIER appel du tour — jamais le cumul `inputTokens`. */
   readonly derniereEntree?: number
+  /** Un tour s'ecrit souvent en plusieurs lignes : elles ne valent qu'une coupe. */
+  readonly turnId?: string
 }
 
 /**
@@ -54,8 +58,8 @@ export function seuilCoupeSession(env: NodeJS.ProcessEnv = process.env): number 
 }
 
 /**
- * Combien de fois ce fil a franchi le seuil d'occupation. Entre dans la cle de session : chaque
- * franchissement supplementaire perime la session du fournisseur.
+ * Combien de tours de ce fil ont fini au-dessus du seuil d'occupation. Entre dans la cle de
+ * session : chaque tour lourd supplementaire perime la session du fournisseur.
  */
 export function coupesParPoids(
   entrees: readonly OccupationTour[],
@@ -63,17 +67,17 @@ export function coupesParPoids(
 ): number {
   if (!Number.isFinite(seuil) || seuil <= 0) return 0
   let coupes = 0
-  let auDessus = false
+  const toursComptes = new Set<string>()
   for (const entree of entrees) {
     if (!entree.kind || !TOURS_DE_CHAT.has(entree.kind)) continue
     const occupation = entree.derniereEntree
     if (typeof occupation !== 'number' || !Number.isFinite(occupation) || occupation <= 0) continue
-    if (occupation > seuil) {
-      if (!auDessus) coupes += 1
-      auDessus = true
-    } else {
-      auDessus = false
+    if (occupation <= seuil) continue
+    if (entree.turnId) {
+      if (toursComptes.has(entree.turnId)) continue
+      toursComptes.add(entree.turnId)
     }
+    coupes += 1
   }
   return coupes
 }

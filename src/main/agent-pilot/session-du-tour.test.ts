@@ -9,6 +9,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { appendConvActivity } from '../activity/conv-activity'
 import { configureAutowinAppDataBase } from '../app/app-data'
 import { amenerSessionClaude } from '../providers/claude'
 import {
@@ -110,6 +111,19 @@ describe('sessionDuTour — passage dossier ↔ copie après un relais', () => {
     ecrire('relais', depot, 'tour 1', 1)
     ecrire('choisi', depot, 'tour 1, tour 2', 2)
     expect(await luAuTourSuivant(copie)).toBe('tour 1, tour 2')
+  })
+
+  it('un fil resté lourd est coupé à chaque tour lourd, et gardé après un tour léger', () => {
+    const finirUnTour = (turnId: string, derniereEntree: number): void => {
+      dernierTourDans(depot)
+      appendConvActivity('conv-R', { kind: 'chat-usage', label: turnId, turnId, derniereEntree })
+    }
+    finirUnTour('t1', 300_000)
+    expect(tourDans(depot).resumeSessionId).toBeUndefined()
+    finirUnTour('t2', 400_000)
+    expect(tourDans(depot).resumeSessionId).toBeUndefined()
+    finirUnTour('t3', 50_000)
+    expect(tourDans(depot).resumeSessionId).toBe('s-1')
   })
 
   it('aucun compte n’a la session : elle est oubliée, le fil entier repart', () => {
