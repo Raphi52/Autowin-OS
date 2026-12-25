@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { deciderDuPassage, type EtatDeBoucleDeReparation } from './boucle-reparation'
+import {
+  deciderDuPassage,
+  reservesLivreesAuFrein,
+  type EtatDeBoucleDeReparation
+} from './boucle-reparation'
 import { evaluateClosure } from '../gates/stopgate'
+import { memesReservesMineures } from '../juge/memoire-juge'
+import { dodDuVerdict } from '../juge/objections-juge'
 
 /**
  * 2026-11-05 : 202 passages build Opus, 364 $, le MÊME refus du contrôle final à chaque
@@ -75,5 +81,50 @@ describe('jusqu au vert : le même refus 3 fois de suite arrête la boucle (conv
     // Le 3e refus identique D'AFFILÉE n'arrive qu'au 6e passage.
     expect(refusPayes).toBe(6)
     expect(arret).toMatch(/3 fois de suite/)
+  })
+})
+
+/**
+ * Verdicts réels, abrégés, de trois passages qui se suivent dans un travail d'octobre 2026 : 88
+ * passages, 270 $. Le juge validait à chaque fois avec les mêmes réserves, réécrites. La comparaison
+ * mot pour mot ne les reconnaît pas ; c'est le frein du refus répété qui doit arrêter la boucle.
+ */
+const VERDICTS_REFORMULES = [
+  [
+    "le message d'arrêt est un bandeau en haut du fil. Il reste affiché après un redémarrage, mais il n'est pas écrit dans l'historique de la conversation. Dis si ça te suffit.",
+    "personne n'a encore vu une vraie chaîne se couper toute seule. Seuls des tests de l'écran le prouvent.",
+    "`scripts/ui-capture.mjs` a été modifié alors qu'il ne fait pas partie de la demande."
+  ],
+  [
+    "« Un message d'arrêt dans le fil » est rendu par un bandeau en haut du fil. Rien n'est écrit dans l'historique de la conversation. C'est à toi de dire si ce bandeau te suffit.",
+    "`scripts/ui-capture.mjs` a été modifié alors qu'il ne fait pas partie de la demande. Laisse-le hors du commit, ou relis-le avant."
+  ],
+  [
+    "La capture montre l'ancien texte d'arrêt : on n'a jamais vu une vraie chaîne se couper toute seule.",
+    "Le message d'arrêt est un bandeau en haut du fil, pas écrit dans l'historique de la conversation. C'est à l'utilisateur de dire si ça correspond à « dans le fil ».",
+    "`scripts/ui-capture.mjs` (l'outil de capture d'écran) a été modifié hors de la demande. Il faut le relire avant le commit."
+  ]
+].map((r) => `VALIDE\nSCORE: 84\nOBJECTIONS:\n${r.map((x) => `- MINEUR: ${x}`).join('\n')}`)
+
+describe('réserves mineures reformulées à chaque passage', () => {
+  const refus = VERDICTS_REFORMULES.map(
+    (verdict) => evaluateClosure({ status: 'green', dod: dodDuVerdict(false, verdict) }).reasons
+  )
+
+  it('la comparaison mot pour mot ne les reconnaît pas', () => {
+    expect(memesReservesMineures(VERDICTS_REFORMULES[1], VERDICTS_REFORMULES[0])).toBe(false)
+    expect(memesReservesMineures(VERDICTS_REFORMULES[2], VERDICTS_REFORMULES[1])).toBe(false)
+  })
+
+  it('le frein du refus répété arrête au 3e passage, et le travail est livré avec ses réserves', () => {
+    const { refusPayes, arret } = jouerLaBoucle((attempt) => refus[attempt % refus.length])
+    expect(refusPayes).toBe(3)
+    expect(arret).toMatch(/même refus est revenu 3 fois de suite/)
+    const livrees = reservesLivreesAuFrein({
+      arret,
+      verdictDuPassage: VERDICTS_REFORMULES[2],
+      refusDuVerdictSeul: true
+    })
+    expect(livrees.join(' ')).toContain('jamais vu une vraie chaîne se couper toute seule')
   })
 })

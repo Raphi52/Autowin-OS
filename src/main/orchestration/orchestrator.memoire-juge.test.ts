@@ -20,6 +20,7 @@ afterAll(() => {
 })
 
 import { CostAggregator } from '../dashboards/cost'
+import { HookBus } from '../hooks/hook-bus'
 import { Orchestrator } from './orchestrator'
 import { ProviderRegistry } from '../providers/registry'
 import type { Message, ProviderAdapter, SendOptions, SendResult, StreamChunk } from '../providers/types'
@@ -40,7 +41,7 @@ class JugeFigeProvider implements ProviderAdapter {
   readonly id = 'fige'
   readonly supportsExecution = true
   readonly promptsJuge: string[] = []
-  private builds = 0
+  builds = 0
 
   // eslint-disable-next-line require-yield
   async *send(messages: Message[], options: SendOptions = {}): AsyncGenerator<StreamChunk, SendResult, void> {
@@ -80,8 +81,13 @@ const GRAPHE: WorkflowGraph = {
   ]
 }
 
-async function lancer(panel: boolean) {
+async function lancer(panel: boolean, buildRefuseAvantJuge = 0) {
   const provider = new JugeFigeProvider()
+  const hooks = new HookBus().register('pre-green', () =>
+    provider.builds === buildRefuseAvantJuge
+      ? { block: true, reason: 'contrôle avant le juge' }
+      : { block: false }
+  )
   const orch = new Orchestrator({
     registry: new ProviderRegistry().register(provider),
     roles: new RoleModelConfig({
@@ -90,6 +96,7 @@ async function lancer(panel: boolean) {
     }),
     cost: new CostAggregator(),
     trust: new TrustLedger(),
+    hooks,
     executionWorkspace: 'C:\base',
     worktrees: makeTestWorktrees('C:\base'),
     execPhases: ['build'],
@@ -104,7 +111,7 @@ async function lancer(panel: boolean) {
     currentWorkflow: () => ({ graph: GRAPHE })
   })
   const resultat = await orch.run('modifie le projet', undefined, undefined, undefined, undefined, undefined, [])
-  return { resultat, prompts: provider.promptsJuge }
+  return { resultat, prompts: provider.promptsJuge, builds: provider.builds }
 }
 
 describe('memoire du juge branchee dans la boucle de reparation', () => {
@@ -121,6 +128,16 @@ describe('memoire du juge branchee dans la boucle de reparation', () => {
     expect(prompts[0]).not.toMatch(/CE QUI A CHANGÉ/)
     expect(prompts[1]).toMatch(/CE QUI A CHANGÉ[^\n]*\n\+ \[phase build\]\n/u)
     expect(prompts[1]).toContain('les points OK sur des lignes inchangées ne sont pas à refaire')
+    expect(prompts.length).toBe(2)
+    expect(resultat.gateReasons.join(' | ')).toMatch(/mêmes réserves mineures deux passages de suite/)
+  })
+
+  // Entrée fautive : validé avec une réserve, puis refusé AVANT le juge. Le verdict mémorisé n'a pas
+  // bougé ; le comparer à lui-même arrêtait la boucle en accusant un juge qui n'avait pas répondu.
+  it('un refus avant le juge ne compte pas comme un verdict répété : la réparation continue', async () => {
+    const { resultat, prompts, builds } = await lancer(false, 2)
+    expect(resultat.trace.some((e) => /^Arrêté au contrôle final/.test(e.detail ?? ''))).toBe(true)
+    expect(builds).toBe(3)
     expect(prompts.length).toBe(2)
     expect(resultat.gateReasons.join(' | ')).toMatch(/mêmes réserves mineures deux passages de suite/)
   })

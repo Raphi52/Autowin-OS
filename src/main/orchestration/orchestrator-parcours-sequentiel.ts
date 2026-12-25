@@ -3432,11 +3432,11 @@ function deciderSuite(
     jusquAuVert,
     ...(panneDesJuges ? { panneDesJuges } : {}),
     // fix-ok: la boucle juge-réparation relançait un passage quand le juge rendait VALIDE avec les MÊMES réserves MINEUR (107 passages sur 109 après validation) ; arrêt décidé par le code, jamais par le juge
-    reservesMineuresFigees: reservesMineuresFigees(
-      attempt,
-      lastJudgeMemoire,
-      verdictDuPassagePrecedent
-    )
+    // Un refus avant le juge laisse `lastJudgeMemoire` sur le verdict précédent : le comparer à
+    // lui-même arrêtait la boucle en accusant un juge qui n'avait pas répondu.
+    reservesMineuresFigees:
+      !r.refusAvantJuge &&
+      reservesMineuresFigees(attempt, lastJudgeMemoire, verdictDuPassagePrecedent)
   })
   suivi.progres = passage.etatSuivant
   return passage.arret
