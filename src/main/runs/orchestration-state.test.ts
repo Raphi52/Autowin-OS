@@ -97,17 +97,22 @@ describe('état reprenable d’orchestration (survie niveau 3)', () => {
     const binding = { provider: 'codex', model: 'modele' }
     const commun = {
       roles: { orchestrator: binding, subagent: binding, judge: binding, scout: binding },
-      phaseFanOut: {}, judgeFanOut: []
+      phaseFanOut: {},
+      judgeFanOut: []
     }
     const lot = {
-      ...state('lot', 1000, ['build']), conversationId: 'fil', bindingOverride: binding,
+      ...state('lot', 1000, ['build']),
+      conversationId: 'fil',
+      bindingOverride: binding,
       runtimeSnapshot: { ...commun, jugementPlan: 'lot' as const }
     }
     saveOrchestrationState(root, lot)
     const relu = loadOrchestrationStates(root)
     const demande = { task: lot.task, conversationId: 'fil', bindingOverride: binding, nowMs: 2000 }
     expect(pickResumeForTask(relu, { ...demande, runtimeSnapshot: commun })).toBeNull()
-    expect(pickResumeForTask(relu, { ...demande, runtimeSnapshot: lot.runtimeSnapshot })?.runId).toBe('lot')
+    expect(
+      pickResumeForTask(relu, { ...demande, runtimeSnapshot: lot.runtimeSnapshot })?.runId
+    ).toBe('lot')
   })
 
   it('ignore un runtimeSnapshot present mais structurellement invalide', () => {
@@ -800,7 +805,7 @@ describe('état reprenable d’orchestration (survie niveau 3)', () => {
     expect(branchEnd).toBeGreaterThan(branchStart)
     expect(duplicateBranch).toContain('waitUntilRunCanResume(')
     expect(duplicateBranch).toContain('os.forgetResumableOrchestration(latest.runId)')
-    expect(duplicateBranch).not.toContain('startupResumeQueue.enqueue(')
+    expect(duplicateBranch).not.toContain('mettreEnFile(')
   })
 
   it('ne reelit pas le doublon apres un second crash quand le workflow elu a disparu', () => {
@@ -1241,7 +1246,7 @@ describe('admission de la reprise automatique au démarrage', () => {
     const newTurnBranchAt = continuationSource.indexOf('if (!liveReattachment?.resumeExisting)')
     const closeAt = continuationSource.indexOf('durableLiveReattachment?.succeed(', newTurnBranchAt)
     const relaunchAt = continuationSource.indexOf(
-      'await startupResumeQueue.enqueue(() => relaunchResumableRun(latest))',
+      'await mettreEnFile(() => relaunchResumableRun(latest), latest)',
       newTurnBranchAt
     )
     expect(closeAt).toBeGreaterThan(newTurnBranchAt)

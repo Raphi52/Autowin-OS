@@ -134,6 +134,7 @@ import {
   registreParDefaut
 } from './bureau/hdesk-gestion'
 import type { DemandeCreationBureau } from '../shared/hdesk-gestion'
+import { FILS_EN_PARALLELE_MAX } from '../shared/lancer-en-fils'
 import {
   configureClaudeSessionRenewal,
   configureTemoinQuotaAgyMesure,
@@ -2676,18 +2677,20 @@ app.whenReady().then(async () => {
       run,
       issueDuRunPerdu(raison)
     )
-  const startupResumeQueue = new StartupResumeQueue()
+  const startupResumeQueue = new StartupResumeQueue(FILS_EN_PARALLELE_MAX)
+  const mettreEnFile = (tache: () => Promise<void>, run: OrchestrationRunState): Promise<void> =>
+    startupResumeQueue.enqueue(tache, run.conversationId)
 
   // « REPRENDRE TOUT » A LA DEMANDE. Le demarrage ne relance que ce qu'il trouve AU BOOT ; un run
   // interrompu plus tard restait a reprendre conversation par conversation. Ce bouton refait le
-  // MEME triage, avec la MEME file : jamais deux relances a la fois, jamais un run deja publie.
+  // MEME triage, avec la MEME file : jamais deux relances d'un meme fil, jamais un run deja publie.
   const reprendreTousLesRuns = creerReprendreTout<OrchestrationRunState>({
     listerRunsReprenables: () => os.resumableOrchestrations(),
     publicationDejaProuvee: (state) =>
       Boolean(publishedWorktreeProofForResume(state.runId, os.getWorktreeActivity())),
     actionDeReprise: (state) =>
       resumeActionFor(state, defaultProcessIdentity, Date.now(), persistedJournalLastWriteMs),
-    mettreEnFile: (tache) => startupResumeQueue.enqueue(tache),
+    mettreEnFile,
     relancer: (state) => relaunchResumableRun(state)
   })
   /*
@@ -2703,7 +2706,7 @@ app.whenReady().then(async () => {
       Boolean(publishedWorktreeProofForResume(state.runId, os.getWorktreeActivity())),
     actionDeReprise: (state) =>
       resumeActionFor(state, defaultProcessIdentity, Date.now(), persistedJournalLastWriteMs),
-    mettreEnFile: (tache) => startupResumeQueue.enqueue(tache),
+    mettreEnFile,
     relancer: (state) => relaunchResumableRun(state),
     cibleLibre: async () => (await os.registry.comptesLibres()) > 0,
     journal: (message) => console.warn('[resume-orchestration]', message)
@@ -3003,11 +3006,11 @@ app.whenReady().then(async () => {
             result: 'Agent détaché terminé — reprise du workflow dans un nouveau tour.'
           })
         }
-        await startupResumeQueue.enqueue(() => relaunchResumableRun(latest))
+        await mettreEnFile(() => relaunchResumableRun(latest), latest)
       })
     }
     if (reprise === 'relancer') {
-      void startupResumeQueue.enqueue(() => relaunchResumableRun(resumableRun))
+      void mettreEnFile(() => relaunchResumableRun(resumableRun), resumableRun)
     }
   }
   // Les lots prêts partent tout de suite, hors de la file des reprises : elle attend la FIN de chaque

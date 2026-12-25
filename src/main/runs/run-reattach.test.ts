@@ -2728,15 +2728,19 @@ describe('câblage — le démarrage consulte la garde avant de relancer', () =>
   it('elle ne relance QUE si le verdict est « relancer »', () => {
     expect(source).toContain("if (reprise === 'relancer') {")
     expect(source).toContain(
-      'void startupResumeQueue.enqueue(() => relaunchResumableRun(resumableRun))'
+      'void mettreEnFile(() => relaunchResumableRun(resumableRun), resumableRun)'
     )
   })
 
-  it('serialise globalement les reprises de plusieurs conversations', () => {
-    expect(source).toContain('const startupResumeQueue = new StartupResumeQueue()')
-    expect(source).toContain('await startupResumeQueue.enqueue(() => relaunchResumableRun(latest))')
+  it('toutes les reprises passent par la même file, bornée et rangée par conversation', () => {
+    expect(source).toContain(
+      'const startupResumeQueue = new StartupResumeQueue(FILS_EN_PARALLELE_MAX)'
+    )
+    expect(source).toContain('startupResumeQueue.enqueue(tache, run.conversationId)')
+    expect(source.match(/startupResumeQueue\.enqueue\(/g)).toHaveLength(1)
+    expect(source).toContain('await mettreEnFile(() => relaunchResumableRun(latest), latest)')
     // `await resumedRuntime` vivait ici : la relance est sortie dans son propre module et le fait
-    // qu'elle ATTENDE la fin de son run — la condition qui rend cette file serialisable — est
+    // qu'elle ATTENDE la fin de son run — la condition qui permet a cette file de compter ses places — est
     // desormais exerce : relaunch-resumable-run.test.ts > « ne rend la main qu une fois le run
     // termine ». Une chaine presente ne prouvait pas que la promesse etait reellement attendue.
   })

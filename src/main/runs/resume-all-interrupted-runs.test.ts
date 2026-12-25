@@ -43,6 +43,19 @@ describe('Reprendre tout', () => {
     expect(relancer).toHaveBeenCalledTimes(3)
   })
 
+  it('donne chaque run a la file, qui le range par conversation', async () => {
+    const enFile: string[] = []
+    const api = creerReprendreTout<Etat>({
+      listerRunsReprenables: () => [{ runId: 'a' }, { runId: 'b' }],
+      publicationDejaProuvee: () => false,
+      actionDeReprise: () => 'relancer',
+      mettreEnFile: async (_tache, etat) => void enFile.push(etat.runId),
+      relancer: async () => undefined
+    })
+    await api.reprendreTout()
+    expect(enFile).toEqual(['a', 'b'])
+  })
+
   it('ne relance pas un run deja publie', async () => {
     const { api, relancer } = monter([{ runId: 'a' }, { runId: 'b' }], {
       publie: (e) => e.runId === 'a'

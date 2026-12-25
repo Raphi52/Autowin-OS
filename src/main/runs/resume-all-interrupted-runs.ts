@@ -3,7 +3,7 @@
  *
  * Le demarrage sait deja le faire (index.ts) ; l'utilisateur, lui, n'avait qu'une reprise par
  * conversation. Ce module refait EXACTEMENT le meme triage, avec les memes briques (preuve de
- * publication Git, action de reprise, file sequentielle, relance), mais declenche par un bouton.
+ * publication Git, action de reprise, file partagee, relance), mais declenche par un bouton.
  *
  * Toutes les dependances sont injectees : le module ne touche ni Electron, ni le disque, ni un
  * provider, donc ses gardes OBSERVENT ses effets au lieu de relire du texte.
@@ -22,8 +22,8 @@ export interface DependancesDeReprendreTout<Etat extends { runId: string }> {
   /** Preuve Git durable qu'un run a deja publie : le relancer repaierait un appel provider. */
   publicationDejaProuvee: (etat: Etat) => boolean
   actionDeReprise: (etat: Etat) => 'relancer' | 'rattacher' | 'bloquer' | 'ignorer'
-  /** File sequentielle partagee avec la reprise de demarrage : jamais deux relances a la fois. */
-  mettreEnFile: (tache: () => Promise<void>) => Promise<void>
+  /** File partagee avec la reprise de demarrage : elle borne les relances qui tournent ensemble. */
+  mettreEnFile: (tache: () => Promise<void>, etat: Etat) => Promise<void>
   relancer: (etat: Etat) => Promise<void>
 }
 
@@ -53,7 +53,7 @@ export function creerReprendreTout<Etat extends { runId: string }>(
       }
       resume.relances.push(etat.runId)
       // Une relance rouge ne condamne pas les suivantes : la file les enchaine quand meme.
-      attentes.push(deps.mettreEnFile(() => deps.relancer(etat)).catch(() => undefined))
+      attentes.push(deps.mettreEnFile(() => deps.relancer(etat), etat).catch(() => undefined))
     }
     await Promise.all(attentes)
     return resume

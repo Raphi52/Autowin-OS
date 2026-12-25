@@ -517,7 +517,7 @@ describe('plans de lots — branchement de la fin de tour dans index.ts', () => 
     )
     expect(boucle.indexOf('suiviDuPlan.agentRepris(')).toBeLessThan(attente)
     expect(boucle.indexOf('suiviDuPlan.repriseEnFile(')).toBeLessThan(
-      boucle.indexOf('startupResumeQueue.enqueue(')
+      boucle.indexOf('mettreEnFile(')
     )
   })
 

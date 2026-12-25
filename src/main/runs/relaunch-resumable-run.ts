@@ -300,7 +300,7 @@ export function creerRelanceDeRunReprenable(
       fin.issue = issueDuRunPerdu(`run ${resumableRun.runId} non repris : modèles indisponibles.`)
       return
     }
-    // La file de démarrage sérialise les reprises : celle-ci part peut-être longtemps après son tri,
+    // La file de démarrage borne les reprises : celle-ci part peut-être longtemps après son tri,
     // et « Reprendre tout » ou le réveil après quota passent par ici sans passer par le démarrage.
     if (resumableRun.conversationId)
       plansDeLots?.agentRepris(resumableRun.conversationId, resumableRun.turnId)

@@ -14,7 +14,7 @@
  * que parce que TOUS les comptes étaient vides, et l'arrivée d'un seul suffit à le reprendre.
  *
  * La relance passe par le MÊME chemin que « Reprendre tout » (preuve de publication, action de
- * reprise, file séquentielle partagée). Elle revérifie l'état AU MOMENT de partir, dans la file : un
+ * reprise, file partagée). Elle revérifie l'état AU MOMENT de partir, dans la file : un
  * run déjà relancé à la main, allé au bout ou recoupé par un NOUVEAU mur n'est pas relancé une
  * seconde fois. Toutes les dépendances sont injectées : aucun accès à Electron, au disque ni à un
  * modèle, pour que le test à horloge simulée observe les relances elles-mêmes.
@@ -40,8 +40,8 @@ export interface DependancesDuReveil<Etat extends RunSuspenduParQuota> {
   /** Preuve Git durable qu'un run a déjà publié : le relancer repaierait un appel. */
   publicationDejaProuvee: (etat: Etat) => boolean
   actionDeReprise: (etat: Etat) => 'relancer' | 'rattacher' | 'bloquer' | 'ignorer'
-  /** File séquentielle partagée avec le démarrage et « Reprendre tout ». */
-  mettreEnFile: (tache: () => Promise<void>) => Promise<void>
+  /** File partagée avec le démarrage et « Reprendre tout ». */
+  mettreEnFile: (tache: () => Promise<void>, etat: Etat) => Promise<void>
   relancer: (etat: Etat) => Promise<void>
   /**
    * Un compte répondrait-il maintenant, sans rien dépenser ? Absent : seule l'heure annoncée réveille.
@@ -134,7 +134,7 @@ export function creerReveilApresQuota<Etat extends RunSuspenduParQuota>(
         const raison = avantLHeure ? 'un compte répond de nouveau' : "l'heure du quota est passée"
         deps.journal?.(`${actuel.runId} -> reprise automatique : ${raison}`)
         await deps.relancer(actuel)
-      })
+      }, etat)
       .catch((erreur: unknown) =>
         deps.journal?.(`${etat.runId} -> reprise après quota en échec : ${String(erreur)}`)
       )
