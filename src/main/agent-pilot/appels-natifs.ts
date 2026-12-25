@@ -8,7 +8,6 @@ import {
   cleDEchec,
   commandeAObserveLeReel,
   issueDuVerify,
-  signatureDEchec,
   statusEstUneAction
 } from '../chat/chat-turn-messages'
 import { defautDeCloture } from '../../shared/rubriques-de-cloture'
@@ -16,12 +15,12 @@ import type { CommandResult } from '../commands/commands'
 import type { CommandSpec } from '../commands/types'
 import { fluxDuBloc, texteDuBlocDansLeFil } from '../commands/montrer-bloc-command'
 import { cleDeVideo } from '../media/videos-livrees'
-import { enregistrerMur } from '../runs/murs-store'
 import type { ExecutionDeCommande } from './commandes-du-tour'
 import type { EtatDuTour } from './etat-du-tour'
 import type { PilotEventVariant } from './evenements'
 import { commandResultSucceeded, motifDepotMemoireNonAbouti } from './issue-des-commandes'
 import { ajouterLesCaptures } from './pieces-jointes-du-fil'
+import { erreurDeLEchec, noterLeMur } from './noter-le-mur'
 import { imageDOutilMontreeDansLeFil } from '../bureau/captures-de-bureau-cache'
 
 /**
@@ -209,9 +208,8 @@ export function appelsNatifsDuTour(entree: {
     etat.echecDeLaDerniereIteration = true
     etat.commandesEnEchecNonRattrape.add(cleCible)
     etat.actionIdParEchec.set(cleCible, actionId)
-    const erreur = String(r.ok ? JSON.stringify(r.data) : (r.error ?? ''))
-    etat.echecsASignaler.set(cleCible, erreur)
-    const signature = signatureDEchec(nom, erreur)
+    etat.echecsASignaler.set(cleCible, erreurDeLEchec(r))
+    const signature = noterLeMur(conversationId, nom, r)
     // Le test d'appartenance passe AVANT l'enregistrement, sinon le mur courant serait
     // toujours « deja vu » et la premiere rencontre declencherait l'escalade a tort.
     // AGREGE sur l'iteration : si AU MOINS UN echec de cette iteration est un rejeu connu,
@@ -221,13 +219,6 @@ export function appelsNatifsDuTour(entree: {
     etat.dernierEchecEstUnRejeu = etat.dernierEchecEstUnRejeu || rejeu
     etat.derniereSignatureDEchec = signature
     etat.signaturesDEchecVues.push(signature)
-    if (conversationId) {
-      try {
-        enregistrerMur(conversationId, signature)
-      } catch {
-        /* best-effort : c'est un cache d'indice, il ne doit jamais casser le tour */
-      }
-    }
     return { reussie: false, rejeu }
   }
   const noterUnGeste = (): void => {

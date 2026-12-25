@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { configureAutowinAppDataBase } from '../app/app-data'
+import { signatureDEchec } from '../chat/chat-turn-messages'
+import { chargerMurs } from '../runs/murs-store'
 import { jouerLaRouteSansModele } from './route-directe'
 import type { ExecutionDeCommande } from './commandes-du-tour'
 import type { PilotEventVariant } from './evenements'
@@ -12,7 +18,10 @@ import type { PilotEventVariant } from './evenements'
  * travaillait (relevé du 21/11 : un tour de 4 h 30 sans une seule ligne `action-progress` dans son
  * journal). Le tour ordinaire, lui, relaie chaque battement (`execution-des-commandes.ts`).
  */
-function rejouer(execCommand: ExecutionDeCommande): Promise<PilotEventVariant[]> {
+function rejouer(
+  execCommand: ExecutionDeCommande,
+  { conversationId, signal }: { conversationId?: string; signal?: AbortSignal } = {}
+): Promise<PilotEventVariant[]> {
   const emis: PilotEventVariant[] = []
   return jouerLaRouteSansModele({
     deuxLecturesDuTour: async () => undefined,
@@ -20,10 +29,10 @@ function rejouer(execCommand: ExecutionDeCommande): Promise<PilotEventVariant[]>
     annoncerLaLectureRetenue: () => undefined,
     tache: '/build fais X',
     emit: (e) => emis.push(e),
-    signal: undefined,
+    signal,
     execCommand,
     drainDirectives: undefined,
-    conversationId: undefined,
+    conversationId,
     deposerCompteRendu: () => undefined
   } as unknown as Parameters<typeof jouerLaRouteSansModele>[0]).then(() => emis)
 }
@@ -45,5 +54,40 @@ describe('route sans modèle — battement de l’orchestration', () => {
     const kinds = emis.map((e) => e.kind)
     expect(kinds.indexOf('command')).toBeLessThan(kinds.indexOf('action-progress'))
     expect(kinds.lastIndexOf('action-progress')).toBeLessThan(kinds.indexOf('result'))
+  })
+})
+
+/**
+ * Quatorze refus « Isolation bloquée » dans treize fils, et aucun au registre que lit le diagnostic :
+ * seul le chemin du modèle y écrivait.
+ */
+describe('route sans modèle — un refus entre au registre des murs', () => {
+  const REFUS =
+    'Isolation bloquée : le moteur de bureaux workspace est indisponible pour ce projet.'
+  let base: string
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), 'route-directe-murs-'))
+    configureAutowinAppDataBase(base)
+  })
+  afterEach(() => rmSync(base, { recursive: true, force: true, maxRetries: 5 }))
+
+  it('enregistre le refus du lancement, sous la signature du chemin du modèle', async () => {
+    await rejouer(async () => ({ ok: false, error: REFUS }), { conversationId: 'conv-1' })
+    expect(chargerMurs('conv-1')).toEqual([signatureDEchec('orchestrate', REFUS)])
+  })
+
+  it('n’enregistre ni un travail réussi, ni un arrêt demandé par l’utilisateur', async () => {
+    await rejouer(async () => ({ ok: true, data: { status: 'succeeded' } }), {
+      conversationId: 'conv-2'
+    })
+    const arret = new AbortController()
+    await rejouer(
+      async () => {
+        arret.abort()
+        return { ok: false, error: 'arrêté' }
+      },
+      { conversationId: 'conv-2', signal: arret.signal }
+    )
+    expect(chargerMurs('conv-2')).toEqual([])
   })
 })

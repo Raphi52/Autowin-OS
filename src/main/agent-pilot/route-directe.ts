@@ -16,6 +16,7 @@ import type { ExecutionDeCommande } from './commandes-du-tour'
 import type { PilotEventVariant } from './evenements'
 import { commandResultSucceeded, failedOrchestrationOutcome } from './issue-des-commandes'
 import type { LectureRetenue, LecturesDuTour } from './lectures-du-tour'
+import { noterLeMur } from './noter-le-mur'
 
 /**
  * Ce que la route rend quand le chat doit REPRENDRE la main au lieu de clore le tour :
@@ -133,11 +134,14 @@ export async function jouerLaRouteSansModele(
   const result = await execCommand('orchestrate', args, (text) =>
     emit({ kind: 'action-progress', actionId, text })
   )
+  const reussie = commandResultSucceeded(result)
+  // Un Stop de l'utilisateur n'est pas un défaut : il n'entre pas au registre.
+  if (!reussie && !signal?.aborted) noterLeMur(conversationId, 'orchestrate', result)
   emit({
     kind: 'result',
     actionId,
     name: 'orchestrate',
-    ok: commandResultSucceeded(result),
+    ok: reussie,
     data: result.ok ? result.data : result.error
   })
   // Le run n'a pas démarré : le tour passe au modèle, qui fait la demande dans le fil. Avant la
