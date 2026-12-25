@@ -340,6 +340,14 @@ describe('plan_de_lots — découper pour juger tôt', () => {
     expect(plan).toMatch(/jugeable par l’utilisateur/)
   })
 
+  // Un premier lot « composants + première page » a fait attendre six lots d'écran, qui n'avaient
+  // besoin que des composants : la page et ses tests les retenaient pour rien.
+  it('le schéma du plan met la base commune seule dans son lot, la première page à part', () => {
+    const plan = CATALOG.find((c) => c.name === 'plan_de_lots')?.args?.plan ?? ''
+    expect(plan).toMatch(/base que plusieurs lots attendent[^;]*SEULE dans son lot/)
+    expect(plan).toMatch(/premier écran qui s’en sert est un lot à part/)
+  })
+
   // Entrée qui doit faire échouer ce test si la correction était fausse : omettre ou fausser l'une
   // des 7 limites dans la description de `plan_de_lots`, ou dépasser 1 000 caractères.
   it('la description annonce toutes les limites exactes et reste sous 1 000 caractères', () => {
