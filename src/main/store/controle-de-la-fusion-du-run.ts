@@ -15,10 +15,11 @@ import { typerCeQuiPart, type Typeur } from '../verify/typage-avant-publication'
  * Le chat contrôle déjà l'arbre fusionné avant d'écrire (`copie-de-tache.ts`) ; ceci donne la même
  * garde aux runs, avec le même contrôle commun (typage, puis tests de ce qui part).
  *
- * Il tourne HORS de la file des publications et hors du Worker de `finalize` (plafond de 300 s) : il
- * dure des minutes, et les autres runs continuent d'entrer pendant ce temps. `finalize` reçoit
- * ensuite l'arbre contrôlé et refuse d'avancer la base si la fusion réelle en diffère ; la base qui a
- * bougé pendant le contrôle est recontrôlée une fois ici, puis par la reprise automatique.
+ * Il tourne hors du Worker de `finalize` (plafond de 300 s) : il dure des minutes. L'appelant
+ * (`run-worktree-finalisation.ts`, `fusionner`) tient la file des entrées du projet du contrôle jusqu'à
+ * l'entrée : deux travaux contrôlés ensemble se périmeraient l'un l'autre. `finalize` reçoit ensuite
+ * l'arbre contrôlé et refuse d'avancer la base si la fusion réelle en diffère ; une base que git a fait
+ * bouger hors de l'app est recontrôlée une fois ici, puis par la reprise automatique.
  */
 
 /** Le verdict du contrôle commun sur un arbre. */

@@ -16,6 +16,7 @@ import type {
   WorktreeConflictResolutionResult,
   WorktreeState
 } from '../../shared/worktree-activity-model'
+import { cleDuProjet, entreesParProjet } from '../git/file-par-projet'
 import { leverVerrouIndexOrphelin } from '../git/verrou-index-orphelin'
 import { ESSAIS_MAX } from './delai-de-reprise'
 import { refusDefinitif } from './repechage-automatique'
@@ -331,14 +332,25 @@ export class FinalisationDesRuns {
 
   /**
    * Fusionne la copie d'un run dans la base, à son tour. Aucun autre appel à `finalize` n'est permis.
-   * L'arbre fusionné est d'abord contrôlé HORS de la file (des minutes, pendant que les autres runs
-   * entrent) ; `finalize` refuse ensuite d'avancer la base si la fusion réelle en diffère.
+   * Avec un contrôle de la fusion, contrôle ET entrée tiennent ensemble la file du projet : un autre
+   * travail qui entrerait entre les deux ferait refuser la fusion contrôlée et tout rejouer. `finalize`
+   * refuse encore d'avancer la base si elle a bougé hors de l'app.
    */
-  async fusionner(
+  fusionner(
     runId: string,
     options: Parameters<CopiesDesRuns['finalize']>[1] = {}
   ): Promise<FinalizeResult> {
-    const controle = await this.deps.controlerLaFusion?.(runId, options.conflictStrategy)
+    const entrer = (): Promise<FinalizeResult> => this.controlerPuisEntrer(runId, options)
+    const { baseRepo } = this.suivi.manager
+    if (!this.deps.controlerLaFusion || !baseRepo) return entrer()
+    return entreesParProjet.passer([cleDuProjet(baseRepo)], entrer)
+  }
+
+  private async controlerPuisEntrer(
+    runId: string,
+    options: Parameters<CopiesDesRuns['finalize']>[1]
+  ): Promise<FinalizeResult> {
+    const controle = await this.deps.controlerLaFusion?.(runId, options?.conflictStrategy)
     if (controle?.etat === 'bloque') {
       const { reason, files, detail } = controle
       return { outcome: 'blocked', agentId: runId, reason, files, detail }

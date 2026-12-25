@@ -50,7 +50,7 @@ import {
   type PhotoDuCode
 } from '../git/photo-du-code'
 import { controleDeSeparation, type ResultatDeSeparation } from '../git/controle-de-separation'
-import { cleDuProjet, FileParCle } from '../git/file-par-projet'
+import { cleDuProjet, entreesParProjet, FileParCle } from '../git/file-par-projet'
 import { arbreDeLaCopie } from '../orchestration/garder-un-essai'
 import { defaultGitRunner, type GitRunner, parsePorcelainPaths } from '../runs/run-autoclose'
 import {
@@ -116,12 +116,6 @@ const gestesParRacine = new FileParCle()
 function enFile<T>(dossierDeDonnees: string, geste: () => Promise<T>): Promise<T> {
   return gestesParRacine.passer([racineDesCopiesDeTaches(dossierDeDonnees)], geste)
 }
-
-/**
- * Les entrées d'un même dépôt passent une à une, contrôles compris : deux entrées contrôlées ensemble se
- * feraient rejuger l'une l'autre. Cette file-là dure des minutes, et ne retient que les entrées.
- */
-const entreesParDepot = new FileParCle()
 
 /** Ce que chaque geste reçoit : le dépôt partagé, la tâche, et la déclaration qu'il ne pousse rien. */
 export interface EntreeDeCopie {
@@ -593,7 +587,7 @@ interface FusionPrete {
  * la tiennent quelques secondes chacun. Tout ce qui a pu bouger entre les deux est relu avant d'écrire.
  */
 export function entrerLeTravailDeLaCopie(entree: Passage): Promise<ResultatEntree> {
-  return entreesParDepot.passer([cleDuProjet(entree.depot)], () =>
+  return entreesParProjet.passer([cleDuProjet(entree.depot)], () =>
     entrerAvecSesControles(entree)
       .catch((erreur: unknown) => echecDeGit(erreur))
       .then((resultat) => tenirLaFicheEntreeEnAttente(entree, resultat))
