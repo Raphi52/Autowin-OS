@@ -160,6 +160,17 @@ describe('ui-capture — geste saisie:', () => {
   })
 })
 
+/** Une popup qui charge sa liste après le clic qui l'ouvre n'a pas encore la ligne à cliquer ensuite. */
+describe('ui-capture — étape attendre:', () => {
+  it('attendre: vise un élément, sans le cliquer ni changer la vue attendue', () => {
+    expect(gesteDeLEtape('attendre: [data-testid="nav-observatory"]')).toEqual({
+      geste: 'attendre',
+      selecteur: '[data-testid="nav-observatory"]'
+    })
+    expect(vueAttendueApresClics('chat', 'attendre: [data-testid="nav-observatory"]')).toBe('chat')
+  })
+})
+
 /**
  * `survol:` (conv-1059, 2026-10-22) : le détail d'une station de la carte du fil ne s'ouvre qu'au
  * SURVOL ou au FOCUS, ce que fait une vraie souris avant son clic — `element.click()` ne fait ni

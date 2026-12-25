@@ -111,11 +111,19 @@ describe('barre de quota cliquable', () => {
   /**
    * COMPTES INVISIBLES DANS LA POPUP. La base de `.model-quota-popover` coupe ce qui dépasse sa hauteur
    * maximale sans défiler : la section des comptes, placée après les resets offerts, sortait donc de la
-   * popup. La popup flottante doit défiler, pour qu'aucune section ne disparaisse en silence.
+   * popup. Tout ce qui précède le total défile, pour qu'aucune section ne disparaisse en silence ; le
+   * total reste sous la zone qui défile, donc visible quelle que soit la hauteur.
    */
-  it('fait défiler la popup flottante au lieu de couper son contenu', () => {
-    const bloc = styles.match(/\.model-quota-popover\.is-flottant\s*{([^}]*)}/s)?.[1] ?? ''
-    expect(bloc).toMatch(/overflow-y:\s*auto/)
+  it('fait défiler le contenu de la popup au lieu de le couper, le total restant en bas', () => {
+    const popup = styles.match(/\.model-quota-popover\.is-flottant\s*{([^}]*)}/s)?.[1] ?? ''
+    expect(popup).toMatch(/display:\s*flex/)
+    expect(popup).toMatch(/flex-direction:\s*column/)
+    const contenu = styles.match(/\.model-quota-defile\s*{([^}]*)}/s)?.[1] ?? ''
+    expect(contenu).toMatch(/overflow-y:\s*auto/)
+    // Sans lui, un enfant flex garde la hauteur de son contenu et pousse le total hors de la popup.
+    expect(contenu).toMatch(/min-height:\s*0/)
+    const total = styles.match(/\.marges-des-comptes\.est-le-total\s*{([^}]*)}/s)?.[1] ?? ''
+    expect(total).toMatch(/flex:\s*none/)
   })
 
   /**

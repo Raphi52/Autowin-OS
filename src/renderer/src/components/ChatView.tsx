@@ -663,30 +663,6 @@ export function ChatView({
   }, [activeId])
 
   const busy = activeId ? busyConversations.has(activeId) : false
-  /**
-   * Le choix de compte Claude de la conversation ouverte, partagé par la pop-up de modèle ET la
-   * pop-up des quotas (demande du 2026-09-23) : un seul chemin, celui qui mémorise le compte sur le
-   * fil — une bascule seulement globale ne vaudrait pas pour lui (chaque appel du fil lit son compte
-   * sur la conversation).
-   * Sans conversation ouverte (fil neuf pas encore créé), le bloc reste AFFICHÉ et montre le compte
-   * armé, sinon le compte actif de l'application : le faire disparaître donnait l'impression que la
-   * fonctionnalité avait été retirée.
-   */
-  const comptesDeConversation: OrchestratorAccounts | undefined = comptesClaude
-    ? {
-        accounts: comptesClaude.accounts,
-        selectedId: activeId
-          ? convs.find((conv) => conv.id === activeId)?.claudeAccountId
-          : (compteNouveauFil ?? undefined),
-        activeId: comptesClaude.activeId,
-        // Seule la bascule elle-même verrouille les puces, JAMAIS le tour en cours (2026-10-21) :
-        // c'est pendant un tour qu'on bute sur un quota épuisé, et changer de compte ne touche pas
-        // le CLI déjà lancé — il a lu son compte au départ, le tour suivant repart sur le nouveau.
-        busy: compteBusy,
-        error: compteError,
-        onSelect: (accountId) => void choisirCompteDeConversation(accountId)
-      }
-    : undefined
 
   function getComposerDraft(key: string): ComposerDraft {
     return composerDraftsRef.current.get(key) ?? { input: '', attachments: [], error: null }
@@ -1827,6 +1803,35 @@ export function ChatView({
   useTenirRefAJour(brancherLeChatAuMontageRef, brancherLeChatAuMontage)
   useTenirRefAJour(ecouterPrefillEtBrainwashRef, ecouterPrefillEtBrainwash)
   useTenirRefAJour(ecouterOuvertureDeConversationRef, ecouterOuvertureDeConversation)
+
+  /**
+   * Le choix de compte Claude de la conversation ouverte, partagé par la pop-up de modèle ET la
+   * pop-up des quotas (demande du 2026-09-23) : un seul chemin, celui qui mémorise le compte sur le
+   * fil — une bascule seulement globale ne vaudrait pas pour lui (chaque appel du fil lit son compte
+   * sur la conversation).
+   * Sans conversation ouverte (fil neuf pas encore créé), le bloc reste AFFICHÉ et montre le compte
+   * armé, sinon le compte actif de l'application : le faire disparaître donnait l'impression que la
+   * fonctionnalité avait été retirée.
+   * Un lot de plan sans choix propre part sur le compte de son chef (`compteRetenuDuFil`, main) : sans
+   * ce repli, ses pop-ups cerclaient le compte de l'application et en lisaient le quota.
+   */
+  const compteChoisiPar = (fil: string | undefined): string | undefined =>
+    convs.find((conv) => conv.id === fil)?.claudeAccountId
+  const comptesDeConversation: OrchestratorAccounts | undefined = comptesClaude
+    ? {
+        accounts: comptesClaude.accounts,
+        selectedId: activeId
+          ? (compteChoisiPar(activeId) ?? compteChoisiPar(liensDeLots.get(activeId)?.chef))
+          : (compteNouveauFil ?? undefined),
+        activeId: comptesClaude.activeId,
+        // Seule la bascule elle-même verrouille les puces, JAMAIS le tour en cours (2026-10-21) :
+        // c'est pendant un tour qu'on bute sur un quota épuisé, et changer de compte ne touche pas
+        // le CLI déjà lancé — il a lu son compte au départ, le tour suivant repart sur le nouveau.
+        busy: compteBusy,
+        error: compteError,
+        onSelect: (accountId) => void choisirCompteDeConversation(accountId)
+      }
+    : undefined
 
   const vue = (
     <CatalogueModelesContext.Provider value={modelCatalog}>

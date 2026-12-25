@@ -285,7 +285,14 @@ export const TEXTES_FR = {
   'quota.marges.presqueVideJusqua': 'presque vide jusqu’à {heure}',
   'quota.marges.relais': 'a pris le relais au dernier appel',
   'quota.marges.aide':
-    'Compte vide ou presque : la suite part seule sur un autre compte du même modèle, puis sur Claude, puis sur ChatGPT.',
+    'Cercle plein : le compte de cette conversation. En pointillés : ceux des autres modèles, utilisés dès qu’on les choisit. Compte vide ou presque : la suite part seule sur un autre compte du même modèle, puis sur Claude, puis sur ChatGPT.',
+  'quota.marges.autreModele':
+    '{compte} · compte {fournisseur} actif, pas utilisé par cette conversation',
+  'quota.total.titre': 'Total',
+  'quota.total.comptes': '{n} comptes mesurés',
+  'quota.total.vide': '{n} vide',
+  'quota.total.vides': '{n} vides',
+  'quota.total.aide': 'Ce qui reste sur tous les comptes mesurés ensemble, chacun comptant autant',
 
   // ComptesChatgpt.tsx — un seul compte ChatGPT actif pour toute l'application
   'comptesChatgpt.titre': 'Compte ChatGPT de toute l’application',
@@ -772,7 +779,14 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'quota.marges.presqueVideJusqua': 'almost empty until {heure}',
   'quota.marges.relais': 'took over on the last call',
   'quota.marges.aide':
-    'Account empty or almost: the work carries on by itself on another account with the same model, then on Claude, then on ChatGPT.',
+    'Solid ring: the account of this conversation. Dashed: those of the other models, used as soon as one is picked. Account empty or almost: the work carries on by itself on another account with the same model, then on Claude, then on ChatGPT.',
+  'quota.marges.autreModele':
+    '{compte} · active {fournisseur} account, not used by this conversation',
+  'quota.total.titre': 'Total',
+  'quota.total.comptes': '{n} accounts measured',
+  'quota.total.vide': '{n} empty',
+  'quota.total.vides': '{n} empty',
+  'quota.total.aide': 'What is left on all measured accounts together, each counting the same',
 
   // ComptesChatgpt.tsx — a single active ChatGPT account for the whole app
   'comptesChatgpt.titre': 'ChatGPT account for the whole app',
@@ -997,6 +1011,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
 /** Clé → raison pour laquelle son anglais reste identique au français. */
 export const IDENTIQUES_AU_FRANCAIS: Readonly<Partial<Record<keyof typeof TEXTES_FR, string>>> = {
   'selecteur.cible.chat': 'mot identique en anglais',
+  'quota.total.titre': 'mot identique en anglais',
   'journal.nature.action': 'mot identique en anglais',
   'journal.nature.injection': 'mot identique en anglais',
   'journal.nature.brain': 'nom propre (le Brain d’Autowin)',

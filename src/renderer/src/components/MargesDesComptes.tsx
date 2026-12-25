@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import type { MargeDuCompte, ModelQuotaSnapshot } from '../../../shared/model-quotas'
+import type { MargeDuCompte } from '../../../shared/model-quotas'
 import { formaterDate } from '../langue'
 import { useTextesChatPanneaux, texteChatPanneaux as tx } from '../textes-ecrans/chat-panneaux'
 import { PourcentPese } from './ChiffrePese'
@@ -9,6 +8,7 @@ import { quotaGradientColor } from './quota-gradient'
 import type { OrchestratorAccounts } from './OrchestratorModelSelector'
 import { useComptesChatgpt, type ComptesChatgptPilotes } from './comptes-chatgpt'
 import { useComptesGemini, type ComptesGeminiPilotes } from './comptes-gemini'
+import { totalDesComptes, type LectureDesMarges } from './marges-des-comptes'
 import { Spinner } from './Spinner'
 import './RouterView.css'
 
@@ -100,24 +100,38 @@ function lignesDuGroupe(
 function LigneCompte({
   marge,
   choix,
-  avecMarges
+  avecMarges,
+  sertLeFil
 }: {
   marge: MargeDuCompte
   choix?: Choix
   avecMarges: boolean
+  /** Le modèle du fil est de ce fournisseur. */
+  sertLeFil: boolean
 }): React.JSX.Element {
   const { t } = useTextesChatPanneaux()
   const { fournisseur, compte, nom = compte, cinqHeures, septJours, vide, relais } = marge
   const identite = choix?.accounts.find(({ id }) => id === compte)
   const actif = compte === (choix?.selectedId ?? choix?.activeId)
+  // Un compte est actif dans CHAQUE service : tous cerclés pareil, on ne voyait plus lequel sert ici.
+  const enPointilles = actif && !sertLeFil
+  const cercle = enPointilles ? ' est-pour-un-autre-modele' : actif ? ' is-active' : ''
+  const adresse = identite?.email ?? identite?.displayName ?? nom
   return (
     <li data-testid={`model-quota-marge-${fournisseur}-${compte}`}>
       {choix && identite ? (
         <button
           type="button"
-          className={`router-account-chip${actif ? ' is-active' : ''}`}
+          className={`router-account-chip${cercle}`}
           data-testid={`${choix.idTest}-account-${compte}`}
-          title={identite.email ?? identite.displayName}
+          title={
+            enPointilles
+              ? t('quota.marges.autreModele', {
+                  compte: adresse,
+                  fournisseur: LIBELLES_FOURNISSEURS[fournisseur] ?? fournisseur
+                })
+              : adresse
+          }
           aria-pressed={actif}
           disabled={choix.busy || (actif && !!choix.ajout && !choix.ajout.enCours)}
           onClick={() => choix.onSelect(compte)}
@@ -153,21 +167,20 @@ function LigneCompte({
 /**
  * LA MARGE DE CHAQUE COMPTE, tous fournisseurs confondus : c'est là que part la suite quand le compte
  * du fil est vide. Le compte marqué est celui qui a réellement servi au dernier appel du fil, quand ce
- * n'est pas celui du fil.
- *
- * `releve` : les quotas affichés au-dessus. La liste se relit avec eux, donc aussi au bouton Actualiser
- * et après un changement de compte ; le processus principal garde ses mesures une minute.
+ * n'est pas celui du fil. Le cercle plein est le compte retenu pour `fournisseurDuFil` ; les comptes
+ * retenus chez les autres fournisseurs sont en pointillés.
  */
 export function MargesDesComptes({
-  fil,
-  releve,
+  fournisseurDuFil,
+  lecture,
   avecMarges,
   claude,
   chatgpt,
   gemini
 }: {
-  fil: string | null
-  releve: ModelQuotaSnapshot | undefined
+  /** Celui du modèle du fil, jamais l'onglet ouvert. */
+  fournisseurDuFil: string | undefined
+  lecture: LectureDesMarges | undefined
   avecMarges: boolean
   claude?: OrchestratorAccounts
   chatgpt: boolean
@@ -176,23 +189,7 @@ export function MargesDesComptes({
   const { t } = useTextesChatPanneaux()
   const codex = useComptesChatgpt({ actif: chatgpt })
   const agy = useComptesGemini({ actif: gemini })
-  const [lu, setLu] = useState<{ fil: string | null; marges?: MargeDuCompte[] }>()
-
-  useEffect(() => {
-    if (!avecMarges) return
-    let actif = true
-    void window.api.margesDesComptes(fil ?? undefined).then(
-      (marges) => actif && setLu({ fil, marges }),
-      () => actif && setLu({ fil })
-    )
-    return () => {
-      actif = false
-    }
-  }, [fil, releve, avecMarges])
-
-  // Le relais marqué est celui d'un fil : ne jamais montrer celui du fil précédent.
-  const courant = avecMarges && lu?.fil === fil ? lu : undefined
-  const marges = courant?.marges ?? []
+  const marges = lecture?.marges ?? []
   const choix = new Map<string, Choix>()
   if (claude?.accounts.length) {
     choix.set('claude', {
@@ -205,13 +202,13 @@ export function MargesDesComptes({
   if (chatgpt && codex.disponible) choix.set('codex', choixApplication('chatgpt', codex))
   if (gemini && agy.disponible) choix.set('agy', choixApplication('gemini', agy))
   // Sans choix ni relais, le résumé au-dessus suffit.
-  if (!choix.size && (!avecMarges || (courant?.marges && marges.length < 2))) return null
+  if (!choix.size && (!avecMarges || (lecture?.marges && marges.length < 2))) return null
   const services = new Set([...choix.keys(), ...marges.map((m) => m.fournisseur)])
   return (
     <div className="marges-des-comptes" data-testid={avecMarges ? 'model-quota-marges' : undefined}>
       {avecMarges && <strong>{t('quota.marges.titre')}</strong>}
-      {avecMarges && !courant && <small role="status">{t('quota.marges.lecture')}</small>}
-      {courant && !courant.marges && <small role="alert">{t('quota.marges.illisibles')}</small>}
+      {avecMarges && !lecture && <small role="status">{t('quota.marges.lecture')}</small>}
+      {lecture && !lecture.marges && <small role="alert">{t('quota.marges.illisibles')}</small>}
       {[...services].map((service, i) => {
         const groupe = choix.get(service)
         const lignes = lignesDuGroupe(service, marges, groupe)
@@ -251,7 +248,8 @@ export function MargesDesComptes({
                   key={marge.compte}
                   marge={marge}
                   choix={groupe}
-                  avecMarges={!!courant?.marges}
+                  avecMarges={!!lecture?.marges}
+                  sertLeFil={service === fournisseurDuFil}
                 />
               ))}
             </ul>
@@ -268,6 +266,38 @@ export function MargesDesComptes({
         )
       })}
       {avecMarges && <small>{t('quota.marges.aide')}</small>}
+    </div>
+  )
+}
+
+/** Ce qui reste sur tous les comptes ensemble : la dernière ligne de la popup, hors de ce qui défile. */
+export function TotalDesComptes({
+  lecture
+}: {
+  lecture: LectureDesMarges | undefined
+}): React.JSX.Element | null {
+  const { t } = useTextesChatPanneaux()
+  const total = totalDesComptes(lecture?.marges ?? [])
+  if (!total) return null
+  const { comptes, vides, cinqHeures, septJours } = total
+  return (
+    <div
+      className="marges-des-comptes est-le-total"
+      data-testid="model-quota-total"
+      title={t('quota.total.aide')}
+    >
+      <ul>
+        <li>
+          <strong className="marges-des-comptes-nom">{t('quota.total.titre')}</strong>
+          <small className="marges-des-comptes-etat">
+            {t('quota.total.comptes', { n: comptes })}
+            {vides > 0 &&
+              ` · ${t(vides > 1 ? 'quota.total.vides' : 'quota.total.vide', { n: vides })}`}
+          </small>
+          <Fenetre nom="5 h" restant={cinqHeures} />
+          <Fenetre nom={t('quota.fenetre.7j')} restant={septJours} />
+        </li>
+      </ul>
     </div>
   )
 }
