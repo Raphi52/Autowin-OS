@@ -97,6 +97,8 @@ export { tableauTexte } from '../../shared/plan-de-lots-messages'
 
 export const NOM_FICHIER_PLANS = 'plans-de-lots.json'
 const PLANS_GARDES = 50
+/** Un juge qui répond aussitôt a son verdict dans la réponse de l'outil ; au-delà, elle part sans lui. */
+const PATIENCE_JUGE_MS = 2_000
 
 export interface DepsPlans {
   /** Seul cet avis peut terminer le plan. Sans juge, le chef est prévenu. */
@@ -740,8 +742,28 @@ export class CoordinateurDesPlans {
   ): Promise<{ apres: PlanDeLots; retrait: string }> {
     this.#poser(plan)
     const retrait = recus ? await this.#retirerLesBranches(plan, recus) : ''
-    await this.#lancerLesSuivants(plan.id)
+    await this.#jusquAuJuge(plan.id, this.#lancerLesSuivants(plan.id))
     return { apres: this.#plan(plan.id) ?? plan, retrait }
+  }
+
+  /**
+   * Attend la suite d'un geste du chef, sauf la relecture finale : elle dure des minutes, plus que le
+   * délai d'un outil, et le chef lisait « timed out » sur un lot pourtant validé. Le verdict suit son
+   * chemin habituel (réveil du chef).
+   */
+  async #jusquAuJuge(planId: string, suite: Promise<void>): Promise<void> {
+    let finie = false
+    const terme = suite.finally(() => {
+      finie = true
+    })
+    terme.catch((e) => this.#journal(`suite du plan ${planId}`, e))
+    while (!finie) {
+      await Promise.race([
+        terme,
+        new Promise<void>((resoudre) => setTimeout(resoudre, PATIENCE_JUGE_MS).unref())
+      ])
+      if (this.#plan(planId)?.jugementFinal?.etat === 'en-cours') return
+    }
   }
 
   /**

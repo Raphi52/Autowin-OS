@@ -329,6 +329,34 @@ describe('contrôles automatiques et jugement final du plan', () => {
     expect(b.plan().statut).toBe('termine')
   })
 
+  // Vécu le 25/12/2026 : la validation du dernier lot rendait « timed out after 720s », donc un échec
+  // apparent, alors que le lot était validé et que le juge travaillait.
+  it.each([
+    ['valider', { action: 'valider', lot: 1, ...reception }],
+    ['clore', { action: 'clore', ...reception }]
+  ])(
+    '« %s » répond sans attendre une relecture longue, et le verdict arrive ensuite',
+    async (_, args) => {
+      const b = banc()
+      let rendre!: () => void
+      b.juger.mockImplementation(async () => {
+        await new Promise<void>((resoudre) => {
+          rendre = resoudre
+        })
+        return accord
+      })
+      await b.lancer(paralleles)
+      await b.fin(1, { ok: true })
+      await b.fin(2)
+      const reponse = await b.coord.outil('chef', args)
+      expect(reponse).toMatchObject({ ok: true, plan: { jugementFinal: { etat: 'en-cours' } } })
+      expect(reponse.detail).not.toMatch(/plan terminé|plan clos/i)
+      rendre()
+      await vi.waitFor(() => expect(b.plan().statut).toBe('termine'))
+      expect(b.juger).toHaveBeenCalledTimes(1)
+    }
+  )
+
   // Remplacer un fichier créé l'instant d'avant tient 20 à 28 s sous l'antivirus du poste : la limite
   // du test se place au-delà de l'attente que l'écriture s'accorde (`ecriture-hors-fil.ts`).
   it('réserve sur disque avant l’appel, même pour deux fins simultanées et des doublons', async () => {
