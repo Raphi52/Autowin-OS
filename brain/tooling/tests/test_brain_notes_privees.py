@@ -55,6 +55,13 @@ class NotesPriveesTests(unittest.TestCase):
         self.assertFalse(ignoree("_TEMPLATE.md"))
         self.assertFalse(ignoree("example-onboarding.md"))
 
+    def test_git_ignore_le_verrou_de_curation_meme_absent(self):
+        """Non ignore, le verrou passe pour du code : la garde des copies refuse alors toute passe /curate."""
+        code = subprocess.run(
+            ["git", "check-ignore", "-q", "--no-index", "inbox/.curation.lock"], cwd=BRAIN
+        ).returncode
+        self.assertEqual(code, 0)
+
     def test_seuls_autowin_et_global_sont_publics(self):
         for scope in ("autowin-os", "Autowin OS", "global", '"Global"'):
             self.assertFalse(scope_prive(scope), scope)

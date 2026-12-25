@@ -19,6 +19,9 @@ Thumbs.db
 # Candidate notes are local until reviewed
 inbox/*.md
 !inbox/README.md
+# Curation lock (an empty directory). No trailing slash: git must also match it before it exists,
+# otherwise the write guard mistakes taking the lock for a code change.
+inbox/.curation.lock
 
 # Curated notes stay on this machine: the GitHub repo is public and the automatic curation writes here.
 # Only the two model notes are published.
