@@ -488,6 +488,7 @@ const LigneDuFil = memo(
     autoLancerCandidats,
     onAnswerAsk,
     tourEnCours,
+    filOccupe,
     finDuRaisonnement
   }: {
     message: Msg
@@ -502,6 +503,8 @@ const LigneDuFil = memo(
      * tour ; tour fini, elle pâlit avec elles.
      */
     tourEnCours?: boolean
+    /** Le fil travaille. Fourni aux seuls messages qui proposent l'historique local. */
+    filOccupe?: boolean
     conversationId: string | null
     /** Prompt utilisateur à l'origine de ce tour — ce qu'on renvoie ou reprend. */
     retryPrompt?: string
@@ -858,6 +861,8 @@ const LigneDuFil = memo(
           key={index}
           actions={part.actions}
           onOpenLiveAction={onOpenLiveAction}
+          conversationId={conversationId}
+          filOccupe={filOccupe === true || !message.done}
           // Reprendre passe par le canal d'orchestration DIRECT : le main y retrouve l'acquis
           // persisté et repart à la phase suivante, sans écrire dans le fil un message que
           // l'utilisateur n'a pas tapé (le renvoi par le composer fabriquait un faux tour).
@@ -1097,6 +1102,7 @@ const LigneDuFil = memo(
     prev.askReponse === next.askReponse &&
     prev.directiveReceipts === next.directiveReceipts &&
     prev.tourEnCours === next.tourEnCours &&
+    prev.filOccupe === next.filOccupe &&
     // La relève arrive sans changer CE message : sans cette ligne, la bulle du dessus ne l'apprend
     // jamais et son chrono continue de battre.
     prev.finDuRaisonnement === next.finDuRaisonnement

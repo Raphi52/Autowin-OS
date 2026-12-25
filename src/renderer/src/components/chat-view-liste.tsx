@@ -63,6 +63,7 @@ import {
   finDuRaisonnementRelaye,
   lastUserPromptBefore
 } from './chat-message-keys'
+import { porteUnRefusFauteDHistorique } from './historique-local-geste'
 import { ChatMessageRow, DirectiveReceiptRow } from './ChatMessageRow'
 import { noterDeclencheursListe, declencheursDeListe } from './rendu-long'
 import { estNonVue } from './conversation-seen'
@@ -186,6 +187,7 @@ interface CacheLigneMessage {
   askReponse: string | undefined
   retryPrompt: string | undefined
   tourEnCours: boolean | undefined
+  filOccupe: boolean | undefined
   finDuRaisonnement: number | undefined
   autoLancerCandidats: boolean
   receipts: DirectiveReceipt[] | undefined
@@ -297,6 +299,11 @@ function construireFilRendu(params: {
       }
     }
     const tourEnCours = estUtilisateur ? tourDuMessageEnCours(messages, index, busy) : undefined
+    // Seul un refus « Isolation bloquée » suit l'activité du fil : les autres lignes ne re-rendent pas.
+    const proposeUnHistorique =
+      message.role === 'assistant' &&
+      message.parts.some((part) => part.kind === 'action' && porteUnRefusFauteDHistorique([part]))
+    const filOccupe = proposeUnHistorique ? busy : undefined
     const finDuRaisonnement = finDuRaisonnementRelaye(messages, index)
     const autoLancerCandidats =
       estAssistant &&
@@ -315,6 +322,7 @@ function construireFilRendu(params: {
       enCacheLigne.askReponse === askReponse &&
       enCacheLigne.retryPrompt === retryPrompt &&
       enCacheLigne.tourEnCours === tourEnCours &&
+      enCacheLigne.filOccupe === filOccupe &&
       enCacheLigne.finDuRaisonnement === finDuRaisonnement &&
       enCacheLigne.autoLancerCandidats === autoLancerCandidats &&
       enCacheLigne.receipts === receipts &&
@@ -337,6 +345,7 @@ function construireFilRendu(params: {
           askReponse={askReponse}
           message={message}
           tourEnCours={tourEnCours}
+          filOccupe={filOccupe}
           finDuRaisonnement={finDuRaisonnement}
           conversationId={activeId}
           onInspectTurn={callbacks.onInspectTurn}
@@ -368,6 +377,7 @@ function construireFilRendu(params: {
       askReponse,
       retryPrompt,
       tourEnCours,
+      filOccupe,
       finDuRaisonnement,
       autoLancerCandidats,
       receipts,

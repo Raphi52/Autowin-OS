@@ -5,6 +5,7 @@ import { registerPreflightIpc } from './preflight'
 import { registerGitIpc } from './git'
 import { registerProjectFilesIpc } from './project-files'
 import { registerLancementIpc } from './lancement'
+import { registerHistoriqueLocalIpc } from './historique-local'
 import { registerTestsViewIpc } from './tests-view'
 import { registerPerfIpc } from './perf'
 import { registerClaudeAccountsIpc } from './claude-accounts'
@@ -211,6 +212,8 @@ export function registerChatIpc(
   registerProjectFilesIpc({ os })
   // Le bouton « Lancer » du panneau Fichiers vit dans src/main/ipc/lancement.ts.
   ctx.lancementIpc = registerLancementIpc({ os })
+  // « Créer l'historique local » d'un dossier sans git : src/main/ipc/historique-local.ts.
+  registerHistoriqueLocalIpc({ os })
   // Les canaux de la vue Tests vivent dans src/main/ipc/tests-view.ts.
   registerTestsViewIpc({ os, pickDirectory })
   // Les canaux de l'onglet Latence vivent dans src/main/ipc/perf.ts.

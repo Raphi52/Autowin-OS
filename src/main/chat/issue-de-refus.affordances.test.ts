@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ISSUES_CONNUES } from './issue-de-refus'
+import { traduireChatFil } from '../../renderer/src/textes-ecrans/chat-fil'
 import { TEXTES_FR } from '../../renderer/src/textes-ecrans/worktrees-et-bureaux'
 
 /**
@@ -52,10 +53,16 @@ describe('issue-de-refus — les gestes nommés existent vraiment', () => {
     }
   })
 
-  it('la section citée par les sorties porte bien ce nom dans le produit', () => {
-    const citee = Object.values(ISSUES_CONNUES).some((issue) =>
-      issue.includes('Bureaux conserves')
+  it('« Créer l’historique local… » est cité sous le libellé exact de son bouton', () => {
+    const libelle = traduireChatFil('historique.bouton', 'fr')
+    expect(ISSUES_CONNUES['isolation-indisponible']).toContain(`« ${libelle} »`)
+    expect(readFileSync(join(COMPOSANT, '../historique-local-geste.tsx'), 'utf8')).toContain(
+      "t('historique.bouton')"
     )
+  })
+
+  it('la section citée par les sorties porte bien ce nom dans le produit', () => {
+    const citee = Object.values(ISSUES_CONNUES).some((issue) => issue.includes('Bureaux conserves'))
     expect(citee, 'aucune sortie ne cite la section — ce test ne garde plus rien').toBe(true)
     // Accents absents côté message (source ASCII) : on compare sur le nom rendu, pas sur la casse.
     expect(TEXTES_FR['conserves.titre']).toBe('Bureaux conservés')

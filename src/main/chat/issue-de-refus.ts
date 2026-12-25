@@ -81,7 +81,7 @@ const CONSTATS: Record<MotifRefus, string> = {
  */
 export const ISSUES_CONNUES: Record<MotifRefus, string> = {
   'isolation-indisponible':
-    "Le moteur de bureaux n'est pas actif pour ce projet. Ouvre le panneau Worktrees pour l'activer, ou relance l'edition une fois le projet rattache a un depot git.",
+    "Le moteur de bureaux n'est pas actif pour ce projet. Si son dossier n'a pas d'historique git, clique « Créer l'historique local et lancer l'agent » sur le refus dans le fil, puis relance l'edition.",
   'isolation-impossible':
     "Le bureau n'a pas pu etre cree. Ouvre Worktrees, section « Bureaux conserves », et purge un bureau qui ne sert plus, puis relance — le travail deja fait n'est pas perdu.",
   'verification-indisponible':
