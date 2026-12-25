@@ -187,6 +187,14 @@ function sourceFromDraft(draft: SourceDraft): TicketSourceProfile | null {
   }
 }
 
+interface AssigneeFilter {
+  name: string
+  mine: boolean
+}
+const NO_ASSIGNEE: AssigneeFilter = { name: '', mine: false }
+/** Pause de frappe avant d'interroger le projet : une requête par nom, pas une par lettre. */
+const ASSIGNEE_DELAY_MS = 400
+
 export function TicketsView({ active }: { active: boolean }): React.JSX.Element {
   const { t } = useTextesTickets()
   const [sources, setSources] = useState<TicketSourceSummary[]>([])
@@ -217,6 +225,17 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
   /** Recherche ACTUELLEMENT appliquee cote serveur (titleContains). '' = aucun filtre. */
   const serverQueryRef = useRef('')
   const [serverQuery, setServerQuery] = useState('')
+  const [mineOnly, setMineOnly] = useState(false)
+  /**
+   * Filtre d'assignation VOULU (ref, lue par toute lecture) et APPLIQUÉ (celui de la page affichée).
+   * Ils diffèrent le temps d'une frappe ou d'une lecture : d'ici là, le nom filtre la page localement.
+   */
+  const assigneeWantedRef = useRef<AssigneeFilter>(NO_ASSIGNEE)
+  const [assigneeApplied, setAssigneeApplied] = useState<AssigneeFilter>(NO_ASSIGNEE)
+  const assigneeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  /** Filtres serveur de la page affichée ; un changement impose de réamorcer le mode auto. */
+  const appliedFiltersRef = useRef<string | undefined>(undefined)
+  const autoReprimeRef = useRef(false)
   /**
    * Au MONTAGE, tout record `running` persisté est orphelin : le run vivait dans ce renderer et n'a
    * pas survécu. On le rend « interrompu » plutôt que « en cours » à vie (voir
@@ -317,6 +336,8 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
     activeRef.current = active
   }, [active])
 
+  useEffect(() => () => clearTimeout(assigneeTimer.current), [])
+
   useEffect(() => {
     itemsRef.current = items
   }, [items])
@@ -336,6 +357,27 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
     setTypeFilter('')
     setStateFilter('')
     setAssigneeFilter('')
+    setMineOnly(false)
+    assigneeWantedRef.current = NO_ASSIGNEE
+  }
+
+  /** Le nom tapé interroge TOUT le projet (Azure) : après une courte pause, ou aussitôt sur Entrée. */
+  const changeAssignee = (value: string, delay = ASSIGNEE_DELAY_MS): void => {
+    setAssigneeFilter(value)
+    setMineOnly(false)
+    if (selectedSource?.provider !== 'azure') return
+    assigneeWantedRef.current = { name: value.trim(), mine: false }
+    clearTimeout(assigneeTimer.current)
+    assigneeTimer.current = setTimeout(() => void load(selectedSource), delay)
+  }
+
+  const toggleMine = (): void => {
+    if (!selectedSource) return
+    const mine = !mineOnly
+    setMineOnly(mine)
+    setAssigneeFilter('')
+    assigneeWantedRef.current = { name: '', mine }
+    void load(selectedSource)
   }
 
   /**
@@ -350,7 +392,7 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
       source: TicketSourceProfile,
       options: { cursor?: string; append?: boolean; titleContains?: string } = {}
     ): Promise<void> => {
-      const { cursor: nextCursor, append = false } = options
+      clearTimeout(assigneeTimer.current)
       if (options.titleContains !== undefined) serverQueryRef.current = options.titleContains.trim()
       if (!activeRef.current) return
       const previousSource = activeSourceRef.current
@@ -370,8 +412,17 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
         setTypeFilter('')
         setStateFilter('')
         setAssigneeFilter('')
+        setMineOnly(false)
         serverQueryRef.current = ''
+        assigneeWantedRef.current = NO_ASSIGNEE
       }
+      const assignee = assigneeWantedRef.current
+      const filters = JSON.stringify([source.id, serverQueryRef.current, assignee])
+      const filtersChanged =
+        appliedFiltersRef.current !== undefined && appliedFiltersRef.current !== filters
+      // Un curseur n'a de sens que pour SES filtres : s'ils ont changé, on repart de la première page.
+      const append = options.append === true && !filtersChanged
+      const nextCursor = filtersChanged ? undefined : options.cursor
       if (activeRequestId.current) {
         void window.api.cancelTickets(activeRequestId.current)
       }
@@ -387,10 +438,15 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
             requestId,
             ...(nextCursor ? { cursor: nextCursor } : {}),
             pageSize: 75,
-            titleContains: serverQueryRef.current
+            titleContains: serverQueryRef.current,
+            assigneeContains: assignee.name,
+            assignedToMe: assignee.mine
           })
         )) as TicketPage
         if (generation !== requestGeneration.current) return
+        appliedFiltersRef.current = filters
+        if (filtersChanged) autoReprimeRef.current = true
+        setAssigneeApplied(assignee)
         setItems((current) => (append ? [...current, ...page.items] : page.items))
         setCursor(page.cursor)
         setHasMore(page.hasMore)
@@ -539,7 +595,12 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
 
   const visibleItems = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase()
-    const who = assigneeFilter.trim().toLocaleLowerCase()
+    // Déjà filtré par le serveur, dont la comparaison est plus souple : ne pas le contredire.
+    const typed = assigneeFilter.trim()
+    const who = typed === assigneeApplied.name ? '' : typed.toLocaleLowerCase()
+    // La page affichée n'est pas encore « la mienne » : montrer les fiches des autres sous « Mes
+    // tickets » laisserait les cocher et les traiter.
+    if (mineOnly && !assigneeApplied.mine) return []
     const filtered = items.filter(
       (item) =>
         (!needle ||
@@ -559,7 +620,7 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
     else if (sortKey === 'id') sorted.sort((a, b) => Number(a.id) - Number(b.id))
     else if (sortKey === 'title') sorted.sort((a, b) => a.title.localeCompare(b.title))
     return sorted
-  }, [items, query, stateFilter, typeFilter, assigneeFilter, sortKey])
+  }, [items, query, stateFilter, typeFilter, assigneeFilter, assigneeApplied, mineOnly, sortKey])
 
   const selectedItem =
     visibleItems.find((item) => `${item.sourceId}::${item.id}` === selectedId) ?? visibleItems[0]
@@ -847,7 +908,16 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
 
   // Chaque rafraichissement de la liste est un cycle de veille : les nouveaux arrives passent.
   useEffect(() => {
-    if (!autoMode) return
+    if (!autoMode) {
+      autoReprimeRef.current = false
+      return
+    }
+    // Un filtre serveur qui change amène des fiches ANCIENNES jamais vues : ce ne sont pas des
+    // entrants, et chacune lancerait un run payant.
+    if (autoReprimeRef.current) {
+      autoReprimeRef.current = false
+      autoPrimedRef.current = false
+    }
     if (!autoPrimedRef.current) {
       // Rien d'affiché encore : l'amorce attend la PREMIÈRE page non vide, sinon elle n'amorce rien.
       if (visibleItemsRef.current.length === 0) return
@@ -972,6 +1042,11 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
     else void loadSources()
   }
   const initialLoading = active && !sourcesLoaded && !error
+  /** Le projet n'a pas encore répondu sur l'assigné demandé : « aucun résultat » serait faux. */
+  const assigneePending =
+    selectedSource?.provider === 'azure' &&
+    !error &&
+    (mineOnly !== assigneeApplied.mine || assigneeFilter.trim() !== assigneeApplied.name)
   /** Causes RÉELLES d'un écran vide : ce qui restreint le périmètre, nommé une par une. */
   const emptyCauses = [
     serverQuery ? t('contenu.cause.rechercheServeur', { valeur: serverQuery }) : undefined,
@@ -980,7 +1055,8 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
     stateFilter ? t('contenu.cause.etat', { valeur: stateFilter }) : undefined,
     assigneeFilter.trim()
       ? t('contenu.cause.assigne', { valeur: assigneeFilter.trim() })
-      : undefined
+      : undefined,
+    mineOnly ? t('contenu.cause.mesTickets') : undefined
   ].filter((cause): cause is string => cause !== undefined)
 
   /** Navigation clavier ↑/↓ dans la liste (P3-9) : déplace la sélection, sans toucher aux coches. */
@@ -1209,13 +1285,31 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
           data-testid="tickets-assignee-filter"
           placeholder={t('barre.assigneIndice')}
           value={assigneeFilter}
-          onChange={(event) => setAssigneeFilter(event.target.value)}
+          onChange={(event) => changeAssignee(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              changeAssignee(assigneeFilter, 0)
+            }
+          }}
         />
         <datalist id="tickets-people-list" data-testid="tickets-people-list">
           {peopleOptions.map((name) => (
             <option key={name} value={name} />
           ))}
         </datalist>
+        {selectedSource?.provider === 'azure' && (
+          <button
+            data-testid="tickets-mine"
+            type="button"
+            className="tickets-mine"
+            aria-pressed={mineOnly}
+            title={t('barre.mesTicketsTitre')}
+            onClick={toggleMine}
+          >
+            {t('barre.mesTickets')}
+          </button>
+        )}
         <select
           aria-label={t('barre.trier')}
           data-testid="tickets-sort"
@@ -1381,12 +1475,13 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
               {t('contenu.reessayer')}
             </button>
           </div>
-        ) : (loading || initialLoading) && items.length === 0 ? (
+        ) : ((loading || initialLoading) && items.length === 0) ||
+          (assigneePending && visibleItems.length === 0) ? (
           <div className="tickets-loading" role="status" aria-label={t('contenu.chargementAria')}>
             <Spinner lg />
             <span>{t('contenu.synchronisation')}</span>
           </div>
-        ) : error && items.length === 0 ? (
+        ) : error && (items.length === 0 || (mineOnly && !assigneeApplied.mine)) ? (
           <div className="tickets-error" role="alert">
             <strong>{t('contenu.chargementImpossible')}</strong>
             <span>{error}</span>
@@ -1424,7 +1519,8 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
                 title={t('contenu.effacerTitre')}
                 onClick={() => {
                   resetFilters()
-                  if (serverQuery) runServerSearch('')
+                  if (serverQuery || assigneeApplied.name || assigneeApplied.mine)
+                    runServerSearch('')
                 }}
               >
                 {t('contenu.effacer')}

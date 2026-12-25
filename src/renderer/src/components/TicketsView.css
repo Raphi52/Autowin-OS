@@ -159,6 +159,12 @@
   padding: 7px 10px;
 }
 
+.tickets-mine[aria-pressed='true'] {
+  color: var(--gold);
+  border-color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 14%, transparent);
+}
+
 /* Bandeau STATS : total + répartition par état (chips cliquables = filtres) + sélection courante. */
 .tickets-stats {
   display: flex;

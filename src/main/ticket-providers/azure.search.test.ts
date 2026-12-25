@@ -101,6 +101,24 @@ describe('recherche Azure par titre — la clause WIQL', () => {
     expect(structure).toContain("[System.Title] CONTAINS '…'")
   })
 
+  it('filtre l’assigné sur tout le projet, apostrophes échappées', async () => {
+    const fetchFn = fetchStub()
+    await azureTicketProvider.list(
+      { source: DEFAULT_TICKET_SOURCE, pageSize: 1, assigneeContains: " D'Arc " },
+      { token: 'pat', fetchFn: fetchFn as unknown as typeof fetch }
+    )
+    expect(wiqlOf(fetchFn)).toContain("AND [System.AssignedTo] CONTAINS 'D''Arc'")
+  })
+
+  it('« mes tickets » laisse Azure reconnaître le compte connecté', async () => {
+    const fetchFn = fetchStub()
+    await azureTicketProvider.list(
+      { source: DEFAULT_TICKET_SOURCE, pageSize: 1, assignedToMe: true },
+      { token: 'pat', fetchFn: fetchFn as unknown as typeof fetch }
+    )
+    expect(wiqlOf(fetchFn)).toContain('AND [System.AssignedTo] = @Me')
+  })
+
   it('un curseur et une recherche cohabitent sans se marcher dessus', async () => {
     const fetchFn = fetchStub()
     await azureTicketProvider.list(
