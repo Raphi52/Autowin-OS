@@ -553,8 +553,8 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
       } finally {
         enArrierePlan.delete(conversationId)
         retirerCopieALaDemande()
-        suiviDesGestes?.fermer()
         finirTour()
+        suiviDesGestes?.fermer()
         // Un tour qui n'a pas commencé garde ses avis retenus : ils s'écrivent ici.
         avisAvantTour.liberer(conversationId)
       }
