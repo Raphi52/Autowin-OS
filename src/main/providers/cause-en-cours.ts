@@ -27,13 +27,53 @@ export const OUTILS_D_EDITION = 'Edit|Write|MultiEdit|Bash'
 const OUTILS_DE_MUTATION = 'Edit|Write|MultiEdit'
 
 /**
+ * Ce qu'on saute avant une commande : un texte entre guillemets d'un bloc, car le `;` de
+ * `grep "a; npm test"` n'y lance rien. L'apostrophe de « l'essai » et un guillemet jamais refermé ne
+ * délimitent rien : ils passent comme un caractère ordinaire.
+ */
+const A_SAUTER = [
+  /[^"']/,
+  /"[^"]*"/,
+  /"(?![^"]*")/,
+  /(?<=[A-Za-zÀ-ÿ0-9])'/,
+  /(?<![A-Za-zÀ-ÿ0-9])'[^']*'/,
+  /(?<![A-Za-zÀ-ÿ0-9])'(?![^']*')/
+]
+
+/** Ce qui précède le vrai verbe : sous-shell, affectations, lanceurs, commande portée par un autre shell. */
+const AVANT_LE_VERBE = [
+  /\(\s*/,
+  /[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s"'`(])*\s+/,
+  /(?:sudo|command|time|nice|(?:env|set)(?=\s+[\w.]+=))\s+/,
+  /timeout\s+(?:(?:-[ks]|--kill-after|--signal)\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*\d+(?:\.\d+)?[smhd]?\s+/,
+  /(?:pwsh|powershell|bash|sh|zsh|cmd)(?:\.exe)?\s+(?:-c|-Command|\/c)\s+["']?/
+]
+
+const VERBES_DE_VERIFICATION = [
+  /(?:npx|npm(?:\.cmd)?|pnpm|yarn)\s+(?:(?:run(?:-script)?\s+)?(?:test|t|typecheck|lint|build|check)\b|(?:vitest|jest|tsc|eslint|pytest)\b)/,
+  /(?:vitest|jest|pytest|tsc|eslint|ctest)\b/,
+  /(?:npx\s+)?playwright\s+test\b/,
+  /cargo\s+(?:\+\S+\s+)?test\b/,
+  /(?:go|dotnet)\s+test\b/,
+  /node(?:\.exe)?\s+(?:[^\r\n;&|]*\s)?--test(?![\w-])/,
+  /(?:python3?|py)(?:\.exe)?\s+(?:-m\s+(?:pytest|unittest)\b|(?:[^\r\n;&|]*[\s\\/"'_-])?tests?(?:[_-][\w.-]*)?\.py\b)/,
+  /(?:pwsh|powershell)(?:\.exe)?\s+[^\r\n;&|]*test[^\r\n;&|]*\.ps1\b/,
+  /lune(?:\.exe)?\s+run\s+[^\r\n;&|]*(?:bancs?|tests?)/
+]
+
+const auChoix = (formes: RegExp[]): string => `(?:${formes.map((f) => f.source).join('|')})`
+
+/**
  * Commandes shell de vérification (alignées sur `evidence-vocabulary.ts`) : seul l'échec d'une de
- * ces commandes arme le compteur de retouches en cours de travail. Une expression seule, sans import :
- * le script du hook la reçoit en texte. Le test « même réponse que evidence-vocabulary » les compare.
+ * ces commandes arme le compteur de retouches en cours de travail. UNE expression à l'arrivée, sans
+ * import : le script du hook la reçoit en texte. Le test « même réponse que evidence-vocabulary »
+ * les compare.
  */
 // fix-ok: accepter les espaces d'indentation en début de commande pour qu'une vérification indentée en échec arme aussi le compteur
-export const COMMANDE_VERIFICATION =
-  /(?:^|[\r\n;&|])\s*(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s"'`(])*\s+)*(?:(?:npx|npm(?:\.cmd)?|pnpm|yarn)\s+(?:(?:run(?:-script)?\s+)?(?:test|t|typecheck|lint|build|check)\b|(?:vitest|jest|tsc|eslint|pytest)\b)|(?:vitest|jest|pytest|tsc|eslint|ctest)\b|(?:npx\s+)?playwright\s+test\b|cargo\s+(?:\+\S+\s+)?test\b|(?:go|dotnet)\s+test\b|(?:python3?|py)(?:\.exe)?\s+(?:(?:-m\s+(?:pytest|unittest)\b)|[^\r\n;&|]*test[^\r\n;&|]*\.py\b)|(?:pwsh|powershell)(?:\.exe)?\s+[^\r\n;&|]*test[^\r\n;&|]*\.ps1\b|lune(?:\.exe)?\s+run\s+[^\r\n;&|]*(?:bancs?|tests?))/i
+export const COMMANDE_VERIFICATION = new RegExp(
+  String.raw`^${auChoix(A_SAUTER)}*?(?<![^\r\n;&|])\s*${auChoix(AVANT_LE_VERBE)}*${auChoix(VERBES_DE_VERIFICATION)}`,
+  'i'
+)
 
 export const FICHIER_D_ETAT = 'cause-en-cours.json'
 

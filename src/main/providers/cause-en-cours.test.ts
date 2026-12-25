@@ -65,6 +65,26 @@ describe('même liste de commandes, même réponse que evidence-vocabulary', () 
     ['A="b c" CI=1 npx playwright test', true],
     ['cd app && CARGO_TARGET_DIR=C:/t cargo +stable test', true],
     ['python -m pytest', true],
+    ['python tests/test_a.py', true],
+    ['python run_tests.py', true],
+    ['node --test', true],
+    ['node --experimental-strip-types --test a.test.ts', true],
+    ['timeout 60 npm test', true],
+    ['timeout -k 5 60s npx vitest run x', true],
+    ['env CI=1 npm test', true],
+    ['sudo npm test', true],
+    ['bash -c "npm test"', true],
+    ['pwsh -Command "npm test"', true],
+    ['( npm test )', true],
+    ['python latest.py', false],
+    ['node --test-only x.js', false],
+    ['echo node --test', false],
+    ['timeout 60 npm install', false],
+    ['echo "a; npm test"', false],
+    ["grep -n 'a; npm test' src/x.ts", false],
+    ['echo "a; b" && npm test', true],
+    ["echo l'essai; npm test", true],
+    ["echo l'essai d'un test\nnpx vitest run 'x'", true],
     ['echo "npx vitest"', false],
     ['echo CI=1 npm test', false],
     ['CI=1 echo npm test', false],
@@ -79,6 +99,10 @@ describe('même liste de commandes, même réponse que evidence-vocabulary', () 
   ])('%s → %s', (commande, attendu) => {
     expect(isVerificationCommand(commande)).toBe(attendu)
     expect(relue.test(commande)).toBe(attendu)
+  })
+
+  it('un message de commit qui cite un test n’arme pas le compteur', () => {
+    expect(relue.test('git commit -m "corrige; npm test passe"')).toBe(false)
   })
 })
 
