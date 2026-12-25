@@ -20,6 +20,7 @@ import {
   listRecoverableChatProviderCallsAsync
 } from '../runs/chat-provider-recovery'
 import { relayerAppelChatRepris } from '../runs/relais-appel-repris'
+import { arreterLeRelaisDuJournal } from '../runs/arret-du-relais'
 import { rouvrirOutilsDirects } from '../chat/outils-directs-repris'
 import { nommerPiecesJointes } from '../chat/chat-turn-messages'
 import { piecesJointesPourLeModele } from '../chat/pieces-jointes-durables'
@@ -45,11 +46,15 @@ export interface DependancesRepriseDesAppels {
   observateurDesPlans: ObservateurFinDeTour
 }
 
-/** La reprise des appels de chat au démarrage. */
+/**
+ * La reprise des appels de chat au démarrage. Rend la fin de l'inventaire non bloquant : le démarrage
+ * ne l'attend pas, un essai l'attend avant d'effacer les journaux qu'il lit encore (sous Windows, un
+ * fichier lu pendant l'effacement reste en suspens et son dossier refuse de partir).
+ */
 export function reprendreLesAppelsDuChat(
   ctx: ContexteIpcChat,
   deps: DependancesRepriseDesAppels
-): void {
+): Promise<void> {
   const {
     activeChatTurns,
     appelsChatReconnusAuChargement,
@@ -151,6 +156,10 @@ export function reprendreLesAppelsDuChat(
             broadcast({ type: 'refresh', scope: 'conversations' })
           }
           if (terminal.kind === 'aborted') {
+            // Stop ou fil supprimé : le CLI survivant travaille encore, et l'app n'a plus son
+            // processus. Arrêté AVANT de libérer le fil, sinon il continue d'éditer à côté du
+            // tour suivant. Quitter l'app n'aborte pas cette attente : un survivant reste un survivant.
+            await arreterLeRelaisDuJournal(call.journalPath)
             closeWithoutRecovery({ kind: 'cancelled' })
             return
           }
@@ -296,7 +305,7 @@ export function reprendreLesAppelsDuChat(
   // Le reste — tour inachevé dont le message n'était pas « en cours » sur disque — vient de
   // l'inventaire NON bloquant. La fenêtre est ouverte entre-temps : un tour lancé depuis doit
   // garder la main, et son propre journal (touché après le chargement) n'est pas un survivant.
-  void listRecoverableChatProviderCallsAsync(turnJournalRoot).then(
+  return listRecoverableChatProviderCallsAsync(turnJournalRoot).then(
     (calls) => {
       for (const call of calls) {
         if (appelsChatReconnusAuChargement.has(call.turnId)) continue

@@ -311,7 +311,7 @@ export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
       boardDuPoste
     })
   // La reprise des appels de chat survivants : src/main/ipc/chat-reprise-des-appels.ts.
-  reprendreLesAppelsDuChat(ctx, { suiviDesPlans, tourCompteDesReception, observateurDesPlans })
+  void reprendreLesAppelsDuChat(ctx, { suiviDesPlans, tourCompteDesReception, observateurDesPlans })
 
   // Les balayages périodiques (copies, rétention) : src/main/ipc/chat-menage.ts.
   const { planifierLeMenageDesCopies } = demarrerLeMenageDuChat(ctx, {

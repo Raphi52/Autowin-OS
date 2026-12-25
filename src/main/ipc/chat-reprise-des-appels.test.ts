@@ -1,9 +1,11 @@
+import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentPilot } from '../agent-pilot/agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
+import { attendreFichier } from '../gel/ecriture-hors-fil'
 import { ActiveChatTurns } from '../chat/active-chat-turns'
 import { buildContinuationProviderHistory } from '../chat/chat-continuation'
 import { composerMessageDeReprise, etatDeRepriseDuFil } from '../chat/reprise-fil-apres-quota'
@@ -120,6 +122,8 @@ const finir = (texte: string): string => `${texte}\n\n${CLOTURE}`
 const RETENIR = { texte: 'la règle à garder' }
 const dossiers: string[] = []
 const vies: ActiveChatTurns[] = []
+/** Inventaires des journaux lancés par la reprise : à finir avant d'effacer ce qu'ils lisent. */
+const inventaires: Promise<void>[] = []
 
 beforeEach(() => {
   const donnees = mkdtempSync(join(tmpdir(), 'aos-reprise-'))
@@ -131,6 +135,10 @@ beforeEach(() => {
 afterEach(async () => {
   await journal.attendreEcrituresJournal()
   journal.flushAllTurnJournals()
+  // Les états du fil (`chat-sessions.json`, `etat-pousse/`) se posent hors du fil : effacer le dossier
+  // avant eux faisait échouer un test au hasard (ENOTEMPTY), d'autant plus que la machine est chargée.
+  await attendreFichier()
+  await Promise.all(inventaires.splice(0))
   vi.restoreAllMocks()
   configureClaudeActiveAccountId(() => undefined)
   configureAutowinAppDataBase(undefined)
@@ -342,13 +350,16 @@ function monterLApp(
     writeSurvivableExit(dernierAppel(), code)
   }
 
-  /** Seconde vie : la reprise du démarrage, jusqu'à l'annonce de fin qu'écoutent les plans de lots. */
-  async function redemarrer(moteur: Moteur) {
+  /**
+   * Seconde vie : la reprise du démarrage, jusqu'à l'annonce de fin qu'écoutent les plans de lots.
+   * `aussitot` agit dès la réservation du fil, comme l'utilisateur qui clique Stop.
+   */
+  async function redemarrer(moteur: Moteur, aussitot?: (vie: ReturnType<typeof demarrer>) => void) {
     const vie = demarrer(moteur)
     const appel = recoverableChatProviderCallForTurn(racine, id, reponse().turnId!)
     if (!appel) throw new Error('appel survivant introuvable')
     const issue = await new Promise<IssueDuTour>((annoncer) => {
-      reprendreLesAppelsDuChat(
+      const inventaire = reprendreLesAppelsDuChat(
         {
           activeChatTurns: vie.activeChatTurns,
           appelsChatReconnusAuChargement: new Map([[appel.turnId, appel]]),
@@ -365,6 +376,8 @@ function monterLApp(
           observateurDesPlans: (_fil, fin) => annoncer(fin)
         }
       )
+      inventaires.push(inventaire)
+      aussitot?.(vie)
     })
     await journal.attendreEcrituresJournal()
     journal.flushAllTurnJournals()
@@ -983,4 +996,55 @@ describe('les outils directs d’un tour repris', () => {
     expect(message.parts?.filter((part) => part.kind === 'action')).toHaveLength(2)
     await expect(appeler(config, 'remember', 'fini')).rejects.toThrow()
   })
+})
+
+/**
+ * « STOP » SUR UN TOUR REPRIS ARRÊTE LE CLI QUI A SURVÉCU.
+ *
+ * Après un redémarrage, l'app n'a plus le processus du CLI : seulement son journal. Le relais Windows
+ * porte le chemin de ce journal en base64 dans sa ligne de commande (`invocationRelais`). Le faux relais
+ * ci-dessous en fait autant : un vrai processus, retrouvé par la vraie recherche du système. ENTRÉE QUI
+ * FAIT ÉCHOUER UN MAUVAIS CORRECTIF : Stop pendant l'attente — sans arrêt, le faux relais vit encore
+ * après l'annonce de fin du tour.
+ */
+describe('Stop sur un tour repris après un redémarrage', () => {
+  const fauxRelais = (journalPath: string): ChildProcess =>
+    spawn(
+      process.execPath,
+      ['-e', 'setInterval(() => {}, 1000)', Buffer.from(journalPath, 'utf8').toString('base64')],
+      { stdio: 'ignore', windowsHide: true }
+    )
+  const vivants: ChildProcess[] = []
+  afterEach(() => {
+    for (const processus of vivants.splice(0)) processus.kill()
+  })
+
+  it.runIf(process.platform === 'win32')(
+    'tue le relais de CE journal avant de libérer le fil, et lui seul',
+    async () => {
+      const app = monterLApp()
+      await app.mourirPendantLAppel()
+      const journalDuCli = app.dernierAppel()
+      const survivant = fauxRelais(journalDuCli)
+      // Jumeau : le relais d'un AUTRE appel, vivant lui aussi, reste en vie.
+      const voisin = fauxRelais(join(dirname(journalDuCli), 'autre-appel.stdout.jsonl'))
+      vivants.push(survivant, voisin)
+      await vi.waitFor(() => expect(survivant.pid && voisin.pid).toBeTruthy())
+
+      const { appels, issue, message, activeChatTurns } = await app.redemarrer(
+        () => 'jamais rejoué',
+        (vie) => vie.activeChatTurns.abort(app.id, 'user')
+      )
+
+      expect(appels).toEqual([])
+      expect(message.status).toBe('cancelled')
+      expect(issue).toMatchObject({ repris: true })
+      expect(activeChatTurns.get(app.id)).toBeUndefined()
+      await vi.waitFor(() => expect(survivant.exitCode ?? survivant.signalCode).not.toBeNull(), {
+        timeout: 5_000
+      })
+      expect(voisin.exitCode ?? voisin.signalCode).toBeNull()
+    },
+    90_000
+  )
 })
