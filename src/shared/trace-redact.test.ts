@@ -104,3 +104,29 @@ describe('redigerTexte — un texte libre sans clé', () => {
     expect(redigerTexte('écris à user@corp.com merci')).toBe('écris à user@corp.com merci')
   })
 })
+
+/*
+ * MOT DE PASSE EN FRANÇAIS. Mesure du 2026-12-25 dans le journal des saisies : « mdp: » suivi d'une
+ * valeur de 8 caractères n'était pas masqué, le motif ne connaissant que « password ». Sans
+ * séparateur, seule une valeur qui MÊLE lettre et chiffre/symbole est masquée, comme pour le mail.
+ */
+describe('redigerTexte — mot de passe nommé en français', () => {
+  it.each([
+    ['mdp: Tr0ub4dor&3 merci', 'mdp: [REDACTED] merci'],
+    ['le mot de passe = hunter2', 'le mot de passe = [REDACTED]'],
+    ['Mot de passe : Azerty!2026', 'Mot de passe : [REDACTED]'],
+    ['mon mdp Tr0ub4dor&3 pour le VPN', 'mon mdp [REDACTED] pour le VPN'],
+    ['le mot de passe est Secr3t2026! voilà', 'le mot de passe est [REDACTED] voilà']
+  ])('masque « %s »', (texte, attendu) => {
+    expect(redigerTexte(texte)).toBe(attendu)
+  })
+
+  it.each([
+    'mot de passe oublié, aide-moi',
+    'le mdp du compte de test',
+    'ajoute un champ mot de passe au formulaire',
+    'password reset demandé'
+  ])('TÉMOIN : ne touche pas « %s »', (texte) => {
+    expect(redigerTexte(texte)).toBe(texte)
+  })
+})

@@ -8,7 +8,7 @@ import {
 } from '../../shared/envoi-du-mode-auto'
 import { estComposeSansLUtilisateur } from './depot-cite-dans-le-message'
 import { commitInterditDans, envoiInterditDans } from './interdiction-d-envoi'
-import { lireSaisies, type SaisieJournalisee } from '../store/journal-saisie'
+import { lireSaisies, texteJournalise, type SaisieJournalisee } from '../store/journal-saisie'
 import { refusDeclare, repondALaPersonne } from './refus-declare'
 import { anciennesReprises, type MessageDuFil } from './reprises-du-fil'
 import { deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
@@ -299,7 +299,8 @@ function originesDuJournal(
     const origine = origineDe(saisie)
     // Une orientation ou une frappe sortie de l'historique reste une décision de la personne.
     if (!origine && texteDuTour(texte)) humaines.push(texte)
-    const cle = texte.trim()
+    // Masquée comme la clé du fil : une saisie écrite avant le masquage se retrouve aussi.
+    const cle = texteJournalise(texte).trim()
     if (voie === 'orientation') {
       if (origine) consignesAutomatiques.add(cle)
       continue
@@ -345,6 +346,8 @@ function auteursDuFil(
   const humains = new Set<MessageDuFil>()
   for (const message of messages.reverse()) {
     const { content, automatique, messageId } = message
+    // Le journal garde le texte masqué : la clé se lit sous la même forme.
+    const cle = texteJournalise(content).trim()
     // Sans saisie pour dire qui a écrit, la signature du mode auto est la seule preuve d'auteur.
     const signe = estUnEnvoiDuModeAuto(content)
     if (automatique || reprises.has(message) || (messageId && horsChat.has(messageId))) {
@@ -354,11 +357,11 @@ function auteursDuFil(
     // Donnée pendant un tour : elle n'en lance aucun, et ne consomme pas la saisie d'un texte identique.
     if (message.orientation) {
       if (signe || estComposeSansLUtilisateur(content)) continue
-      if (!consignesAutomatiques.has(content.trim())) humains.add(message)
+      if (!consignesAutomatiques.has(cle)) humains.add(message)
       if (texteDuTour(content)) horsJournal.push(content)
       continue
     }
-    const suite = origines.get(content.trim())
+    const suite = origines.get(cle)
     const connue = Boolean(suite?.length)
     const origine = suite?.pop()
     if (connue ? !origine : !signe && !estComposeSansLUtilisateur(content)) humains.add(message)

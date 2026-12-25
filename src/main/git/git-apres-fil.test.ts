@@ -549,6 +549,25 @@ describe('autorisationDuFil — le refus que l’agent a compris', () => {
     expect(interdit(messages)).toBe('envoi')
   })
 
+  // Le journal écrit le texte MASQUÉ : sans le même masquage côté fil, un envoi du mode auto qui
+  // cite un mot de passe ne retrouvait plus sa saisie et passait pour une décision de la personne.
+  it('reconnaît l’envoi du mode auto dont le journal a masqué un mot de passe', () => {
+    const envoi = 'Continue avec le mdp: Tr0ub4dor&3'
+    const messages = [...echange('Corrige', 'Fait.'), ...echange(envoi, DECLARE)]
+    const demanderLaLigne = () =>
+      tourDeLaPersonne(source({ fil: messages }), 'fil', messages.at(-1)!.turnId!)
+    saisies.mockReturnValue([
+      { texte: 'Corrige' },
+      { texte: 'Continue avec le mdp: [REDACTED]', origine: 'mode-auto' }
+    ])
+    expect(demanderLaLigne()).toBe(false)
+    expect(interdit(messages)).toBeUndefined()
+    // Écrite avant le masquage, la même saisie est en clair dans le journal : toujours reconnue.
+    saisies.mockReturnValue([{ texte: 'Corrige' }, { texte: envoi, origine: 'mode-auto' }])
+    expect(demanderLaLigne()).toBe(false)
+    expect(interdit(messages)).toBeUndefined()
+  })
+
   // fix-ok: pour ces quatre états, autorisationDuFil rendait une interdiction absente malgré
   // la même ligne complète que dans une réponse terminée.
   it.each([

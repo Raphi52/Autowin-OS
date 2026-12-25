@@ -159,3 +159,38 @@ describe('journal des saisies — rattachement au tour', () => {
     expect(source).toContain('rattacherSaisieAuTour(')
   })
 })
+
+/**
+ * UN MOT DE PASSE TAPÉ DANS LE CHAT N'ARRIVE PAS EN CLAIR DANS LE JOURNAL. Mesure du 2026-12-25 :
+ * une saisie du journal porte « mdp: » suivi d'une valeur de 8 caractères (lettres, chiffres,
+ * symboles), écrite telle quelle — le journal n'appelait aucun masquage.
+ */
+describe('journal des saisies — masquage avant écriture', () => {
+  let racine: string
+  beforeEach(() => {
+    racine = mkdtempSync(join(tmpdir(), 'saisie-masquee-'))
+  })
+  afterEach(() => {
+    rmSync(racine, { recursive: true, force: true })
+  })
+
+  it('n’écrit jamais le mot de passe, et le tour retrouve quand même sa saisie', async () => {
+    const tape = 'connecte-toi au VPN, mdp: Tr0ub4dor&3 merci'
+    expect(
+      await journaliserSaisie({ conversationId: 'c1', texte: tape, voie: 'message' }, racine)
+    ).toBe(true)
+    const brut = readFileSync(journalSaisiePath(racine), 'utf8')
+    expect(brut).not.toContain('Tr0ub4dor')
+    expect(brut).toContain('connecte-toi au VPN, mdp: [REDACTED] merci')
+    expect(await rattacherSaisieAuTour('c1', 'tour-1', tape, racine)).toBe(true)
+    expect(saisieDuTour('c1', 'tour-1', racine)?.texte).toBe(
+      'connecte-toi au VPN, mdp: [REDACTED] merci'
+    )
+  })
+
+  it('TÉMOIN : un texte qui parle d’un mot de passe sans en donner reste intact', async () => {
+    const tape = 'mot de passe oublié, aide-moi à le changer'
+    await journaliserSaisie({ conversationId: 'c1', texte: tape, voie: 'message' }, racine)
+    expect(lireSaisies('c1', racine).map((s) => s.texte)).toEqual([tape])
+  })
+})

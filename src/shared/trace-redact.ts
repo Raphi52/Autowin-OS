@@ -14,7 +14,7 @@
  *    quasi aucun faux positif, donc réutilisable par un garde de décision.
  * La rédaction utilise les DEUX ; `brain-remember.ts` n'importe que `SHAPES`.
  */
-const KEYED = String.raw`(Bearer\s+)[^\s"']+|((?:api[_-]?key|token|secret|password)["']?\s*(?::\s*[A-Za-z_$][\w.$<>\[\]| ]*)?(?:\/\*[\s\S]*?\*\/\s*)?[=:]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;]+)`
+const KEYED = String.raw`(Bearer\s+)[^\s"']+|((?:api[_-]?key|token|secret|password|mdp|mot de passe)["']?\s*(?::\s*[A-Za-z_$][\w.$<>\[\]| ]*)?(?:\/\*[\s\S]*?\*\/\s*)?[=:]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;]+)`
 const SHAPES = String.raw`\b(?:sk-(?:proj-)?|gh[pousr]_|gsk_)[A-Za-z0-9_-]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|\bAKIA[A-Z0-9]{16}\b|\bAIza[A-Za-z0-9_-]{30,}\b|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`
 
 /**
@@ -31,7 +31,15 @@ const SHAPES = String.raw`\b(?:sk-(?:proj-)?|gh[pousr]_|gsk_)[A-Za-z0-9_-]{8,}|x
  */
 const EMAIL_CREDENTIAL = String.raw`(?<![\w.+-])([\w.+-]+@[\w-]+(?:\.[\w-]+)+\s+)(?=\S*[A-Za-z])(?=\S*[\d!#$%^&*?])[^\s@]{6,}`
 
-const SECRET_VALUE = new RegExp(`${KEYED}|${SHAPES}|${EMAIL_CREDENTIAL}`, 'gi')
+/**
+ * Mot de passe donné SANS séparateur : « mon mdp Tr0ub4dor&3 », « le mot de passe est Secr3t! ». Mesuré le
+ * 2026-12-25 dans le journal des saisies : l'utilisateur écrit « mdp » ou « mot de passe », que `KEYED` ne
+ * connaissait pas. Même discrimination que le mail : la valeur mêle lettre ET chiffre/symbole, pour
+ * épargner « mot de passe oublié » ou « le mdp du compte ».
+ */
+const MOT_DE_PASSE_NU = String.raw`\b((?:mdp|mot de passe|password)\s+(?:est\s+)?)(?=\S*[A-Za-z])(?=\S*[\d!#$%^&*?])\S{6,}`
+
+const SECRET_VALUE = new RegExp(`${KEYED}|${SHAPES}|${EMAIL_CREDENTIAL}|${MOT_DE_PASSE_NU}`, 'gi')
 
 /**
  * Les formes de jetons à faible faux-positif, exposées en SOURCE pour qu'un consommateur choisisse sa
@@ -74,8 +82,8 @@ function redact(value: unknown, key = ''): unknown {
   if (typeof value === 'string') {
     return value.replace(
       SECRET_VALUE,
-      (_match, bearer: string, assignment: string, email: string) =>
-        `${bearer || assignment || email || ''}[REDACTED]`
+      (_match, bearer: string, assignment: string, email: string, motDePasse: string) =>
+        `${bearer || assignment || email || motDePasse || ''}[REDACTED]`
     )
   }
   if (Array.isArray(value)) return value.map((item) => redact(item))

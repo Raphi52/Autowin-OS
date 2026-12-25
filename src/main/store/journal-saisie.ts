@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { autowinAppDataRoot } from '../app/app-data'
 import { FileParCle } from '../git/file-par-projet'
 import type { OrigineDeSaisie } from '../../shared/envoi-du-mode-auto'
+import { redigerTexte } from '../../shared/trace-redact'
 
 /**
  * JOURNAL DES SAISIES — le filet de sécurité du texte tapé par l'utilisateur.
@@ -76,6 +77,15 @@ export interface RattachementDeSaisie {
   saisieTs: number
 }
 
+/**
+ * Le texte tel que le journal l'ÉCRIT : masqué. Mesure du 2026-12-25 : une saisie portait « mdp: »
+ * suivi du mot de passe en clair. Toute comparaison entre le journal et le texte d'un message passe
+ * par ici, sinon un texte masqué ne retrouverait plus sa saisie.
+ */
+export function texteJournalise(texte: string): string {
+  return redigerTexte(texte)
+}
+
 // L'envoi n'attend pas l'accusé du journal. Le lien du tour doit pourtant passer après
 // la saisie, et deux ajouts au même fichier ne doivent pas entremêler leurs octets.
 const operations = new FileParCle()
@@ -94,7 +104,7 @@ export async function journaliserSaisie(
   saisie: SaisieUtilisateur,
   racine?: string
 ): Promise<boolean> {
-  const texte = saisie.texte
+  const texte = texteJournalise(saisie.texte)
   // Un texte vide n'a jamais été perdu : ne pas polluer le journal avec des lignes sans contenu.
   if (!texte.trim()) return false
   const enregistrement: SaisieJournalisee = {
@@ -313,7 +323,8 @@ export async function rattacherSaisieAuTour(
   racine?: string
 ): Promise<boolean> {
   try {
-    const attendu = texte.trim()
+    // Le journal écrit le texte masqué : la comparaison se fait sur la même forme.
+    const attendu = texteJournalise(texte).trim()
     if (!attendu) return false
     const chemin = journalSaisiePath(racine)
     return await operations.passer([chemin], async () => {

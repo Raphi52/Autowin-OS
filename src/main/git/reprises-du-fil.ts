@@ -4,7 +4,7 @@ import { autowinAppDataRoot } from '../app/app-data'
 import { cheminJournalArrets } from '../app/journal-arrets'
 import { PEREMPTION_REPRISE_MS } from '../app/redemarrage-reprise'
 import type { Msg } from '../store/conversations'
-import { saisieDuTour, type SaisieJournalisee } from '../store/journal-saisie'
+import { saisieDuTour, texteJournalise, type SaisieJournalisee } from '../store/journal-saisie'
 
 export type MessageDuFil = { role: string; content: string } & Partial<
   Pick<
@@ -82,7 +82,12 @@ export function anciennesReprises(
     )
       continue
     const saisie = saisieDuTour(fil, suite.turnId)
-    if (saisie?.voie !== 'message' || saisie.origine || saisie.texte !== message.content) continue
+    if (
+      saisie?.voie !== 'message' ||
+      saisie.origine ||
+      texteJournalise(saisie.texte) !== texteJournalise(message.content)
+    )
+      continue
     // Le journal des arrêts est précis à la seconde, la saisie à la milliseconde.
     const commande = Math.floor(action.at / 1000) * 1000
     if (
