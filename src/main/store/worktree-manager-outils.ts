@@ -541,12 +541,10 @@ export const RESIDU_SANS_ENJEU_MIN_AGE_MS = 3 * 60 * 60 * 1_000
  */
 export function resoudreCheminWorker(
   dossierModule: string,
-  existe: (chemin: string) => boolean
+  existe: (chemin: string) => boolean,
+  nom = 'worktree-operation-worker.js'
 ): string {
-  const candidats = [
-    join(dossierModule, 'worktree-operation-worker.js'),
-    join(dossierModule, '..', 'worktree-operation-worker.js')
-  ]
+  const candidats = [join(dossierModule, nom), join(dossierModule, '..', nom)]
   return candidats.find((candidat) => existe(candidat)) ?? candidats[0]
 }
 
