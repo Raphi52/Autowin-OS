@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { RetenueDesDeparts } from '../chat/retenue-des-departs'
 import {
   armerRelanceAutoMoteur,
   changementSansEffetSurLeMoteur,
@@ -19,6 +20,7 @@ import {
  */
 
 const REGLAGES: ReglagesRelanceMoteur = {
+  attenteMaximaleMs: 60_000,
   attenteApresModificationMs: 100,
   intervalleVerificationMs: 50,
   reposMinimalMs: 200,
@@ -493,6 +495,109 @@ describe('relanceAutoMoteurPermise', () => {
     ['interrupteur coupé', { env: { ...base.env, AUTOWIN_RELANCE_AUTO_MOTEUR: '0' } }]
   ])('désactivée : %s', (_nom, ecart) => {
     expect(relanceAutoMoteurPermise({ ...base, ...ecart })).toBe(false)
+  })
+})
+
+/**
+ * Mesuré le 2026-12-25 : les tours se chevauchaient sans un creux de 30 s de 10 h 25 à 21 h 44, et le
+ * redémarrage demandé n'arrivait jamais. Les agents simulés ici passent par la vraie retenue.
+ */
+describe('des agents qui se relaient sans pause', () => {
+  let dossier = ''
+  beforeEach(() => {
+    vi.useFakeTimers()
+    dossier = mkdtempSync(join(tmpdir(), 'relais-'))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    rmSync(dossier, { recursive: true, force: true })
+  })
+
+  function relais(compilation: () => ResultatCompilation = () => ({ ok: true, empreinte: 'A' })) {
+    const departs = new RetenueDesDeparts()
+    departs.brancher(dossier)
+    let surChangement: (chemin: string) => void = () => {}
+    const vu = { enCours: 0, finis: 0, relances: [] as number[], annonces: [] as string[] }
+    const armee = armerRelanceAutoMoteur(
+      {
+        surveiller: (cb) => {
+          surChangement = cb
+          return () => {}
+        },
+        compiler: async () => compilation(),
+        auRepos: () => vu.enCours === 0,
+        annoncer: (texte) => vu.annonces.push(texte),
+        relancer: () => vu.relances.push(vu.enCours),
+        retenirDeparts: (retenir) => (retenir ? departs.retenir() : departs.relacher())
+      },
+      REGLAGES
+    )
+    /** Un tour de 1 s ; le suivant démarre à mi-course : jamais un instant de repos. */
+    const tour = async (n: number): Promise<void> => {
+      const parti = await departs.passer({
+        conversationId: `conv-${n}`,
+        messages: [{ role: 'user', content: `tour ${n}` }]
+      })
+      if (!parti) return
+      vu.enCours++
+      setTimeout(() => void tour(n + 1), 500)
+      setTimeout(() => {
+        vu.enCours--
+        vu.finis++
+      }, 1_000)
+    }
+    void tour(1)
+    return { armee, departs, vu, modifier: () => surChangement('src/main/x.ts') }
+  }
+
+  it('finissent par laisser redémarrer, sans tour coupé ni message perdu', async () => {
+    const r = relais()
+    await vi.advanceTimersByTimeAsync(0)
+    r.armee.mettreEnFile({ cause: 'restart_app (conv-304)' })
+    await vi.advanceTimersByTimeAsync(59_000)
+    expect(r.vu.relances).toEqual([])
+    expect(r.departs.active).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(5_000)
+    // Zéro agent en cours à l'instant de la relance : personne n'est coupé.
+    expect(r.vu.relances).toEqual([0])
+    const [retenu] = r.departs.fils()
+    const rouverte = new RetenueDesDeparts()
+    rouverte.brancher(dossier)
+    expect(rouverte.heritage().map(({ depart }) => depart.conversationId)).toEqual([retenu])
+  })
+
+  it('un moteur cassé pendant l’attente rend la main aux agents retenus', async () => {
+    let compilation: ResultatCompilation = { ok: true, empreinte: 'A' }
+    const r = relais(() => compilation)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(r.armee.presser('bouton')).toBe(true)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(r.departs.fils()).toHaveLength(1)
+
+    compilation = { ok: false, erreur: 'error TS2304: cannot find name' }
+    r.modifier()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(r.departs.active).toBe(false)
+    expect(r.vu.enCours).toBeGreaterThan(0)
+    expect(r.vu.relances).toEqual([])
+    // Et le bouton ne promet pas un redémarrage vers un moteur cassé.
+    expect(r.armee.presser('bouton')).toBe(false)
+  })
+
+  it('« laisser repartir » relâche les agents et garde le redémarrage en file', async () => {
+    const r = relais()
+    await vi.advanceTimersByTimeAsync(0)
+    r.armee.presser('bouton')
+    await vi.advanceTimersByTimeAsync(700)
+    r.armee.laisserRepartir()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(r.vu.relances).toEqual([])
+    expect(r.vu.finis).toBeGreaterThan(5)
+    expect(r.armee.etat()).toMatchObject({ relanceEnAttente: true, departsRetenus: false })
+    // Le délai repart de zéro, puis le redémarrage arrive quand même.
+    await vi.advanceTimersByTimeAsync(55_000)
+    expect(r.vu.relances).toEqual([0])
   })
 })
 

@@ -35,7 +35,8 @@ export function registerTourEnCoursIpc(
     // Motif partagé avec le graphe, qui y reconnaît un arrêt voulu et non une panne.
     const orchestrationAborted = bus.abortOrchestration(conversationId, MOTIF_STOP_DU_CHAT)
     const pilotAborted = activeChatTurns.abort(conversationId, 'user')
-    return { ok: pilotAborted || orchestrationAborted }
+    const departAnnule = activeChatTurns.departs.annuler(conversationId)
+    return { ok: pilotAborted || orchestrationAborted || departAnnule }
   })
   /**
    * Un tour est-il REELLEMENT en vol pour cette conversation ?

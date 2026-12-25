@@ -657,8 +657,12 @@ const api = {
   genesDesAgents: (): Promise<import('../shared/genes').GenesDesAgents> =>
     ipcRenderer.invoke('preflight:genes'),
   /** Le moteur qui tourne contient-il encore les sources ? Voir `shared/moteur-perime`. */
-  etatDuMoteur: (): Promise<{ perime: boolean; fichier?: string; retardMs?: number }> =>
+  etatDuMoteur: (): Promise<import('../shared/moteur-perime').EtatDuMoteurAffiche> =>
     ipcRenderer.invoke('os:moteur:etat'),
+  /** Redémarrer dès la fin des agents en cours, ou laisser repartir ceux que l'attente retient. */
+  redemarrerLeMoteur: (
+    geste: import('../shared/moteur-perime').GesteDeRedemarrage
+  ): Promise<{ ok: boolean }> => ipcRenderer.invoke('os:moteur:redemarrer', geste),
   /** Opt-in persistant du pilote de routage shadow (mesure verte/coût par route). */
   shadowRoutingPilot: (): Promise<ShadowRoutingPilotState> =>
     ipcRenderer.invoke('os:shadowRoutingPilot:get'),

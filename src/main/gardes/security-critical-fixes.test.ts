@@ -993,7 +993,10 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   (`ipc/historique-local.ts`), gardés dès leur PREMIÈRE ligne. L'écran ne donne qu'un identifiant
     //   de fil (`guardString`, vide et inconnu refusés) ; le dossier est déduit ici. `creer` écrit un
     //   `.git` dans un dossier qui n'en a pas, jamais une racine de disque ni le dossier utilisateur.
-    expect(handlers).toHaveLength(337)
+    // 2026-12-25 — 337 → 338 : un ajout, `os:moteur:redemarrer` (`ipc/chat-modeles-et-topologie.ts`),
+    //   gardé « Redémarrage du moteur » dès sa PREMIÈRE ligne. Deux gestes admis, tout autre refusé ; il
+    //   ne coupe aucun agent : il met en file un redémarrage qui attend leur fin, ou relâche l'attente.
+    expect(handlers).toHaveLength(338)
     expect(unguarded).toEqual([])
   })
 

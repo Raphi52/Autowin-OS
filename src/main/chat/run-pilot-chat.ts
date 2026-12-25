@@ -126,7 +126,8 @@ export type ObservateurFinDeTour = (
  * alias déduit d'elle serait alors circulaire. C'est aussi le contrat que lit `index.ts`.
  */
 export type RunPilotChat = (
-  sender: WebContents | undefined,
+  /** `message-retenu` : envoyé depuis l'écran avant un redémarrage, parti dans l'app rouverte. */
+  sender: WebContents | 'message-retenu' | undefined,
   messages: Array<{
     role: 'user' | 'assistant'
     content: string
@@ -397,7 +398,7 @@ function ouvrirMessage(
   last: Message | undefined,
   journal: JournalDuTour,
   continuation: boolean,
-  sender?: WebContents,
+  sender?: Parameters<RunPilotChat>[0],
   tentativeCouncil?: string
 ): void {
   const runtimeDuTour = {

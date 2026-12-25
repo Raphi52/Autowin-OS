@@ -1,4 +1,5 @@
-import { readdirSync, statSync, type Dirent } from 'node:fs'
+import type { Dirent } from 'node:fs'
+import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { etatDuMoteur, type EtatDuMoteur, type SourceObservee } from '../../shared/moteur-perime'
 
@@ -16,22 +17,23 @@ import { etatDuMoteur, type EtatDuMoteur, type SourceObservee } from '../../shar
 
 const DOSSIERS_DU_MOTEUR = [join('src', 'main'), join('src', 'preload')]
 
-/** Bornes : ce balayage sert un pied de page, il ne doit jamais couter un gel de l'interface. */
+/**
+ * Bornes : ce balayage sert un pied de page, il ne doit jamais couter un gel de l'interface. Relu
+ * regulierement par l'ecran, il lit donc le disque sans bloquer le processus principal.
+ */
 const PROFONDEUR_MAX = 6
 const FICHIERS_MAX = 4_000
 
-function balayer(
+async function balayer(
   racine: string,
   relatif: string,
   profondeur: number,
   acc: SourceObservee[]
-): void {
+): Promise<void> {
   if (profondeur > PROFONDEUR_MAX || acc.length >= FICHIERS_MAX) return
-  // Le type est ANNOTE plutot que deduit : `ReturnType<typeof readdirSync>` prend la surcharge
-  // « buffer » de la signature, et les noms d'entrees deviennent alors des tampons, pas des chaines.
   let entrees: Dirent[]
   try {
-    entrees = readdirSync(join(racine, relatif), { withFileTypes: true })
+    entrees = await readdir(join(racine, relatif), { withFileTypes: true })
   } catch {
     // Un dossier illisible n'est pas une anomalie a signaler : en PACKAGE il n'y a simplement pas
     // d'arborescence source. On s'abstient, on ne crie pas.
@@ -42,7 +44,7 @@ function balayer(
     const chemin = join(relatif, entree.name)
     if (entree.isDirectory()) {
       if (entree.name === 'node_modules' || entree.name.startsWith('.')) continue
-      balayer(racine, chemin, profondeur + 1, acc)
+      await balayer(racine, chemin, profondeur + 1, acc)
       continue
     }
     if (!entree.isFile()) continue
@@ -51,7 +53,8 @@ function balayer(
     // fois qu'on ecrit un test, ce qui est exactement le faux positif a eviter.
     if (/\.test\.[cm]?[jt]sx?$/.test(entree.name)) continue
     try {
-      acc.push({ chemin: chemin.split('\\').join('/'), modifieeMs: statSync(join(racine, chemin)).mtimeMs })
+      const { mtimeMs } = await stat(join(racine, chemin))
+      acc.push({ chemin: chemin.split('\\').join('/'), modifieeMs: mtimeMs })
     } catch {
       // Fichier disparu entre le listage et la lecture : il ne prouve rien, on l'ignore.
     }
@@ -64,14 +67,14 @@ function balayer(
  * `racineProjet` absente ou illisible (cas PACKAGE) rend « non perime » : l'absence de sources n'est
  * pas une preuve de peremption.
  */
-export function observerLeMoteur(
+export async function observerLeMoteur(
   racineProjet: string,
   demarrageMs: number,
   empaquete: boolean
-): EtatDuMoteur {
+): Promise<EtatDuMoteur> {
   // En PACKAGE, le code embarque ne peut pas etre plus vieux que des sources qui n'existent pas.
   if (empaquete) return { perime: false }
   const sources: SourceObservee[] = []
-  for (const dossier of DOSSIERS_DU_MOTEUR) balayer(racineProjet, dossier, 0, sources)
+  for (const dossier of DOSSIERS_DU_MOTEUR) await balayer(racineProjet, dossier, 0, sources)
   return etatDuMoteur(demarrageMs, sources)
 }

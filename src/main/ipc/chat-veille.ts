@@ -88,8 +88,11 @@ export function demarrerLeDispatchEtLaVeille(
     filsAvecRunAReprendre: () =>
       new Set(os.resumableOrchestrations().flatMap((run) => run.conversationId ?? [])),
     mettreEnFile: (tache) => fileDesFilsCoupes.enqueue(tache),
-    lancerTour: (id, messages) =>
-      os.executionSupervisor.runOutsideCurrent(() => runPilotChat(undefined, messages, id)),
+    lancerTour: async (id, messages) => {
+      // Rien sur le disque : au démarrage, la reprise se replanifie d'après le fil.
+      await activeChatTurns.departs.passer()
+      return os.executionSupervisor.runOutsideCurrent(() => runPilotChat(undefined, messages, id))
+    },
     journal: (message) => console.warn('[reprise apres quota]', message)
   })
   if (repriseDesFilsActive) suiviDesFilsCoupes.reprise.replanifier()

@@ -205,7 +205,11 @@ interface ChatApi {
   /** Réglages › Diagnostic : les outils qui bloquent le plus de fils, et les gênes signalées. */
   genesDesAgents: () => Promise<import('../shared/genes').GenesDesAgents>
   /** Le moteur qui tourne contient-il encore les sources ? Voir `shared/moteur-perime`. */
-  etatDuMoteur: () => Promise<{ perime: boolean; fichier?: string; retardMs?: number }>
+  etatDuMoteur: () => Promise<import('../shared/moteur-perime').EtatDuMoteurAffiche>
+  /** Redémarrer dès la fin des agents en cours, ou laisser repartir ceux que l'attente retient. */
+  redemarrerLeMoteur: (
+    geste: import('../shared/moteur-perime').GesteDeRedemarrage
+  ) => Promise<{ ok: boolean }>
   /** Opt-in persistant du pilote de routage shadow (mesure verte/coût par route). */
   shadowRoutingPilot: () => Promise<ShadowRoutingPilotState>
   setShadowRoutingPilot: (enabled: boolean) => Promise<ShadowRoutingPilotState>

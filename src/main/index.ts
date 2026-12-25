@@ -1247,6 +1247,7 @@ const pilot = new AgentPilot(
   lecteurDeDeuxLectures(os)
 )
 const activeChatTurns = new ActiveChatTurns()
+activeChatTurns.departs.brancher(join(app.getPath('userData'), 'redemarrage', 'departs-retenus'))
 /**
  * La mascotte du bureau (« Bille · pastille ») : la bille au-dessus de l'horloge qui dit
  * si Autowin travaille, t'attend ou a échoué. Tenue ici car les runs (`os:presence`) et les fins
@@ -1298,7 +1299,7 @@ let preflightWatchHandle: { stop: () => void } | null = null
 // toute la session et relance le service s'il meurt (2026-09-04).
 let brainSupervisionHandle: { stop: () => void } | null = null
 /** Relance automatique du moteur en développement (`relance-auto-moteur.ts`), coupée à la fermeture. */
-let relanceMoteurHandle: Pick<RelanceMoteurArmee, 'arreter' | 'mettreEnFile' | 'etat'> | null = null
+let relanceMoteurHandle: RelanceMoteurArmee | null = null
 /** Posé au premier `before-quit` : la fermeture ne s'annule plus, elle attend seulement terminaux et traces. */
 let fermetureEngagee = false
 
@@ -2131,6 +2132,9 @@ function contexteIpcChat() {
     ticketSources,
     tickets,
     turnJournalRoot,
+    get relanceMoteur() {
+      return relanceMoteurHandle
+    },
     get agentModels() {
       return agentModels
     },
@@ -2713,7 +2717,11 @@ app.whenReady().then(async () => {
     )
   const startupResumeQueue = new StartupResumeQueue(FILS_EN_PARALLELE_MAX)
   const mettreEnFile = (tache: () => Promise<void>, run: OrchestrationRunState): Promise<void> =>
-    startupResumeQueue.enqueue(tache, run.conversationId)
+    startupResumeQueue.enqueue(async () => {
+      // Le run reste reprenable sur le disque : un redémarrage le retrouve.
+      await activeChatTurns.departs.passer()
+      await tache()
+    }, run.conversationId)
 
   // « REPRENDRE TOUT » A LA DEMANDE. Le demarrage ne relance que ce qu'il trouve AU BOOT ; un run
   // interrompu plus tard restait a reprendre conversation par conversation. Ce bouton refait le
@@ -3171,6 +3179,14 @@ app.whenReady().then(async () => {
       relancer: (cause) => {
         annoncerFermeture(cause)
         restartApplication(app)
+      },
+      retenirDeparts: (retenir) => {
+        if (retenir) return activeChatTurns.departs.retenir()
+        activeChatTurns.departs.relacher()
+        // Les lots prêts n'attendaient pas dans la retenue : ils n'étaient pas partis du tout.
+        void bus.plansDeLots
+          ?.lancerApresDemarrage?.()
+          .catch((e) => console.warn('[plans de lots] reprise après la retenue', e))
       },
       sourcesModifieesDepuisLeDemarrage: () =>
         sourcesDuMoteurPlusRecentesQue(racineDuDepot, demarrageDuProcessus),

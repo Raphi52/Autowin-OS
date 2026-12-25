@@ -35,6 +35,11 @@ export const TEXTES_FR = {
   'rail.deployer': 'Déployer le menu',
   'rail.reduire': 'Réduire le menu',
   'alerte.prerequis': 'Un prérequis est en échec',
+  'moteur.redemarrageEnFile': 'redémarrage en attente',
+  'moteur.fils': 'Fils en cours : {cours} · en attente : {attente}',
+  'moteur.redemarrer': 'Redémarrer après les agents en cours',
+  'moteur.laisserRepartir': 'Laisser repartir les fils en attente',
+  'moteur.refus': 'Redémarrage impossible : le moteur modifié ne compile pas.',
 
   'settings.eyebrow': 'CONFIGURATION',
   'settings.titre': 'Settings',
@@ -164,6 +169,11 @@ export const TEXTES_EN: Record<CleDeTexte, string> = {
   'rail.deployer': 'Expand the menu',
   'rail.reduire': 'Collapse the menu',
   'alerte.prerequis': 'A prerequisite is failing',
+  'moteur.redemarrageEnFile': 'restart pending',
+  'moteur.fils': 'Threads running: {cours} · waiting: {attente}',
+  'moteur.redemarrer': 'Restart after the running agents',
+  'moteur.laisserRepartir': 'Let the waiting threads go',
+  'moteur.refus': 'Cannot restart: the modified engine does not compile.',
 
   'settings.eyebrow': 'CONFIGURATION',
   'settings.titre': 'Settings',

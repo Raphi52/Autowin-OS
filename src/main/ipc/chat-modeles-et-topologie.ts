@@ -1,4 +1,5 @@
 import { observerLeMoteur } from '../app/observer-les-sources'
+import type { EtatDuMoteurAffiche } from '../../shared/moteur-perime'
 import { registerProfilesIpc } from './profiles'
 import { registerTopologyIpc } from './topology'
 import { registerRolesIpc } from './roles'
@@ -148,17 +149,36 @@ export function registerModelesEtTopologieIpc(ctx: ContexteIpcChat): void {
    * On MONTRE au lieu de redemarrer : `--watch` a deja ete essaye et tuait l'application pendant le
    * travail (`dev-sans-watch.test.ts` l'interdit depuis).
    *
-   * Le balayage est fait A LA DEMANDE et non au demarrage : appele une fois par ouverture de
-   * fenetre, il ne coute rien, et la reponse reste fraiche si l'utilisateur laisse l'app ouverte.
+   * Relu regulierement par l'ecran : une correction arrivee apres l'ouverture perime aussi le
+   * moteur. Le balayage ne bloque donc pas le processus principal.
    */
-  ipcMain.handle('os:moteur:etat', (event) => {
+  ipcMain.handle('os:moteur:etat', async (event): Promise<EtatDuMoteurAffiche> => {
     assertTrustedRendererSender(event, 'Etat du moteur')
     try {
-      return observerLeMoteur(app.getAppPath(), demarrageDuMoteurMs, app.isPackaged)
+      const etat = await observerLeMoteur(app.getAppPath(), demarrageDuMoteurMs, app.isPackaged)
+      const relance = ctx.relanceMoteur?.etat()
+      if (!relance) return etat
+      return {
+        ...etat,
+        redemarrage: {
+          enFile: relance.relanceEnAttente || relance.demandeEnFile !== null,
+          departsRetenus: relance.departsRetenus,
+          filsEnCours: bus.conversationsEnVol?.().length ?? 0,
+          filsEnAttente: ctx.activeChatTurns.departs.fils().length
+        }
+      }
     } catch {
       // Un pied de page ne fait jamais tomber l'application : sans reponse, il n'affiche rien.
       return { perime: false }
     }
+  })
+  ipcMain.handle('os:moteur:redemarrer', (event, geste: unknown) => {
+    assertTrustedRendererSender(event, 'Redémarrage du moteur')
+    if (geste === 'redemarrer')
+      return { ok: ctx.relanceMoteur?.presser('demandé depuis l’avertissement du menu') ?? false }
+    if (geste !== 'laisser-repartir') return { ok: false }
+    ctx.relanceMoteur?.laisserRepartir()
+    return { ok: true }
   })
   ipcMain.handle('os:shadowRoutingPilot:get', (event) => {
     assertTrustedRendererSender(event, 'Pilote de routage shadow')
