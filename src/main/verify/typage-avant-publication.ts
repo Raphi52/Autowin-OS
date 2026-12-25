@@ -17,8 +17,8 @@ import { chronometrer } from './passages-de-controle'
  * joue aucun typage.
  *
  * LA CORRECTION : typer ce qui PART — une copie propre du dernier commit, les fichiers du tour posés
- * dessus (même copie que `comparaison-a-la-base.ts`). Coût mesuré sur ce dépôt : 9 s pour
- * `tsconfig.node.json`, 14 s pour `tsconfig.web.json`, joués seulement pour les projets touchés.
+ * dessus (même copie que `comparaison-a-la-base.ts`). Coût mesuré sur ce dépôt le 2026-12-24, par projet
+ * et seulement pour les projets touchés : 3 à 4 s avec TypeScript 7, une minute avec la 5.9.
  *
  * Si le typage est rouge, le rejeu distingue les erreurs antérieures des nouvelles. Les deux
  * restent visibles pour la décision de publication. Une erreur se reconnaît sans ligne ni colonne :
@@ -119,26 +119,63 @@ export function commandeDeTypage(projet: ProjetTypage): string {
 const PLAFOND_TYPAGE_MS = 5 * 60_000
 const SORTIE_MAX = 1_000_000
 
+export interface Compilateur {
+  fichier: string
+  /** Ce qui précède les options de `tsc`. */
+  avant: string[]
+}
+
 /**
- * Typeur réel : le `tsc` des modules de la copie (reliés à ceux du dépôt), lancé avec l'exécutable
- * de l'app en mode Node (`ELECTRON_RUN_AS_NODE`), comme `relance-auto-moteur.ts` — aucune dépendance
- * à un `node` présent sur le PATH. `--pretty false` : une erreur par ligne, lisible par
- * `erreursDeTypage`.
+ * Le compilateur des modules de la copie : TypeScript 7 s'il est installé, sinon la 5.9 (même repli que
+ * `scripts/typecheck.mjs`, car les modules ne s'installent qu'au démarrage suivant de l'app). La 5.9,
+ * une minute par projet, touchait le plafond de temps sur un poste chargé : l'envoi était
+ * refusé sans verdict.
+ *
+ * La 7 se lance par son exécutable natif, jamais par son `bin/tsc` : ce script crée un second
+ * processus, que le plafond ne couperait pas et dont la console s'ouvrirait à l'écran.
+ */
+export function compilateurDeLaCopie(
+  racine: string,
+  executable: string,
+  poste: { existe: (chemin: string) => boolean; plateforme: string; architecture: string } = {
+    existe: existsSync,
+    plateforme: process.platform,
+    architecture: process.arch
+  }
+): Compilateur | undefined {
+  const modules = join(racine, 'node_modules')
+  const natif = join(
+    modules,
+    '@typescript',
+    `typescript-${poste.plateforme}-${poste.architecture}`,
+    'lib',
+    poste.plateforme === 'win32' ? 'tsc.exe' : 'tsc'
+  )
+  if (poste.existe(natif)) return { fichier: natif, avant: [] }
+  const ancien = join(modules, 'typescript', 'lib', 'tsc.js')
+  return poste.existe(ancien) ? { fichier: executable, avant: [ancien] } : undefined
+}
+
+/**
+ * Typeur réel. La 5.9 passe par l'exécutable de l'app en mode Node (`ELECTRON_RUN_AS_NODE`), comme
+ * `relance-auto-moteur.ts` : aucune dépendance à un `node` présent sur le PATH. `--pretty false` : une
+ * erreur par ligne, lisible par `erreursDeTypage`.
  */
 export function typeurTsc(executable: string): Typeur {
   return async (racine, projet) => {
-    const tsc = join(racine, 'node_modules', 'typescript', 'lib', 'tsc.js')
-    if (!existsSync(tsc)) {
-      return { lancee: false, exitCode: null, sortie: '', raison: `tsc introuvable : ${tsc}` }
+    const compilateur = compilateurDeLaCopie(racine, executable)
+    if (!compilateur) {
+      const raison = `tsc introuvable dans ${join(racine, 'node_modules')}`
+      return { lancee: false, exitCode: null, sortie: '', raison }
     }
     // Hors du fil principal : la CRÉATION de ce processus a tenu la fenêtre 16 s (`gels.jsonl`,
     // 2026-10-31). Le plafond de sortie suit `SORTIE_MAX`, gardée au début : les
     // premières erreurs de typage sont celles qu'on lit.
     try {
       const { stdout, stderr } = await execFileHorsFil(
-        executable,
+        compilateur.fichier,
         [
-          tsc,
+          ...compilateur.avant,
           '--noEmit',
           '-p',
           join(racine, CONFIG_DU_PROJET[projet]),

@@ -1,5 +1,7 @@
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
+  compilateurDeLaCopie,
   erreursDeTypage,
   nouvellesErreurs,
   projetsTouches,
@@ -49,6 +51,31 @@ describe('erreurs de typage reconnues sans ligne ni colonne', () => {
     const apres = erreursDeTypage('src/a.ts(11,1): error TS1: x\nsrc/a.ts(21,1): error TS1: x\nsrc/a.ts(30,1): error TS1: x')
     expect(nouvellesErreurs(apres, avant)).toEqual(['src/a.ts: TS1: x'])
     expect(nouvellesErreurs(avant, apres)).toEqual([])
+  })
+})
+
+describe('compilateur lancé dans la copie', () => {
+  const NATIF = join('C:\\copie', 'node_modules', '@typescript', 'typescript-win32-x64', 'lib', 'tsc.exe')
+  const ANCIEN = join('C:\\copie', 'node_modules', 'typescript', 'lib', 'tsc.js')
+  const choisir = (...presents: string[]) =>
+    compilateurDeLaCopie('C:\\copie', 'autowin.exe', {
+      existe: (chemin) => presents.includes(chemin),
+      plateforme: 'win32',
+      architecture: 'x64'
+    })
+
+  // Le passage par `bin/tsc` de la 7 créerait un second processus : le plafond de temps ne couperait
+  // que le premier, et sa console s'ouvrirait à l'écran.
+  it('TypeScript 7 installé : son exécutable natif, lancé sans intermédiaire', () => {
+    expect(choisir(NATIF, ANCIEN)).toEqual({ fichier: NATIF, avant: [] })
+  })
+
+  it('TypeScript 7 absent : la 5.9 par l’exécutable de l’app', () => {
+    expect(choisir(ANCIEN)).toEqual({ fichier: 'autowin.exe', avant: [ANCIEN] })
+  })
+
+  it('aucun des deux : rien à lancer', () => {
+    expect(choisir()).toBeUndefined()
   })
 })
 

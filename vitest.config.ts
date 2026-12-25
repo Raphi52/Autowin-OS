@@ -140,6 +140,8 @@ const GIT_LOURDS = [
   'src/main/orchestration/e2e-chaine*.test.ts',
   // Vrai dépôt, vraie copie propre (`git worktree add`), vrai `tsc` (conv-954).
   'src/main/verify/typage-avant-publication-reel.test.ts',
+  // Un vrai dépôt et ses commits par cas : deux ont dépassé 20 s parmi les tests unitaires.
+  'src/main/verify/passages-de-controle.test.ts',
   // Copie propre de 4 000 fichiers ET une mesure de boucle en ms : seule, pour ne pas mesurer la
   // charge des autres workers (/gel conv-1118).
   'src/main/git/comparaison-a-la-base.sans-gel.test.ts'
