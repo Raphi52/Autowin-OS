@@ -106,6 +106,10 @@ export default defineConfig({
   },
   preload: {},
   renderer: {
+    // Un cache par copie de travail : elles partagent toutes `node_modules` (un lien), et le cache par
+    // défaut y vit. Une copie remplaçait celui de l'app ouverte. Le chemin garde `node_modules` : le
+    // greffon React y reconnaît les dépendances.
+    cacheDir: resolve('.autowin-data/vite/node_modules/.vite'),
     // Remplacement litteral au build : le renderer ne peut pas lire git, on lui grave l'identite ici.
     define: {
       __BUILD_NUMBER__: JSON.stringify(build.nombre),
