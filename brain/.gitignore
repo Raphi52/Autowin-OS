@@ -20,8 +20,14 @@ Thumbs.db
 inbox/*.md
 !inbox/README.md
 
-# Private notes: indexed locally, never published (both GitHub repos are public).
-# Rule decided on 2026-09-25 in Raphi52/Hermes-Brain (knowledge/brain/depot-public-et-notes-privees.md).
+# Curated notes stay on this machine: the GitHub repo is public and the automatic curation writes here.
+# Only the two model notes are published.
+knowledge/*
+!knowledge/_TEMPLATE.md
+!knowledge/example-onboarding.md
+
+# Private project notes. This line also tells the tooling that this Brain separates them
+# (brain_candidate_policy.separe_les_notes_privees). Keep it even though knowledge/* covers it.
 knowledge/local/
 
 # Notes set aside by curation passes (merged, corrected or false): local recovery only.

@@ -87,7 +87,8 @@ Une IA ne modifie pas directement `knowledge/`. Elle dépose une candidate :
   --source "ticket:PROJET-123"
 ```
 
-Relisez, corrigez et promouvez ensuite la note vers `knowledge/` via Git.
+Relisez, corrigez et promouvez ensuite la note vers `knowledge/` (`knowledge/local/` pour un projet
+privé). Dans ce dépôt public, Git ignore les notes : seules les deux notes modèles sont publiées.
 
 ## Sécurité
 
@@ -110,7 +111,7 @@ python -m unittest discover -s tooling/tests -v
 ## Structure
 
 ```text
-knowledge/                         corpus Markdown versionné
+knowledge/                         corpus Markdown local (seuls les modèles sont versionnés)
 inbox/                             candidates non actives
 integrations/hermes-brain/         plugin Hermes
 integrations/windows/              adaptateur Claude/Codex

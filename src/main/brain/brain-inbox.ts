@@ -25,6 +25,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readFileSync,
   readSync,
   readdirSync,
   realpathSync,
@@ -939,12 +940,34 @@ const CONFIDENCE_V1: Readonly<Record<string, string>> = {
   high: 'derived'
 }
 
+/** Miroir de `brain_candidate_policy.py` : un projet inconnu est privé, il ne fuit pas. */
+const SCOPES_PUBLICS = new Set(['autowin-os', 'global'])
+
+/**
+ * Sous-dossier de `knowledge/` où ranger une fiche de ce scope : `local/` pour un projet privé,
+ * si le Brain visé sépare ses notes privées, ce qu'il déclare en excluant `knowledge/local/`.
+ */
+function dossierDuScope(root: string, scope: string): '' | 'local/' {
+  if (SCOPES_PUBLICS.has(scope.trim().toLowerCase().replace(/\s+/gu, '-'))) return ''
+  const gitignore = join(root, '.gitignore')
+  if (!existsSync(gitignore)) return ''
+  const separe = readFileSync(gitignore, 'utf8')
+    .split(/\r?\n/u)
+    .some((ligne) => ligne.trim().replace(/^\/+|\/+$/gu, '') === `${KNOWLEDGE_DIR}/local`)
+  return separe ? 'local/' : ''
+}
+
 /**
  * Convertit un candidat `<service>/candidate-v1` en fiche `<service>/v1`, champ pour champ
  * comme `brain_curate._promote` : même dossier par type, même nom tiré du titre, même en-tête.
  * Refuse plutôt que d'écrire une fiche que `brain_validate.py` rejetterait.
  */
-function renderPromotedNote(source: Buffer, reviewer: string, today: string): RenderedNote {
+function renderPromotedNote(
+  root: string,
+  source: Buffer,
+  reviewer: string,
+  today: string
+): RenderedNote {
   const decoded = source.toString('utf8')
   // Une marque d'ordre des octets (U+FEFF) en tête masquerait l'en-tête `---`.
   const text = decoded.charCodeAt(0) === 0xfeff ? decoded.slice(1) : decoded
@@ -1007,7 +1030,7 @@ function renderPromotedNote(source: Buffer, reviewer: string, today: string): Re
     '---'
   ]
   return {
-    subdirectory: KNOWLEDGE_TYPE_DIRS[type] as string,
+    subdirectory: `${dossierDuScope(root, scope)}${KNOWLEDGE_TYPE_DIRS[type]}`,
     basename: knowledgeSlug(heading),
     content: Buffer.from(`${lines.join('\n')}\n\n${body.trimStart()}`, 'utf8')
   }
@@ -1028,7 +1051,7 @@ export interface PromoteInboxOptions {
  * candidat, et `brain_curate.py` ne lit pas le marqueur — il reprenait l'original comme une
  * proposition en attente. Cinq doublons ont dû être retirés à la main.
  *
- * Désormais la fiche est écrite au format v1 dans `knowledge/<type>/`, et le candidat est RÉDUIT à
+ * Désormais la fiche est écrite au format v1 dans `knowledge/<type>/` (`knowledge/local/<type>/` si privée), et le candidat est RÉDUIT à
  * la seule ligne-marqueur : sans en-tête ni contenu, il n'est plus vu comme candidat par la revue,
  * `brain_curate.py` ni `brain_validate.py`, et il garde la reprise sans doublon après un plantage.
  */
@@ -1039,7 +1062,7 @@ export function promoteInboxCandidate(
 ): InboxMove {
   const today = isoDay(now)
   return move(root, id, KNOWLEDGE_DIR, INBOX_DIR, true, undefined, (source) =>
-    renderPromotedNote(source, reviewer, today)
+    renderPromotedNote(root, source, reviewer, today)
   )
 }
 
@@ -1066,7 +1089,8 @@ export function promoteOutcomeLearningCandidate(
     throw new Error('portée locale invalide pour auto-publication')
   }
   const candidate = (id.split('/').at(-1) as string).replace(/\.md$/iu, '')
-  return move(root, id, join(KNOWLEDGE_DIR, 'domain'), INBOX_DIR, true, `${scopeSlug}-${candidate}`)
+  const domaine = `${KNOWLEDGE_DIR}/${dossierDuScope(root, scope)}domain`
+  return move(root, id, domaine, INBOX_DIR, true, `${scopeSlug}-${candidate}`)
 }
 
 /**

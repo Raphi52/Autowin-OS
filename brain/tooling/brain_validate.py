@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path
 
 from obsidian_graph import graph_errors
+from brain_candidate_policy import DOSSIER_PRIVE, scope_prive, separe_les_notes_privees
 from brain_verify import validate_contract_uri
 import brain_identite
 
@@ -477,6 +478,7 @@ def _validate_brain_checked(root_path: Path, report: ValidationReport) -> Valida
     if not knowledge.is_dir():
         report.errors.append("missing knowledge/ directory")
     else:
+        separe = separe_les_notes_privees(root_path)
         for path in sorted(knowledge.rglob("*.md")):
             if path.relative_to(root_path) == KNOWLEDGE_TEMPLATE:
                 continue
@@ -509,6 +511,10 @@ def _validate_brain_checked(root_path: Path, report: ValidationReport) -> Valida
             if metadata is None and managed_prefix.startswith("---\n"):
                 report.errors.append(f"{_relative(path, root_path)}: unclosed frontmatter")
                 continue
+            scope = "" if metadata is None else metadata.get("scope", "").strip()
+            note = _relative(path, root_path)
+            if separe and scope and scope_prive(scope) and not note.startswith(f"{DOSSIER_PRIVE}/"):
+                report.errors.append(f"{note}: private project note must live under {DOSSIER_PRIVE}/")
             if metadata is None or schema != SCHEMA:
                 report.counts["legacy_notes"] += 1
                 if path.relative_to(root_path) in required_v1_notes():

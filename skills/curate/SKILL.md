@@ -76,7 +76,8 @@ description: >-
      relancer l'étape 3 avec `--distinct <fichier du candidat>`, une fois par candidat lu, jamais pour
      un candidat non lu ;
    - **même fait, précisé ou corrigé** → écrire UNE
-   note consolidée dans `knowledge/<type>/`, marquer les deux sources `status: superseded`, puis
+   note consolidée dans `knowledge/<type>/` (dans `knowledge/local/<type>/` si le `.gitignore` du Brain
+   exclut `knowledge/local/` et que le scope n'est ni `autowin-os` ni `global`), marquer les deux sources `status: superseded`, puis
    retirer le candidat de `inbox/` ;
    - **la note existante dit déjà tout** → supprimer le candidat en citant la note qui le couvre.
 5. `reject` — lire la raison. « source locator is not verifiable » se corrige (`git:<chemin>@<sha>`,

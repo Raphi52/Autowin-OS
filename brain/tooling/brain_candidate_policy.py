@@ -66,3 +66,26 @@ def scan_candidate(title: str, body: str, source: str, metadata_text: str = "") 
     if contains_likely_pii("\n".join((title, body, source, metadata_text))):
         return "likely personal data detected"
     return None
+
+
+DOSSIER_PRIVE = "knowledge/local"
+# Miroir : `dossierDuScope` de `src/main/brain/brain-inbox.ts`. Tout autre scope est un projet de l'utilisateur, donc prive : un projet inconnu ne fuit pas.
+SCOPES_PUBLICS = frozenset({"autowin-os", "global"})
+
+
+def scope_prive(scope: str) -> bool:
+    normalise = re.sub(r"\s+", "-", scope.strip().strip("\"'").strip().casefold())
+    return normalise not in SCOPES_PUBLICS
+
+
+def separe_les_notes_privees(root: Path) -> bool:
+    """Le Brain range-t-il ses notes privees a part ? Il le declare en excluant `knowledge/local/`.
+
+    Le Brain partage d'une entreprise ne l'exclut pas : y ranger une note dans `local/` la
+    retirerait du dossier ou l'equipe la cherche.
+    """
+    try:
+        lignes = (Path(root) / ".gitignore").read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return False
+    return any(ligne.strip().strip("/") == DOSSIER_PRIVE for ligne in lignes)

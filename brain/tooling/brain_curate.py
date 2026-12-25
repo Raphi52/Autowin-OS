@@ -12,7 +12,8 @@ knowledge/decisions/curation-full-ai.md):
                    write ONE consolidated note (supersedes both), never auto
         reject   : failed a hard check (reason given)
   2. `--apply` : execute the mechanical part only — move `promote` candidates
-     into knowledge/<type>/ with status: active + curated_by provenance.
+     into knowledge/<type>/ with status: active + curated_by provenance, or into
+     knowledge/local/<type>/ when the note belongs to a private project.
      `merge` and `reject` are NEVER auto-applied: merging rewrites knowledge
      and stays the job of the AI session running the protocol.
      A close neighbour is not always a duplicate: once the session has READ both
@@ -32,7 +33,13 @@ from collections.abc import Iterable
 from datetime import date
 from pathlib import Path
 
-from brain_candidate_policy import scan_candidate, valid_source
+from brain_candidate_policy import (
+    DOSSIER_PRIVE,
+    scan_candidate,
+    scope_prive,
+    separe_les_notes_privees,
+    valid_source,
+)
 import brain_identite
 
 TYPE_DIRS = {
@@ -263,13 +270,14 @@ def _promote(
     author = meta["author_agent"].strip().strip('"\'')
     if reviewer.split(":", 1)[0].casefold() == author.split(":", 1)[0].casefold():
         raise ValueError("reviewer must belong to a distinct agent family")
-    target_dir = root / "knowledge" / TYPE_DIRS[meta["type"]]
+    scope = meta["scope"].strip().strip('"\'')
+    base = DOSSIER_PRIVE if scope_prive(scope) and separe_les_notes_privees(root) else "knowledge"
+    target_dir = root / base / TYPE_DIRS[meta["type"]]
     target = target_dir / f"{_slug(title)}.md"
     if target.exists():
         raise RuntimeError(f"refusing to overwrite existing note: {target}")
     today = date.today().isoformat()
     kind = meta.get("kind") or (meta["type"] if meta["type"] != "domain" else "concept")
-    scope = meta["scope"].strip().strip('"\'')
     tags = _list_field(meta.get("tags"))
     if not any(tag.startswith("theme/") for tag in tags):
         tags.append(_default_theme(scope))

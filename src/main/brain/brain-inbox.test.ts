@@ -103,7 +103,9 @@ date: 2026-09-16
 Corps.
 `
     )
-    const ids = listInboxCandidates(root, { now: new Date('2026-09-16T00:00:00Z') }).map((c) => c.id)
+    const ids = listInboxCandidates(root, { now: new Date('2026-09-16T00:00:00Z') }).map(
+      (c) => c.id
+    )
     expect(ids).toEqual(['inbox/2026-09-16-vrai-candidat'])
   })
 
@@ -450,6 +452,29 @@ describe('promouvoir / rejeter — primitives no-clobber et réversibles', () =>
     expect(promoteOutcomeLearningCandidate(root, 'inbox/lesson', 'Autowin OS').to).toBe(
       'knowledge/domain/autowin-os-lesson'
     )
+  })
+
+  it('range les deux promotions d’un projet privé dans knowledge/local/ si le Brain les sépare', () => {
+    note('.gitignore', '# notes privées\r\nknowledge/local/\r\n')
+    note('inbox/a.md', candidat('Privée', 'corps', { scope: '"projet-client"' }))
+    note('inbox/b.md', candidat('Publique'))
+    note('inbox/c.md', '# Leçon\n')
+    note('inbox/d.md', '# Leçon\n')
+
+    expect(promoteInboxCandidate(root, 'inbox/a').to).toBe('knowledge/local/lessons/privee')
+    expect(promoteInboxCandidate(root, 'inbox/a').replayed).toBe(true)
+    expect(promoteInboxCandidate(root, 'inbox/b').to).toBe('knowledge/lessons/publique')
+    expect(promoteOutcomeLearningCandidate(root, 'inbox/c', 'Projet client').to).toBe(
+      'knowledge/local/domain/projet-client-c'
+    )
+    expect(promoteOutcomeLearningCandidate(root, 'inbox/d', 'Autowin OS').to).toBe(
+      'knowledge/domain/autowin-os-d'
+    )
+  })
+
+  it('jumeau : un Brain partagé qui ne les sépare pas garde son rangement', () => {
+    note('inbox/a.md', candidat('Privée', 'corps', { scope: '"projet-client"' }))
+    expect(promoteInboxCandidate(root, 'inbox/a').to).toBe('knowledge/lessons/privee')
   })
 
   it('la promotion automatique ne laisse pas le candidat entier dans inbox/', () => {
