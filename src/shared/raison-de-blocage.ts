@@ -44,7 +44,9 @@ const SENS_DU_CODE: Record<string, string> = {
   'merge-failed': 'la fusion dans la base a été refusée',
   'ignored-deliverables': 'la copie porte un fichier nommé un par un dans .gitignore',
   // fix-ok: src/shared/raison-de-blocage.ts — cause mesurée : le libellé accusait le contrôle du dépôt pour tout échec du git commit, identité absente comprise. Neutre à dessein.
-  'commit-refused': 'Git n’a pas enregistré le commit de la copie'
+  'commit-refused': 'Git n’a pas enregistré le commit de la copie',
+  'fusion-rouge': 'le typage ou les tests sont rouges sur la fusion avec la base actuelle',
+  'controle-indisponible': 'le contrôle de la fusion avec la base actuelle n’a pas pu tourner'
 }
 
 /** Le sens en clair d'un code de blocage (`base-dirty`…), ou `undefined` pour un code inconnu. */

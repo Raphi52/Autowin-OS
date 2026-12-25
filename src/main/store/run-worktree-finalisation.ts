@@ -29,6 +29,7 @@ import {
 } from './run-worktree-suivi'
 import type { FinalizeResult } from './worktree-manager'
 import type { WorktreePublicationState } from './worktree-run-state'
+import type { ControleDeLaFusionDuRun } from './controle-de-la-fusion-du-run'
 
 /**
  * UN RUN ARRÊTÉ PAR LE MUR DE QUOTA N'EST PAS UN RUN REFUSÉ. Sa reprise rouvre CETTE copie
@@ -169,6 +170,11 @@ export class FinalisationDesRuns {
       onRecoveredPublication?: (publication: PublicationRecuperee) => void | Promise<void>
       /** Clôt le point de reprise d'un run dont la copie vient d'être jetée. */
       fermerLePointDeRepriseJete: (runId: string) => void
+      /**
+       * Typage et tests de l'arbre FUSIONNÉ avec la base actuelle, avant d'y entrer
+       * (`controle-de-la-fusion-du-run.ts`). Absent = la fusion entre sans ce contrôle.
+       */
+      controlerLaFusion?: ControleDeLaFusionDuRun
     }
   ) {}
 
@@ -323,11 +329,22 @@ export class FinalisationDesRuns {
     return tour
   }
 
-  /** Fusionne la copie d'un run dans la base, à son tour. Aucun autre appel à `finalize` n'est permis. */
-  fusionner(
+  /**
+   * Fusionne la copie d'un run dans la base, à son tour. Aucun autre appel à `finalize` n'est permis.
+   * L'arbre fusionné est d'abord contrôlé HORS de la file (des minutes, pendant que les autres runs
+   * entrent) ; `finalize` refuse ensuite d'avancer la base si la fusion réelle en diffère.
+   */
+  async fusionner(
     runId: string,
-    options: Parameters<CopiesDesRuns['finalize']>[1]
+    options: Parameters<CopiesDesRuns['finalize']>[1] = {}
   ): Promise<FinalizeResult> {
+    const controle = await this.deps.controlerLaFusion?.(runId, options.conflictStrategy)
+    if (controle?.etat === 'bloque') {
+      const { reason, files, detail } = controle
+      return { outcome: 'blocked', agentId: runId, reason, files, detail }
+    }
+    if (controle?.etat === 'vert') options = { ...options, arbreControle: controle.arbre }
+
     const { manager } = this.suivi
     return this.enFilePublication(async () => {
       leverLeVerrouOrphelinDeLaBase(manager.baseRepo)

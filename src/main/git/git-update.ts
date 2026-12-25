@@ -7,6 +7,7 @@ import {
   type UpdateStrategy
 } from '../../shared/update-contract'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
+import { fusionnerLeTravailLocal, lireStatutZ } from './fusion-locale-maj'
 import { leverVerrouIndexOrphelin } from './verrou-index-orphelin'
 
 export { strategiesFor, type IncomingCommit, type UpdateStrategy }
@@ -22,14 +23,25 @@ export { strategiesFor, type IncomingCommit, type UpdateStrategy }
  *
  * Runner injectable → testable sans repo. Hors repo git (build packagé) → « indisponible » silencieux.
  */
-export type GitRunner = (args: string[], cwd: string) => Promise<{ stdout: string }>
+export type GitRunner = (
+  args: string[],
+  cwd: string,
+  /** `env` s'ajoute à celui du processus : un index à part (`GIT_INDEX_FILE`) pour la copie de secours. */
+  options?: { env?: NodeJS.ProcessEnv }
+) => Promise<{ stdout: string }>
 
 /**
  * Les `git` partent du fil d'exécution dédié, pas du fil principal : leur CRÉATION tenait la fenêtre
  * (`gels.jsonl`, 2026-10-31 : `git diff` 67 s sur 8 appels, `git fetch` 19,6 s).
  */
-const defaultRunner: GitRunner = async (args, cwd) => {
-  const { stdout } = await execFileHorsFil('git', args, { cwd, windowsHide: true, timeout: 30_000 })
+const defaultRunner: GitRunner = async (args, cwd, options) => {
+  const env = options?.env ? { ...process.env, ...options.env } : undefined
+  const { stdout } = await execFileHorsFil('git', args, {
+    cwd,
+    windowsHide: true,
+    timeout: 30_000,
+    ...(env ? { env } : {})
+  })
   return { stdout }
 }
 
@@ -327,6 +339,12 @@ export interface ApplyResult {
    * jour a été refusée AVANT d'écrire quoi que ce soit dans le dossier de travail.
    */
   conflits?: string[]
+  /**
+   * Fichiers modifiés localement ET touchés par la mise à jour, fusionnés sans conflit : leur version
+   * d'avant reste sur la branche `sauvegarde`. `nonReecrits` = réécrits par un autre entre-temps,
+   * laissés tels quels.
+   */
+  fusionLocale?: { fichiers: string[]; sauvegarde: string; nonReecrits: string[] }
 }
 
 /**
@@ -444,9 +462,10 @@ function packageSignature(cwd: string): string {
 /**
  * Applique la mise à jour selon la stratégie demandée.
  *
- * Un arbre SALE n'est ni stashé ni refusé d'emblée : la mise à jour est tentée telle quelle et une
- * fusion/avance refuse proprement (sans rien déplacer) si les commits entrants toucheraient un fichier
- * modifié localement ; un REBASE, lui, refuse dès qu'un fichier est modifié — il n'est donc pas proposé.
+ * Un arbre SALE n'est ni stashé ni refusé d'emblée : la mise à jour est tentée telle quelle. Un fichier
+ * modifié localement que les commits entrants touchent aussi est fusionné à trois versions, après une
+ * copie sur une branche `sauvegarde/` ; s'il est en conflit, rien n'est lancé et le refus le dit.
+ * Un REBASE, lui, refuse dès qu'un fichier est modifié — il n'est donc pas proposé.
  * Plus AUCUN stash — la mécanique `stash push`/`pop` a déjà effacé du travail non
  * committé (un `pop` en conflit laissait le stash orphelin). Le travail local reste EN PLACE.
  *
@@ -460,21 +479,20 @@ function packageSignature(cwd: string): string {
  * Fichiers modifiés ou non suivis localement que les commits entrants touchent aussi : exactement ceux
  * sur lesquels git refuserait la mise à jour. `HEAD...origin/main` = ce qu'origin/main a changé depuis
  * la base commune, donc sans les commits locaux. Illisible → liste vide : git reste le dernier rempart.
+ * Listes lues en `-z` : sans lui, git écrit « é.txt » `"\303\251.txt"` et le fichier n'était jamais
+ * reconnu. `--no-renames` : un fichier renommé par l'amont disparaît aussi sous son ancien nom.
  */
 async function fichiersLocauxTouchesParLaMaj(run: GitRunner, cwd: string): Promise<string[]> {
   try {
-    const locaux = (await run(['status', '--porcelain'], cwd)).stdout
-      .split(/\r?\n/)
-      .filter((ligne) => ligne.length > 3)
-      .flatMap((ligne) => ligne.slice(3).split(' -> '))
-      .map((chemin) => chemin.trim().replace(/^"|"$/g, ''))
+    const locaux = lireStatutZ((await run(['status', '--porcelain', '-z'], cwd)).stdout)
     const entrants = new Set(
-      (await run(['diff', '--name-only', `HEAD...${TEAM_REFERENCE}`], cwd)).stdout
-        .split(/\r?\n/)
-        .map((chemin) => chemin.trim())
+      (
+        await run(['diff', '--name-only', '--no-renames', '-z', `HEAD...${TEAM_REFERENCE}`], cwd)
+      ).stdout
+        .split('\0')
         .filter(Boolean)
     )
-    return [...new Set(locaux.filter((chemin) => entrants.has(chemin)))]
+    return [...locaux.keys()].filter((chemin) => entrants.has(chemin))
   } catch {
     return []
   }
@@ -566,6 +584,17 @@ export async function applyUpdate(
       }
     }
 
+    // Un `index.lock` laissé vide par une commande git coupée fait échouer chaque tentative, et
+    // « Another git process seems to be running » ne passe jamais tout seul : on le lève ici plutôt
+    // que de renvoyer l'utilisateur supprimer le fichier à la main. Avant la fusion des fichiers
+    // modifiés, qui écrit elle aussi dans l'index.
+    const verrouLeve = leverVerrouIndexOrphelin(join(cwd, '.git'))
+    if (verrouLeve) {
+      console.warn(
+        `[mise à jour] verrou git orphelin retiré : ${verrouLeve.chemin} (laissé le ${verrouLeve.date.toISOString()})`
+      )
+    }
+
     // Un arbre SALE n'est PLUS mis de côté par un stash. Cette mécanique a déjà EFFACÉ du travail : un
     // `stash pop` en conflit laissait le stash orphelin, et des dizaines s'étaient accumulés, chacun
     // pouvant contenir du non-committé jamais remis. On tente désormais la mise à jour TELLE QUELLE ;
@@ -577,27 +606,30 @@ export async function applyUpdate(
     // (mesuré : 15 fichiers datés de la seconde du clic, contenu identique). Le serveur de dev voit des
     // fichiers d'interface changer et recharge la page : le refus revient dans une page disparue, et le
     // bandeau repart de zéro, sans erreur ni « Faire réparer ». On compare donc AVANT git les fichiers
-    // modifiés localement à ceux que touchent les commits entrants, et on refuse sans rien lancer.
+    // modifiés localement à ceux que touchent les commits entrants. Ceux en commun passent par la
+    // fusion fichier par fichier (`fusion-locale-maj.ts`), qui calcule tout avant d'écrire ; si elle
+    // ne passe pas, on refuse sans rien lancer.
     if (dirty && (strategy === 'fast-forward' || strategy === 'merge')) {
       await run(['fetch', '--quiet'], cwd)
       const enCommun = await fichiersLocauxTouchesParLaMaj(run, cwd)
       if (enCommun.length > 0) {
-        return {
-          ok: false,
-          strategy,
-          error: `La mise à jour toucherait des fichiers que tu as modifiés sans les committer — ils restent INTACTS, rien n'a été lancé. Committe-les ou mets-les de côté, puis relance. Fichiers en cause : ${enCommun.join(', ')}`
+        // Les deux côtés changent souvent des lignes différentes : la fusion fichier par fichier est
+        // tentée d'abord, copie de secours comprise. Le refus ne reste que si elle ne passe pas.
+        const fusion = await fusionnerLeTravailLocal(run, cwd, TEAM_REFERENCE, strategy)
+        if (fusion.etat === 'echouee') return { ok: false, strategy, error: fusion.message }
+        if (fusion.etat === 'refusee') {
+          return {
+            ok: false,
+            strategy,
+            error: `La mise à jour toucherait des fichiers que tu as modifiés sans les committer — ils restent INTACTS, rien n'a été lancé. Committe-les ou mets-les de côté, puis relance. Fichiers en cause : ${enCommun.join(', ')}. Fusion automatique impossible : ${fusion.raison}.`
+          }
         }
+        return await terminerLaMiseAJour(cwd, run, npmInstall, before, headBefore, strategy, {
+          fichiers: fusion.fichiers,
+          sauvegarde: fusion.sauvegarde,
+          nonReecrits: fusion.nonReecrits
+        })
       }
-    }
-
-    // Un `index.lock` laissé vide par une commande git coupée fait échouer chaque tentative, et
-    // « Another git process seems to be running » ne passe jamais tout seul : on le lève ici plutôt
-    // que de renvoyer l'utilisateur supprimer le fichier à la main.
-    const verrouLeve = leverVerrouIndexOrphelin(join(cwd, '.git'))
-    if (verrouLeve) {
-      console.warn(
-        `[mise à jour] verrou git orphelin retiré : ${verrouLeve.chemin} (laissé le ${verrouLeve.date.toISOString()})`
-      )
     }
 
     let switchedToMain = false
@@ -690,49 +722,66 @@ export async function applyUpdate(
         error: diagnostiquerEchecMaj(updateError, dirty, currentBranch, conflits)
       }
     }
-    const npmInstalled = packageSignature(cwd) !== before
-    if (npmInstalled) await npmInstall(cwd)
-
-    let changedPaths: string[] = []
-    let effect: UpdateEffect = 'relaunch'
-    try {
-      const headAfter = (await run(['rev-parse', 'HEAD'], cwd)).stdout.trim()
-      // Un SHA VIDE n'est pas « inchangé », c'est « inconnu » — et les deux se ressemblent
-      // dangereusement : `'' === ''` concluait « rien n'a bougé », donc aucun redémarrage, donc une
-      // mise à jour réellement tirée mais jamais appliquée, sous une interface qui annonce le
-      // succès. Le pire des faux verts. Inconnu ⇒ redémarrage.
-      if (!headBefore || !headAfter) {
-        effect = 'relaunch'
-      } else if (headAfter === headBefore) {
-        // Rien n'a bougé (déjà à jour) : ni rechargement ni redémarrage.
-        changedPaths = []
-        effect = 'none'
-      } else {
-        const diff = await run(['diff', '--name-only', `${headBefore}..${headAfter}`], cwd)
-        changedPaths = diff.stdout
-          .split('\n')
-          .map((line) => line.trim())
-          .filter(Boolean)
-        effect = updateEffectFor(changedPaths)
-      }
-    } catch {
-      // Liste indisponible → on ne PARIE pas : redémarrage, l'option toujours correcte.
-      effect = 'relaunch'
-    }
-    // Une dépendance installée invalide le process en cours quoi qu'ait changé le renderer.
-    if (npmInstalled && effect !== 'relaunch') effect = 'relaunch'
-
-    return {
-      ok: true,
-      relaunch: effect === 'relaunch',
-      reload: effect === 'reload',
-      effect,
-      changedPaths,
-      npmInstalled,
-      strategy
-    }
+    return await terminerLaMiseAJour(cwd, run, npmInstall, before, headBefore, strategy)
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/**
+ * Après l'avance, quelle qu'en soit la voie : dépendances réinstallées si `package.json`/lock a changé,
+ * puis choix entre ne rien faire, recharger la fenêtre ou redémarrer, d'après les fichiers changés.
+ */
+async function terminerLaMiseAJour(
+  cwd: string,
+  run: GitRunner,
+  npmInstall: (cwd: string) => Promise<void>,
+  before: string,
+  headBefore: string,
+  strategy: UpdateStrategy,
+  fusionLocale?: ApplyResult['fusionLocale']
+): Promise<ApplyResult> {
+  const npmInstalled = packageSignature(cwd) !== before
+  if (npmInstalled) await npmInstall(cwd)
+
+  let changedPaths: string[] = []
+  let effect: UpdateEffect = 'relaunch'
+  try {
+    const headAfter = (await run(['rev-parse', 'HEAD'], cwd)).stdout.trim()
+    // Un SHA VIDE n'est pas « inchangé », c'est « inconnu » — et les deux se ressemblent
+    // dangereusement : `'' === ''` concluait « rien n'a bougé », donc aucun redémarrage, donc une
+    // mise à jour réellement tirée mais jamais appliquée, sous une interface qui annonce le
+    // succès. Le pire des faux verts. Inconnu ⇒ redémarrage.
+    if (!headBefore || !headAfter) {
+      effect = 'relaunch'
+    } else if (headAfter === headBefore) {
+      // Rien n'a bougé (déjà à jour) : ni rechargement ni redémarrage.
+      changedPaths = []
+      effect = 'none'
+    } else {
+      const diff = await run(['diff', '--name-only', `${headBefore}..${headAfter}`], cwd)
+      changedPaths = diff.stdout
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+      effect = updateEffectFor(changedPaths)
+    }
+  } catch {
+    // Liste indisponible → on ne PARIE pas : redémarrage, l'option toujours correcte.
+    effect = 'relaunch'
+  }
+  // Une dépendance installée invalide le process en cours quoi qu'ait changé le renderer.
+  if (npmInstalled && effect !== 'relaunch') effect = 'relaunch'
+
+  return {
+    ok: true,
+    relaunch: effect === 'relaunch',
+    reload: effect === 'reload',
+    effect,
+    changedPaths,
+    npmInstalled,
+    strategy,
+    ...(fusionLocale ? { fusionLocale } : {})
   }
 }
 

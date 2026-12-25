@@ -12,6 +12,7 @@ import {
   pointsDeRepriseVivantsHorsFil,
   pointsDeRepriseVivantsSur
 } from '../runs/orchestration-state'
+import type { ControleDeLaFusionDuRun } from './controle-de-la-fusion-du-run'
 import { INTERVALLE_BALAYAGE_MS } from './repechage-automatique'
 import {
   AcquisitionDesCopies,
@@ -97,6 +98,8 @@ export interface RunWorktreeCoordinatorDeps {
   onRefusIntegration?: (refus: RefusDIntegration) => void
   /** Publication reprise après redémarrage, quand le callback mémoire du run n'existe plus. */
   onRecoveredPublication?: (publication: PublicationRecuperee) => void | Promise<void>
+  /** Contrôle de l'arbre fusionné avant d'entrer dans la base (`controle-de-la-fusion-du-run.ts`). */
+  controlerLaFusion?: ControleDeLaFusionDuRun
   /**
    * Reporte la réconciliation des copies existantes jusqu'à la résolution de cette promesse, au lieu
    * de la faire SYNCHRONEMENT dans le constructeur. Absente = comportement inchangé.
@@ -168,7 +171,8 @@ export class RunWorktreeCoordinator {
       onRefusIntegration: deps.onRefusIntegration,
       onRecoveredPublication: deps.onRecoveredPublication,
       // Même racine que la lecture : on ne ferme jamais un point de reprise qu'on n'a pas lu.
-      fermerLePointDeRepriseJete: (runId) => clorePointDeRepriseJete(racinePoints(), runId, now())
+      fermerLePointDeRepriseJete: (runId) => clorePointDeRepriseJete(racinePoints(), runId, now()),
+      controlerLaFusion: deps.controlerLaFusion
     })
     this.recuperation = new RecuperationDesRuns(this.suivi, this.finalisation, {
       retryRun: (runId) => this.retryRunAsync(runId),

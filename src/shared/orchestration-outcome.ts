@@ -1559,6 +1559,16 @@ const BLOCAGES: Record<string, LectureDuBlocage> = {
     action: 'lis la cause donnée par Git, corrige-la, puis republie à la main depuis Worktrees',
     repriseArmee: false
   },
+  'fusion-rouge': {
+    cause: 'le typage ou les tests sont rouges sur la fusion avec la base actuelle',
+    action: 'corrige le travail de la copie sur la base à jour, puis republie depuis Worktrees',
+    repriseArmee: false
+  },
+  'controle-indisponible': {
+    cause: 'le contrôle de la fusion avec la base actuelle n’a pas pu tourner',
+    action: 'aucun geste : la reprise automatique relance le contrôle',
+    repriseArmee: true
+  },
   conflict: {
     cause: 'un conflit de contenu réel',
     action: 'à toi d’arbitrer : aucune reprise automatique ne décidera à ta place',

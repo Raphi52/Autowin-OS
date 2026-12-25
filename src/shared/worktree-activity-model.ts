@@ -72,6 +72,10 @@ export interface WorktreeAgentActivity {
     | 'retry-exhausted'
     /** Le commit de la copie a été refusé (par exemple par le contrôle des noms d'entreprise). */
     | 'commit-refused'
+    /** Typage ou tests rouges sur la fusion avec la base actuelle : rien n'est entré. */
+    | 'fusion-rouge'
+    /** Le contrôle de la fusion n'a pas pu tourner ; la reprise automatique le relance. */
+    | 'controle-indisponible'
   /** Contexte durable du bureau, affiché par le Hub A2. */
   task?: string
   /**

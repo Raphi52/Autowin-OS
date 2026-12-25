@@ -74,6 +74,10 @@ export type FinalizeResult =
         | 'merge-failed'
         | 'ignored-deliverables'
         | 'commit-refused'
+        /** Typage ou tests rouges sur la fusion avec la base actuelle : rien n'est entré. */
+        | 'fusion-rouge'
+        /** Le contrôle de la fusion n'a pas pu tourner : rien n'est entré, la reprise réessaie. */
+        | 'controle-indisponible'
       /** Les fichiers remontés diagnostiquent la base ; conserver la provenance agent déjà suivie. */
       preserveAgentFiles?: boolean
       /**

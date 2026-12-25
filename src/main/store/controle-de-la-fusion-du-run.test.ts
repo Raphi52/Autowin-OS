@@ -1,0 +1,278 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  controlerLaFusionDuRun,
+  controleurCommunDUnArbre,
+  type ControlerUnArbre
+} from './controle-de-la-fusion-du-run'
+import { CAUSES_REESSAYABLES } from './repechage-automatique'
+import { RunWorktreeCoordinator } from './run-worktree-coordinator'
+import type { WorktreeManager } from './worktree-manager'
+import {
+  git,
+  manager as vraiGestionnaire,
+  nettoyerRacines,
+  tempRepo
+} from './worktree-manager.test-helpers'
+
+afterEach(nettoyerRacines)
+// Suites git RÉELLES : même plafond que les autres suites `worktree-manager.*`.
+vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 })
+
+/**
+ * CE QUI ENTRE DANS LA BASE EST CE QUI A ÉTÉ CONTRÔLÉ. Un run vert l'était dans sa copie, partie
+ * d'une base que d'autres runs ont fait avancer depuis ; sa fusion entrait dans `main` sans test.
+ * Ces bancs montent une vraie base, la copie d'un run, puis un autre run qui entre APRÈS la copie.
+ */
+
+interface Banc {
+  repo: string
+  gestionnaire: WorktreeManager
+  co: RunWorktreeCoordinator
+  copie: string
+  /** Les arbres que le contrôle a reçus, dans l'ordre. */
+  controles: { base: string; arbre: string; fichiers: string[] }[]
+}
+
+/** Contenu sans les fins de ligne du poste : un `core.autocrlf=true` global écrit du CRLF au checkout. */
+function lireLF(chemin: string): string {
+  return readFileSync(chemin, 'utf8').replace(/\r\n/g, '\n')
+}
+
+function commit(repo: string, fichier: string, contenu: string): string {
+  writeFileSync(join(repo, fichier), contenu)
+  git(repo, 'add', '-A')
+  git(repo, 'commit', '-q', '-m', `ajoute ${fichier}`)
+  return git(repo, 'rev-parse', 'HEAD')
+}
+
+/** Coordinateur RÉEL branché sur `controlerLaFusionDuRun`, la copie du run `run-a` écrite, la base avancée. */
+function banc(verdict: (n: number, repo: string) => ReturnType<ControlerUnArbre>): Banc {
+  const repo = tempRepo()
+  const gestionnaire = vraiGestionnaire(repo)
+  const controles: Banc['controles'] = []
+  const co = new RunWorktreeCoordinator({
+    manager: gestionnaire,
+    nowFn: () => 1,
+    controlerLaFusion: (runId, conflictStrategy) =>
+      controlerLaFusionDuRun({
+        repo,
+        copie: gestionnaire.pathFor(runId),
+        runId,
+        conflictStrategy,
+        controler: async (entree) => {
+          controles.push({ base: entree.base, arbre: entree.arbre, fichiers: entree.fichiers })
+          return verdict(controles.length, repo)
+        }
+      })
+  })
+  co.begin('run-a', 'Builder', true)
+  const copie = gestionnaire.pathFor('run-a')
+  writeFileSync(join(copie, 'run.txt'), 'travail du run\n')
+  commit(repo, 'autre.txt', 'entré après la copie\n')
+  return { repo, gestionnaire, co, copie, controles }
+}
+
+describe('fin de run : la fusion avec la base actuelle est contrôlée avant d’y entrer', () => {
+  it('le contrôle voit la base avancée ET le travail du run, sans toucher à la copie', async () => {
+    const repo = tempRepo()
+    const gestionnaire = vraiGestionnaire(repo)
+    const copie = gestionnaire.acquire('run-a')
+    writeFileSync(join(copie, 'run.txt'), 'travail du run\n')
+    commit(repo, 'autre.txt', 'entré après la copie\n')
+    const vus: Record<string, string> = {}
+    // La vraie chaîne : copie de la base, arbre fusionné posé, puis la vérification dans cette copie.
+    const controler = controleurCommunDUnArbre({
+      typer: async () => ({ lancee: true, exitCode: 0, sortie: '' }),
+      verifier: async (racine, fichiers) => {
+        vus.run = lireLF(join(racine, 'run.txt'))
+        vus.autre = lireLF(join(racine, 'autre.txt'))
+        vus.fichiers = fichiers.join(',')
+        return { statut: 'vert', commande: 'banc', testsJoues: 1 }
+      }
+    })
+
+    const issue = await controlerLaFusionDuRun({ repo, copie, runId: 'run-a', controler })
+
+    expect(issue).toMatchObject({ etat: 'vert' })
+    expect(vus).toEqual({
+      run: 'travail du run\n',
+      autre: 'entré après la copie\n',
+      fichiers: 'run.txt'
+    })
+    // La photo passe par un index à part : la copie garde son fichier libre, non préparé.
+    expect(git(copie, 'status', '--porcelain')).toBe('?? run.txt')
+  })
+
+  it('rouge : la base ne bouge pas, la copie reste, et la cause n’est PAS relancée', async () => {
+    const b = banc(async () => ({ statut: 'rouge', detail: 'tests rouges (banc) : x.test.ts' }))
+    const main = git(b.repo, 'rev-parse', 'main')
+
+    const issue = await b.co.endAsync('run-a')
+
+    expect(issue).toMatchObject({ outcome: 'blocked', reason: 'fusion-rouge', files: ['run.txt'] })
+    expect(issue && 'detail' in issue ? issue.detail : '').toContain('x.test.ts')
+    expect(git(b.repo, 'rev-parse', 'main')).toBe(main)
+    expect(lireLF(join(b.copie, 'run.txt'))).toBe('travail du run\n')
+    expect(CAUSES_REESSAYABLES.has('fusion-rouge')).toBe(false)
+  })
+
+  it('vert : l’arbre qui entre dans main est exactement l’arbre contrôlé', async () => {
+    const b = banc(async () => ({ statut: 'vert' }))
+
+    const issue = await b.co.endAsync('run-a')
+
+    expect(issue).toMatchObject({ outcome: 'merged' })
+    expect(b.controles).toHaveLength(1)
+    expect(git(b.repo, 'rev-parse', 'main^{tree}')).toBe(b.controles[0].arbre)
+    expect(lireLF(join(b.repo, 'run.txt'))).toBe('travail du run\n')
+    expect(lireLF(join(b.repo, 'autre.txt'))).toBe('entré après la copie\n')
+  })
+
+  it('la base avance pendant le contrôle : recontrôlée, et c’est le second arbre qui entre', async () => {
+    const b = banc(async (n, repo) => {
+      if (n === 1) commit(repo, 'pendant.txt', 'entré pendant le contrôle\n')
+      return { statut: 'vert' }
+    })
+
+    const issue = await b.co.endAsync('run-a')
+
+    expect(issue).toMatchObject({ outcome: 'merged' })
+    expect(b.controles).toHaveLength(2)
+    expect(b.controles[1].arbre).not.toBe(b.controles[0].arbre)
+    expect(git(b.repo, 'rev-parse', 'main^{tree}')).toBe(b.controles[1].arbre)
+  })
+
+  it('la base avance à chaque contrôle : rien n’entre sans contrôle, refus réessayable', async () => {
+    const b = banc(async (n, repo) => {
+      commit(repo, `pendant-${n}.txt`, 'encore\n')
+      return { statut: 'vert' }
+    })
+
+    const issue = await b.co.endAsync('run-a')
+
+    expect(issue).toMatchObject({ outcome: 'blocked', reason: 'base-in-progress' })
+    expect(existsSync(join(b.repo, 'run.txt'))).toBe(false)
+    expect(git(b.repo, 'log', '--format=%s', '-1')).toBe('ajoute pendant-2.txt')
+  })
+
+  it('contrôle indisponible : la base ne bouge pas, et la reprise automatique relance', async () => {
+    const b = banc(async () => ({
+      statut: 'indisponible',
+      detail: 'Tests non vérifiés : lanceur mort'
+    }))
+    const main = git(b.repo, 'rev-parse', 'main')
+
+    const issue = await b.co.endAsync('run-a')
+
+    expect(issue).toMatchObject({ outcome: 'blocked', reason: 'controle-indisponible' })
+    expect(git(b.repo, 'rev-parse', 'main')).toBe(main)
+    expect(CAUSES_REESSAYABLES.has('controle-indisponible')).toBe(true)
+  })
+
+  it('fusion simulée en conflit : aucun contrôle lancé, finalize rend son conflit', async () => {
+    const repo = tempRepo()
+    const gestionnaire = vraiGestionnaire(repo)
+    const copie = gestionnaire.acquire('run-a')
+    writeFileSync(join(copie, 'a.txt'), 'ligne1\nligne2 du run\nligne3\n')
+    commit(repo, 'a.txt', 'ligne1\nligne2 de la base\nligne3\n')
+    const controler = vi.fn<ControlerUnArbre>()
+
+    const issue = await controlerLaFusionDuRun({ repo, copie, runId: 'run-a', controler })
+
+    expect(issue).toEqual({ etat: 'sans-controle' })
+    expect(controler).not.toHaveBeenCalled()
+    expect(gestionnaire.finalize('run-a')).toMatchObject({ outcome: 'conflict' })
+  })
+
+  it('arbitrage du Hub (-X theirs) : l’arbre contrôlé est l’arbre publié', async () => {
+    const repo = tempRepo()
+    const gestionnaire = vraiGestionnaire(repo)
+    const copie = gestionnaire.acquire('run-a')
+    writeFileSync(join(copie, 'a.txt'), 'ligne1\nligne2 du run\nligne3\n')
+    commit(repo, 'a.txt', 'ligne1\nligne2 de la base\nligne3\n')
+
+    const issue = await controlerLaFusionDuRun({
+      repo,
+      copie,
+      runId: 'run-a',
+      conflictStrategy: 'theirs',
+      controler: async () => ({ statut: 'vert' })
+    })
+
+    expect(issue).toMatchObject({ etat: 'vert' })
+    const arbre = issue.etat === 'vert' ? issue.arbre : ''
+    const publie = gestionnaire.finalize('run-a', {
+      conflictStrategy: 'theirs',
+      arbreControle: arbre
+    })
+    expect(publie).toMatchObject({ outcome: 'merged' })
+    expect(git(repo, 'rev-parse', 'main^{tree}')).toBe(arbre)
+    expect(lireLF(join(repo, 'a.txt'))).toBe('ligne1\nligne2 du run\nligne3\n')
+  })
+
+  it('finalize refuse une fusion qui n’est pas l’arbre contrôlé, sans avancer main', () => {
+    const repo = tempRepo()
+    const gestionnaire = vraiGestionnaire(repo)
+    const copie = gestionnaire.acquire('run-a')
+    writeFileSync(join(copie, 'run.txt'), 'travail du run\n')
+    const main = git(repo, 'rev-parse', 'main')
+
+    const issue = gestionnaire.finalize('run-a', {
+      arbreControle: git(repo, 'rev-parse', 'main^{tree}')
+    })
+
+    expect(issue).toMatchObject({ outcome: 'blocked', reason: 'base-in-progress' })
+    expect(git(repo, 'rev-parse', 'main')).toBe(main)
+  })
+
+  it('copie disparue : la photo est prise sur sa branche de récupération', async () => {
+    const repo = tempRepo()
+    const base = git(repo, 'rev-parse', 'HEAD')
+    commit(repo, 'recupere.txt', 'travail récupéré\n')
+    const recupere = git(repo, 'rev-parse', 'HEAD')
+    git(repo, 'branch', 'autowin/recovery/run-a', recupere)
+    git(repo, 'reset', '-q', '--hard', base)
+    commit(repo, 'autre.txt', 'entré après\n')
+    const controles: string[][] = []
+
+    const issue = await controlerLaFusionDuRun({
+      repo,
+      copie: join(repo, '..', 'copie-absente'),
+      runId: 'run-a',
+      controler: async ({ fichiers }) => {
+        controles.push(fichiers)
+        return { statut: 'vert' }
+      }
+    })
+
+    expect(issue).toMatchObject({ etat: 'vert' })
+    expect(controles).toEqual([['recupere.txt']])
+  })
+
+  it('aucun test pour ce qui part, établi fichier par fichier : passe ; typage non vérifié : bloque', async () => {
+    const repo = tempRepo()
+    const gestionnaire = vraiGestionnaire(repo)
+    const copie = gestionnaire.acquire('run-a')
+    writeFileSync(join(copie, 'notes.md'), '# notes\n')
+    const sansTest = controleurCommunDUnArbre({
+      typer: async () => ({ lancee: true, exitCode: 0, sortie: '' }),
+      verifier: async () => ({ statut: 'sans-objet', raison: 'aucun test', sansTest: ['notes.md'] })
+    })
+    expect(
+      await controlerLaFusionDuRun({ repo, copie, runId: 'run-a', controler: sansTest })
+    ).toMatchObject({ etat: 'vert' })
+
+    // Un fichier TypeScript du processus principal : le typage DOIT répondre, sinon rien n'entre.
+    mkdirSync(join(copie, 'src', 'main'), { recursive: true })
+    writeFileSync(join(copie, 'src', 'main', 'x.ts'), 'export const x = 1\n')
+    const typageMort = controleurCommunDUnArbre({
+      typer: async () => ({ lancee: false, exitCode: null, sortie: '', raison: 'tsc absent' }),
+      verifier: async () => ({ statut: 'vert', commande: 'banc', testsJoues: 1 })
+    })
+    expect(
+      await controlerLaFusionDuRun({ repo, copie, runId: 'run-a', controler: typageMort })
+    ).toMatchObject({ etat: 'bloque', reason: 'controle-indisponible' })
+  })
+})

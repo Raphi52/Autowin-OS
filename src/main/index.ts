@@ -377,6 +377,8 @@ import { tailJournalOnce } from './runs/stdout-journal'
 import { summarizeInterruptedWorktrees } from './store/interrupted-worktree-summary'
 import { retenirMenageDemarrage } from './store/inventaire-disque'
 import { defaultProcessIdentity } from './store/worktree-manager'
+import { controleurCommunDUnArbre } from './store/controle-de-la-fusion-du-run'
+import { typeurTsc } from './verify/typage-avant-publication'
 import {
   appendExecutionEvidenceFileTrace,
   flushConversationFileTraces
@@ -1094,6 +1096,16 @@ const bus = new AppCommandBus(
  * serveur) bloquait le tour jusqu'au plafond, Stop compris (2026-09-09).
  */
 bus.signalDuTour = (conversationId) => activeChatTurns.get(conversationId)?.controller.signal
+/**
+ * La fin d'un run contrôle l'arbre FUSIONNÉ avec la base du moment, avec le même contrôle que le
+ * chat : typage de ce qui part, puis ses tests, dans une copie de la base. Le bus vient d'exister.
+ */
+os.brancherLeControleDeFusion(
+  controleurCommunDUnArbre({
+    typer: typeurTsc(process.execPath),
+    verifier: (racine, fichiers) => bus.verifierAvantPublication(racine, fichiers)
+  })
+)
 /**
  * Les outils Brain des noeuds SKILL d'un workflow.
  *

@@ -424,8 +424,10 @@ describe('applyUpdate', () => {
   // 2026-10-30 : cliquer « Mettre à jour » ne faisait RIEN de visible. Un `git merge` qui
   // échoue sur un arbre sale met les fichiers modifiés de côté puis les RÉÉCRIT : leur date change, le
   // serveur de dev recharge la page, et le refus arrive dans une page disparue. On refuse donc AVANT
-  // git dès qu'un fichier modifié est aussi touché par les commits entrants.
-  it('fichier modifié AUSSI touché par origin/main → refus AVANT git, aucun fichier réécrit', async () => {
+  // git dès qu'un fichier modifié est aussi touché par les commits entrants. Depuis, la fusion fichier
+  // par fichier est tentée d'abord (`fusion-locale-maj.ts`) : en conflit, le refus reste, sans écrire.
+  it('fichier modifié AUSSI touché par origin/main, en conflit → refus AVANT git, aucun fichier réécrit', async () => {
+    const sha = (c: string): string => c.repeat(40)
     for (const strategy of ['merge', 'fast-forward'] as const) {
       const calls: string[][] = []
       const run: GitRunner = async (args) => {
@@ -434,18 +436,42 @@ describe('applyUpdate', () => {
         if (key === 'rev-parse --abbrev-ref HEAD') return { stdout: 'main' }
         if (key === 'rev-list --count origin/main..HEAD')
           return { stdout: strategy === 'merge' ? '3' : '0' }
-        if (key === 'status --porcelain')
-          return { stdout: ' M src/preload/index.ts\n?? src/neuf.ts\n M src/autre.ts' }
-        if (key === 'diff --name-only HEAD...origin/main')
-          return { stdout: 'src/preload/index.ts\nsrc/neuf.ts\nsrc/libre.ts\n' }
+        if (key === 'status --porcelain') return { stdout: ' M src/preload/index.ts' }
+        if (key === 'status --porcelain -z')
+          return { stdout: ' M src/preload/index.ts\0?? src/neuf.ts\0 M src/autre.ts\0' }
+        if (key === 'diff --name-only --no-renames -z HEAD...origin/main')
+          return { stdout: 'src/preload/index.ts\0src/neuf.ts\0src/libre.ts\0' }
+        if (key === 'rev-parse --verify HEAD^{commit}') return { stdout: sha('a') }
+        if (key === 'rev-parse --verify origin/main^{commit}') return { stdout: sha('b') }
+        if (args[0] === 'merge-base') return { stdout: strategy === 'merge' ? sha('c') : sha('a') }
+        if (args[0] === 'merge-tree' || key === `rev-parse --verify ${sha('b')}^{tree}`)
+          return { stdout: `${sha('d')}\n` }
+        if (args[0] === 'diff-tree')
+          return {
+            stdout: `:100644 100644 ${sha('1')} ${sha('2')} M\0src/preload/index.ts\0:000000 100644 ${sha('0')} ${sha('3')} A\0src/neuf.ts\0:100644 100644 ${sha('4')} ${sha('5')} M\0src/libre.ts\0`
+          }
+        if (args.includes('ls-files'))
+          return { stdout: `100644 ${sha('1')} 0\tsrc/preload/index.ts\0` }
+        if (args[0] === 'hash-object') return { stdout: `${sha('6')}\n${sha('7')}\n` }
+        if (args[0] === 'merge-file') throw Object.assign(new Error('conflit'), { code: 1 })
         return { stdout: '' }
       }
       const r = await applyUpdate('/r', { strategy }, run, async () => {})
       expect(r).toMatchObject({ ok: false, strategy })
-      expect(calls.some((args) => args[0] === 'merge' || args[0] === 'stash')).toBe(false)
+      // Fusion à trois versions dans l'ORDRE local, base, amont : l'inverse perdrait le travail local.
+      expect(calls).toContainEqual(['merge-file', '--object-id', sha('7'), sha('1'), sha('2')])
+      const ecritures = [
+        'merge',
+        'stash',
+        'update-index',
+        'checkout-index',
+        'update-ref',
+        'read-tree'
+      ]
+      expect(calls.some((args) => ecritures.includes(args[0]))).toBe(false)
       expect(r.error).toMatch(/intact/i)
-      expect(r.error).toContain('src/preload/index.ts')
-      expect(r.error).toContain('src/neuf.ts')
+      expect(r.error).toContain('src/preload/index.ts (les deux côtés changent les mêmes lignes)')
+      expect(r.error).toContain('src/neuf.ts (ajouté des deux côtés avec un contenu différent)')
       expect(r.error).not.toContain('src/autre.ts')
     }
   })
@@ -457,7 +483,9 @@ describe('applyUpdate', () => {
       const key = args.join(' ')
       if (key === 'rev-parse --abbrev-ref HEAD') return { stdout: 'main' }
       if (key === 'status --porcelain') return { stdout: ' M src/autre.ts' }
-      if (key === 'diff --name-only HEAD...origin/main') return { stdout: 'src/libre.ts\n' }
+      if (key === 'status --porcelain -z') return { stdout: ' M src/autre.ts\0' }
+      if (key === 'diff --name-only --no-renames -z HEAD...origin/main')
+        return { stdout: 'src/libre.ts\0' }
       return { stdout: '' }
     }
     const r = await applyUpdate('/r', {}, run, async () => {})

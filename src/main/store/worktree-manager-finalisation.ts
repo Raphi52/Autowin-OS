@@ -58,6 +58,11 @@ export function finalize(
      * `theirs` garde la version de l'agent. Absent = merge strict (comportement automatique).
      */
     conflictStrategy?: 'ours' | 'theirs'
+    /**
+     * Arbre de la fusion que le contrôle (`controle-de-la-fusion-du-run.ts`) a trouvé vert. Présent :
+     * la base n'avance que si la fusion réelle donne exactement cet arbre.
+     */
+    arbreControle?: string
     onPrepared?: (agentSha: string, baseSha: string) => void
     onIntegrated?: (integratedSha: string, agentSha: string, baseSha: string) => void
   } = {}
@@ -125,6 +130,7 @@ export function finalizeSansSecours(
     expectedAgentSha?: string
     task?: string
     conflictStrategy?: 'ours' | 'theirs'
+    arbreControle?: string
     onPrepared?: (agentSha: string, baseSha: string) => void
     onIntegrated?: (integratedSha: string, agentSha: string, baseSha: string) => void
   } = {}
@@ -478,6 +484,23 @@ export function finalizeSansSecours(
         publicationSha = candidate
       } else {
         createPublicationMarker = true
+      }
+
+      // Ce qui entre doit être ce qui a été contrôlé : la base a pu avancer depuis le contrôle, et la
+      // fusion porte alors un arbre que personne n'a vérifié. Refus réessayable : la reprise refait le
+      // contrôle sur la fusion du moment.
+      if (
+        options.arbreControle &&
+        this.git(this.baseRepo, ['rev-parse', `${publicationSha}^{tree}`]) !== options.arbreControle
+      ) {
+        return {
+          outcome: 'blocked',
+          agentId,
+          files: agentFiles,
+          reason: 'base-in-progress',
+          detail:
+            'La fusion a changé depuis son contrôle (la base a avancé) : elle sera recontrôlée.'
+        }
       }
 
       const publishHooksPath = this.preparePublishHooks(

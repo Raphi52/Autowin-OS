@@ -42,7 +42,10 @@ export const CAUSES_REESSAYABLES: ReadonlySet<string> = new Set([
   'merge-failed',
   'ignored-deliverables',
   'base-dirty',
-  'base-in-progress'
+  'base-in-progress',
+  // Le contrôle de la fusion n'a pas tourné (outil, copie, lanceur de tests) : rien n'est jugé, la
+  // cause est passagère. `fusion-rouge`, elle, n'y est pas : rejouer le même travail redonne le rouge.
+  'controle-indisponible'
 ])
 
 /**

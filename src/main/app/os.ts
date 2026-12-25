@@ -13,6 +13,10 @@ import { fermerBureauCacheSiOuvert, racineScriptsHorsArchive } from '../bureau/h
 import { resolveAutomationInstanceMode } from './headless-instance'
 import { interfaceVisible } from './startup-gate'
 import { CoordinateursParDepot } from '../store/coordinateurs-par-depot'
+import {
+  controlerLaFusionDuRun,
+  type ControlerUnArbre
+} from '../store/controle-de-la-fusion-du-run'
 import { cheminDuLivrableEntier, ecrireLivrableEntier } from '../runs/livrable-entier'
 import { ProviderRegistry } from '../providers/registry'
 import {
@@ -810,6 +814,18 @@ export class AutowinOS {
             }
           }, 2000)
         },
+        // L'arbre FUSIONNÉ avec la base du moment est typé et testé avant d'y entrer : le vert d'un
+        // run valait pour la base d'où sa copie est partie, que d'autres runs ont fait avancer.
+        controlerLaFusion: async (runId, conflictStrategy) =>
+          this.controleurDeFusion
+            ? controlerLaFusionDuRun({
+                repo: depot,
+                copie: manager.pathFor(runId),
+                runId,
+                conflictStrategy,
+                controler: this.controleurDeFusion
+              })
+            : { etat: 'sans-controle' },
         onRecoveredPublication: async (publication) => {
           // Un passage de porte fait entrer le travail d'un fil dans main LOCAL, sans plus : l'envoi
           // vers le distant reste celui de la publication après le fil, jamais un effet de la porte.
@@ -1340,6 +1356,15 @@ export class AutowinOS {
    */
   setSkillCommandRunner(runner: LanceurCommandeSkill): void {
     this.skillCommandRunner = runner
+  }
+
+  /**
+   * Le contrôle commun (typage, tests) a besoin du bus de commandes, construit APRÈS ce module :
+   * branché tard, il est relu à chaque fin de run, coordinateurs déjà créés compris.
+   */
+  private controleurDeFusion: ControlerUnArbre | undefined
+  brancherLeControleDeFusion(controleur: ControlerUnArbre): void {
+    this.controleurDeFusion = controleur
   }
 
   /** Branche l'outil des étapes d'un run de lot, une fois le coordinateur des plans créé. */

@@ -29,6 +29,7 @@ export type WorktreeOperationRequest =
         expectedAgentSha?: string
         task?: string
         conflictStrategy?: 'ours' | 'theirs'
+        arbreControle?: string
       }
     }
   | {

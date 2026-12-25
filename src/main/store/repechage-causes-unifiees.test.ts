@@ -55,9 +55,17 @@ describe('repêchage — une seule définition des causes réessayables', () => 
     expect([...CAUSES_REESSAYABLES].sort()).toEqual([
       'base-dirty',
       'base-in-progress',
+      'controle-indisponible',
       'ignored-deliverables',
       'merge-failed'
     ])
+  })
+
+  it('DISCRIMINANT — une fusion jugée ROUGE à son contrôle n’est jamais rejouée telle quelle', () => {
+    // Le même travail sur la même base redonnerait le même rouge ; un contrôle qui n'a pas tourné,
+    // lui, peut aboutir au prochain essai.
+    expect(estRepechable(bloque('fusion-rouge'))).toBe(false)
+    expect(estRepechable(bloque('controle-indisponible'))).toBe(true)
   })
 
   it('DISCRIMINANT — un conflit de contenu n’est JAMAIS repêché tout seul', () => {

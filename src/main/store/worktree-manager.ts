@@ -263,6 +263,8 @@ export class WorktreeManager {
       task?: string
       /** Résolution humaine d'un conflit : garder la base (`ours`) ou l'agent (`theirs`). */
       conflictStrategy?: 'ours' | 'theirs'
+      /** Arbre de la fusion contrôlée : la base n'avance que si la fusion réelle le donne. */
+      arbreControle?: string
       onPrepared?: (agentSha: string, baseSha: string) => void
       onIntegrated?: (integratedSha: string, agentSha: string, baseSha: string) => void
     } = {}

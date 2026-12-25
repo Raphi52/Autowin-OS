@@ -1,0 +1,271 @@
+import { existsSync, rmSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { execFileHorsFil } from '../gel/execution-hors-fil'
+import { ouvrirCopieDeBase, type CopieDeBase } from '../git/comparaison-a-la-base'
+import type { VerificationAvantPublication } from '../runs/run-autoclose'
+import { controlerAvantPublication } from '../verify/controles-de-publication'
+import { typerCeQuiPart, type Typeur } from '../verify/typage-avant-publication'
+
+/**
+ * LE CONTRÔLE DE CE QUI ENTRE VRAIMENT dans la base à la fin d'un run.
+ *
+ * POURQUOI : un run était vérifié dans SA copie, partie d'une base que d'autres runs ont fait avancer
+ * depuis. Son vert valait pour l'ancienne base ; la fusion, elle, entrait dans `main` sans qu'aucun
+ * test n'y tourne (`worktree-manager-finalisation.ts` : fusion d'intégration, puis avance de la base).
+ * Le chat contrôle déjà l'arbre fusionné avant d'écrire (`copie-de-tache.ts`) ; ceci donne la même
+ * garde aux runs, avec le même contrôle commun (typage, puis tests de ce qui part).
+ *
+ * Il tourne HORS de la file des publications et hors du Worker de `finalize` (plafond de 300 s) : il
+ * dure des minutes, et les autres runs continuent d'entrer pendant ce temps. `finalize` reçoit
+ * ensuite l'arbre contrôlé et refuse d'avancer la base si la fusion réelle en diffère ; la base qui a
+ * bougé pendant le contrôle est recontrôlée une fois ici, puis par la reprise automatique.
+ */
+
+/** Le verdict du contrôle commun sur un arbre. */
+export type VerdictDUnArbre =
+  | { statut: 'vert' }
+  | { statut: 'rouge'; detail: string }
+  | { statut: 'indisponible'; detail: string }
+
+/** Contrôle d'un arbre posé sur une copie de `base` ; `fichiers` = ce qu'il change par rapport à elle. */
+export type ControlerUnArbre = (entree: {
+  repo: string
+  base: string
+  arbre: string
+  fichiers: string[]
+}) => Promise<VerdictDUnArbre>
+
+export type IssueDuControleDeFusion =
+  /** Rien à contrôler : aucun apport, ou fusion en conflit (`finalize` le dira lui-même). */
+  | { etat: 'sans-controle' }
+  | { etat: 'vert'; arbre: string }
+  | {
+      etat: 'bloque'
+      reason: 'fusion-rouge' | 'controle-indisponible' | 'base-in-progress'
+      files: string[]
+      detail: string
+    }
+
+/** Rappel branché par l'app : le contrôle de la fusion d'UN run, avec l'arbitrage du Hub s'il y en a un. */
+export type ControleDeLaFusionDuRun = (
+  runId: string,
+  conflictStrategy?: 'ours' | 'theirs'
+) => Promise<IssueDuControleDeFusion>
+
+type Git = (args: string[], cwd: string, env?: NodeJS.ProcessEnv) => Promise<string>
+
+const gitHorsFil: Git = async (args, cwd, env) =>
+  (
+    await execFileHorsFil('git', args, {
+      cwd,
+      windowsHide: true,
+      timeout: 120_000,
+      ...(env ? { env: { ...process.env, ...env } } : {})
+    })
+  ).stdout
+
+/** Deux contrôles au plus : au-delà, la base est trop agitée, la reprise automatique repassera. */
+const CONTROLES_MAX = 2
+
+export async function controlerLaFusionDuRun(entree: {
+  /** Le dépôt de base, où la fusion entrera. */
+  repo: string
+  /** Le dossier de la copie du run (absent : sa branche de récupération, si elle existe). */
+  copie: string
+  runId: string
+  conflictStrategy?: 'ours' | 'theirs'
+  controler: ControlerUnArbre
+  git?: Git
+}): Promise<IssueDuControleDeFusion> {
+  const git = entree.git ?? gitHorsFil
+  const indisponible = (detail: string, files: string[] = []): IssueDuControleDeFusion => ({
+    etat: 'bloque',
+    reason: 'controle-indisponible',
+    files,
+    detail
+  })
+  let photo: string | undefined
+  try {
+    photo = await photographierLaCopie(git, entree.repo, entree.copie, entree.runId)
+  } catch (erreur) {
+    return indisponible(`photo de la copie impossible : ${messageDe(erreur)}`)
+  }
+  if (!photo) return { etat: 'sans-controle' }
+
+  let fichiers: string[] = []
+  for (let essai = 1; essai <= CONTROLES_MAX; essai++) {
+    let base: string
+    let arbre: string | undefined
+    try {
+      base = (await git(['rev-parse', '--verify', 'HEAD^{commit}'], entree.repo)).trim()
+      arbre = await arbreFusionne(git, entree.repo, base, photo, entree.conflictStrategy)
+      if (!arbre) return { etat: 'sans-controle' }
+      fichiers = (
+        await git(
+          ['diff-tree', '-r', '-z', '--name-only', '--no-renames', base, arbre],
+          entree.repo
+        )
+      )
+        .split('\0')
+        .filter(Boolean)
+    } catch (erreur) {
+      return indisponible(`fusion simulée impossible : ${messageDe(erreur)}`)
+    }
+    if (fichiers.length === 0) return { etat: 'sans-controle' }
+
+    let verdict: VerdictDUnArbre
+    try {
+      verdict = await entree.controler({ repo: entree.repo, base, arbre, fichiers })
+    } catch (erreur) {
+      verdict = { statut: 'indisponible', detail: messageDe(erreur) }
+    }
+    if (verdict.statut === 'rouge') {
+      return {
+        etat: 'bloque',
+        reason: 'fusion-rouge',
+        files: fichiers,
+        detail: `La fusion avec la base actuelle est rouge, rien n'a été publié : ${verdict.detail}`
+      }
+    }
+    if (verdict.statut === 'indisponible') {
+      return indisponible(`Contrôle de la fusion indisponible : ${verdict.detail}`, fichiers)
+    }
+    const baseApres = (
+      await git(['rev-parse', '--verify', 'HEAD^{commit}'], entree.repo).catch(() => '')
+    ).trim()
+    if (baseApres === base) return { etat: 'vert', arbre }
+  }
+  return {
+    etat: 'bloque',
+    reason: 'base-in-progress',
+    files: fichiers,
+    detail: 'La base a avancé pendant chaque contrôle de la fusion : elle sera recontrôlée.'
+  }
+}
+
+/**
+ * Le commit qu'aura la copie quand `finalize` la committera (`add -A`, comme `commitCopyIfDirty`),
+ * calculé dans un index À PART : ni l'index ni les fichiers de la copie ne bougent.
+ */
+async function photographierLaCopie(
+  git: Git,
+  repo: string,
+  copie: string,
+  runId: string
+): Promise<string | undefined> {
+  if (!existsSync(copie)) {
+    const recuperation = await git(
+      ['rev-parse', '--verify', '--quiet', `refs/heads/autowin/recovery/${runId}^{commit}`],
+      repo
+    ).catch(() => '')
+    return recuperation.trim() || undefined
+  }
+  const tete = (await git(['rev-parse', '--verify', 'HEAD^{commit}'], copie)).trim()
+  const index = resolve(
+    copie,
+    (await git(['rev-parse', '--git-path', `index-controle-fusion-${process.pid}`], copie)).trim()
+  )
+  const env = { GIT_INDEX_FILE: index }
+  try {
+    await git(['read-tree', tete], copie, env)
+    await git(['add', '-A'], copie, env)
+    const arbre = (await git(['write-tree'], copie, env)).trim()
+    const arbreDeTete = (await git(['rev-parse', `${tete}^{tree}`], copie)).trim()
+    if (arbre === arbreDeTete) return tete
+    return (
+      await git(['commit-tree', arbre, '-p', tete, '-m', 'contrôle de la fusion du run'], copie)
+    ).trim()
+  } finally {
+    rmSync(index, { force: true })
+    rmSync(`${index}.lock`, { force: true })
+  }
+}
+
+/** L'arbre de la fusion, sans rien écrire ; `undefined` = conflit (git rend le code 1). */
+async function arbreFusionne(
+  git: Git,
+  repo: string,
+  base: string,
+  photo: string,
+  conflictStrategy?: 'ours' | 'theirs'
+): Promise<string | undefined> {
+  try {
+    const sortie = await git(
+      [
+        'merge-tree',
+        '--write-tree',
+        '--no-messages',
+        ...(conflictStrategy ? ['-X', conflictStrategy] : []),
+        base,
+        photo
+      ],
+      repo
+    )
+    return sortie.split(/\r?\n/)[0].trim()
+  } catch (erreur) {
+    if ((erreur as { code?: unknown })?.code === 1) return undefined
+    throw erreur
+  }
+}
+
+/**
+ * Le contrôle COMMUN du chat appliqué à un arbre : une copie de la base reçoit l'arbre fusionné
+ * (`read-tree -m -u`), puis typage et tests de ce qui part, avec les règles de
+ * `controlerAvantPublication` — rouge = refus, non vérifié = refus, absence de test établie = passe.
+ */
+export function controleurCommunDUnArbre(entree: {
+  typer: Typeur
+  verifier: (racine: string, fichiers: readonly string[]) => Promise<VerificationAvantPublication>
+  ouvrirCopie?: (repo: string, racine?: string, commit?: string) => Promise<CopieDeBase>
+  git?: Git
+}): ControlerUnArbre {
+  const git = entree.git ?? gitHorsFil
+  return async ({ repo, base, arbre, fichiers }) => {
+    const ouvrir = async (): Promise<CopieDeBase> => {
+      const copie = await (entree.ouvrirCopie ?? ouvrirCopieDeBase)(repo, undefined, base)
+      try {
+        await git(['read-tree', '-m', '-u', 'HEAD', arbre], copie.chemin)
+        return copie
+      } catch (erreur) {
+        await copie.fermer()
+        throw erreur
+      }
+    }
+    const preuves = await controlerAvantPublication(
+      repo,
+      fichiers,
+      () =>
+        typerCeQuiPart({
+          repo,
+          fichiers,
+          typer: entree.typer,
+          ouvrirCopie: ouvrir,
+          appliquer: () => {}
+        }),
+      async () => {
+        let copie: CopieDeBase
+        try {
+          copie = await ouvrir()
+        } catch (erreur) {
+          return {
+            statut: 'non-verifie',
+            copieIndisponible: true,
+            raison: `copie de la fusion impossible : ${messageDe(erreur)}`
+          }
+        }
+        try {
+          return await entree.verifier(copie.chemin, fichiers)
+        } finally {
+          await copie.fermer()
+        }
+      }
+    )
+    if (!preuves.refus) return { statut: 'vert' }
+    const rouge = preuves.typage.statut === 'echec' || preuves.verification?.statut === 'echec'
+    return { statut: rouge ? 'rouge' : 'indisponible', detail: preuves.refus }
+  }
+}
+
+function messageDe(erreur: unknown): string {
+  return erreur instanceof Error ? erreur.message : String(erreur)
+}
