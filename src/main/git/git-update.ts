@@ -7,6 +7,7 @@ import {
   type UpdateStrategy
 } from '../../shared/update-contract'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
+import { leverVerrouIndexOrphelin } from './verrou-index-orphelin'
 
 export { strategiesFor, type IncomingCommit, type UpdateStrategy }
 
@@ -587,6 +588,16 @@ export async function applyUpdate(
           error: `La mise à jour toucherait des fichiers que tu as modifiés sans les committer — ils restent INTACTS, rien n'a été lancé. Committe-les ou mets-les de côté, puis relance. Fichiers en cause : ${enCommun.join(', ')}`
         }
       }
+    }
+
+    // Un `index.lock` laissé vide par une commande git coupée fait échouer chaque tentative, et
+    // « Another git process seems to be running » ne passe jamais tout seul : on le lève ici plutôt
+    // que de renvoyer l'utilisateur supprimer le fichier à la main.
+    const verrouLeve = leverVerrouIndexOrphelin(join(cwd, '.git'))
+    if (verrouLeve) {
+      console.warn(
+        `[mise à jour] verrou git orphelin retiré : ${verrouLeve.chemin} (laissé le ${verrouLeve.date.toISOString()})`
+      )
     }
 
     let switchedToMain = false

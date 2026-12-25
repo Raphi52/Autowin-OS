@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   abortUpdateConflict,
   checkForUpdate,
@@ -746,5 +749,34 @@ describe('checkForUpdate — qui a poussé quoi (commits entrants)', () => {
   it('sortie vide → aucune ligne fantôme', () => {
     expect(parseIncomingCommits('')).toEqual([])
     expect(parseIncomingCommits(`${NL}${NL}`)).toEqual([])
+  })
+})
+
+describe('applyUpdate — verrou git orphelin', () => {
+  // Vécu le 2026-12-24 : un `.git/index.lock` vide du 2026-12-21, laissé par une commande coupée,
+  // faisait échouer chaque clic sur « Mettre à jour » jusqu'à sa suppression à la main.
+  it('lève un index.lock vide et ancien, puis avance', async () => {
+    const depot = mkdtempSync(join(tmpdir(), 'maj-verrou-orphelin-'))
+    try {
+      mkdirSync(join(depot, '.git'))
+      const verrou = join(depot, '.git', 'index.lock')
+      writeFileSync(verrou, '')
+      const ilYaTroisJours = new Date(Date.now() - 3 * 24 * 3600_000)
+      utimesSync(verrou, ilYaTroisJours, ilYaTroisJours)
+      const run: GitRunner = async (args) => {
+        const key = args.join(' ')
+        if (key === 'merge --ff-only origin/main' && existsSync(verrou)) {
+          throw new Error(`Unable to create '${verrou}': File exists.`)
+        }
+        if (key === 'rev-parse --abbrev-ref HEAD') return { stdout: 'main' }
+        if (key === 'rev-list --count origin/main..HEAD') return { stdout: '0' }
+        return { stdout: '' }
+      }
+      const r = await applyUpdate(depot, {}, run, async () => {})
+      expect(r).toMatchObject({ ok: true, strategy: 'fast-forward' })
+      expect(existsSync(verrou)).toBe(false)
+    } finally {
+      rmSync(depot, { recursive: true, force: true })
+    }
   })
 })
