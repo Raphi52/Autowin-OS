@@ -2,12 +2,15 @@
  * TITRE D'UN COMMIT AUTOMATIQUE — `type(zone): phrase (conv-NNN)`, la forme qu'exige AGENTS.md.
  *
  * La phrase dit CE QUI A CHANGÉ. Elle vient, dans l'ordre : de la 1re action du DERNIER bloc
- * « ✅ Fait » du tour ; sinon de la 1re ligne de la demande, si elle nomme un changement ; sinon des
+ * « ✅ Fait » du tour, si elle porte un verbe de travail (« Cause vérifiée », « Refus reproduit… » sont
+ * des comptes rendus : ils passent leur tour) ; sinon de la 1re ligne de la demande, si elle nomme un changement ; sinon des
  * fichiers publiés (« modifie … »). Une demande nomme un changement si elle porte un verbe de travail
  * (« ajoute », « corrige », « doit »…). La relance (« oui », « fais le », « vas-y, lance-le maintenant »)
  * et le rapport de symptôme (« je vois encore… », « quand … devrait… ») n'en portent pas : ils ne
  * deviennent jamais le titre. Le symptôme dit ce qui ne marche pas, il appelle une réparation. Sans
- * aucune source, REPLI sur l'ancien format : on n'invente pas un résumé.
+ * aucune source, REPLI sur l'ancien format : on n'invente pas un résumé. Une phrase trop longue se
+ * coupe à la fin d'une phrase, d'une proposition, ou avant un mot de liaison : le « … » d'une coupe en
+ * plein milieu ne reste que pour un texte sans aucune de ces limites.
  *
  * Le type suit la nature du changement : `test` ou `docs` si les fichiers ne sont que des tests ou du
  * Markdown, `fix` pour une réparation ou un symptôme, `refactor` pour un renommage ou un découpage,
@@ -109,13 +112,22 @@ const MOTS_DE_RELANCE = new Set([
 const RAPPORT_DE_SYMPTOME =
   /^(?:je (?:vois|ne|n)\b|j ai\b|quand\b|pourquoi\b|il y a\b|y a\b|ca (?:ne|marche|fait|devrait|doit|affiche|reste|remonte|apparait)\b)/u
 /**
- * Un verbe de travail (« ajoute », « corrige », « renomme »…) ou une obligation (« doit », « faut »).
- * C'est la preuve POSITIVE qu'une demande nomme un changement : une tournure hors de la liste des
- * relances (« vas-y, lance-le maintenant ») n'a aucun de ces verbes, donc aucun titre.
+ * Un verbe de travail (« ajoute », « corrige », « renomme »…), à l'impératif comme au participe : la
+ * forme normalisée n'a plus d'accent, le radical suffit. « vérifié », « reproduit », « mesuré » n'en
+ * sont pas : ils rendent compte d'un constat, pas d'un changement.
+ */
+const VERBE_DE_TRAVAIL =
+  /(?:^|[^\p{L}])(?:ajout|enlev|retir|supprim|efface|cree|creer|corrig|repar|renomm|decoup|restructur|refactor|reorgan|deplac|modifi|chang|remplac|affich|masqu|ameliore|optimis|simplifi|nettoy|factoris|migr|implement|ajust|mettre|empech|complet|alleg|integre|unifi|separ|raccourc|reecri|abaiss|debranch|rebranch|raccord|regroup|fusionn|bascul|redui|elargi|agrandi|active|desactiv|adapt|remis|remet)/u
+/**
+ * Un verbe de travail ou une obligation (« doit », « faut ») : la preuve POSITIVE qu'une demande nomme
+ * un changement. Une tournure hors de la liste des relances (« vas-y, lance-le maintenant ») n'a aucun
+ * de ces mots, donc aucun titre.
  * fix-ok: la liste fermée des relances laissait passer « vas-y, lance-le maintenant » ; un verbe de travail distingue une demande d'une relance.
  */
-const VERBE_DE_CHANGEMENT =
-  /(?:^|[^\p{L}])(?:ajout|enlev|retir|supprim|efface|cree|creer|corrig|repar|renomm|decoup|restructur|refactor|reorgan|deplac|modifi|chang|remplac|affich|masqu|ameliore|optimis|simplifi|nettoy|factoris|migr|implement|ajust|mettre|empech)|(?:^|[^\p{L}])(?:doit|doivent|faut|falloir|veux|voudrais|vouloir)(?!\p{L})/u
+const VERBE_DE_CHANGEMENT = new RegExp(
+  `${VERBE_DE_TRAVAIL.source}|(?:^|[^\\p{L}])(?:doit|doivent|faut|falloir|veux|voudrais|vouloir)(?!\\p{L})`,
+  'u'
+)
 /** Interjection qui ouvre une relance (« oui, ajoute… ») : retirée avant de juger la demande. */
 const INTERJECTION_INITIALE =
   /^(?:oui|ouais|ok|okay|yes|yep|go|vazy|vas-y|merci|bien|parfait|super|top|nickel|bon|stp|svp)\b[\s,!.;:]*/iu
@@ -192,6 +204,15 @@ function nommeUnChangement(texte: string): boolean {
   )
 }
 
+/**
+ * Le « ✅ Fait » dit-il ce qui a changé ? Il lui faut un verbe de travail : une obligation (« il faut
+ * redémarrer ») ne rend compte d'aucun changement fait. « J'ai retiré… » en est un, même si la même
+ * tournure ouvre un symptôme dans une demande : le rapport de symptôme n'est donc pas jugé ici.
+ */
+function faitNommeUnChangement(fait: string): boolean {
+  return VERBE_DE_TRAVAIL.test(normaliser(fait)) && !estUneRelance(fait)
+}
+
 /** Une demande qui décrit un changement à faire : assez longue, et elle nomme un changement. */
 function demandeDecritUnChangement(demande: string): boolean {
   return !estElliptique(demande) && nommeUnChangement(demande)
@@ -208,12 +229,46 @@ function sansInterjection(demande: string): string {
   return reste
 }
 
+/** En deçà, une coupe ne dit plus rien (« Gemini ») : la limite suivante est cherchée. */
+const COUPE_MINIMALE = 20
+const FIN_DE_PHRASE = /[.!?](?=\s)/gu
+/** Virgule, point-virgule, deux-points, tiret d'incise, parenthèse : la fin d'une proposition. */
+const FIN_DE_PROPOSITION = /\s*(?:[,;:](?=\s)|\s[—–-](?=\s)|\s(?=\())/gu
+/** Un mot de liaison ouvre la proposition suivante : couper avant lui laisse une phrase entière. */
+const MOT_DE_LIAISON =
+  /\s(?=(?:pour|avec|dans|après|avant|sans|et|ou|car|mais|afin|qui|que|quand|lorsque|depuis|puis|donc|alors|parce|sur|sous|entre|dont|où|en)\s)/giu
+
+/** La plus longue coupe sur une de ces limites qui tienne dans le titre et dise encore quelque chose. */
+function derniereCoupe(texte: string, limites: RegExp): string | undefined {
+  let retenue: string | undefined
+  for (const m of texte.matchAll(limites)) {
+    const tete = texte.slice(0, m.index).trimEnd()
+    if (tete.length > LONGUEUR_PHRASE) break
+    if (tete.length >= COUPE_MINIMALE) retenue = tete
+  }
+  return retenue
+}
+
+/**
+ * Coupe une phrase trop longue là où elle se termine : fin de la 1re phrase, sinon dernière fin de
+ * proposition, sinon avant un mot de liaison. Seul un texte sans aucune de ces limites garde la coupe
+ * sur un mot suivie de « … ».
+ */
 function borner(phrase: string): string {
   const propre = phrase.replace(/[\s.:;,]+$/u, '')
   if (propre.length <= LONGUEUR_PHRASE) return propre
+  const finDePhrase = [...propre.matchAll(FIN_DE_PHRASE)]
+    .map((m) => propre.slice(0, m.index).trimEnd())
+    .find((tete) => tete.length >= COUPE_MINIMALE)
+  if (finDePhrase && finDePhrase.length <= LONGUEUR_PHRASE) return finDePhrase
+  const premierePhrase = finDePhrase ?? propre
+  const naturelle =
+    derniereCoupe(premierePhrase, FIN_DE_PROPOSITION) ??
+    derniereCoupe(premierePhrase, MOT_DE_LIAISON)
+  if (naturelle) return naturelle.replace(/[\s.:;,—–-]+$/u, '')
   const coupe = propre.slice(0, LONGUEUR_PHRASE - 1)
   const espace = coupe.lastIndexOf(' ')
-  return `${(espace > 20 ? coupe.slice(0, espace) : coupe).replace(/[\s.:;,]+$/u, '')}…`
+  return `${(espace > COUPE_MINIMALE ? coupe.slice(0, espace) : coupe).replace(/[\s.:;,]+$/u, '')}…`
 }
 
 function nomDeBase(chemin: string): string {
@@ -287,7 +342,7 @@ export function titreDeCommitAuto(entree: EntreeTitreDeCommit): string {
   // Le titre ENTIER est jugé, pas la phrase : la zone et la coupe à LONGUEUR_PHRASE en font partie.
   const libre = (titre: string): boolean => !entree.estReserve?.(titre)
   const phrases = [
-    faite && !estUneRelance(faite) ? sansMarkdown(faite) : '',
+    faite && faitNommeUnChangement(sansMarkdown(faite)) ? sansMarkdown(faite) : '',
     demandeDecritUnChangement(texteDemande) ? sansMarkdown(texteDemande) : '',
     phraseDesFichiers(fichiers)
   ].filter(Boolean)

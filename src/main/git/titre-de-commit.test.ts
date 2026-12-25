@@ -356,3 +356,114 @@ describe('titreDeCommitAuto — titre sans nom réservé', () => {
     ).toMatch(/^feat\(office-apercu\): Script mesure-zorglub\.py complété/u)
   })
 })
+
+/**
+ * Le « ✅ Fait » d'un agent est souvent un compte rendu (« Cause vérifiée », « Refus reproduit… ») :
+ * il ne dit pas ce qui a changé. Mesuré sur `git log --author=Autowin` (décembre 2026) : 19 titres sur
+ * 100 étaient de cette forme, et 75 finissaient par « … », coupés en pleine phrase. Les cinq entrées
+ * ci-dessous sont des « ✅ Fait » réels de ces commits. ENTRÉE QUI FAIT ÉCHOUER UN MAUVAIS CORRECTIF :
+ * « Cause vérifiée » — un titre encore tiré du « ✅ Fait » le recopie.
+ */
+describe('« ✅ Fait » qui ne nomme aucun changement : la source suivante', () => {
+  it.each([
+    {
+      id: 'conv-3179',
+      fait: 'Refus reproduit : même conflit, sur les deux mêmes fichiers',
+      fichiers: [
+        'src/renderer/src/components/AnimationAccueilChat.test.tsx',
+        'src/renderer/src/components/BarreDuFil.css',
+        'src/renderer/src/components/teaser-accueil-calcul.test.ts'
+      ],
+      titre: 'feat(BarreDuFil): modifie BarreDuFil.css et 2 fichiers de test (conv-3179)'
+    },
+    {
+      id: 'conv-2856',
+      fait: 'Cause vérifiée',
+      fichiers: ['src/main/index.ts', 'src/main/runs/run-reattach.test.ts'],
+      titre: 'feat(index): modifie index.ts et 1 fichier de test (conv-2856)'
+    }
+  ])('compte rendu « $fait » et relance : le titre nomme les fichiers', (cas) => {
+    expect(
+      titreDeCommitAuto({
+        id: cas.id,
+        demande: 'vazy',
+        compteRendu: `### ✅ Fait\n1. ${cas.fait}`,
+        fichiers: cas.fichiers
+      })
+    ).toBe(cas.titre)
+  })
+
+  it('compte rendu « Les 4 tests refusés passent… » : le titre vient de la demande', () => {
+    expect(
+      titreDeCommitAuto({
+        id: 'conv-3102',
+        demande: 'corrige les 4 tests refusés par le contrôle final',
+        compteRendu:
+          "### ✅ Fait\n1. Les 4 tests refusés passent sur main (26 sur 26). Je n'ai pas touché au code.",
+        fichiers: [
+          'src/main/chat/chat-turn-publication.copie-de-fil.test.ts',
+          'src/main/chat/chat-turn-publication.test.ts',
+          'src/main/chat/chat-turn-publication.ts'
+        ]
+      })
+    ).toBe(
+      'fix(chat-turn-publication): corrige les 4 tests refusés par le contrôle final (conv-3102)'
+    )
+  })
+
+  // Jumeau accepté : un participe de changement (« retiré », « allégées ») garde le « ✅ Fait ».
+  it('jumeau : « J’ai retiré… » nomme un changement, il reste le titre', () => {
+    expect(
+      titreDeCommitAuto({
+        id: 'conv-2855',
+        demande: 'vazy',
+        compteRendu: "### ✅ Fait\n1. J'ai retiré le chiffre du bouton",
+        fichiers: ['src/renderer/src/components/ChatView.tsx']
+      })
+    ).toBe("feat(ChatView): J'ai retiré le chiffre du bouton (conv-2855)")
+  })
+})
+
+describe('phrase trop longue : coupée à la fin d’une phrase ou d’une proposition, sans « … »', () => {
+  it('coupe à la fin de la 1re phrase', () => {
+    expect(
+      titreDeCommitAuto({
+        id: 'conv-3130',
+        demande: 'vazy',
+        compteRendu:
+          "### ✅ Fait\n1. Vignettes allégées : plus de verre flouté ni d'animation. Les cartes restent lisibles en mosaïque.",
+        fichiers: ['src/renderer/src/components/page-interactive.ts']
+      })
+    ).toBe(
+      "feat(page-interactive): Vignettes allégées : plus de verre flouté ni d'animation (conv-3130)"
+    )
+  })
+
+  it('1re phrase trop longue : coupe à la dernière proposition qui tient', () => {
+    expect(
+      titreDeCommitAuto({
+        id: 'conv-2838',
+        demande: 'vazy',
+        compteRendu:
+          '### ✅ Fait\n1. Gemini — refus du modèle exact corrigé avant toute question, zéro faux vote dans le trio du conseil',
+        fichiers: ['src/main/council/council-appel.ts']
+      })
+    ).toBe(
+      'fix(council-appel): Gemini — refus du modèle exact corrigé avant toute question (conv-2838)'
+    )
+  })
+
+  it('sans ponctuation : coupe avant un mot de liaison', () => {
+    expect(
+      titreDeCommitAuto({
+        id: 'conv-2902',
+        demande: 'vazy',
+        compteRendu:
+          '### ✅ Fait\n1. Corrigé ChatView.tsx pour conserver le trio du deuxième /council après un refus du premier',
+        fichiers: ['src/renderer/src/components/ChatView.tsx']
+      })
+    ).toBe(
+      'fix(ChatView): Corrigé ChatView.tsx pour conserver le trio du deuxième /council (conv-2902)'
+    )
+  })
+})
