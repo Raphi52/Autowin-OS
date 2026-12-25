@@ -27,8 +27,8 @@ import type { ContexteIpcChat } from '../index'
 
 /**
  * LE COURRIER DU POSTE : passerelle Outlook locale, Teams (Graph ou client local), surveillance
- * des mails et ses canaux. `variablePerso` reste dans chat.ts : elle lit HKCU par un appel
- * bloquant, compté au plafond de ce fichier (`scripts/appels-bloquants.plancher.json`).
+ * des mails et ses canaux. `variablePerso` vient de chat.ts, qui reçoit les variables persistées
+ * déjà lues.
  *
  * Appelé par `registerChatIpc` (src/main/ipc/chat.ts), à sa place dans l’ordre du démarrage.
  * L’état du démarrage arrive par `ctx` : les `let` d’index.ts s’y lisent par accesseur (`ctx.x`)
