@@ -1,17 +1,26 @@
 #!/usr/bin/env node
 // Vérifie, sur les données réelles de l'app, chaque chiffre du repérage « coût en tokens ».
 // Aucun chiffre du rapport ne doit être recopié à la main : il est REMESURÉ ici.
-// Usage : node scripts/audit-cout-tokens.mjs [--data <dossier de données>] [--repo <racine du dépôt>]
+// Par défaut il RELÈVE : code 0 dès que les mesures sont faites, même si un constat du rapport d'origine n'est
+// plus vrai (il est écrit ROUGE). `--verifier` rend le code 1 dans ce cas. Données introuvables : code 2.
+// Usage : node scripts/audit-cout-tokens.mjs [--data <dossier de données>] [--repo <racine du dépôt>] [--verifier]
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { dossierDonneesParDefaut } from './autowin-client.mjs'
 
+const ici = dirname(fileURLToPath(import.meta.url))
 const args = process.argv.slice(2)
 const opt = (nom, defaut) => {
   const i = args.indexOf(nom)
   return i >= 0 && args[i + 1] ? args[i + 1] : defaut
 }
-const dataDir = resolve(opt('--data', 'D:/AutoWinOS/.autowin-data/autowin-os'))
-const repoDir = resolve(opt('--repo', process.cwd()))
+const dataDir = resolve(opt('--data', dossierDonneesParDefaut(ici)))
+const repoDir = resolve(opt('--repo', join(ici, '..')))
+if (!existsSync(join(dataDir, 'roles.json'))) {
+  console.error(`Données introuvables : ${join(dataDir, 'roles.json')} (option --data)`)
+  process.exit(2)
+}
 
 const lignesJson = (fichier) => {
   const out = []
@@ -44,6 +53,7 @@ const defautCode = /claude:\s*\{[^}]*model:\s*'([^']+)'/.exec(sourceRoles)?.[1] 
 let routeOpus = 0
 let routeCout = 0
 let routeTotal = 0
+const routeParModele = {}
 const entreesParAppel = []
 let usageIn = 0
 let usageRead = 0
@@ -52,6 +62,10 @@ for (const f of fichiersConv('activity')) {
   for (const d of lignesJson(f)) {
     if (d.kind === 'conversation-route') {
       routeTotal += 1
+      const modele = d.model ?? 'sans modèle'
+      routeParModele[modele] ??= { appels: 0, cout: 0 }
+      routeParModele[modele].appels += 1
+      routeParModele[modele].cout += d.costUsd || 0
       if (d.model === 'claude-opus-5') {
         routeOpus += 1
         routeCout += d.costUsd || 0
@@ -90,13 +104,28 @@ for (const f of fichiersConv('activity')) {
   }
 }
 
+// Le prompt système est rangé à part, sous son empreinte (`systemRef`, src/main/activity/prompt-observability.ts) :
+// lire le seul champ `system` rendait « 0 caractère » sur tous les appels récents.
+const longueurParEmpreinte = new Map()
+const longueurDuSysteme = ({ system, systemRef }) => {
+  if (system || !systemRef) return (system || '').length
+  if (!longueurParEmpreinte.has(systemRef)) {
+    const fichier = join(dataDir, 'prompt-observability', 'systems', `${systemRef}.txt`)
+    longueurParEmpreinte.set(
+      systemRef,
+      existsSync(fichier) ? readFileSync(fichier, 'utf8').length : 0
+    )
+  }
+  return longueurParEmpreinte.get(systemRef)
+}
+
 let sysOrch = 0
 let nbOrch = 0
 let nbOrchSansPrompt = 0
 for (const f of fichiersConv('prompt-observability')) {
   for (const d of lignesJson(f)) {
     if (d.actor !== 'orchestrator') continue
-    const longueur = (d.system || '').length
+    const longueur = longueurDuSysteme(d)
     if (longueur === 0) {
       nbOrchSansPrompt += 1
       continue
@@ -130,7 +159,11 @@ const constats = [
   {
     nom: 'le classement des conversations pèse ≥ 1000 appels opus-5 et ≥ 25 $',
     ok: routeOpus >= 1000 && routeCout >= 25,
-    vu: `${routeOpus} appels opus-5 sur ${routeTotal} classements, ${routeCout.toFixed(2)} $`
+    vu: `${routeOpus} appels opus-5 sur ${routeTotal} classements, ${routeCout.toFixed(2)} $ ; par modèle : ${
+      Object.entries(routeParModele)
+        .map(([m, { appels, cout }]) => `${m} ${appels} (${cout.toFixed(2)} $)`)
+        .join(', ') || 'aucun'
+    }`
   },
   {
     // fix-ok: la prémisse d'origine (« le coût d'écriture du cache n'est pas mesuré ») est morte :
@@ -148,7 +181,7 @@ const constats = [
   },
   {
     nom: 'la consigne fixe pèse moins de 15 % de l’entrée d’un appel de chat (le reste = fil + outils)',
-    ok: entreeMediane > 0 && partPromptFixe < 15,
+    ok: entreeMediane > 0 && nbOrch > 0 && partPromptFixe < 15,
     vu: `${partPromptFixe.toFixed(1)} % (${tokensPromptFixe} tokens de prompt fixe / ${entreeMediane} tokens d'entrée médiane sur ${entreesParAppel.length} appels)`
   },
   {
@@ -186,6 +219,8 @@ for (const c of constats) {
   if (!c.ok) rouge += 1
 }
 console.log(
-  rouge === 0 ? 'TOUS LES CHIFFRES DU RAPPORT SONT REMESURÉS' : `${rouge} constat(s) faux`
+  rouge === 0
+    ? 'TOUS LES CHIFFRES DU RAPPORT SONT REMESURÉS'
+    : `${rouge} constat(s) du rapport d'origine ne tiennent plus sur ces données`
 )
-process.exit(rouge === 0 ? 0 : 1)
+process.exit(rouge > 0 && args.includes('--verifier') ? 1 : 0)

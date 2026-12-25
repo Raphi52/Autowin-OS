@@ -19,8 +19,8 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { dossierDonneesParDefaut } from './autowin-client.mjs'
 
-const racine = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const HEURE = 3_600_000
 /** En dessous, un écart est le temps normal de lancer un fil, pas une attente. */
 const ATTENTE_MIN_MS = 2 * 60_000
@@ -183,7 +183,8 @@ function afficher({ causes, lignes }) {
 async function principal() {
   const args = process.argv.slice(2)
   const option = (nom) => (args.includes(nom) ? args[args.indexOf(nom) + 1] : undefined)
-  const donnees = option('--donnees') ?? join(racine, '.autowin-data', 'autowin-os')
+  const donnees =
+    option('--donnees') ?? dossierDonneesParDefaut(dirname(fileURLToPath(import.meta.url)))
   const depuis = Date.parse(option('--depuis') ?? '1970-01-01')
   // Le `require` de tsx, pas son `tsImport` : le dépôt est sans `"type"`, ses .ts se chargent en CommonJS, et sous
   // Node 20 `tsImport` laisse leurs imports sans extension au résolveur de Node (« Cannot find module »).
