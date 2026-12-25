@@ -7,7 +7,7 @@ description: >-
   instructions, permissions, usage, services —, rend ses constats, puis ne répare qu'après accord.
   `/doctor prompt-audit` cherche les consignes périmées ou contradictoires. PAS pour : l'état du
   travail en cours (→ `maintenance`), un défaut du code (→ `heal`, `build`), un gel (→ `gel`), une
-  mise à jour bloquée (→ `maj`), le ménage des résidus (→ `gc`), l'usage des skills (→ `skill-doctor`).
+  mise à jour bloquée (→ `maj`), le ménage des résidus (→ `gc`).
 ---
 
 # doctor — le bilan d'installation et de réglage d'Autowin OS
@@ -22,7 +22,7 @@ La question posée n'est pas « le code a-t-il un bug ? » mais « ce poste et s
 de faire tourner les agents ? ». Un constat de code part vers `heal` ou `build`, sans être corrigé ici.
 
 Le poste, pas le travail : les runs bloqués et le travail non publié relèvent de `maintenance`, les
-déchets de `gc`, le choix des skills à couper de `skill-doctor`.
+déchets de `gc`.
 
 ## Contrôle d'entrée
 

@@ -37,7 +37,6 @@ const SKILLS_SANS_ECRITURE_DANS_LE_CODE = new Set([
   'rendement',
   'residus',
   'scout',
-  'skill-doctor',
   'steal',
   'think'
 ])
