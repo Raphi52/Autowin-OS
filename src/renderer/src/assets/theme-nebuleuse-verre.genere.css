@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs -- ne pas modifier a la main.
    Theme « Nebuleuse de verre » : couleurs ecrites en dur, transposees (or -> rose,
    cyan -> violet, rose -> rose du theme, noirs de fond -> encre violette, verts -> #00ff55).
-   518 regles, 713 declarations. Regenerer : node scripts/theme-nebuleuse-verre.mjs */
+   516 regles, 709 declarations. Regenerer : node scripts/theme-nebuleuse-verre.mjs */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='nebuleuse-verre'] .artifact-preview {
@@ -396,10 +396,6 @@
 }
 :root[data-theme='nebuleuse-verre'] .composer-input-row > .composer-send, :root[data-theme='nebuleuse-verre'] .cosmic-outline .composer-input-row > .composer-send {
     border: 1px solid rgba(0, 255, 85, 0.85)
-}
-:root[data-theme='nebuleuse-verre'] .composer-auto.actif {
-    border-color: rgba(251, 91, 171, 0.75);
-    background: rgba(251, 91, 171, 0.16)
 }
 :root[data-theme='nebuleuse-verre'] .conv-density-toggle {
     border: 1px solid rgba(251, 91, 171, 0.45);
@@ -980,10 +976,6 @@
 }
 :root[data-theme='nebuleuse-verre'] [data-piste-source='brain'], :root[data-theme='nebuleuse-verre'] [data-voie-source='brain'] {
     --piste-tone: rgb(0, 255, 85)
-}
-:root[data-theme='nebuleuse-verre'] .model-log-toggle.is-piste {
-    color: rgb(251, 91, 171);
-    border-color: rgba(251, 91, 171, 0.45)
 }
 
 /* ---- src/renderer/src/components/ModelQuotaIndicator.css ---- */

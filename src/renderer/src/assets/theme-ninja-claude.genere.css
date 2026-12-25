@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs ninja-claude -- ne pas modifier a la main.
    Theme « Ninja Claude » : couleurs ecrites en dur, transposees vers la palette de Claude
    (or et rose -> terracotta, cyan, violets et gris bleutes -> gris chauds, noirs de fond -> #1f1e1d / #262624).
-   916 regles, 1279 declarations. Voir genererNinjaClaude.
+   914 regles, 1275 declarations. Voir genererNinjaClaude.
    fix-ok: jamais edite a la main -- chaque reecriture vient d'une regeneration apres un changement mesure
    de genererNinjaClaude (AskDecision.css sorti de l'exclusion pour passer en terracotta ; palette recalee
    sur les captures --code-dev). Regeneration repetee = sortie identique (cmp = 0). */
@@ -715,10 +715,6 @@
 }
 :root[data-theme='ninja-claude'] .composer-dictee-apercu-texte {
     color: rgba(231, 230, 228, 0.5)
-}
-:root[data-theme='ninja-claude'] .composer-auto.actif {
-    border-color: rgba(215, 110, 76, 0.75);
-    background: rgba(215, 110, 76, 0.16)
 }
 :root[data-theme='ninja-claude'] .conv-density-toggle {
     border: 1px solid rgba(215, 110, 76, 0.45);
@@ -1764,10 +1760,6 @@
 }
 :root[data-theme='ninja-claude'] [data-piste-source='fichiers'], :root[data-theme='ninja-claude'] [data-voie-source='fichiers'] {
     --piste-tone: rgb(174, 172, 164)
-}
-:root[data-theme='ninja-claude'] .model-log-toggle.is-piste {
-    color: rgb(215, 110, 76);
-    border-color: rgba(215, 110, 76, 0.45)
 }
 
 /* ---- src/renderer/src/components/ModelQuotaIndicator.css ---- */

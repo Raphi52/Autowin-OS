@@ -1,6 +1,6 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs tableaux-clair -- ne pas modifier a la main.
    Theme « Tableaux vivants », panneaux clairs : les couleurs ecrites en dur, remplacees par les jetons
-   `--tv-*` du fond choisi. 726 regles, 974 declarations. Voir genererTableaux. */
+   `--tv-*` du fond choisi. 724 regles, 970 declarations. Voir genererTableaux. */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='tableaux-clair'][data-base='clair'] .artifact-preview {
@@ -541,10 +541,6 @@
 }
 :root[data-theme='tableaux-clair'][data-base='clair'] .composer-dictee-apercu-texte {
     color: color-mix(in srgb, var(--tv-texte) 50%, transparent)
-}
-:root[data-theme='tableaux-clair'][data-base='clair'] .composer-auto.actif {
-    border-color: color-mix(in srgb, var(--tv-or) 75%, transparent);
-    background: color-mix(in srgb, var(--tv-or) 16%, transparent)
 }
 :root[data-theme='tableaux-clair'][data-base='clair'] .conv-density-toggle {
     border: 1px solid color-mix(in srgb, var(--tv-or) 45%, transparent);
@@ -1244,10 +1240,6 @@
 }
 :root[data-theme='tableaux-clair'][data-base='clair'] [data-piste-source='fichiers'], :root[data-theme='tableaux-clair'][data-base='clair'] [data-voie-source='fichiers'] {
     --piste-tone: var(--tv-second)
-}
-:root[data-theme='tableaux-clair'][data-base='clair'] .model-log-toggle.is-piste {
-    color: var(--tv-or);
-    border-color: color-mix(in srgb, var(--tv-or) 45%, transparent)
 }
 
 /* ---- src/renderer/src/components/ModelQuotaIndicator.css ---- */

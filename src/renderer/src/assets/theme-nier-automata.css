@@ -382,11 +382,13 @@
 :root[data-theme='nier-automata'][data-base='clair'] .msg.assistant .msg-body {
   font-family: var(--font);
 }
-/* Survol et selection EN NEGATIF, avec le carre devant. */
+/* Survol et selection EN NEGATIF, avec le carre devant. Un bouton deja allume garde sa
+   couleur sous la souris : en negatif lui aussi, rien ne changerait a l'ecran juste apres le clic. */
 :root[data-theme='nier-automata'][data-base='clair'] .nav-item:hover,
 :root[data-theme='nier-automata'][data-base='clair'] .nav-item.active,
 :root[data-theme='nier-automata'][data-base='clair'] .cosmic-outline .conv-item.active,
-:root[data-theme='nier-automata'][data-base='clair'] .btn:hover:not(:disabled) {
+:root[data-theme='nier-automata'][data-base='clair']
+  .btn:hover:not(:disabled, [aria-pressed='true']) {
   background: #4e4b42;
   color: #dad4bb;
 }
