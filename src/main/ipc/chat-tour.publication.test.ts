@@ -409,7 +409,15 @@ describe('fin de tour réelle, Git simulé', () => {
         ? /^ℹ️ Rien n’est envoyé : la publication automatique (?:est désactivée|n’est activée qu’à moitié)/u
         : 'introuvable' in options
           ? /^ℹ️ Rien n’est envoyé : Autowin n’a pas retrouvé de demande de ta part/u
-          : /Envoi refusé : [^.]+\. Le travail reste en local/
+          : 'fond' in options
+            ? /^ℹ️ Rien n’est envoyé : ce travail vient d’un tour lancé en arrière-plan/u
+            : /^ℹ️ Rien n’est envoyé : tu as demandé dans ce fil de ne/u
+    // Un `/git` dit lui-même ce qu'il a laissé : l'app n'y ajoute rien.
+    if (/^\/git/u.test(('chef' in options ? options.chef : options.demande) ?? '')) {
+      await new Promise((suite) => setTimeout(suite, 50))
+      expect(append).not.toHaveBeenCalled()
+      return
+    }
     // Annoncé à côté de la réponse du tour, sans la retenir.
     await vi.waitFor(() =>
       expect(append).toHaveBeenCalledWith(
@@ -440,7 +448,9 @@ describe('fin de tour réelle, Git simulé', () => {
       const { append } = await fin({ chef: 'Sans commit ni push' })
       expect(append).toHaveBeenCalledExactlyOnceWith(
         'fil',
-        expect.objectContaining({ content: expect.stringContaining('Le travail reste en local') })
+        expect.objectContaining({
+          content: expect.stringContaining('Ton travail est gardé sur ce poste')
+        })
       )
     } finally {
       doubles.git.mockImplementation(gitParDefaut)
@@ -676,7 +686,9 @@ describe('fin de tour réelle, Git simulé', () => {
       expect(ajouter).not.toHaveBeenCalled()
       expect(append).toHaveBeenCalledWith(
         'fil',
-        expect.objectContaining({ content: expect.stringMatching(/Envoi refusé : .*interdite/) })
+        expect.objectContaining({
+          content: expect.stringMatching(/Rien n’est envoyé : tu as demandé/)
+        })
       )
       expect(retour.echecOrchestration).toBeUndefined()
     }

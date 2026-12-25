@@ -1,14 +1,19 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { racineDeLApplication } from '../profil/identite-entreprise'
-import type { ObstaclesDeLEnvoi } from '../../shared/echec-publication'
+import {
+  estUnTravailCoupe,
+  SUITE_NOUVEL_ESSAI,
+  type ObstaclesDeLEnvoi
+} from '../../shared/echec-publication'
 import { ENTETE_REPRISE_AUTOMATIQUE } from './relance-taches-de-fond'
 
 /**
- * LE TOUR DE RÉPARATION APRÈS UN ENVOI REFUSÉ. Quand le travail d'un fil n'entre pas dans main
- * (conflit de lignes, nom réservé, erreur git, tests ou typage rouges), l'app lance elle-même un tour
- * dans ce fil, avec la raison du refus. L'utilisateur n'a pas à lire le refus, à en chercher la cause, puis à
- * demander la réparation : il retrouve le fil avec le compte rendu du tour.
+ * LE TOUR DE RÉPARATION APRÈS UN ENVOI REFUSÉ. Quand le travail d'un fil ne part pas, quelle qu'en soit
+ * la cause (conflit, nom réservé, erreur git, tests ou typage rouges, secret, contrôle impossible, envoi
+ * échoué, commits à trier), l'app lance elle-même un tour dans ce fil, avec la raison du refus. L'utilisateur
+ * n'a pas à lire le refus, à en chercher la cause, puis à demander la réparation : il retrouve le fil avec le
+ * compte rendu du tour. Seul un accord qui manque n'en lance pas : c'est son choix, pas une panne.
  *
  * Le message s'ouvre par l'en-tête des reprises automatiques : il est écrit par Autowin, jamais au nom
  * de l'utilisateur, et les contrôles comme l'interface le reconnaissent à cet en-tête.
@@ -141,6 +146,131 @@ export function composerPromptDeControle(
   ].join('\n')
 }
 
+/**
+ * Ce que l'accord donné par « Publication auto » couvre, et ce qu'il ne couvre pas. Un tour qui envoie
+ * lui-même les lit ici : le message vient de l'app, il ne peut pas élargir ce que l'utilisateur a accordé.
+ */
+const LIMITES_DE_L_ENVOI = [
+  'L’utilisateur a activé la publication automatique : envoyer le travail de ce fil est accordé, et lui seul. Relis git juste avant : un travail déjà en ligne n’est plus à envoyer.',
+  'Jamais : `--force`, une réécriture de l’historique, une suppression, un contrôle du dépôt sauté, le travail d’un fil qui interdit de publier, le travail non commité d’un autre fil, une mise en ligne ou un déploiement.'
+]
+
+const COMPTE_RENDU =
+  'Termine par un compte rendu pour l’utilisateur : la cause, ce que tu as corrigé, ce qui est parti (commit et branche), et ce qui bloque encore s’il reste un blocage.'
+
+/** L'envoi lui-même a échoué : le commit est fait, l'app n'a plus rien à refaire. Le tour finit l'envoi. */
+export function composerPromptDEnvoi(raison: string, rang = 1): string {
+  return [
+    entete(rang),
+    `Raison donnée par l’app : ${raison}`,
+    'Trouve la cause et règle-la sans rien demander à l’utilisateur : retard sur le distant (pose le travail au-dessus de sa tête), crochet du dépôt, réseau, clé refusée. Pour une clé, sers-toi seulement de celle que le profil de l’utilisateur ou `cles-d-envoi.json` (données de l’app) nomme pour ce dépôt ; n’en essaie aucune autre.',
+    'Puis finis l’envoi toi-même sur la branche courante, et vérifie sur le distant qu’il est arrivé.',
+    ...LIMITES_DE_L_ENVOI,
+    COMPTE_RENDU
+  ].join('\n')
+}
+
+/** Rien n'a jugé le travail : aucun rouge à corriger, mais aucune preuve non plus. */
+function composerPromptSansPreuve(raison: string, rang: number): string {
+  return [
+    entete(rang),
+    `Aucun contrôle n’a pu juger ce travail. Raison donnée par l’app : ${raison}`,
+    'Règle-la sans rien demander à l’utilisateur, dans cet ordre : un contrôle qui ne démarre pas (npm, dépendances, chemin) se remet en marche ; un code sans test reçoit le plus petit test qui le couvre. L’app refait alors l’envoi à la fin de ce tour : ne commite pas et ne pousse pas.',
+    'Seulement si le projet n’a aucun test : prouve le travail en l’exécutant (compilation, page ouverte, commande et code de sortie), puis commite tes seuls fichiers, nommés un à un, et envoie-les.',
+    ...LIMITES_DE_L_ENVOI,
+    COMPTE_RENDU
+  ].join('\n')
+}
+
+function composerPromptDuSecret(nature: string, rang: number): string {
+  return [
+    entete(rang),
+    `Un secret est dans ce qui part${nature ? ` (${nature})` : ''}. Rien n’est parti.`,
+    'Trouve-le dans ce que ce fil a changé, sans jamais recopier sa valeur, et retire-le : le code le lit dans une variable d’environnement ou dans le coffre. Un exemple ou une valeur de test qui y ressemble se réécrit autrement. Ne demande rien à l’utilisateur.',
+    'S’il est déjà dans un commit local, ne l’envoie pas et ne réécris pas l’historique : nomme ce commit, seul l’utilisateur peut trancher.',
+    'Ne commite pas et ne pousse pas : l’app refait l’envoi à la fin de ce tour.',
+    COMPTE_RENDU
+  ].join('\n')
+}
+
+/** Un tour coupé a pu écrire à moitié : l'app n'envoie pas sans qu'un tour ait relu la copie. */
+function composerPromptDuTravailCoupe(raison: string, rang: number): string {
+  return [
+    entete(rang),
+    `Raison donnée par l’app : ${raison}.`,
+    'Relis ce que la copie de ce fil a changé depuis main, et la dernière demande de l’utilisateur. Un geste commencé et resté à moitié se termine ; s’il casse le travail déjà fini, retire ce seul geste. Rejoue les tests de ce que tu touches. Ne demande rien à l’utilisateur.',
+    'Ne commite pas et ne pousse pas : l’app refait l’envoi à la fin de ce tour.',
+    COMPTE_RENDU
+  ].join('\n')
+}
+
+/** Le dernier tour du fil a été arrêté par la personne : rien ne repart tout seul derrière son Stop. */
+export function arreteParLaPersonne(
+  messages: ReadonlyArray<{ role: string; turnId?: string; status?: string }>
+): boolean {
+  return messages.findLast((m) => m.role === 'assistant' && m.turnId)?.status === 'cancelled'
+}
+
+/** Ce que la passe automatique n'a pas pu envoyer seule : le tri par contenu que l'utilisateur lançait à la main. */
+export function composerPromptDeTri(motifs: readonly string[], rang = 1): string {
+  return [
+    entete(rang),
+    `Ce que l’envoi automatique n’a pas pu trancher :\n${motifs.map((motif) => `- ${motif}`).join('\n')}`,
+    'Charge la procédure `git` (`skill_charger`) et applique-la à ces seuls éléments, sans rien demander à l’utilisateur : juge chacun sur son contenu, réaligne la branche si le distant a avancé, corrige un rouge à sa cause, et envoie ce qui est fini et vérifié. Un travail déjà présent autrement se laisse, avec sa raison.',
+    ...LIMITES_DE_L_ENVOI,
+    COMPTE_RENDU
+  ].join('\n')
+}
+
+/** Refus d'un envoi dont le commit existe déjà : rien à refaire entrer, il reste à le faire partir. */
+const ENVOI_A_FINIR: ReadonlySet<unknown> = new Set([
+  'protected-branch',
+  'invalid-publication-range',
+  'concurrent-commits'
+])
+
+/** Le message du tour qui règle ce refus, ou rien : accord qui manque, attente, ou rien à envoyer. */
+function promptPourLeRefus(
+  projet: { status?: unknown; reason?: unknown; detail?: unknown; error?: unknown },
+  obstacles: ObstaclesDeLEnvoi | undefined,
+  rang: number
+): string | undefined {
+  const { status, reason } = projet
+  const detail = typeof projet.detail === 'string' ? projet.detail.trim() : ''
+  if (status === 'failed')
+    return composerPromptDEnvoi(
+      typeof projet.error === 'string' && projet.error.trim()
+        ? projet.error.trim().slice(0, 600)
+        : 'cause non précisée',
+      rang
+    )
+  if (status !== 'skipped') return undefined
+  if (reason === 'porte-refusee')
+    return composerPromptDeReparation(detail || undefined, scriptDEntreeABlanc(), rang)
+  if (reason === 'separation-entreprise')
+    // « commit » seul désigne un commit déjà fait (rejeu) : aucun fichier du tour à corriger.
+    return detail && detail !== 'commit'
+      ? composerPromptDeReparation(detail, scriptDEntreeABlanc(), rang)
+      : composerPromptDEnvoi('un commit local porte un nom ou un terme réservé', rang)
+  if (reason === 'tests-rouges' || reason === 'typage-rouge') {
+    const rouges = rougesNommes(reason, obstacles)
+    return rouges.length
+      ? composerPromptDeControle(reason, rouges, scriptDEntreeABlanc(), rang)
+      : composerPromptSansPreuve(detail || 'contrôle rouge, sans nom de test', rang)
+  }
+  if (reason === 'controle-indisponible')
+    // L'app le rejoue elle-même dès que le contrôle répond.
+    return detail.endsWith(SUITE_NOUVEL_ESSAI)
+      ? undefined
+      : composerPromptSansPreuve(detail || 'contrôle impossible', rang)
+  if (reason === 'publication-interdite' && estUnTravailCoupe(detail))
+    return composerPromptDuTravailCoupe(detail, rang)
+  if (reason === 'secret-detected') return composerPromptDuSecret(detail, rang)
+  return ENVOI_A_FINIR.has(reason)
+    ? composerPromptDEnvoi(`${String(reason)}${detail ? ` (${detail})` : ''}`, rang)
+    : undefined
+}
+
 export type DecisionDeReparation =
   | { lancer: true; prompt: string }
   | {
@@ -174,37 +304,71 @@ export function decisionDeReparation(tour: TourRefuse): DecisionDeReparation {
     typeof tour.rapport === 'object' && tour.rapport !== null
       ? (tour.rapport as { project?: unknown }).project
       : undefined
-  const { status, reason, detail, obstacles } = (
-    typeof projet === 'object' && projet !== null ? projet : {}
-  ) as { status?: unknown; reason?: unknown; detail?: unknown; obstacles?: ObstaclesDeLEnvoi }
-  const texte = typeof detail === 'string' ? detail : undefined
-  // Un tour hors copie (dossier partagé) dont le commit porte un nom réservé : le même geste que la porte
-  // d'une copie qui refuse pour cette raison, et la même réparation. « commit » seul désigne un commit
-  // déjà fait (rejeu) : aucun fichier du tour à corriger, rien à lancer.
-  const nomReserveDuTour =
-    status === 'skipped' &&
-    reason === 'separation-entreprise' &&
-    Boolean(texte?.trim()) &&
-    texte?.trim() !== 'commit'
-  const rouges = status === 'skipped' ? rougesNommes(reason, obstacles) : []
-  if (!nomReserveDuTour && !rouges.length && (status !== 'skipped' || reason !== 'porte-refusee'))
-    return { lancer: false, raison: 'pas-un-refus-reparable' }
+  const lu = (typeof projet === 'object' && projet !== null ? projet : {}) as {
+    status?: unknown
+    reason?: unknown
+    detail?: unknown
+    error?: unknown
+    obstacles?: ObstaclesDeLEnvoi
+  }
   const rang = rangDeLaReparation(tour.demande) + 1
+  const prompt = promptPourLeRefus(lu, lu.obstacles, rang)
+  if (!prompt) return { lancer: false, raison: 'pas-un-refus-reparable' }
   if (rang > REPARATIONS_MAX) return { lancer: false, raison: 'deja-tentee' }
   if (tour.deFond) return { lancer: false, raison: 'tour-de-fond' }
   if (tour.lotDePlan) return { lancer: false, raison: 'lot-de-plan' }
   if (tour.filOccupe) return { lancer: false, raison: 'fil-occupe' }
-  return {
-    lancer: true,
-    prompt: rouges.length
-      ? composerPromptDeControle(
-          reason as 'tests-rouges' | 'typage-rouge',
-          rouges,
-          scriptDEntreeABlanc(),
-          rang
-        )
-      : composerPromptDeReparation(texte, scriptDEntreeABlanc(), rang)
+  return { lancer: true, prompt }
+}
+
+type EnvoyerTour = (
+  conversationId: string,
+  prompt: string
+) => Promise<{ ok?: boolean; error?: string } | undefined>
+
+/** N'attend pas la fin du tour et ne lève jamais : un échec ne doit pas atteindre la publication. */
+function envoyerLeTour(
+  deps: { envoyerTour: EnvoyerTour; journal: (message: string, detail?: unknown) => void },
+  fil: string,
+  prompt: string
+): void {
+  void deps
+    .envoyerTour(fil, prompt)
+    .then((resultat) => {
+      if (resultat && resultat.ok === false)
+        deps.journal(`tour de réparation en échec dans ${fil}`, resultat.error)
+    })
+    .catch((erreur: unknown) => deps.journal(`tour de réparation non lancé dans ${fil}`, erreur))
+}
+
+/**
+ * CE QUE LA PASSE AUTOMATIQUE LAISSAIT À TRIER, avec un bouton : l'app lance le tri elle-même. Rend `true`
+ * si un tour est parti. Un motif déjà confié à un tour ne l'est plus jamais, dans aucun fil : la passe
+ * repart à chaque fin de tour et à chaque démarrage, et retrouverait le même.
+ */
+export function lancerLeTriDuReste(
+  deps: {
+    envoyerTour: EnvoyerTour
+    journal: (message: string, detail?: unknown) => void
+    dejaConfies: { lire: () => Set<string>; noter: (motifs: readonly string[]) => void }
+  },
+  reste: {
+    conversationId: string
+    motifs: readonly string[]
+    /** Le dernier message qui a lancé un tour dans ce fil : une réparation compte dans la borne. */
+    demande: string | undefined
+    /** L'accord manque, ou un tour tourne déjà. */
+    retenu: boolean
   }
+): boolean {
+  const rang = rangDeLaReparation(reste.demande) + 1
+  if (reste.retenu || rang > REPARATIONS_MAX) return false
+  const confies = deps.dejaConfies.lire()
+  const nouveaux = reste.motifs.filter((motif) => !confies.has(motif))
+  if (!nouveaux.length) return false
+  deps.dejaConfies.noter(nouveaux)
+  envoyerLeTour(deps, reste.conversationId, composerPromptDeTri(reste.motifs, rang))
+  return true
 }
 
 /**
@@ -213,25 +377,11 @@ export function decisionDeReparation(tour: TourRefuse): DecisionDeReparation {
  * si un tour est parti.
  */
 export function lancerLaReparationDuRefus(
-  deps: {
-    envoyerTour: (
-      conversationId: string,
-      prompt: string
-    ) => Promise<{ ok?: boolean; error?: string } | undefined>
-    journal: (message: string, detail?: unknown) => void
-  },
+  deps: { envoyerTour: EnvoyerTour; journal: (message: string, detail?: unknown) => void },
   tour: TourRefuse & { conversationId: string }
 ): boolean {
   const decision = decisionDeReparation(tour)
   if (!decision.lancer) return false
-  void deps
-    .envoyerTour(tour.conversationId, decision.prompt)
-    .then((resultat) => {
-      if (resultat && resultat.ok === false)
-        deps.journal(`tour de réparation en échec dans ${tour.conversationId}`, resultat.error)
-    })
-    .catch((erreur: unknown) =>
-      deps.journal(`tour de réparation non lancé dans ${tour.conversationId}`, erreur)
-    )
+  envoyerLeTour(deps, tour.conversationId, decision.prompt)
   return true
 }

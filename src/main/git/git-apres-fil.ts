@@ -17,7 +17,11 @@ import type { StatutDuPlan } from '../../shared/plan-de-lots'
 import type { IssueDePasse } from './git-apres-fil-sans-tour'
 import type { AutoCloseReport, CommitLocal, GitRunner } from '../runs/run-autoclose'
 import {
+  COMMIT_INTERDIT as COMMIT_REFUSE,
+  DEJA_UNE_PUBLICATION as SECOND_ENVOI,
   DEMANDE_INTROUVABLE,
+  PUBLICATION_INTERDITE as PUBLICATION_REFUSEE,
+  TOUR_DE_FOND,
   promptPublierLeFil,
   REGLAGE_ETEINT,
   REGLAGE_INCOMPLET
@@ -417,13 +421,11 @@ function motifDeRefus(
   return undefined
 }
 
-const COMMIT_REFUSE = 'commit interdit par une demande du fil'
-
 /** Sans point final : la phrase du fil (`phraseDuRefus`) le pose. */
 const explication: Record<Exclude<Motif, 'accord-absent'>, string> = {
-  'publication-interdite': 'publication interdite par une demande du fil',
-  'tour-de-fond': 'un tour en arrière-plan ne publie pas',
-  'deja-une-publication': 'la commande de publication ne déclenche pas un second envoi'
+  'publication-interdite': PUBLICATION_REFUSEE,
+  'tour-de-fond': TOUR_DE_FOND,
+  'deja-une-publication': SECOND_ENVOI
 }
 
 /** L'accord manque : le réglage d'abord (l'utilisateur peut l'activer), sinon personne n'a rien demandé. */
@@ -649,7 +651,8 @@ export function noteATrierNouvelle(
 /**
  * LA NOTE QUAND RIEN NE PEUT PARTIR SEUL : ce qui reste à trier, et un bouton `/git` que
  * l'utilisateur clique LUI-MÊME. Avant, la passe envoyait ce `/git` dans le fil à sa place ; il l'a
- * refusé (« je veux pas que ça envoie un message à ma place »).
+ * refusé (« je veux pas que ça envoie un message à ma place »). Le tri part donc d'abord en un tour signé
+ * par Autowin (`trierSeul`) : la note ne reste que pour ce que ce tour n'a pas pu régler.
  *
  * ELLE NE PARLE QUE DES CHANGEMENTS QU'ELLE LISTE : un commit du même fil peut partir à côté (la
  * publication du tour, ou le travail d'agent de cette passe). « GIT : rien publié » posé près d'un
@@ -875,6 +878,8 @@ export interface DepsGitApresFil {
     fils: readonly string[]
   ): Promise<CommitPublie[]>
   annoncer(conversationId: string, contenu: string): void
+  /** Confie ce qui reste à trier à un tour de l'app ; `false` = rien n'est parti, la note le dit. */
+  trierSeul?(conversationId: string, motifs: readonly string[]): boolean
   /** Le texte des messages du fil : une note qu'il affiche déjà n'est pas reposée (`noteATrierNouvelle`). */
   contenusDuFil(conversationId: string): readonly string[]
   /** Juste avant la passe : ces travaux d'agents ne seront plus reproposés (voir `travauxParFil`). */
@@ -1031,6 +1036,12 @@ export class FileGitApresFil {
       this.#deps.annoncer(fil, bandeauPublie(commits, issue.lignesShell, issue.notes))
     if (issue.aTrier.length) {
       this.#deps.journal?.(`passe sans publication complète pour ${fil}`, issue.aTrier)
+      // Les travaux d'agents sont nommés : leur seul nombre ne dit ni quoi trier, ni si c'est déjà fait.
+      const nommes = travaux.map(
+        (travail) =>
+          `copie de travail ${travail.agentId} : ${travail.fichiers.slice(0, 8).join(', ')}`
+      )
+      if (this.#deps.trierSeul?.(fil, [...issue.aTrier, ...nommes])) return
       const note = noteATrierNouvelle(fil, issue.aTrier, this.#deps.contenusDuFil(fil))
       if (note) this.#deps.annoncer(fil, note)
     }

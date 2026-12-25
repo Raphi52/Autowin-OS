@@ -30,7 +30,7 @@ describe('un refus que les règles de mots ne voient pas, déclaré par l’agen
     const app = await ouvrirApp({ copieParFil: false })
     await app.tour(REFUS, [corrige(declaree)])
     expect(app.etat()).toEqual(RETENU)
-    await vi.waitFor(() => expect(app.avis()).toMatch(/Envoi refusé : .*interdite/), {
+    await vi.waitFor(() => expect(app.avis()).toMatch(/Rien n’est envoyé : tu as demandé/), {
       timeout: 20_000
     })
   })

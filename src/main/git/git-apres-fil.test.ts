@@ -1124,6 +1124,7 @@ describe('FileGitApresFil — une passe à la fois', () => {
       occupe?: boolean
       calmeMs?: number
       issue?: IssueDePasse
+      trierSeul?: (fil: string, motifs: readonly string[]) => boolean
     } = {}
   ) {
     const fins: Array<() => void> = []
@@ -1148,6 +1149,7 @@ describe('FileGitApresFil — une passe à la fois', () => {
         },
         annoncer: (fil, contenu) => annonces.push([fil, contenu]),
         contenusDuFil: () => [],
+        trierSeul: sur.trierSeul,
         noterTravauxTentes: (ids) => tentes.push(...ids),
         journal: () => undefined
       },
@@ -1364,6 +1366,28 @@ describe('FileGitApresFil — une passe à la fois', () => {
     expect(promptsDesBoutons(annonces[0]![1])).toEqual([
       '/git : publie le travail terminé de ce fil (conv-1), et lui seul'
     ])
+  })
+
+  it.each([
+    { cas: 'part : le fil ne reçoit pas de note', parti: true, notes: 0 },
+    { cas: 'ne part pas : la note reste, avec son bouton', parti: false, notes: 1 }
+  ])('le tri lancé par l’app $cas', async ({ parti, notes }) => {
+    const trierSeul = vi.fn(() => parti)
+    const { file, fins, annonces } = banc({
+      issue: { publie: false, lignesShell: [], notes: [], aTrier: ['a.ts : changé en amont'] },
+      trierSeul
+    })
+    file.ajouter('conv-1', ['a.ts'])
+    file.ajouterTravaux('conv-1', [{ agentId: 'run-9', fichiers: ['b.ts'] }])
+    await attendre()
+    fins[0]!()
+    await attendre()
+    // La copie de travail est nommée : son seul nombre ne dirait pas quoi trier.
+    expect(trierSeul).toHaveBeenCalledExactlyOnceWith('conv-1', [
+      'a.ts : changé en amont',
+      'copie de travail run-9 : b.ts'
+    ])
+    expect(annonces).toHaveLength(notes)
   })
 
   /*

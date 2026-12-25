@@ -6,12 +6,25 @@
  * on n'en reprend jamais la forme, seulement la nature du refus.
  */
 
+export type TitreDeRefus =
+  'Envoi refusé' | 'Envoi échoué' | 'Rien n’est envoyé' | 'Envoi en réparation' | 'Envoi en attente'
+
+/** Le ⛔ ne dit qu'une chose : l'app a tout essayé, et c'est à l'utilisateur. */
+const SIGNE: Record<TitreDeRefus, string> = {
+  'Envoi refusé': '⛔',
+  'Envoi échoué': '⛔',
+  'Rien n’est envoyé': 'ℹ️',
+  'Envoi en réparation': '🔧',
+  'Envoi en attente': '⏳'
+}
+
 export interface RefusDePublication {
   /**
    * « Envoi refusé » : une règle a arrêté l'envoi. « Envoi échoué » : le dépôt a renvoyé une erreur.
    * « Rien n’est envoyé » : il ne manque que l'accord de l'utilisateur, rien n'a été refusé.
+   * « Envoi en réparation », « Envoi en attente » : l'app s'en occupe seule, personne n'est bloqué.
    */
-  titre: 'Envoi refusé' | 'Envoi échoué' | 'Rien n’est envoyé'
+  titre: TitreDeRefus
   /** Ce qui a été refusé, sans point final. */
   raison: string
   /** Ce que l'utilisateur fait pour débloquer, en une phrase. */
@@ -24,6 +37,47 @@ export const REGLAGE_ETEINT = 'la publication automatique est désactivée'
 
 /** La publication automatique est activée, mais personne n'a rien demandé dans ce fil. */
 export const DEMANDE_INTROUVABLE = 'demande humaine introuvable'
+
+/** Les mots de l'utilisateur retiennent l'envoi : c'est son choix, pas une panne. */
+export const PUBLICATION_INTERDITE = 'publication interdite par une demande du fil'
+export const COMMIT_INTERDIT = 'commit interdit par une demande du fil'
+export const TOUR_DE_FOND = 'un tour en arrière-plan ne publie pas'
+/** Le tour était lui-même un `/git` : sa réponse dit déjà ce qu'il a laissé. */
+export const DEJA_UNE_PUBLICATION = 'la commande de publication ne déclenche pas un second envoi'
+
+/** Le travail est prêt, mais un tour qui l'a suivi s'est coupé : sa copie peut porter un geste à moitié fait. */
+export const TOUR_SUIVANT_ARRETE =
+  'le tour suivant de ce fil, qui devait envoyer ce travail, s’est arrêté avant'
+export const APP_FERMEE_AVANT =
+  'Autowin s’est fermé avant cet envoi, puis un autre tour a commencé sans finir'
+
+export function estUnTravailCoupe(motif: unknown): boolean {
+  return motif === TOUR_SUIVANT_ARRETE || motif === APP_FERMEE_AVANT
+}
+
+/** La fin d'un contrôle impossible que l'app rejoue elle-même dès qu'il répond. */
+export const SUITE_NOUVEL_ESSAI =
+  ' ; nouvel essai automatique, une fois, si ce contrôle répond dans l’heure'
+
+/** Il ne manque que l'accord de l'utilisateur : ce qui le retient, et la question à lui poser. */
+const ACCORD_MANQUANT: Record<string, Omit<RefusDePublication, 'titre'>> = {
+  [DEMANDE_INTROUVABLE]: {
+    raison: 'Autowin n’a pas retrouvé de demande de ta part dans ce fil',
+    action: 'Ton travail est gardé sur ce poste. Tu veux le publier ?'
+  },
+  [PUBLICATION_INTERDITE]: {
+    raison: 'tu as demandé dans ce fil de ne pas publier, ou de ne rien mettre en ligne',
+    action: 'Ton travail est gardé sur ce poste. Tu veux le publier maintenant ?'
+  },
+  [COMMIT_INTERDIT]: {
+    raison: 'tu as demandé dans ce fil de ne rien commiter',
+    action: 'Ton travail est gardé sur ce poste. Tu veux le publier maintenant ?'
+  },
+  [TOUR_DE_FOND]: {
+    raison: 'ce travail vient d’un tour lancé en arrière-plan',
+    action: 'Il est gardé sur ce poste. Tu veux le publier ?'
+  }
+}
 
 /** Ce motif vient-il du seul réglage, sans que rien n'ait été refusé ? */
 export function estUnMotifDeReglage(motif: string | undefined): boolean {
@@ -186,7 +240,35 @@ function refusDUnControle(
  */
 export function refusDePublication(
   resultat: unknown,
-  { reparation }: { reparation?: boolean } = {}
+  options: {
+    /** Un tour de réparation part maintenant. */
+    reparation?: boolean
+    /** Le commit est fait : la file des envois le renvoie seule, puis répare ce qui bloque. */
+    renvoi?: boolean
+  } = {}
+): RefusDePublication | undefined {
+  const refus = lireLeRefus(resultat, options)
+  if (!refus || SIGNE[refus.titre] !== '⛔') return refus
+  if (options.reparation)
+    return {
+      titre: 'Envoi en réparation',
+      raison: refus.raison,
+      action:
+        'Autowin lance lui-même un tour dans ce fil pour régler la cause puis envoyer : rien à faire de ton côté.'
+    }
+  if (options.renvoi)
+    return {
+      titre: 'Envoi en attente',
+      raison: refus.raison,
+      action:
+        'Autowin refait l’envoi tout seul une fois ce fil au calme, et répare la cause s’il échoue encore : rien à faire de ton côté.'
+    }
+  return refus
+}
+
+function lireLeRefus(
+  resultat: unknown,
+  { reparation }: { reparation?: boolean }
 ): RefusDePublication | undefined {
   if (typeof resultat !== 'object' || resultat === null) return undefined
   const { status, reason, detail, error, obstacles } = resultat as {
@@ -206,13 +288,21 @@ export function refusDePublication(
         'Ton travail est gardé sur ce poste. Tu veux le publier ? La question ne sera posée qu’une fois dans ce fil.'
     }
   }
-  if (detail === DEMANDE_INTROUVABLE) {
+  if (typeof detail === 'string' && Object.hasOwn(ACCORD_MANQUANT, detail))
+    return { titre: 'Rien n’est envoyé', ...ACCORD_MANQUANT[detail]! }
+  if (typeof detail === 'string' && estUnTravailCoupe(detail))
     return {
-      titre: 'Rien n’est envoyé',
-      raison: 'Autowin n’a pas retrouvé de demande de ta part dans ce fil',
-      action: 'Ton travail est gardé sur ce poste. Tu veux le publier ?'
+      titre: 'Envoi en attente',
+      raison: detail,
+      action: 'Ton travail est gardé dans la copie de ce fil : le prochain tour l’enverra.'
     }
-  }
+  if (typeof detail === 'string' && detail.endsWith(SUITE_NOUVEL_ESSAI))
+    return {
+      titre: 'Envoi en attente',
+      raison: detail.slice(0, -SUITE_NOUVEL_ESSAI.length),
+      action:
+        'Autowin réessaie tout seul dès que ce contrôle répond, et lance une réparation s’il ne répond pas dans l’heure : rien à faire de ton côté.'
+    }
   if (reason === 'publication-interdite' || reason === 'controle-indisponible') {
     return {
       titre: 'Envoi refusé',
@@ -249,8 +339,7 @@ export function refusDePublication(
 
 /** La phrase d'un refus, pour le fil : ce qui s'est passé, puis ce qu'il faut faire. */
 export function phraseDuRefus(refus: RefusDePublication): string {
-  const signe = refus.titre === 'Rien n’est envoyé' ? 'ℹ️' : '⛔'
-  return `${signe} ${refus.titre} : ${refus.raison.trim().replace(/\.$/u, '')}. ${refus.action}`
+  return `${SIGNE[refus.titre]} ${refus.titre} : ${refus.raison.trim().replace(/\.$/u, '')}. ${refus.action}`
 }
 
 /**

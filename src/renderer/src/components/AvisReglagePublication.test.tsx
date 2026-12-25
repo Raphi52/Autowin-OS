@@ -132,7 +132,7 @@ describe('l’app demande s’il faut publier, au lieu de laisser le travail blo
   })
 
   it('un vrai refus n’a pas de bouton : aucun réglage ne le lève', async () => {
-    const texte = phrase('publication interdite par une demande du fil')
+    const texte = phrase('un commit de ce poste est retenu')
     expect(texte).toMatch(/^⛔ Envoi refusé/)
     const { bouton, publier } = await rendre(texte, { enabled: true, gitApresFil: false })
     expect([bouton(), publier()]).toEqual([null, null])

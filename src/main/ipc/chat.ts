@@ -382,7 +382,9 @@ export function registerChatIpc(
   // Les balayages périodiques (copies, rétention) : src/main/ipc/chat-menage.ts.
   const { planifierLeMenageDesCopies } = demarrerLeMenageDuChat(ctx, {
     dossierDesRetours,
-    dossierDesCopiesDeFil
+    dossierDesCopiesDeFil,
+    reparationDuRefus,
+    suiviDesPlans
   })
 
   const suiviCouncil = enregistrerEnvoiChat(activeChatTurns, runPilotChat)
@@ -432,7 +434,12 @@ export function registerChatIpc(
     })
   // La publication des fils finis (git après fil, commits locaux) :
   // src/main/ipc/chat-travaux-d-agents.ts.
-  demarrerLaPublicationDesTravaux(ctx, { suiviGitApresFil, suiviDesPlans, relanceurTachesDeFond })
+  demarrerLaPublicationDesTravaux(ctx, {
+    suiviGitApresFil,
+    suiviDesPlans,
+    relanceurTachesDeFond,
+    reparationDuRefus
+  })
   // Dispatch des tâches, fils coupés et veille : src/main/ipc/chat-veille.ts.
   const { taskDispatcher, scheduledTaskScheduler } = demarrerLeDispatchEtLaVeille(ctx, {
     suiviDesFilsCoupes,

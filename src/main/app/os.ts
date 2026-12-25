@@ -1897,8 +1897,8 @@ export class AutowinOS {
           if (result.retainedWorkspace && commitInterdit()) {
             const { path, files } = result.retainedWorkspace
             result.result = `${result.result.trimEnd()}\n\n${phraseDuRefus({
-              titre: 'Envoi refusé',
-              raison: 'commit interdit par une demande du fil',
+              titre: 'Rien n’est envoyé',
+              raison: 'tu as demandé dans ce fil de ne rien commiter',
               action: `Rien n’est entré dans ta branche. Le travail est gardé dans ${path}${files.length ? ` (${files.slice(0, 5).join(', ')}${files.length > 5 ? '…' : ''})` : ''}.`
             })}`
           }

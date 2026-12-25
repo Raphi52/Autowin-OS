@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
   avertissementDePublication,
+  COMMIT_INTERDIT,
   estUnRefusDePublication,
+  PUBLICATION_INTERDITE,
   PublicationARejouer,
   phraseDuRefus,
-  refusDePublication
+  refusDePublication,
+  SUITE_NOUVEL_ESSAI,
+  TOUR_DE_FOND,
+  TOUR_SUIVANT_ARRETE
 } from './echec-publication'
 
 /** Le texte que `git push` rend quand le garde-fou de noms internes refuse (`scripts/separation-avant-push.mjs`). */
@@ -130,6 +135,45 @@ describe('refusDePublication', () => {
     const phrase = phraseDuRefus(refus!)
     expect(phrase).toContain('fatal: unable to access the remote')
     expect(phrase).not.toContain('Command failed')
+  })
+
+  /*
+   * Le ⛔ ne dit qu'une chose : l'app a tout essayé. Vécu le 25/12/2026 : il s'affichait aussi quand elle
+   * s'en occupait, ou quand l'utilisateur avait lui-même demandé de ne rien publier.
+   */
+  it.each([
+    [{ status: 'failed', error: 'réseau coupé' }, { reparation: true }, '🔧 Envoi en réparation'],
+    [{ status: 'failed', error: 'réseau coupé' }, { renvoi: true }, '⏳ Envoi en attente'],
+    [
+      {
+        status: 'skipped',
+        reason: 'controle-indisponible',
+        detail: 'npm absent' + SUITE_NOUVEL_ESSAI
+      },
+      {},
+      '⏳ Envoi en attente : npm absent.'
+    ],
+    [
+      { status: 'skipped', reason: 'publication-interdite', detail: TOUR_SUIVANT_ARRETE },
+      {},
+      '⏳ Envoi en attente'
+    ],
+    ...[PUBLICATION_INTERDITE, COMMIT_INTERDIT, TOUR_DE_FOND].map(
+      (detail) =>
+        [
+          { status: 'skipped', reason: 'publication-interdite', detail },
+          { reparation: true },
+          'ℹ️ Rien n’est envoyé'
+        ] as const
+    ),
+    [{ status: 'failed', error: 'réseau coupé' }, {}, '⛔ Envoi échoué']
+  ] as const)('%j avec %j → « %s »', (resultat, options, debut) => {
+    const phrase = phraseDuRefus(refusDePublication(resultat, options)!)
+    expect(phrase.startsWith(debut)).toBe(true)
+    // Une phrase qui rassure ne renvoie jamais vers un geste à faire.
+    if (!debut.startsWith('⛔')) expect(phrase).not.toContain('/git')
+    // Le Board ne marque « envoi refusé » que sur un vrai échec.
+    expect(estUnRefusDePublication(phrase)).toBe(debut.startsWith('⛔'))
   })
 
   it('une raison déjà ponctuée ne double pas le point de la phrase', () => {
