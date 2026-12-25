@@ -6,6 +6,7 @@ import {
   type UpdateAction,
   type UpdateStrategy
 } from '../../../shared/update-contract'
+import type { MargeDuCompte } from '../../../shared/model-quotas'
 import {
   texteArtefactsEtBandeaux as texte,
   useTextesArtefactsEtBandeaux,
@@ -137,25 +138,18 @@ function errorMessage(reason: unknown, fallback: string): string {
  * validation par Entrée faisait refaire à l'utilisateur le geste qu'il venait de faire
  * (demande du 2026-09-03). Provider résolu depuis les RÔLES, jamais un défaut inventé ;
  * sans provider on n'ouvre RIEN (mieux que créer une conversation inutilisable).
+ * Rend le fil créé, pour qu'un nouveau clic le rouvre au lieu d'en créer un autre.
  */
-async function reparerBlocageUpdate(raison: string): Promise<void> {
-  const roleMap = await window.api.roles?.()
-  const provider =
-    roleMap?.orchestrator?.provider ??
-    roleMap?.subagent?.provider ??
-    (roleMap ? Object.values(roleMap)[0]?.provider : undefined)
-  if (!provider) return
+async function reparerBlocageUpdate(raison: string): Promise<string | undefined> {
+  const provider = await fournisseurDeReparation()
+  if (!provider) return undefined
   const conversation = await window.api.conversationsCreate?.({
     title: texte('maj.titreConversation'),
     category: provider,
     provider
   })
-  if (!conversation?.id) return
-  try {
-    await window.api.appCommand?.('navigate', { tab: 'chat' })
-  } catch {
-    /* navigation refusée : le prompt reste préparé dans la conversation */
-  }
+  if (!conversation?.id) return undefined
+  await allerAuChat()
   /*
    * LA PROCÉDURE VIT DANS `skills/maj/SKILL.md`, le bouton ne fait que l'invoquer.
    * L'ancienne consigne en ligne disait « mets le fichier de côté (git stash) » : le garde-fou le
@@ -173,6 +167,45 @@ async function reparerBlocageUpdate(raison: string): Promise<void> {
       detail: { conversationId: conversation.id, prompt, send: true }
     })
   )
+  return conversation.id
+}
+
+/**
+ * Le modèle IA du fil de réparation : le premier rôle (principal, sous-agent, puis les autres) dont
+ * le fournisseur n'est pas à court de quota. Vécu le 2026-12-24 : deux fils partis sur Codex, quota
+ * épuisé jusqu'au 27/12, alors que Claude répondait. « À court » = tous ses comptes vides au sens de
+ * la fenêtre de quota (`vide` sans `presque`) : un compte presque vide sert encore. Tous à court, ou
+ * marges illisibles → le rôle principal, comme avant.
+ */
+async function fournisseurDeReparation(): Promise<string | undefined> {
+  const roleMap = await window.api.roles?.()
+  if (!roleMap) return undefined
+  const candidats = [
+    ...new Set(
+      [roleMap.orchestrator, roleMap.subagent, ...Object.values(roleMap)]
+        .map((role) => role?.provider)
+        .filter((provider): provider is NonNullable<typeof provider> => !!provider)
+    )
+  ]
+  let marges: MargeDuCompte[] = []
+  try {
+    marges = (await window.api.margesDesComptes?.()) ?? []
+  } catch {
+    /* marges illisibles : l'ordre des rôles décide seul */
+  }
+  const aCourt = (provider: string): boolean => {
+    const comptes = marges.filter(({ fournisseur }) => fournisseur === provider)
+    return comptes.length > 0 && comptes.every(({ vide }) => vide && !vide.presque)
+  }
+  return candidats.find((provider) => !aCourt(provider)) ?? candidats[0]
+}
+
+async function allerAuChat(): Promise<void> {
+  try {
+    await window.api.appCommand?.('navigate', { tab: 'chat' })
+  } catch {
+    /* navigation refusée : le fil reste préparé dans le chat */
+  }
 }
 
 /**
@@ -207,6 +240,32 @@ export function UpdateBanner({
   const echecMoteurAffiche = useRef<number | undefined>(undefined)
   const relanceEnCours = useRef<number | undefined>(undefined)
   const sonder = useRef<() => void>(() => {})
+  /*
+   * UN FIL PAR BLOCAGE. « Faire réparer » est désactivé pendant l'envoi, et un nouveau clic sur le
+   * même blocage rouvre le fil déjà lancé (vécu le 2026-12-24 : deux fils à 0,3 s d'intervalle). La
+   * garde en ref tient aussi deux clics du même instant, avant que le rendu ne désactive le bouton.
+   */
+  const [reparationEnCours, setReparationEnCours] = useState(false)
+  const envoiDeReparation = useRef(false)
+  const filDeReparation = useRef<{ raison: string; fil: string } | undefined>(undefined)
+  const reparer = useCallback(async (raison: string): Promise<void> => {
+    if (envoiDeReparation.current) return
+    const deja = filDeReparation.current
+    if (deja?.raison === raison) {
+      await allerAuChat()
+      window.dispatchEvent(new CustomEvent('autowin:open-conversation', { detail: deja.fil }))
+      return
+    }
+    envoiDeReparation.current = true
+    setReparationEnCours(true)
+    try {
+      const fil = await reparerBlocageUpdate(raison)
+      if (fil) filDeReparation.current = { raison, fil }
+    } finally {
+      envoiDeReparation.current = false
+      setReparationEnCours(false)
+    }
+  }, [])
 
   const check = useCallback((): void => {
     const generation = ++checkGeneration.current
@@ -615,7 +674,8 @@ export function UpdateBanner({
             className={`rail-update-repair capsule-bouton${collapsed ? ' is-glyph' : ''}`}
             data-testid="update-repair"
             aria-label={t('maj.faireReparerAria')}
-            onClick={() => void reparerBlocageUpdate(blocage)}
+            disabled={reparationEnCours}
+            onClick={() => void reparer(blocage)}
             title={t('maj.faireReparerAide')}
           >
             {/* Capsule comme Détails : la clé est DESSINÉE (trait blanc dans le rond
