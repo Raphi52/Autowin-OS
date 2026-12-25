@@ -60,6 +60,7 @@ function tourObserve(racine: string): {
     appliquer: (evenement) => void recus.push(evenement),
     diffuser: (evenement) => void diffuses.push(evenement),
     signeDeVie: () => 1,
+    noterGeste: () => undefined,
     relancer: () => undefined
   }
   return { evenements: new EvenementsDuPilote(cible as never), recus, diffuses }

@@ -35,6 +35,7 @@ import { texteDesParties } from '../../shared/recommandation'
 import { estRelanceSansObjet } from '../../shared/relance-sans-objet'
 import type { TurnJournalEvent } from '../runs/turn-journal'
 import { ouvrirTourDeChat } from '../gel/gel-main'
+import { cloreLesGestes, noterGesteEnDirect } from '../activity/gestes-en-direct'
 import { rattacherSaisieAuTour } from '../store/journal-saisie'
 import { dossierDeTravailDuTour } from '../conversations/bascule-dossier-conversation'
 import { noterChoixScout } from '../scout/scout-memoire'
@@ -1043,6 +1044,18 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
       ...suivi,
       incidents: deps,
       signeDeVie: veilleur.signeDeVie,
+      // Le dossier est relu à chaque geste : la copie du fil peut s'ouvrir en plein tour.
+      noterGeste: (pilotEvent) =>
+        noterGesteEnDirect(
+          conversationId,
+          pilotEvent,
+          conversationId
+            ? dossierDeTravailDuTour(
+                os.conversations.get(conversationId)?.projectPath,
+                os.executionWorkspace
+              )
+            : undefined
+        ),
       relancer(pilotEvent) {
         if (
           pilotEvent.kind === 'taches-de-fond' &&
@@ -1193,6 +1206,7 @@ export function createRunPilotChat(deps: RunPilotChatDeps): RunPilotChat {
           memoire,
           journal,
           { vider: fermerTourPourGels },
+          { vider: () => conversationId && cloreLesGestes(conversationId) },
           { vider: () => depenses.solder() }
         ])
       } finally {

@@ -273,6 +273,8 @@ interface Destination extends SuiviDuPilote {
   incidents: Pick<RunPilotChatDeps, 'activeChatTurns' | 'notifyWatchdogWorkflowIncident'>
   diffuser(event: PilotEvent, decodage?: boolean): void
   signeDeVie(event: PilotEvent): number
+  /** Un outil commence ou finit, en direct : jamais un geste rejoué d'un appel repris. */
+  noterGeste(event: PilotEvent): void
   relancer(event: PilotEvent): void
 }
 
@@ -382,6 +384,7 @@ export class EvenementsDuPilote {
       conversationId,
       turnId,
       signeDeVie,
+      noterGeste,
       incidents,
       relancer,
       memoire,
@@ -408,6 +411,7 @@ export class EvenementsDuPilote {
       return
     }
     signalerIncident(event, conversationId, incidents)
+    noterGeste(event)
     if (event.kind === 'taches-de-fond') return relancer(event)
     const { pilotEvent, versLeDecodage } = memoire.recevoir(event)
     this.observer(pilotEvent)

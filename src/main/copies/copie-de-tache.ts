@@ -36,6 +36,7 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { raisonDeLErreur as message } from '../../shared/raison-de-l-erreur'
+import type { AttributionDesBrouillons } from '../activity/gestes-en-direct'
 import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import {
   avancerLaBaseDuFil,
@@ -170,6 +171,8 @@ export type OuvertureDeCopie =
       dependances: LiaisonDependances
       /** Les fichiers que le tour avait déjà écrits dans le dossier partagé, repris comme travail de la copie. */
       repris?: string[]
+      /** Changés pendant le tour sans qu'on sache par quel fil : laissés dans le dossier partagé, jamais repris. */
+      sansAuteur?: string[]
     }
   | { ok: true; chemin: string; base: string; deja: true; dependances: LiaisonDependances }
   | { ok: false; motif: MotifDeRefusCopie; raison: string }
@@ -213,7 +216,7 @@ export interface BilanDeReprise {
  * Une création coupée (fiche `en-creation__<tâche>` encore là) se défait avant : elle n'a jamais été rendue.
  * Un dossier qui occupe la place sans être la copie de cette tâche n'est jamais écrit par-dessus : il peut porter
  * du travail. La photo prend le dépôt tel quel, travail non commité des autres compris ; la base n'avance donc que
- * sur ce que la copie a changé depuis. Ouverte en plein tour (`salesAuDebut`), la base laisse de côté ce que le tour
+ * sur ce que la copie a changé depuis. Ouverte en plein tour (`enPleinTour`), la base laisse de côté ce que le tour
  * a déjà écrit dans le dossier partagé : la copie le reprend, et il entre avec elle (`departSansLeTravailDuTour`).
  */
 export function ouvrirLaCopieDeTache(
@@ -393,26 +396,33 @@ async function ouvrirSansFile(
     base: posee.sha,
     deja: false,
     dependances,
-    ...(depart.repris.length ? { repris: depart.repris } : {})
+    ...(depart.repris.length ? { repris: depart.repris } : {}),
+    ...(depart.sansAuteur.length ? { sansAuteur: depart.sansAuteur } : {})
   }
 }
 
-/** Ce que l'ouverture sait du début du tour qui la demande. */
+/**
+ * Ce que l'app sait du tour qui ouvre sa copie en route. Ce qu'il a écrit avant elle dans le dossier partagé (un
+ * script lancé du terminal, que le contrôle ne voit pas d'avance) est son travail : la copie le reprend.
+ */
+export interface DebutDuTour {
+  /** Les chemins (relatifs au dépôt) déjà modifiés ou non suivis dans le dossier partagé au DÉBUT du tour. */
+  salesAuDebut: readonly string[]
+  /** Parmi les fichiers changés depuis, ceux que CE fil a écrits : d'autres fils écrivent en même temps. */
+  attribuer: (chemins: readonly string[]) => Promise<AttributionDesBrouillons>
+}
+
 interface OuvertureEnPleinTour {
   quand?: number
-  /**
-   * Les chemins (relatifs au dépôt) déjà modifiés ou non suivis dans le dossier partagé au DÉBUT du tour, quand la
-   * copie s'ouvre en plein tour. Ce qui a changé depuis est le travail du tour, écrit avant que sa copie existe (un
-   * script lancé du terminal, que le contrôle ne voit pas d'avance) : la copie le reprend. Absent : la copie
-   * s'ouvre avant toute écriture du tour, rien n'est repris.
-   */
-  salesAuDebut?: readonly string[]
+  /** Absent : la copie s'ouvre avant toute écriture du tour, rien n'est repris. */
+  enPleinTour?: DebutDuTour
 }
 
 interface DepartDeLaCopie {
   /** Le commit où poser la base. */
   base: string
   repris: string[]
+  sansAuteur: string[]
 }
 
 /** Un fichier qui diffère entre deux arbres : son blob de chaque côté, `null` du côté où il est absent. */
@@ -459,22 +469,30 @@ function parPaquets<T>(elements: readonly T[], taille = 100): T[][] {
  * avait écrit avant sa copie entrait dans la base, donc jamais dans la branche, et restait non commité sans que rien
  * le dise, pendant que le reste du travail entrait. La base reçoit donc la photo SANS ces fichiers — leur version du dernier commit —,
  * et la copie les garde : ils deviennent son travail. Seuls comptent les fichiers non commités dans la photo qui ne
- * l'étaient pas au début du tour : le travail non commité d'un autre, déjà là, reste hors du passage.
+ * l'étaient pas au début du tour ET que ce fil a écrits (`attribuer`) : le travail non commité d'un autre, déjà là ou
+ * écrit pendant ce tour, reste hors du passage. Repris, il entrait sous le nom de ce fil, ou bloquait son entrée.
  * Le message de la base note le blob de chaque brouillon laissé dans le dossier partagé : l'entrée le remplace s'il
  * n'a pas bougé depuis (`brouillonsDuTourARemplacer`).
  */
 async function departSansLeTravailDuTour(
-  entree: { depot: string; tache: string; salesAuDebut?: readonly string[] },
+  entree: { depot: string; tache: string; enPleinTour?: DebutDuTour },
   photo: PhotoDuCode,
   git: GitRunner
 ): Promise<DepartDeLaCopie> {
-  const sansReprise: DepartDeLaCopie = { base: photo.sha, repris: [] }
-  if (!entree.salesAuDebut || !photo.tete || photo.tete === photo.sha) return sansReprise
-  const dejaSales = new Set(entree.salesAuDebut.map((chemin) => chemin.replaceAll('\\', '/')))
-  const repris = changementsDeDiffTree(
+  const { enPleinTour } = entree
+  const sansReprise: DepartDeLaCopie = { base: photo.sha, repris: [], sansAuteur: [] }
+  if (!enPleinTour || !photo.tete || photo.tete === photo.sha) return sansReprise
+  const dejaSales = new Set(enPleinTour.salesAuDebut.map((chemin) => chemin.replaceAll('\\', '/')))
+  const depuisLeDebut = changementsDeDiffTree(
     await git(['diff-tree', '-r', '-z', '--no-renames', photo.tete, photo.sha], entree.depot)
   ).filter((changement) => !dejaSales.has(changement.chemin))
-  if (repris.length === 0) return sansReprise
+  if (depuisLeDebut.length === 0) return sansReprise
+  const { duFil, douteux: sansAuteur } = await enPleinTour.attribuer(
+    depuisLeDebut.map((changement) => changement.chemin)
+  )
+  const siens = new Set(duFil)
+  const repris = depuisLeDebut.filter((changement) => siens.has(changement.chemin))
+  if (repris.length === 0) return { ...sansReprise, sansAuteur }
 
   const temporaire = mkdtempSync(join(tmpdir(), 'autowin-base-'))
   try {
@@ -522,7 +540,7 @@ async function departSansLeTravailDuTour(
         { env: AUTEUR }
       )
     ).trim()
-    return { base, repris: repris.map((changement) => changement.chemin) }
+    return { base, repris: repris.map((changement) => changement.chemin), sansAuteur }
   } finally {
     rmSync(temporaire, { recursive: true, force: true })
   }

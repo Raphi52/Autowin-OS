@@ -20,8 +20,9 @@
  *
  * Limite connue : un script lancé du terminal (`node scripts/x.mjs`, `powershell -File x.ps1`) qui
  * écrit lui-même dans le code n'est pas vu d'avance. Ce qu'il écrit atterrit dans le dossier
- * partagé ; la copie, quand elle s'ouvre ensuite, le reprend comme travail du tour, et l'annonce le
- * nomme (`salesAuDebut`, `copies/copie-de-tache.ts`).
+ * partagé ; la copie, quand elle s'ouvre ensuite, reprend ce que CE fil a écrit, et l'annonce le
+ * nomme (`enPleinTour`, `copies/copie-de-tache.ts`). Un fichier qu'un autre fil a pu écrire au même
+ * moment reste où il est, et la réponse le nomme à l'agent (`sansAuteur`).
  */
 
 import { decouperHeredocs } from './heredocs'
@@ -633,7 +634,14 @@ export function cibleDEcritureDansLeDepot(
 }
 
 /** Réponse de l'app, relue par le contrôle. */
-export type ReponseDeCopie = { ok: true; chemin: string } | { ok: false; raison: string }
+export type ReponseDeCopie =
+  | {
+      ok: true
+      chemin: string
+      /** Changés dans le dossier partagé pendant le tour, peut-être par un autre fil : pas dans la copie. */
+      sansAuteur?: string[]
+    }
+  | { ok: false; raison: string }
 
 export interface ConfCopieALaDemande {
   depot: string
@@ -665,11 +673,16 @@ export function copieAvantLEcriture(
   conf: ConfCopieALaDemande,
   io: IoCopieALaDemande
 ): string | undefined {
-  const lireReponse = (): { ok: boolean; chemin?: string } | undefined => {
-    const r = io.lireJson(conf.reponse) as { ok?: unknown; chemin?: unknown } | undefined
+  const lireReponse = (): { ok: boolean; chemin?: string; sansAuteur?: string[] } | undefined => {
+    const r = io.lireJson(conf.reponse) as
+      { ok?: unknown; chemin?: unknown; sansAuteur?: unknown } | undefined
     if (!r || typeof r !== 'object') return undefined
     if (r.ok === true && typeof r.chemin === 'string' && r.chemin)
-      return { ok: true, chemin: r.chemin }
+      return {
+        ok: true,
+        chemin: r.chemin,
+        ...(Array.isArray(r.sansAuteur) ? { sansAuteur: r.sansAuteur.map(String) } : {})
+      }
     if (r.ok === false) return { ok: false }
     return undefined
   }
@@ -684,8 +697,12 @@ export function copieAvantLEcriture(
     terminal
       ? `Relance cette commande depuis la copie : \`cd "${chemin}"\` d'abord (elle vise ${enCopie(chemin)}).`
       : `Refais cette modification sur ${enCopie(chemin)} : relis-le là d'abord.`
+  const resteAilleurs = (fichiers: string[] = []): string =>
+    fichiers.length
+      ? ` ⚠️ Changés dans ${conf.depot} pendant ce tour, par toi ou par un autre fil : ${fichiers.slice(0, 20).join(', ')}${fichiers.length > 20 ? ` et ${fichiers.length - 20} autre(s)` : ''}. La copie ne reprend pas ce travail comme le tien : refais dans la copie ce que tu y as écrit toi-même, et ne touche pas au reste.`
+      : ''
   if (reponse?.chemin)
-    return `📂 Ce fil travaille dans sa copie ${reponse.chemin}, pas dans le dossier partagé ${conf.depot}. ${geste(reponse.chemin)} Garde tes chemins sous ${reponse.chemin} jusqu'à la fin du tour.`
+    return `📂 Ce fil travaille dans sa copie ${reponse.chemin}, pas dans le dossier partagé ${conf.depot}. ${geste(reponse.chemin)} Garde tes chemins sous ${reponse.chemin} jusqu'à la fin du tour.${resteAilleurs(reponse.sansAuteur)}`
   io.ecrireJson(conf.demande, { chemin: cible, outil: appel.outil, a: io.maintenant() })
   const fin = io.maintenant() + (conf.attenteMs ?? 150_000)
   while (io.maintenant() < fin) {
@@ -697,7 +714,7 @@ export function copieAvantLEcriture(
     return `📂 La copie de travail de ce fil est en train de s'ouvrir (première modification du code de ${conf.depot}) et n'est pas encore prête. Rien n'a été écrit : refais ce geste dans un instant.`
   if (!reponse.ok) return undefined
   const chemin = reponse.chemin as string
-  return `📂 Ce fil a maintenant sa propre copie de travail, ouverte juste avant cette première modification : ${chemin}. Rien n'a été écrit dans le dossier partagé ${conf.depot}. ${geste(chemin)} Jusqu'à la fin du tour, lis et écris sous ${chemin} (et \`cd "${chemin}"\` pour le terminal) : c'est ce qui entre dans le dépôt à la fin du tour.`
+  return `📂 Ce fil a maintenant sa propre copie de travail, ouverte juste avant cette première modification : ${chemin}. Rien n'a été écrit dans le dossier partagé ${conf.depot}. ${geste(chemin)} Jusqu'à la fin du tour, lis et écris sous ${chemin} (et \`cd "${chemin}"\` pour le terminal) : c'est ce qui entre dans le dépôt à la fin du tour.${resteAilleurs(reponse.sansAuteur)}`
 }
 
 /** Modules de `node:` dont le contrôle a besoin, passés tels quels : la fonction ne nomme rien d'extérieur. */

@@ -216,7 +216,12 @@ describe('même verdict que la porte, sur un brouillon laissé avant l’ouvertu
     const { depot } = depotAvecCopie()
     const fil = { dossierDeDonnees: join(depot, '..', 'donnees'), depot, tache: 'conv-9002', sansDistant: true }
     ecrire(depot, 'a.txt', 'un\nBROUILLON\ntrois\n')
-    const ouverture = await ouvrirLaCopieDeTache({ ...fil, salesAuDebut: [] })
+    // Ce fil est le seul actif : tout ce qui a changé depuis le début de son tour est de lui.
+    const attribuer = async (chemins) => ({ duFil: [...chemins], douteux: [] })
+    const ouverture = await ouvrirLaCopieDeTache({
+      ...fil,
+      enPleinTour: { salesAuDebut: [], attribuer }
+    })
     expect(ouverture).toMatchObject({ ok: true, repris: ['a.txt'] })
     ecrire(ouverture.chemin, 'a.txt', 'un\nFINAL\ntrois\n')
     if (retouche) ecrire(depot, 'a.txt', retouche)

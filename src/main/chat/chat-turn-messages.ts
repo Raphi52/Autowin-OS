@@ -1384,6 +1384,19 @@ export function statusEstUneAction(status: string | undefined): boolean {
 }
 
 /**
+ * CET OUTIL A-T-IL PU ÉCRIRE UN FICHIER ? Dans le doute, oui — à l'inverse de `statusEstUneAction`, qui
+ * n'affirme rien d'une commande PowerShell qu'il ne reconnaît pas. Sert à dire quel fil a écrit un fichier
+ * du dossier partagé : écarter à tort un écrivain donnerait son travail à un autre. Un sous-agent et une
+ * surveillance lancent leurs propres commandes.
+ */
+export function statusPeutEcrire(status: string): boolean {
+  const texte = status.trim()
+  if (ECRIVAINS_NATIFS.test(texte) || /^(Task|Agent|Monitor)\b/.test(texte)) return true
+  const commande = commandeBash(texte) ?? commandePowerShell(texte)
+  return commande !== null && !lecturePure(commande)
+}
+
+/**
  * LES OUTILS NATIFS D'UN APPEL RÉCUPÉRÉ APRÈS REDÉMARRAGE — même verdict que leurs battements.
  *
  * En direct, `anyReadExecuted` et `actionNativeCeTour` sont levés par les battements `chunk.status`

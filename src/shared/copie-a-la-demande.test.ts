@@ -341,7 +341,12 @@ describe('cibleDEcritureDansLeDepot — chemins à la Git Bash sous Windows', ()
    */
   describe('un lecteur PowerShell (Env:, HKCU:, Variable:…) n’est pas un fichier du dépôt', () => {
     const w = path.win32
-    const ioWin = { path: w, windows: true, estIgnore: () => false, decoupeHeredocs: decouperHeredocs }
+    const ioWin = {
+      path: w,
+      windows: true,
+      estIgnore: () => false,
+      decoupeHeredocs: decouperHeredocs
+    }
     const depotWin = 'D:\\Depot'
     const cibleWin = (shell: string): string | undefined =>
       cibleDEcritureDansLeDepot(appel('Bash', { shell, cwd: depotWin }), depotWin, ioWin)
@@ -361,7 +366,9 @@ describe('cibleDEcritureDansLeDepot — chemins à la Git Bash sous Windows', ()
       expect(cibleWin('powershell -Command "Remove-Item wwwroot\\charte.css"')).toBe(
         'D:\\Depot\\wwwroot\\charte.css'
       )
-      expect(cibleWin('powershell -Command "Remove-Item D:\\Depot\\Env.cs"')).toBe('D:\\Depot\\Env.cs')
+      expect(cibleWin('powershell -Command "Remove-Item D:\\Depot\\Env.cs"')).toBe(
+        'D:\\Depot\\Env.cs'
+      )
     })
   })
 })
@@ -409,6 +416,25 @@ describe('copieAvantLEcriture — l’échange avec l’app', () => {
     expect(fichiers.get(conf.demande)).toMatchObject({ chemin: path.join(depot, 'src/a.ts') })
     expect(motif).toContain('ouverte juste avant cette première modification')
     expect(motif).toContain(path.join(copie, 'src/a.ts'))
+  })
+
+  it('un fichier qu’un autre fil a pu écrire est nommé à l’agent, à l’ouverture comme au renvoi suivant', () => {
+    const { conf, io } = banc({ ok: true, chemin: copie, sansAuteur: ['src/genere.ts'] })
+    const ecriture = appel('Edit', { chemin: path.join(depot, 'src/a.ts') })
+    const [ouverture, renvoi] = [1, 2].map(() => copieAvantLEcriture(ecriture, conf, io))
+    expect(ouverture).toContain('ouverte juste avant cette première modification')
+    expect(renvoi).toContain('Ce fil travaille dans sa copie')
+    for (const motif of [ouverture, renvoi]) {
+      expect(motif).toContain('par toi ou par un autre fil : src/genere.ts.')
+      expect(motif).toContain('refais dans la copie ce que tu y as écrit toi-même')
+    }
+  })
+
+  it('sans fichier douteux, le renvoi n’en dit rien', () => {
+    const { conf, io } = banc({ ok: true, chemin: copie })
+    expect(
+      copieAvantLEcriture(appel('Edit', { chemin: path.join(depot, 'src/a.ts') }), conf, io)
+    ).not.toContain('un autre fil')
   })
 
   it('copie déjà ouverte : une écriture dans le dossier partagé est renvoyée vers la copie, sans redemander', () => {
@@ -469,6 +495,8 @@ describe('module Codex, Grok et agy — le même contrôle, généré pour être
     expect(
       motif(`cd "${disparue}" && git status --short; git checkout --detach 3ed38f4`)
     ).toContain(copie)
-    expect(motif(`cd "${dir}" && git status --short; git checkout --detach 3ed38f4`)).toBeUndefined()
+    expect(
+      motif(`cd "${dir}" && git status --short; git checkout --detach 3ed38f4`)
+    ).toBeUndefined()
   })
 })

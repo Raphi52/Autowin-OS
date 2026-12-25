@@ -25,7 +25,7 @@ import {
   demandeSurLeDepotPartage
 } from '../copies/demande-sans-copie'
 import { copieALaDemandePossible } from '../copies/copie-a-la-demande-possible'
-import { retrouverLaCopieDeTache } from '../copies/copie-de-tache'
+import { retrouverLaCopieDeTache, type DebutDuTour } from '../copies/copie-de-tache'
 import type { ReponseDeCopie } from '../../shared/copie-a-la-demande'
 import { messageLiaison } from '../store/dependances-copie-agent'
 import type { ContexteIpcChat } from '../index'
@@ -59,7 +59,7 @@ export interface DossierDuTourDuChat {
   ouvrirLaCopieEnPleinTour: (
     conversationId: string,
     depot: string,
-    salesAuDebut?: readonly string[]
+    enPleinTour?: DebutDuTour
   ) => Promise<ReponseDeCopie>
   noterLaCopieDejaOuverte: (conversationId: string) => Promise<void>
 }
@@ -328,8 +328,8 @@ export function creerLeDossierDuTour(
   const ouvrirLaCopieEnPleinTour = async (
     conversationId: string,
     depot: string,
-    /** Les fichiers déjà non commités au début du tour : ce qui a changé depuis est repris par la copie. */
-    salesAuDebut?: readonly string[]
+    /** De quoi dire ce que CE fil a déjà écrit dans le dossier partagé depuis le début du tour. */
+    enPleinTour?: DebutDuTour
   ): Promise<ReponseDeCopie> => {
     const annoncer = (ligne: string): void => {
       os.conversations.append(conversationId, {
@@ -344,7 +344,7 @@ export function creerLeDossierDuTour(
       dossierDeDonnees: ensureAutowinAppData(appDataRoot),
       depot,
       conversationId,
-      salesAuDebut
+      enPleinTour
     })
     if (!copie.ok) {
       annoncer(
@@ -358,11 +358,16 @@ export function creerLeDossierDuTour(
       annonceDeCopieOuverteALaPremiereEcriture(
         depot,
         copie.chemin,
-        copie.deja ? undefined : copie.repris
+        copie.deja ? undefined : copie.repris,
+        copie.deja ? undefined : copie.sansAuteur
       )
     )
     broadcast({ type: 'refresh', scope: 'conversations' })
-    return { ok: true, chemin: copie.chemin }
+    return {
+      ok: true,
+      chemin: copie.chemin,
+      ...(!copie.deja && copie.sansAuteur ? { sansAuteur: copie.sansAuteur } : {})
+    }
   }
   /**
    * UNE COPIE OUVERTE SANS L'APP. Un agent qui ne trouve pas sa copie peut l'ouvrir lui-même, par un script

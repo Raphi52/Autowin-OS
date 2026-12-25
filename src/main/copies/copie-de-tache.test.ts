@@ -16,12 +16,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cloreLesGestes, noterGesteEnDirect, suivreLesGestes } from '../activity/gestes-en-direct'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { lireLaBaseDuFil, refDeBaseDuFil } from '../git/photo-du-code'
 import { defaultGitRunner, type GitRunner } from '../runs/run-autoclose'
 import { dossierDeCopieDeTache, racineDesCopiesDeTaches } from './chemins-de-copies'
 import {
   copieDUnAutreDepot,
+  type DebutDuTour,
   entrerLeTravailDeLaCopie,
   ouvrirLaCopieDeTache,
   retrouverLaCopieDeTache,
@@ -1051,17 +1053,20 @@ describe('entrer — le travail de la copie entre dans la branche, sans toucher 
 describe('ouvrir en plein tour — ce que le fil a écrit dans le dossier partagé avant sa copie entre avec elle', () => {
   async function ouvrirEnPleinTour(
     t: Temoin,
-    salesAuDebut: readonly string[]
-  ): Promise<{ chemin: string; repris: readonly string[] }> {
+    salesAuDebut: readonly string[],
+    /** Par défaut, ce fil est le seul actif : tout ce qui a changé est de lui. */
+    attribuer: DebutDuTour['attribuer'] = async (chemins) => ({ duFil: [...chemins], douteux: [] })
+  ): Promise<{ chemin: string; repris: readonly string[]; sansAuteur?: readonly string[] }> {
     const resultat = await ouvrirLaCopieDeTache({
       dossierDeDonnees: t.donnees,
       depot: t.depot,
       tache: TACHE,
       sansDistant: true,
-      salesAuDebut
+      enPleinTour: { salesAuDebut, attribuer }
     })
     if (!resultat.ok) throw new Error(`ouverture refusée : ${resultat.raison}`)
-    return { chemin: resultat.chemin, repris: resultat.deja ? [] : (resultat.repris ?? []) }
+    if (resultat.deja) return { chemin: resultat.chemin, repris: [] }
+    return { ...resultat, repris: resultat.repris ?? [] }
   }
 
   it('un fichier modifié et un fichier créé depuis le début du tour sont repris, puis entrent dans la branche', async () => {
@@ -1095,6 +1100,53 @@ describe('ouvrir en plein tour — ce que le fil a écrit dans le dossier partag
     expect(await git(t.depot, 'show', 'HEAD:b.txt')).toBe('b\n')
     expect(readFileSync(join(t.depot, 'b.txt'), 'utf8')).toBe('b\nAUTRE FIL\n')
     expect((await git(t.depot, 'status', '--porcelain')).trim()).toBe('M b.txt')
+  })
+
+  /*
+   * Le 22/12/2026, un fil a repris comme sien le test qu'un autre écrivait au même moment : son entrée a été
+   * refusée, puis réparée à la main pendant quatre heures. Les deux commandes tournaient ensemble.
+   */
+  it('deux fils actifs en même temps : chacun garde ce qu’il a écrit, et l’entrée n’emporte que le travail de ce fil', async () => {
+    const t = await temoin()
+    const suivi = suivreLesGestes(TACHE)
+    try {
+      const commande = (fil: string, script: string): void =>
+        noterGesteEnDirect(
+          fil,
+          { kind: 'provider-status', text: 'Bash · python -', data: { target: script } },
+          t.depot
+        )
+      commande('conv-autre', "python - <<'E'\nopen('b.txt', 'w').write('...')\nE")
+      commande(TACHE, "python - <<'E'\nopen('a.txt', 'w').write('...')\nE")
+      writeFileSync(join(t.depot, 'a.txt'), 'un\nPAR CE FIL\ntrois\n')
+      writeFileSync(join(t.depot, 'b.txt'), 'b\nPAR L’AUTRE FIL\n')
+      noterGesteEnDirect(TACHE, { kind: 'provider-status', text: 'Bash terminé - 1 s' })
+
+      const ouverte = await ouvrirEnPleinTour(t, [], (chemins) => suivi.attribuer(t.depot, chemins))
+      expect(ouverte.repris).toEqual(['a.txt'])
+      expect(ouverte.sansAuteur).toBeUndefined()
+
+      expect(await entrer(t)).toMatchObject({ ok: true, etat: 'entree', fichiers: ['a.txt'] })
+      expect(await git(t.depot, 'show', 'HEAD:b.txt')).toBe('b\n')
+      expect(readFileSync(join(t.depot, 'b.txt'), 'utf8')).toBe('b\nPAR L’AUTRE FIL\n')
+      expect((await git(t.depot, 'status', '--porcelain')).trim()).toBe('M b.txt')
+    } finally {
+      suivi.fermer()
+      for (const fil of [TACHE, 'conv-autre']) cloreLesGestes(fil)
+    }
+  })
+
+  it('un fichier que deux fils ont pu écrire n’est pas repris, et l’ouverture le nomme', async () => {
+    const t = await temoin()
+    writeFileSync(join(t.depot, 'a.txt'), 'un\nPAR QUI ?\ntrois\n')
+
+    const ouverte = await ouvrirEnPleinTour(t, [], async (chemins) => ({
+      duFil: [],
+      douteux: [...chemins]
+    }))
+    expect(ouverte).toMatchObject({ repris: [], sansAuteur: ['a.txt'] })
+    expect(await entrer(t)).toMatchObject({ ok: true, etat: 'rien-a-entrer' })
+    expect(readFileSync(join(t.depot, 'a.txt'), 'utf8')).toBe('un\nPAR QUI ?\ntrois\n')
   })
 
   it('le brouillon laissé dans le dossier partagé est remplacé par la version que la copie a reprise et changée', async () => {

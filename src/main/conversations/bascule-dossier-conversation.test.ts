@@ -737,4 +737,15 @@ describe('annonce de la copie ouverte en plein tour — le travail déjà écrit
       'les 7 fichiers 1.cs, 2.cs, 3.cs, 4.cs, 5.cs et 2 autre(s) directement dans Projet : la copie les reprend, et ils entreront'
     )
   })
+
+  it('dit ce qu’elle ne reprend pas quand un autre fil a pu l’écrire, avec ou sans fichier repris', () => {
+    const laisse =
+      "Plusieurs fils ont pu écrire b.cs pendant ce tour : la copie ne reprend pas ce travail, il reste dans Projet, et l'agent est prévenu."
+    const seul = annonceDeCopieOuverteALaPremiereEcriture(depot, chemin, [], ['b.cs'])
+    expect(seul).toContain(laisse)
+    expect(seul).not.toContain('Ce tour avait déjà modifié')
+    const deux = annonceDeCopieOuverteALaPremiereEcriture(depot, chemin, ['a.cs'], ['b.cs'])
+    expect(deux).toContain('le fichier a.cs directement dans Projet')
+    expect(deux).toContain(laisse)
+  })
 })

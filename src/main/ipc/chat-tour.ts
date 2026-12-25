@@ -38,7 +38,8 @@ import { creerNotifieurDeFinDeTour } from '../app/notification-fin-de-tour'
 import { photographierLeCode } from '../git/photo-du-code'
 import { cleDuProjet } from '../git/file-par-projet'
 import { inscrireCopieALaDemande } from '../copies/copie-a-la-demande-app'
-import { engagerLEnvoi } from '../copies/copie-de-tache'
+import { engagerLEnvoi, type DebutDuTour } from '../copies/copie-de-tache'
+import { suivreLesGestes } from '../activity/gestes-en-direct'
 import { join } from 'node:path'
 import { ensureAutowinAppData } from '../app/app-data'
 import { JOURNAL_DES_PASSAGES } from '../verify/passages-de-controle'
@@ -232,6 +233,9 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
       const amontAuDebut = defaultGitRunner()
         .then((git) => lireAmont(git, dossierDuTour(conversationId)))
         .catch(() => undefined)
+      // Avant le relevé des fichiers déjà modifiés : ce qui changerait entre les deux n'aurait pas d'auteur.
+      const suiviDesGestes =
+        passage === 'a-la-demande' ? suivreLesGestes(conversationId) : undefined
       let debutPublication = os.autoCloseEnabled()
         ? await photographierDebutDeTour(dossierDuTour(conversationId))
         : undefined
@@ -250,15 +254,22 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
        */
       const depotDuPassage = dossierDuTour(conversationId)
       /*
-       * Ce qui était déjà non commité dans le dossier partagé au départ du tour. Ce qui change ensuite, avant
-       * l'ouverture, est le travail du tour (un script que le contrôle ne voit pas d'avance) : la copie le reprend.
+       * Ce qui était déjà non commité dans le dossier partagé au départ du tour. Ce que CE fil y écrit ensuite,
+       * avant l'ouverture (un script que le contrôle ne voit pas d'avance), est repris par la copie ; ce qu'un
+       * autre fil y écrit au même moment ne l'est pas (`gestes-en-direct.ts`).
        * Sans état lisible (pas de dépôt, git trop lent), rien n'est repris, jamais le travail d'un autre.
        */
       const etatAuDebut =
         passage === 'a-la-demande'
           ? (debutPublication ?? (await photographierDebutDeTour(depotDuPassage)))
           : undefined
-      const salesAuDebut = etatAuDebut?.repo ? etatAuDebut.dirty : undefined
+      const enPleinTour: DebutDuTour | undefined =
+        suiviDesGestes && etatAuDebut?.repo
+          ? {
+              salesAuDebut: etatAuDebut.dirty,
+              attribuer: (chemins) => suiviDesGestes.attribuer(depotDuPassage, chemins)
+            }
+          : undefined
       const retirerCopieALaDemande =
         passage === 'a-la-demande'
           ? inscrireCopieALaDemande(conversationId, {
@@ -267,8 +278,9 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
                 const ouverte = await ouvrirLaCopieEnPleinTour(
                   conversationId,
                   depotDuPassage,
-                  salesAuDebut
+                  enPleinTour
                 )
+                suiviDesGestes?.fermer()
                 if (ouverte.ok && debutPublication)
                   debutPublication = await photographierDebutDeTour(ouverte.chemin)
                 return ouverte
@@ -541,6 +553,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
       } finally {
         enArrierePlan.delete(conversationId)
         retirerCopieALaDemande()
+        suiviDesGestes?.fermer()
         finirTour()
         // Un tour qui n'a pas commencé garde ses avis retenus : ils s'écrivent ici.
         avisAvantTour.liberer(conversationId)
