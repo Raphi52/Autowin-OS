@@ -334,6 +334,56 @@ describe('mise à jour par-dessus un fichier modifié des deux côtés', () => {
   })
 })
 
+describe('un autre fil écrit pendant la mise à jour', () => {
+  /** Lance le vrai git, puis écrit `contenu` dans fichier.txt juste après la commande `apres`. */
+  function avecUnAutreFil(d: Depot, apres: string, contenu: string): GitRunner {
+    return async (args, cwd, options) => {
+      const sortie = await vraiGit(args, cwd, options)
+      if (args[0] === apres) writeFileSync(join(d.clone, 'fichier.txt'), contenu)
+      return sortie
+    }
+  }
+
+  it('après l’avance : son fichier n’est pas écrasé, et il est nommé', async () => {
+    const d = depot('false')
+    equipe(d, { 'fichier.txt': texte(avec(4, 'cinq de l equipe'), '\n') })
+    writeFileSync(join(d.clone, 'fichier.txt'), texte(avec(0, 'un local'), '\n'))
+
+    const r = await applyUpdate(
+      d.clone,
+      {},
+      avecUnAutreFil(d, 'merge', 'écrit par un autre fil\n'),
+      async () => {}
+    )
+
+    expect(r).toMatchObject({ ok: true, fusionLocale: { nonReecrits: ['fichier.txt'] } })
+    expect(lire(d, 'fichier.txt')).toBe('écrit par un autre fil\n')
+    expect(git(d.clone, 'rev-parse', 'HEAD')).toBe(git(d.clone, 'rev-parse', 'origin/main'))
+    const [copie] = sauvegardes(d)
+    expect(git(d.clone, 'show', `${copie}:fichier.txt`)).toBe(texte(avec(0, 'un local'), '\n'))
+  })
+
+  it('pendant la préparation : refus, rien d’écrit, HEAD immobile', async () => {
+    const d = depot('false')
+    equipe(d, { 'fichier.txt': texte(avec(4, 'cinq de l equipe'), '\n') })
+    writeFileSync(join(d.clone, 'fichier.txt'), texte(avec(0, 'un local'), '\n'))
+    const tete = git(d.clone, 'rev-parse', 'HEAD')
+
+    // La copie de secours vient d'être posée quand l'autre fil écrit.
+    const r = await applyUpdate(
+      d.clone,
+      {},
+      avecUnAutreFil(d, 'update-ref', 'écrit par un autre fil\n'),
+      async () => {}
+    )
+
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('a changé pendant la préparation')
+    expect(lire(d, 'fichier.txt')).toBe('écrit par un autre fil\n')
+    expect(git(d.clone, 'rev-parse', 'HEAD')).toBe(tete)
+  })
+})
+
 describe('lireStatutZ', () => {
   it('lit les noms bruts, et l’ancien nom d’un renommage', () => {
     const etats = lireStatutZ(' M é.txt\0R  neuf.txt\0ancien.txt\0?? a b.txt\0')

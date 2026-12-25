@@ -75,9 +75,7 @@ export async function controlerLaFusionDuRun(entree: {
   runId: string
   conflictStrategy?: 'ours' | 'theirs'
   controler: ControlerUnArbre
-  git?: Git
 }): Promise<IssueDuControleDeFusion> {
-  const git = entree.git ?? gitHorsFil
   const indisponible = (detail: string, files: string[] = []): IssueDuControleDeFusion => ({
     etat: 'bloque',
     reason: 'controle-indisponible',
@@ -86,7 +84,7 @@ export async function controlerLaFusionDuRun(entree: {
   })
   let photo: string | undefined
   try {
-    photo = await photographierLaCopie(git, entree.repo, entree.copie, entree.runId)
+    photo = await photographierLaCopie(entree.repo, entree.copie, entree.runId)
   } catch (erreur) {
     return indisponible(`photo de la copie impossible : ${messageDe(erreur)}`)
   }
@@ -97,11 +95,11 @@ export async function controlerLaFusionDuRun(entree: {
     let base: string
     let arbre: string | undefined
     try {
-      base = (await git(['rev-parse', '--verify', 'HEAD^{commit}'], entree.repo)).trim()
-      arbre = await arbreFusionne(git, entree.repo, base, photo, entree.conflictStrategy)
+      base = (await gitHorsFil(['rev-parse', '--verify', 'HEAD^{commit}'], entree.repo)).trim()
+      arbre = await arbreFusionne(entree.repo, base, photo, entree.conflictStrategy)
       if (!arbre) return { etat: 'sans-controle' }
       fichiers = (
-        await git(
+        await gitHorsFil(
           ['diff-tree', '-r', '-z', '--name-only', '--no-renames', base, arbre],
           entree.repo
         )
@@ -131,7 +129,7 @@ export async function controlerLaFusionDuRun(entree: {
       return indisponible(`Contrôle de la fusion indisponible : ${verdict.detail}`, fichiers)
     }
     const baseApres = (
-      await git(['rev-parse', '--verify', 'HEAD^{commit}'], entree.repo).catch(() => '')
+      await gitHorsFil(['rev-parse', '--verify', 'HEAD^{commit}'], entree.repo).catch(() => '')
     ).trim()
     if (baseApres === base) return { etat: 'vert', arbre }
   }
@@ -148,32 +146,36 @@ export async function controlerLaFusionDuRun(entree: {
  * calculé dans un index À PART : ni l'index ni les fichiers de la copie ne bougent.
  */
 async function photographierLaCopie(
-  git: Git,
   repo: string,
   copie: string,
   runId: string
 ): Promise<string | undefined> {
   if (!existsSync(copie)) {
-    const recuperation = await git(
+    const recuperation = await gitHorsFil(
       ['rev-parse', '--verify', '--quiet', `refs/heads/autowin/recovery/${runId}^{commit}`],
       repo
     ).catch(() => '')
     return recuperation.trim() || undefined
   }
-  const tete = (await git(['rev-parse', '--verify', 'HEAD^{commit}'], copie)).trim()
+  const tete = (await gitHorsFil(['rev-parse', '--verify', 'HEAD^{commit}'], copie)).trim()
   const index = resolve(
     copie,
-    (await git(['rev-parse', '--git-path', `index-controle-fusion-${process.pid}`], copie)).trim()
+    (
+      await gitHorsFil(['rev-parse', '--git-path', `index-controle-fusion-${process.pid}`], copie)
+    ).trim()
   )
   const env = { GIT_INDEX_FILE: index }
   try {
-    await git(['read-tree', tete], copie, env)
-    await git(['add', '-A'], copie, env)
-    const arbre = (await git(['write-tree'], copie, env)).trim()
-    const arbreDeTete = (await git(['rev-parse', `${tete}^{tree}`], copie)).trim()
+    await gitHorsFil(['read-tree', tete], copie, env)
+    await gitHorsFil(['add', '-A'], copie, env)
+    const arbre = (await gitHorsFil(['write-tree'], copie, env)).trim()
+    const arbreDeTete = (await gitHorsFil(['rev-parse', `${tete}^{tree}`], copie)).trim()
     if (arbre === arbreDeTete) return tete
     return (
-      await git(['commit-tree', arbre, '-p', tete, '-m', 'contrôle de la fusion du run'], copie)
+      await gitHorsFil(
+        ['commit-tree', arbre, '-p', tete, '-m', 'contrôle de la fusion du run'],
+        copie
+      )
     ).trim()
   } finally {
     rmSync(index, { force: true })
@@ -183,14 +185,13 @@ async function photographierLaCopie(
 
 /** L'arbre de la fusion, sans rien écrire ; `undefined` = conflit (git rend le code 1). */
 async function arbreFusionne(
-  git: Git,
   repo: string,
   base: string,
   photo: string,
   conflictStrategy?: 'ours' | 'theirs'
 ): Promise<string | undefined> {
   try {
-    const sortie = await git(
+    const sortie = await gitHorsFil(
       [
         'merge-tree',
         '--write-tree',
@@ -216,15 +217,12 @@ async function arbreFusionne(
 export function controleurCommunDUnArbre(entree: {
   typer: Typeur
   verifier: (racine: string, fichiers: readonly string[]) => Promise<VerificationAvantPublication>
-  ouvrirCopie?: (repo: string, racine?: string, commit?: string) => Promise<CopieDeBase>
-  git?: Git
 }): ControlerUnArbre {
-  const git = entree.git ?? gitHorsFil
   return async ({ repo, base, arbre, fichiers }) => {
     const ouvrir = async (): Promise<CopieDeBase> => {
-      const copie = await (entree.ouvrirCopie ?? ouvrirCopieDeBase)(repo, undefined, base)
+      const copie = await ouvrirCopieDeBase(repo, undefined, base)
       try {
-        await git(['read-tree', '-m', '-u', 'HEAD', arbre], copie.chemin)
+        await gitHorsFil(['read-tree', '-m', '-u', 'HEAD', arbre], copie.chemin)
         return copie
       } catch (erreur) {
         await copie.fermer()

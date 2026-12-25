@@ -79,7 +79,7 @@ interface Changement {
 }
 
 /** `diff-tree -r -z` brut : `:<mode> <mode> <blob> <blob> <statut>\0<chemin>\0`. */
-export function lireDiffTreeZ(sortie: string): Map<string, Changement> {
+function lireDiffTreeZ(sortie: string): Map<string, Changement> {
   const changements = new Map<string, Changement>()
   const morceaux = sortie.split('\0')
   for (let i = 0; i + 1 < morceaux.length; i += 2) {
