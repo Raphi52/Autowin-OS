@@ -62,6 +62,11 @@
  *                                    >> [data-testid="chat-collegue-camille.martin"] >> .conv-pick'`.
  *                                    `demande` : il attend en plus mon accord, en tete de la liste.
  *                                    Refuse dans la fenetre reelle (code 10).
+ *         [--comptes]                POSE PLUSIEURS COMPTES Claude et ChatGPT dans l'instance cachee
+ *                                    (semer-comptes.mjs), avec leurs jauges d'essai. Le compte actif de
+ *                                    chaque service, relu sur le disque apres les clics, sort sur la
+ *                                    ligne « comptes actifs » : la preuve d'une bascule. Refuse dans la
+ *                                    fenetre reelle (code 10).
  *         [--stockage-local <fichier.json>] avec --conversation : SEME ces cles localStorage
  *                                    ({ cle: valeur }) dans l'instance cachee puis recharge — pour un
  *                                    affichage memorise cote interface (detail du contexte, jauge).
@@ -89,6 +94,9 @@
  *                                    `saisie:<texte>` (conv-1338) = pose ce texte dans le premier
  *                                    `textarea` AU MILIEU de la chaine : `--taper` joue apres les
  *                                    clics, donc rien ne pouvait cliquer ce que la frappe ouvre.
+ *                                    `attendre:<selecteur>` = 20 s au plus pour qu'un element existe AU
+ *                                    MILIEU de la chaine : une popup qui charge sa liste apres le clic
+ *                                    qui l'ouvre n'a pas encore la ligne que l'etape suivante vise.
  *                                    `souris:<x>,<y>` = VRAIE souris posee a ce point de page, sans
  *                                    clic : le survol d'une scene dessinee (toile de l'Accueil).
  *                                    Le Quartier se charge APRES la vue : un seul geste tombe avant
@@ -161,6 +169,7 @@ import {
 import { lireLargeurs, scriptMesure, verdictLargeurs } from './ui-capture-largeurs.mjs'
 import { cheminDevToolsPort, racineDepot } from './racine-depot.mjs'
 import { retirerCollegue, semerCollegue } from './semer-collegue.mjs'
+import { comptesActifs, retirerComptes, semerComptes } from './semer-comptes.mjs'
 import {
   estIdDeConversation,
   racineDonneesInstance,
@@ -309,7 +318,7 @@ export const accuseDImage = (message) =>
  * selecteur de clic ordinaire.
  */
 export const gesteDeLEtape = (etape) => {
-  const prefixe = /^(alt-souris|alt|selection|survol|point|saisie|souris):\s*(.+)$/u.exec(
+  const prefixe = /^(alt-souris|alt|selection|survol|point|saisie|souris|attendre):\s*(.+)$/u.exec(
     etape.trim()
   )
   if (!prefixe) return { geste: 'clic', selecteur: etape.trim() }
@@ -320,7 +329,8 @@ export const gesteDeLEtape = (etape) => {
     survol: 'survol',
     point: 'point',
     saisie: 'saisie',
-    souris: 'souris'
+    souris: 'souris',
+    attendre: 'attendre'
   }[prefixe[1]]
   return { geste, selecteur: prefixe[2].trim() }
 }
@@ -807,6 +817,10 @@ export const doitPasserParInstanceCachee = (argv) =>
 export const doitSemerUnCollegue = (argv) =>
   argv.includes('--collegue') && doitPasserParInstanceCachee(argv)
 
+/** `--comptes` non plus : la fenetre reelle garde les vrais comptes. Pure. */
+export const doitSemerDesComptes = (argv) =>
+  argv.includes('--comptes') && doitPasserParInstanceCachee(argv)
+
 /**
  * L'IDENTIFIANT D'INSTANCE EST PROPRE A CHAQUE EXECUTION.
  *
@@ -1028,6 +1042,14 @@ const main = async () => {
     console.log(JSON.stringify({ ok: false, echecs: ['collegue-hors-instance-cachee'] }, null, 2))
     process.exit(10)
   }
+  if (
+    process.argv.includes('--comptes') &&
+    !doitSemerDesComptes(process.argv.slice(2)) &&
+    !process.env[ENV_BUREAU_CACHE]
+  ) {
+    console.log(JSON.stringify({ ok: false, echecs: ['comptes-hors-instance-cachee'] }, null, 2))
+    process.exit(10)
+  }
   // `--instance-dediee` : on se relance a l'identique DERRIERE l'enrobage, qui ouvre une instance
   // cachee, nous passe son port, puis l'arrete quoi qu'il arrive. Le code de sortie est le notre.
   if (doitPasserParInstanceCachee(process.argv.slice(2))) {
@@ -1066,6 +1088,12 @@ const main = async () => {
       })
       if (!pose.ok) refuser(pose.echec)
     }
+    const comptes = doitSemerDesComptes(process.argv.slice(2))
+    if (comptes) {
+      const pose = semerComptes(destination)
+      if (!pose.ok) refuser(pose.echec)
+      console.error(`[ui-capture] comptes actifs avant : ${JSON.stringify(pose.actifs)}`)
+    }
     const { status, error } = spawnSync(
       process.execPath,
       argumentsInstanceDediee(process.argv.slice(2), {
@@ -1084,6 +1112,12 @@ const main = async () => {
       }
     )
     if (collegue) retirerCollegue(destination)
+    if (comptes) {
+      console.error(
+        `[ui-capture] comptes actifs apres : ${JSON.stringify(comptesActifs(destination))}`
+      )
+      retirerComptes(destination)
+    }
     if (semence?.ok) {
       const { retires, restants } = retirerSemence(destination, semence)
       console.error(
@@ -1645,6 +1679,10 @@ const main = async () => {
         const point = pointDeLaSouris(geste.selecteur)
         trouve = Boolean(point)
         if (point) await envoyer('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+      } else if (geste.geste === 'attendre') {
+        trouve = await attendreElement(() =>
+          evaluer(`Boolean(document.querySelector(${JSON.stringify(geste.selecteur)}))`)
+        )
       } else {
         trouve = await evaluer(scriptDuGeste(geste))
       }

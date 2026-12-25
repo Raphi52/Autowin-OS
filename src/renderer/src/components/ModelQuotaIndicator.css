@@ -165,9 +165,17 @@
    Orchestrateur, lui aussi rendu dans <body> (ChatView.css, `.model-select-menu.is-flottant`). */
 .model-quota-popover.is-flottant {
   z-index: 9000;
-  /* Défiler plutôt que couper : la base `overflow: hidden` rognait sans prévenir ce qui dépasse
-     `max-height`, y compris la section des comptes. */
+  /* Le total reste au bas de la popup : seul ce qui est au-dessus défile. */
+  display: flex;
+  flex-direction: column;
+}
+
+/* Défiler plutôt que couper : la base `overflow: hidden` rognait sans prévenir ce qui dépasse
+   `max-height`, y compris la section des comptes. */
+.model-quota-defile {
+  min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .model-quota-popover header,
@@ -481,6 +489,15 @@
   --quota-vert: var(--ok);
 }
 
+/* Même grille et même gouttière que la liste : ses colonnes tombent sous celles des comptes. */
+.marges-des-comptes.est-le-total {
+  flex: none;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+}
+
 .marges-des-comptes-titre {
   display: flex;
   flex-wrap: wrap;
@@ -562,6 +579,16 @@
   padding: 4px 8px;
   font-size: 11px;
   text-align: left;
+}
+
+/* Le compte actif d'un service que cette conversation n'utilise pas. `aria-pressed` hausse la règle
+   au-dessus des puces des thèmes, qui redessinent leur bord. */
+.model-quota-popover
+  .marges-des-comptes
+  li
+  > .router-account-chip.est-pour-un-autre-modele[aria-pressed='true'] {
+  border: 1px dashed var(--gold);
+  opacity: 1;
 }
 
 .marges-des-comptes .router-account-chip:focus-visible {

@@ -24,6 +24,7 @@ import {
 } from './action-outcome-summary'
 import { compactageDuFil, questionOuverte, estFini, texteDe } from './carnet-du-fil'
 import { COMPACT_REQUEST } from '../../../shared/context-gauge'
+import { BLOCAGE_DECLARE } from '../../../shared/blocage-declare'
 import { commandeJouee } from '../../../shared/chat-turn'
 import { constatsRetenus } from '../../../shared/preuve-du-tour'
 import {
@@ -298,8 +299,6 @@ function constatsDeLaReponse(reponse: AsstMsg): Constat[] {
 function issuesDuSegment(reponses: readonly AsstMsg[]): Constat[] {
   return constatsRetenus(reponses.flatMap(constatsDeLaReponse))
 }
-
-const BLOCAGE_DECLARE = /^.*(?:⛔\s*Bloqué|⚠️\s*Non résolu).*$/mu
 
 function erreursDesActions(reponse: AsstMsg): string[] {
   const erreurs: string[] = []

@@ -378,6 +378,29 @@ describe('survie niveau 3 — reprise d’un run interrompu', () => {
     expect(completed.map((c) => c.phases)).toEqual([[], ['frame'], ['frame', 'build']])
     expect(settled).toEqual([completed[0].runId])
   })
+
+  it.each([
+    { cas: 'un run neuf retire son point de reprise', reprise: undefined, oublies: 1 },
+    { cas: 'une reprise garde le sien : son acquis existe', reprise: 'run-repris', oublies: 0 }
+  ])('copie jamais créée — $cas', async ({ reprise, oublies }) => {
+    const settled: string[] = []
+    const orch = makeOrchestrator(new RecordingProvider(), {
+      classifyPhases: () => ['build'],
+      onRunSettled: (runId) => settled.push(runId),
+      worktrees: {
+        ...makeTestWorktrees('C:\\ws'),
+        beginAsync: () => Promise.reject(new Error('Opération worktree interrompue'))
+      }
+    })
+    const options = reprise ? { resumeRunId: reprise } : {}
+    await expect(
+      // Des paramètres 2 à 15, seuls comptent ici le contexte et l'acquis, tous deux vides.
+      // prettier-ignore
+      orch.run('ajoute une fonctionnalité', undefined, undefined, undefined, undefined, '', [],
+        undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, options)
+    ).rejects.toThrow('Opération worktree interrompue')
+    expect(settled).toHaveLength(oublies)
+  })
 })
 
 describe('survie niveau 3 — garde-fou acquis vide', () => {
@@ -788,14 +811,16 @@ describe('rattachement — l’état persisté porte les agents lancés', () => 
     await orch.run('modifie un fichier')
 
     expect(snapshots.slice(0, 2)).toEqual([
-      [{
-        token: 'tok-pending',
-        provider: 'rec',
-        model: 'gros',
-        phase: 'build',
-        active: true,
-        fanOut: false
-      }],
+      [
+        {
+          token: 'tok-pending',
+          provider: 'rec',
+          model: 'gros',
+          phase: 'build',
+          active: true,
+          fanOut: false
+        }
+      ],
       [
         {
           token: 'tok-pending',
@@ -851,13 +876,13 @@ describe('rattachement — l’état persisté porte les agents lancés', () => 
       expect(checkpointAtIntent).toMatchObject({
         agents: [
           {
-        token: 'tok-pending',
-        provider: 'rec',
-        model: 'gros',
-        phase: 'build',
-        active: true,
-        fanOut: false
-      }
+            token: 'tok-pending',
+            provider: 'rec',
+            model: 'gros',
+            phase: 'build',
+            active: true,
+            fanOut: false
+          }
         ],
         usage: {
           startedAgents: 1,
@@ -892,14 +917,16 @@ describe('rattachement — l’état persisté porte les agents lancés', () => 
     await expect(orch.run('modifie un fichier')).rejects.toThrow(/annul.*processus/i)
 
     expect(snapshots.slice(0, 2)).toEqual([
-      [{
-        token: 'tok-failed',
-        provider: 'rec',
-        model: 'gros',
-        phase: 'build',
-        active: true,
-        fanOut: false
-      }],
+      [
+        {
+          token: 'tok-failed',
+          provider: 'rec',
+          model: 'gros',
+          phase: 'build',
+          active: true,
+          fanOut: false
+        }
+      ],
       []
     ])
   })

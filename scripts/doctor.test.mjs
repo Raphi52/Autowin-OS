@@ -29,6 +29,7 @@ import {
   SONDES,
   ZONES
 } from './doctor.mjs'
+import { PROJECT_CONTEXT_MAX_BYTES } from '../src/main/consignes/context-files.ts'
 
 const MAINTENANT = Date.parse('2026-10-31T12:00:00Z')
 const JOUR = 86_400_000
@@ -378,6 +379,73 @@ describe('doctor — chaque panne rend le bon constat', () => {
     expect(constat(diagnostic(), 'references-mortes')).toMatchObject({
       statut: 'attention',
       detail: 'skills/build/SKILL.md → scripts/parti.mjs'
+    })
+  })
+
+  describe('consignes des projets où des fils tournent', () => {
+    /** Un dépôt jetable avec un fil dessus ; `.git` est un DOSSIER, comme dans un vrai clone. */
+    const projet = (nom, fichiers) => {
+      poser(`depots/${nom}/.git/HEAD`, 'ref: refs/heads/main')
+      for (const [fichier, contenu] of Object.entries(fichiers)) {
+        poser(`depots/${nom}/${fichier}`, contenu)
+      }
+      return { projectPath: join(racine, 'depots', nom) }
+    }
+    const consignes = (fils, options) => {
+      poser('donnees/conversations.json', fils)
+      return constat(diagnostic(options), 'consignes-des-projets')
+    }
+
+    it('AGENTS.md seul, ou doublé d’un CLAUDE.md qui y renvoie : ok', () => {
+      const a = projet('a', { 'AGENTS.md': 'règles' })
+      const b = projet('b', { 'AGENTS.md': 'règles', 'CLAUDE.md': '@AGENTS.md\n' })
+      const c = projet('c', { 'CLAUDE.md': 'règles' })
+      expect(consignes([a, a, b, c])).toMatchObject({
+        statut: 'ok',
+        titre: 'Consignes lues en entier dans 3 projet(s)'
+      })
+    })
+
+    it('aucun fichier : à surveiller, projet nommé', () => {
+      expect(consignes([projet('nu', { 'README.md': 'x' })])).toMatchObject({
+        statut: 'attention',
+        detail: 'nu : aucun fichier de consignes'
+      })
+    })
+
+    it('un AGENTS.md qui masque un CLAUDE.md rempli : à surveiller', () => {
+      const p = projet('double', { 'AGENTS.md': 'vieux', 'CLAUDE.md': 'le vrai guide' })
+      expect(consignes([p]).detail).toBe('double : CLAUDE.md jamais lu, AGENTS.md passe devant')
+    })
+
+    it('un fichier plus gros que le plafond : à surveiller, avec ce qui manque', () => {
+      const p = projet('gros', { 'AGENTS.md': 'x'.repeat(PROJECT_CONTEXT_MAX_BYTES + 10) })
+      expect(consignes([p]).detail).toMatch(/^gros : AGENTS\.md coupé, 10 octets sur \d+ manquent$/)
+    })
+
+    it('version publiée plus récente que la copie du poste : à surveiller', () => {
+      const p = projet('vieux', { 'AGENTS.md': 'règles' })
+      const git = `git -C "${p.projectPath}"`
+      const enRetard = {
+        [`${git} log --oneline HEAD..@{u} -- AGENTS.md CLAUDE.md`]: 'abc règles à jour',
+        [`${git} diff --name-only @{u} -- AGENTS.md CLAUDE.md`]: 'AGENTS.md'
+      }
+      expect(consignes([p], { executer: executeurSain(enRetard) }).detail).toBe(
+        'vieux : consignes publiées plus récentes que celles du poste'
+      )
+      // Le fichier seul repris de la version publiée : plus de retard à signaler.
+      const repris = { ...enRetard, [`${git} diff --name-only @{u} -- AGENTS.md CLAUDE.md`]: '' }
+      expect(consignes([p], { executer: executeurSain(repris) }).statut).toBe('ok')
+    })
+
+    it('une copie de travail, un dossier disparu ou hors dépôt ne comptent pas', () => {
+      poser('depots/copie/.git', 'gitdir: ailleurs')
+      const fils = [
+        { projectPath: join(racine, 'depots', 'copie') },
+        { projectPath: join(racine, 'depots', 'parti') },
+        {}
+      ]
+      expect(consignes(fils)).toMatchObject({ statut: 'ok' })
     })
   })
 

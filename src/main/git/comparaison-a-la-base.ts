@@ -338,7 +338,8 @@ export async function comparerALaBase(entree: {
       )
       // Rouges dans l'arbre partagé, sans aucun échec dans ce qui part : le rouge vient d'ailleurs.
       for (const suite of communes) {
-        if (!rougesDuTour.includes(suite) && !dejaRouges.includes(suite)) rougesDAilleurs.push(suite)
+        if (!rougesDuTour.includes(suite) && !dejaRouges.includes(suite))
+          rougesDAilleurs.push(suite)
       }
     }
     if (rougesDuTour.length) {
@@ -346,7 +347,9 @@ export async function comparerALaBase(entree: {
         issue: 'rouges-du-tour',
         suites: rougesDuTour,
         detail:
-          `${rougesDuTour.length} suite(s) rendue(s) rouge(s) par le tour ` +
+          `${rougesDuTour.length} suite(s) rendue(s) rouge(s) par le tour : ` +
+          // Sans leur nom, l'agent rejouait tout le contrôle (jusqu'à 35 min) pour l'apprendre.
+          `${rougesDuTour.slice(0, 5).join(', ')}${rougesDuTour.length > 5 ? '…' : ''} ` +
           `(rejouées sur le dernier commit, puis avec les fichiers du tour)`
       }
     }

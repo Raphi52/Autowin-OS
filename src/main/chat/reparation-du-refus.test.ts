@@ -150,6 +150,10 @@ describe('réparation lancée par l’app après un refus de la porte', () => {
     // Suite coupée au plafond de temps : aucun test n'est nommé, un tour du modèle n'aurait rien à corriger.
     ['des tests rouges sans nom', { project: { status: 'skipped', reason: 'tests-rouges' } }],
     ['une attente', { project: { status: 'skipped', reason: 'porte-en-attente' } }],
+    [
+      'un envoi laissé au tour suivant',
+      { project: { status: 'skipped', reason: 'tour-plus-recent' } }
+    ],
     ['aucun rapport', undefined]
   ])('ne lance rien pour %s', (_nom, rapport) => {
     expect(decisionDeReparation(tour({ rapport }))).toEqual({

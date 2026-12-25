@@ -54,6 +54,7 @@ import {
   suivreLesPublications,
   validerLot
 } from '../../shared/plan-de-lots-transitions'
+import type { TravailGarde } from '../../shared/plan-de-lots-travail-garde'
 import {
   bilanDuPlan,
   compteRenduDuLot,
@@ -148,6 +149,11 @@ export interface DepsPlans {
    * « ordre » : un fil inactif reçoit un tour, un fil occupé le lit à son prochain outil. Lève sur refus.
    */
   ordonner?: (de: string, a: string, texte: string) => Promise<unknown>
+  /**
+   * Le travail qu'un essai précédent de ce fil a laissé hors du projet (`travailGardeDuFil`). Absent, ou
+   * rien de gardé : la demande du lot part telle quelle.
+   */
+  travailGarde?: (fil: string) => TravailGarde | undefined
   /** Une sortie déjà engagée interdit tout nouveau lancement automatique. */
   fermetureEngagee?: () => boolean
   /**
@@ -894,13 +900,15 @@ export class CoordinateurDesPlans {
     }
     const lance = this.#poser(marquerLance(relance.plan, lot.rang, fil, this.#maintenant()))
     const lotLance = lance.lots.find((l) => l.rang === lot.rang) ?? lot
+    // Lu avant le départ : le tour qui commence n'est pas « l'essai d'avant ».
+    const garde = this.#travailGarde(fil)
     return this.#suivreLancement(
       plan.id,
       lot.rang,
       fil,
       'réveil par l’ordre du chef non lancé',
       () => {
-        const suite = prompt + suiteDeLOrdreAuLot(lance, lotLance, lot.etat)
+        const suite = prompt + suiteDeLOrdreAuLot(lance, lotLance, lot.etat, garde)
         return lotLance.modele ? lancer(fil, suite, lotLance.modele) : lancer(fil, suite)
       }
     )
@@ -1202,6 +1210,16 @@ export class CoordinateurDesPlans {
     return premier?.fil ? this.#deps.dossierDuFil?.(premier.fil) : undefined
   }
 
+  /** Une adresse illisible ne retient jamais un lancement : le lot part comme avant. */
+  #travailGarde(fil: string): TravailGarde | undefined {
+    try {
+      return this.#deps.travailGarde?.(fil)
+    } catch (e) {
+      this.#journal(`travail gardé de ${fil} illisible`, e)
+      return undefined
+    }
+  }
+
   #reserverEtLancer(plan: PlanDeLots, lot: LotDuPlan): Promise<void> {
     const { rang } = lot
     let fil = lot.fil && this.#deps.existe(lot.fil) ? lot.fil : undefined
@@ -1234,7 +1252,7 @@ export class CoordinateurDesPlans {
       plan.id,
       rang,
       fil,
-      promptDuLot(lance, lotLance, dossierDeBranche),
+      promptDuLot(lance, lotLance, dossierDeBranche, this.#travailGarde(fil)),
       lotLance.modele,
       dossierDeBranche
     )

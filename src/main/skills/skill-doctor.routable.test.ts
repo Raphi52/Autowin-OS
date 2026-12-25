@@ -15,7 +15,7 @@ describe('/doctor — le message tapé charge la procédure', () => {
     expect(invokedSkillId('/doctor prompt-audit AGENTS.md')).toBe('doctor')
     const corps = skillInstruction('doctor', skillRoots())
     expect(corps).toContain('=== SKILL DOCTOR (kit) ===')
-    expect(corps).toContain('node scripts/doctor.mjs --json')
+    expect(corps).toContain('node --no-warnings scripts/doctor.mjs --json')
     expect(corps).not.toContain('description:')
   })
 

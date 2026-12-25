@@ -48,6 +48,7 @@ import {
   type WorktreeManagerOptions,
   resoudreCheminWorker
 } from './worktree-manager-outils'
+import { fichiersDesCopies } from './progression-de-copie'
 import * as travaux from './worktree-manager-travaux'
 import * as copies from './worktree-manager-copies'
 import * as compensation from './worktree-manager-compensation'
@@ -230,6 +231,11 @@ export class WorktreeManager {
     }
   }
 
+  /** Ce que le délai d'une pose de copie regarde pour savoir si elle avance encore. */
+  private fichiersPoses(agentId: string): Promise<number> {
+    return fichiersDesCopies(this.pathFor(agentId), this.worktreeRoot, agentId)
+  }
+
   async prepareAsync(
     agentId: string,
     context?: WorktreeRunContext
@@ -238,7 +244,11 @@ export class WorktreeManager {
       const resolvedContext = context ?? this.describeForLaunch(agentId)
       return { context: resolvedContext, path: this.acquire(agentId, resolvedContext) }
     }
-    return this.operationClient.run({ operation: 'prepare', agentId, context })
+    return this.operationClient.run(
+      { operation: 'prepare', agentId, context },
+      {},
+      { progression: () => this.fichiersPoses(agentId) }
+    )
   }
 
   async changedFilesAsync(agentId: string): Promise<string[]> {
@@ -274,7 +284,10 @@ export class WorktreeManager {
     return this.operationClient.run(
       { operation: 'finalize', agentId, options: serializable },
       { onPrepared, onIntegrated },
-      { timeoutMs: FINALIZE_TIMEOUT_MS }
+      {
+        timeoutMs: FINALIZE_TIMEOUT_MS,
+        progression: () => this.fichiersPoses(agentId)
+      }
     )
   }
 

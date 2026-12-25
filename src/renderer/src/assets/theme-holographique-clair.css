@@ -3313,11 +3313,13 @@
    Chromium l'ascenseur du systeme, avec ses fleches : celle du bas tombait dans le coin coupe et la
    coupe la tranchait en biais (palette /, qui defile toujours). Dans ces fenetres, la propriete
    revient a `auto` : l'ascenseur fin du theme (`::-webkit-scrollbar`, 8 px, sans fleches) reprend la
-   main, et sa piste s'arrete a 14 px du bas, au-dessus de la coupe. */
+   main, et sa piste s'arrete a 14 px du bas, au-dessus de la coupe. Dans la fenetre des quotas, le
+   total ne defile pas : il ne reserve que la largeur de cet ascenseur, pour rester aligne. */
 :root[data-theme='holographique-clair']
   :is(
     .model-select-menu,
-    .model-quota-popover,
+    .model-quota-defile,
+    .est-le-total,
     .conv-menu-pop,
     .slash-palette,
     .slash-detail,
@@ -3329,7 +3331,8 @@
 :root[data-theme='holographique-clair']
   :is(
     .model-select-menu,
-    .model-quota-popover,
+    .model-quota-defile,
+    .est-le-total,
     .conv-menu-pop,
     .slash-palette,
     .slash-detail,
@@ -3344,7 +3347,8 @@
 :root[data-theme='holographique-clair']
   :is(
     .model-select-menu,
-    .model-quota-popover,
+    .model-quota-defile,
+    .est-le-total,
     .conv-menu-pop,
     .slash-palette,
     .slash-detail,
@@ -3356,7 +3360,8 @@
 :root[data-theme='holographique-clair']
   :is(
     .model-select-menu,
-    .model-quota-popover,
+    .model-quota-defile,
+    .est-le-total,
     .conv-menu-pop,
     .slash-palette,
     .slash-detail,

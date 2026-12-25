@@ -41,6 +41,7 @@ import { dossierDeCopieDeTache, racineDesCopiesDeTaches } from '../copies/chemin
 import { lireLaBaseDuFil } from '../git/photo-du-code'
 import { recalerLaBaseSurLaCopie, type RecalageDeLaBase } from '../git/copie-du-fil-a-jour'
 import { memeCheminSurDisque } from '../fichiers/meme-chemin'
+import { MOTIF_LAISSE_AU_SUIVANT } from './relais-entre-tours'
 import {
   NON_COMMITE_DANS_LE_PARTAGE,
   SUITE_QUAND_LA_PORTE_RETENTE_SEULE
@@ -99,6 +100,8 @@ export interface ControlesDuTour {
   refusLocal?: () => string | undefined
   reprise?: TravailEnAttente
   attendre?: (travail: TravailEnAttente) => void
+  /** Un tour plus récent du même fil va-t-il refaire cette entrée ? Relu quand la copie a changé ; absent = non. */
+  tourPlusRecent?: () => boolean
   /** Où noter la durée des contrôles et retrouver un vert déjà obtenu ; absent = ni l'un ni l'autre. */
   journalDesPassages?: string
   /**
@@ -1263,6 +1266,13 @@ async function passerLaPorteParLaPrimitive(
     })
   }
   if (controle.blocage) return controle.blocage
+  if (!issue.ok && issue.motif === 'copie-changee' && input.tourPlusRecent?.())
+    return rapport(input, {
+      status: 'skipped',
+      reason: MOTIF_LAISSE_AU_SUIVANT,
+      detail:
+        'Un tour plus récent de ce fil a changé la copie : son envoi fera entrer tout le travail.'
+    })
   if (!issue.ok)
     return rapport(input, {
       status: 'skipped',

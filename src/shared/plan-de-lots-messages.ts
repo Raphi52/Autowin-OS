@@ -21,6 +21,7 @@ import {
 } from './plan-de-lots-preuves'
 import { consigneDesVoisins } from './plan-de-lots-enchainement'
 import { texteCoutDuPlan, type CoutDuPlan } from './plan-de-lots-couts'
+import { consigneDuTravailGarde, type TravailGarde } from './plan-de-lots-travail-garde'
 
 export interface BilanDuPlan {
   total: number
@@ -97,7 +98,9 @@ export function promptDuLot(
   plan: PlanDeLots,
   lot: LotDuPlan,
   /** Le dossier de la copie d'un lot à branche (`DepsPlans.dossierDeBranche`). */
-  dossierDeBranche?: string
+  dossierDeBranche?: string,
+  /** Ce qu'un essai précédent a laissé hors du projet (`DepsPlans.travailGarde`). */
+  travailGarde?: TravailGarde
 ): string {
   const autresFils = plan.copiesSeparees
     ? 'd’autres fils travaillent en même temps sur ce projet, chacun dans sa copie'
@@ -120,6 +123,7 @@ export function promptDuLot(
   ]
   const voisins = plan.copiesSeparees ? consigneDesVoisins(lot, plan.lots) : undefined
   if (voisins) lignes.push(voisins)
+  if (travailGarde) lignes.push('', consigneDuTravailGarde(travailGarde), '')
   // Le critère reste utile à la vérification manuelle et à la relecture de l’ensemble.
   if (lot.critere)
     lignes.push(
@@ -129,7 +133,7 @@ export function promptDuLot(
     lignes.push(
       '',
       `Ton essai précédent a été REFUSÉ par le chef. Son motif : ${lot.refus}`,
-      'Ton travail d’avant est déjà dans le dossier : corrige d’abord ce point, puis montre-le dans ta réponse finale.'
+      `${travailGarde ? 'Une fois ce travail réuni' : 'Ton travail d’avant est déjà dans le dossier'} : corrige d’abord ce point, puis montre-le dans ta réponse finale.`
     )
   if (plan.contexte) lignes.push('', ENTETE_CONTEXTE_COMMUN, plan.contexte)
   const decisions = plan.decisions ?? []
@@ -227,7 +231,8 @@ export function suiteDeLOrdreAuLot(
   plan: PlanDeLots,
   lot: LotDuPlan,
   /** L'état du lot avant l'ordre : seul « attend le chef » a posé une question. */
-  avant: EtatDuLot = 'attend-chef'
+  avant: EtatDuLot = 'attend-chef',
+  travailGarde?: TravailGarde
 ): string {
   // Le refus précédent reste dans l’historique, même quand l’ordre répond à une question plus récente.
   const pourquoi =
@@ -245,6 +250,7 @@ export function suiteDeLOrdreAuLot(
           `Critère de réception : ${lot.critere}. Les contrôles automatiques réussis libèrent la suite. Tout blocage ou absence de preuve revient au chef.`
         ]
       : []),
+    ...(travailGarde ? [consigneDuTravailGarde(travailGarde)] : []),
     'Ta réponse finale sera remise au fil chef comme compte rendu : inutile de lui écrire en plus. Termine-la par un résumé court — ce qui est fait, la preuve, ce qui reste.'
   ].join('\n')
 }

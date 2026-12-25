@@ -13,7 +13,8 @@ import { quotaGradientColor } from './quota-gradient'
 import { PourcentPese } from './ChiffrePese'
 import { pese } from './chiffre-pese'
 import type { OrchestratorAccounts } from './OrchestratorModelSelector'
-import { MargesDesComptes } from './MargesDesComptes'
+import { MargesDesComptes, TotalDesComptes } from './MargesDesComptes'
+import { useMargesDesComptes } from './marges-des-comptes'
 import { useFournisseurAffiche } from './fournisseur-affiche'
 import { createPortal } from 'react-dom'
 import { formaterDate, formaterNombre } from '../langue'
@@ -420,6 +421,11 @@ export function ModelQuotaIndicator({
   const affiche = fournisseur ?? DEFAULT_QUOTA_PROVIDER
   // Sans relevé par compte (ancienne version ou fil distant), seul le choix de l'onglet a un sens.
   const avecMarges = lireLeCompteChoisi && typeof window.api?.margesDesComptes === 'function'
+  const lectureDesMarges = useMargesDesComptes({
+    fil,
+    releve: snapshot,
+    actif: open && avecMarges
+  })
   // Aucune mesure pour ce fournisseur (snapshot sans modeles, ou fournisseur non installe) : on
   // retombe sur le resume GLOBAL du snapshot plutot que d'afficher une barre grise trompeuse.
   const mesureConnue = (snapshot?.models ?? []).some((model) => model.provider === affiche)
@@ -539,187 +545,194 @@ export function ModelQuotaIndicator({
                 : undefined
             }
           >
-            <header>
-              <div>
-                <strong>{t('quota.titre')}</strong>
-                <small>
-                  {error
-                    ? t('quota.indisponible')
-                    : snapshot
-                      ? t('quota.actualise', {
-                          heure: formaterDate(snapshot.observedAt, {
-                            hour: '2-digit',
-                            minute: '2-digit'
+            <div className="model-quota-defile">
+              <header>
+                <div>
+                  <strong>{t('quota.titre')}</strong>
+                  <small>
+                    {error
+                      ? t('quota.indisponible')
+                      : snapshot
+                        ? t('quota.actualise', {
+                            heure: formaterDate(snapshot.observedAt, {
+                              hour: '2-digit',
+                              minute: '2-digit'
+                            })
                           })
-                        })
-                      : t('quota.lectureEnCours')}
-                </small>
-              </div>
-              <button
-                type="button"
-                aria-label={t('quota.actualiser')}
-                aria-busy={loading}
-                onClick={() => {
-                  void refresh()
-                  lireResets()
-                }}
-                disabled={loading}
-              >
-                {loading ? '…' : '↻'}
-              </button>
-            </header>
-            <div
-              className="model-quota-providers"
-              role="group"
-              aria-label={t('quota.fournisseurAffiche')}
-            >
-              {[
-                ...new Set(
-                  providerQuotas.length > 0
-                    ? providerQuotas.map((model) => model.provider)
-                    : [DEFAULT_QUOTA_PROVIDER]
-                )
-              ].map((nom) => (
+                        : t('quota.lectureEnCours')}
+                  </small>
+                </div>
                 <button
-                  key={nom}
                   type="button"
-                  className={`model-quota-provider-chip${nom === affiche ? ' is-active' : ''}`}
-                  data-testid={`model-quota-provider-${nom}`}
-                  aria-pressed={nom === affiche}
-                  title={t('quota.fournisseur.titre', { fournisseur: providerLabels[nom] ?? nom })}
-                  onClick={() => ouvrir(nom)}
+                  aria-label={t('quota.actualiser')}
+                  aria-busy={loading}
+                  onClick={() => {
+                    void refresh()
+                    lireResets()
+                  }}
+                  disabled={loading}
                 >
-                  {providerLabels[nom] ?? nom}
+                  {loading ? '…' : '↻'}
                 </button>
-              ))}
-            </div>
-            {error && <p className="model-quota-error">{error}</p>}
-            <div className="model-quota-list">
-              {/* Seules les barres de l'onglet ouvert (2026-11-04) : la liste montrait les
+              </header>
+              <div
+                className="model-quota-providers"
+                role="group"
+                aria-label={t('quota.fournisseurAffiche')}
+              >
+                {[
+                  ...new Set(
+                    providerQuotas.length > 0
+                      ? providerQuotas.map((model) => model.provider)
+                      : [DEFAULT_QUOTA_PROVIDER]
+                  )
+                ].map((nom) => (
+                  <button
+                    key={nom}
+                    type="button"
+                    className={`model-quota-provider-chip${nom === affiche ? ' is-active' : ''}`}
+                    data-testid={`model-quota-provider-${nom}`}
+                    aria-pressed={nom === affiche}
+                    title={t('quota.fournisseur.titre', {
+                      fournisseur: providerLabels[nom] ?? nom
+                    })}
+                    onClick={() => ouvrir(nom)}
+                  >
+                    {providerLabels[nom] ?? nom}
+                  </button>
+                ))}
+              </div>
+              {error && <p className="model-quota-error">{error}</p>}
+              <div className="model-quota-list">
+                {/* Seules les barres de l'onglet ouvert (2026-11-04) : la liste montrait les
                 quotas Claude quel que soit l'onglet choisi. */}
-              {providerQuotas
-                .filter((model) => model.provider === affiche)
-                .map((model) => (
-                  <article key={model.modelId} className="model-quota-row">
-                    <div className="model-quota-name">
-                      <span>
-                        <strong>{model.label}</strong>
-                        <small>
-                          {model.source}
-                          {model.observedAt
-                            ? ` · ${observedLabel(model.observedAt, model.status === 'stale')}`
-                            : ''}
-                        </small>
-                      </span>
-                    </div>
-                    {model.windows.length > 0 && model.error && <small>{model.error}</small>}
-                    {model.windows.length === 0 ? (
-                      <div className="model-quota-unavailable">
-                        {t('quota.nonExpose')}
-                        {model.error && <small>{model.error}</small>}
+                {providerQuotas
+                  .filter((model) => model.provider === affiche)
+                  .map((model) => (
+                    <article key={model.modelId} className="model-quota-row">
+                      <div className="model-quota-name">
+                        <span>
+                          <strong>{model.label}</strong>
+                          <small>
+                            {model.source}
+                            {model.observedAt
+                              ? ` · ${observedLabel(model.observedAt, model.status === 'stale')}`
+                              : ''}
+                          </small>
+                        </span>
                       </div>
-                    ) : (
-                      model.windows.map((window) => (
-                        <div
-                          className="model-quota-window"
-                          key={windowKey(window)}
-                          style={pese(window.remainingPercent)}
-                        >
-                          <span>
-                            <b>
-                              {window.label}
-                              <em className="model-quota-scope">
-                                {window.modelFamily
-                                  ? t('quota.specifique', { famille: window.modelFamily })
-                                  : t('quota.partage')}
-                              </em>
-                            </b>
-                            <small>{resetLabel(window)}</small>
-                          </span>
-                          {window.limitKnown === false ? (
-                            // Aucun plafond officiel exposé (mesure locale) : afficher les tokens
-                            // CONSOMMÉS, jamais une jauge de « restant » qui serait inventée.
-                            <strong className="model-quota-values">
-                              <span>
-                                {t('quota.tokensConsommes', {
-                                  n: formaterNombre(window.usedTokens ?? 0)
-                                })}
-                              </span>
-                              <small>{t('quota.plafondNonExpose')}</small>
-                            </strong>
-                          ) : (
-                            <>
-                              <div className="model-quota-meter" aria-hidden="true">
-                                <i style={{ width: `${window.remainingPercent}%` }} />
-                              </div>
+                      {model.windows.length > 0 && model.error && <small>{model.error}</small>}
+                      {model.windows.length === 0 ? (
+                        <div className="model-quota-unavailable">
+                          {t('quota.nonExpose')}
+                          {model.error && <small>{model.error}</small>}
+                        </div>
+                      ) : (
+                        model.windows.map((window) => (
+                          <div
+                            className="model-quota-window"
+                            key={windowKey(window)}
+                            style={pese(window.remainingPercent)}
+                          >
+                            <span>
+                              <b>
+                                {window.label}
+                                <em className="model-quota-scope">
+                                  {window.modelFamily
+                                    ? t('quota.specifique', { famille: window.modelFamily })
+                                    : t('quota.partage')}
+                                </em>
+                              </b>
+                              <small>{resetLabel(window)}</small>
+                            </span>
+                            {window.limitKnown === false ? (
+                              // Aucun plafond officiel exposé (mesure locale) : afficher les tokens
+                              // CONSOMMÉS, jamais une jauge de « restant » qui serait inventée.
                               <strong className="model-quota-values">
                                 <span>
-                                  <PourcentPese
-                                    texte={t('quota.restant', {
-                                      n: Math.round(window.remainingPercent)
-                                    })}
-                                    valeur={window.remainingPercent}
-                                    grand
-                                  />
+                                  {t('quota.tokensConsommes', {
+                                    n: formaterNombre(window.usedTokens ?? 0)
+                                  })}
                                 </span>
-                                <small>
-                                  {t('quota.utilise', { n: Math.round(window.usedPercent) })}
-                                </small>
+                                <small>{t('quota.plafondNonExpose')}</small>
                               </strong>
-                            </>
-                          )}
-                        </div>
-                      ))
-                    )}
-                  </article>
-                ))}
-            </div>
-            <MargesDesComptes
-              fil={fil}
-              releve={snapshot}
-              avecMarges={avecMarges}
-              claude={avecMarges || affiche === 'claude' ? comptes : undefined}
-              chatgpt={lireLeCompteChoisi && comptesChatgpt && (avecMarges || affiche === 'codex')}
-              gemini={lireLeCompteChoisi && comptesGemini && (avecMarges || affiche === 'agy')}
-            />
-            {affiche === 'claude' && resetsVisibles.length > 0 && (
-              <div className="model-quota-resets" data-testid="model-quota-resets">
-                <strong>{t('quota.resetsOfferts')}</strong>
-                {resetsVisibles.map((grant) => {
-                  const bloque = !grant.usableNow || grant.paused
-                  return (
-                    <div className="model-quota-reset" key={grant.id}>
-                      <span>
-                        <b>{grant.label}</b>
-                        <small>
-                          {t('quota.resetsRestants', {
-                            reste: grant.resetsLeft,
-                            total: grant.resetsTotal
-                          })}
-                          {expiresLabel(grant.endsAt)}
-                          {grant.useRequiresLimit ? t('quota.utilisableALimite') : ''}
-                        </small>
-                      </span>
-                      <button
-                        type="button"
-                        data-testid={`model-quota-reset-${grant.id}`}
-                        disabled={claimBusy || bloque}
-                        title={bloque ? t('quota.pasUtilisable') : t('quota.consomme')}
-                        onClick={() => void utiliserReset(grant.id, grant.label)}
-                      >
-                        {claimBusy ? '…' : t('quota.utiliser')}
-                      </button>
-                    </div>
-                  )
-                })}
-                {claimMessage && (
-                  <p className="model-quota-reset-message" role="status">
-                    {claimMessage}
-                  </p>
-                )}
+                            ) : (
+                              <>
+                                <div className="model-quota-meter" aria-hidden="true">
+                                  <i style={{ width: `${window.remainingPercent}%` }} />
+                                </div>
+                                <strong className="model-quota-values">
+                                  <span>
+                                    <PourcentPese
+                                      texte={t('quota.restant', {
+                                        n: Math.round(window.remainingPercent)
+                                      })}
+                                      valeur={window.remainingPercent}
+                                      grand
+                                    />
+                                  </span>
+                                  <small>
+                                    {t('quota.utilise', { n: Math.round(window.usedPercent) })}
+                                  </small>
+                                </strong>
+                              </>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </article>
+                  ))}
               </div>
-            )}
-            <footer>{t('quota.pied')}</footer>
+              <MargesDesComptes
+                fournisseurDuFil={provider}
+                lecture={lectureDesMarges}
+                avecMarges={avecMarges}
+                claude={avecMarges || affiche === 'claude' ? comptes : undefined}
+                chatgpt={
+                  lireLeCompteChoisi && comptesChatgpt && (avecMarges || affiche === 'codex')
+                }
+                gemini={lireLeCompteChoisi && comptesGemini && (avecMarges || affiche === 'agy')}
+              />
+              {affiche === 'claude' && resetsVisibles.length > 0 && (
+                <div className="model-quota-resets" data-testid="model-quota-resets">
+                  <strong>{t('quota.resetsOfferts')}</strong>
+                  {resetsVisibles.map((grant) => {
+                    const bloque = !grant.usableNow || grant.paused
+                    return (
+                      <div className="model-quota-reset" key={grant.id}>
+                        <span>
+                          <b>{grant.label}</b>
+                          <small>
+                            {t('quota.resetsRestants', {
+                              reste: grant.resetsLeft,
+                              total: grant.resetsTotal
+                            })}
+                            {expiresLabel(grant.endsAt)}
+                            {grant.useRequiresLimit ? t('quota.utilisableALimite') : ''}
+                          </small>
+                        </span>
+                        <button
+                          type="button"
+                          data-testid={`model-quota-reset-${grant.id}`}
+                          disabled={claimBusy || bloque}
+                          title={bloque ? t('quota.pasUtilisable') : t('quota.consomme')}
+                          onClick={() => void utiliserReset(grant.id, grant.label)}
+                        >
+                          {claimBusy ? '…' : t('quota.utiliser')}
+                        </button>
+                      </div>
+                    )
+                  })}
+                  {claimMessage && (
+                    <p className="model-quota-reset-message" role="status">
+                      {claimMessage}
+                    </p>
+                  )}
+                </div>
+              )}
+              <footer>{t('quota.pied')}</footer>
+            </div>
+            <TotalDesComptes lecture={lectureDesMarges} />
           </section>,
           document.body
         )}

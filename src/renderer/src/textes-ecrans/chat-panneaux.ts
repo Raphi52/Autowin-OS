@@ -70,6 +70,8 @@ export const TEXTES_FR = {
   'sc.raison.porteRefusee': "rien n'est entré dans main : conflit ou base du fil absente",
   'sc.raison.porteEnAttente':
     "en attente : fichier non commité dans le dossier partagé. Autowin retentera dès qu'il sera commité.",
+  'sc.raison.tourPlusRecent':
+    'en attente : un tour plus récent de ce fil a changé la copie, son envoi fera entrer ce travail.',
   'sc.dernierEnchainement': 'Dernier enchaînement · {run}',
   'sc.portee.projet': 'Projet',
   // SourceControlPane.tsx — onglets, en-tête, erreurs de lecture
@@ -285,7 +287,14 @@ export const TEXTES_FR = {
   'quota.marges.presqueVideJusqua': 'presque vide jusqu’à {heure}',
   'quota.marges.relais': 'a pris le relais au dernier appel',
   'quota.marges.aide':
-    'Compte vide ou presque : la suite part seule sur un autre compte du même modèle, puis sur Claude, puis sur ChatGPT.',
+    'Cercle plein : le compte de cette conversation. En pointillés : ceux des autres modèles, utilisés dès qu’on les choisit. Compte vide ou presque : la suite part seule sur un autre compte du même modèle, puis sur Claude, puis sur ChatGPT.',
+  'quota.marges.autreModele':
+    '{compte} · compte {fournisseur} actif, pas utilisé par cette conversation',
+  'quota.total.titre': 'Total',
+  'quota.total.comptes': '{n} comptes mesurés',
+  'quota.total.vide': '{n} vide',
+  'quota.total.vides': '{n} vides',
+  'quota.total.aide': 'Ce qui reste sur tous les comptes mesurés ensemble, chacun comptant autant',
 
   // ComptesChatgpt.tsx — un seul compte ChatGPT actif pour toute l'application
   'comptesChatgpt.titre': 'Compte ChatGPT de toute l’application',
@@ -560,6 +569,8 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'sc.raison.porteRefusee': 'nothing went into main: conflict or missing thread base',
   'sc.raison.porteEnAttente':
     'waiting: uncommitted file in the shared folder. Autowin will retry once it is committed.',
+  'sc.raison.tourPlusRecent':
+    'waiting: a newer turn of this thread changed the copy, its own publication will bring this work in.',
   'sc.dernierEnchainement': 'Last auto chaining · {run}',
   'sc.portee.projet': 'Project',
   // SourceControlPane.tsx — onglets, en-tête, erreurs de lecture
@@ -772,7 +783,14 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'quota.marges.presqueVideJusqua': 'almost empty until {heure}',
   'quota.marges.relais': 'took over on the last call',
   'quota.marges.aide':
-    'Account empty or almost: the work carries on by itself on another account with the same model, then on Claude, then on ChatGPT.',
+    'Solid ring: the account of this conversation. Dashed: those of the other models, used as soon as one is picked. Account empty or almost: the work carries on by itself on another account with the same model, then on Claude, then on ChatGPT.',
+  'quota.marges.autreModele':
+    '{compte} · active {fournisseur} account, not used by this conversation',
+  'quota.total.titre': 'Total',
+  'quota.total.comptes': '{n} accounts measured',
+  'quota.total.vide': '{n} empty',
+  'quota.total.vides': '{n} empty',
+  'quota.total.aide': 'What is left on all measured accounts together, each counting the same',
 
   // ComptesChatgpt.tsx — a single active ChatGPT account for the whole app
   'comptesChatgpt.titre': 'ChatGPT account for the whole app',
@@ -997,6 +1015,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
 /** Clé → raison pour laquelle son anglais reste identique au français. */
 export const IDENTIQUES_AU_FRANCAIS: Readonly<Partial<Record<keyof typeof TEXTES_FR, string>>> = {
   'selecteur.cible.chat': 'mot identique en anglais',
+  'quota.total.titre': 'mot identique en anglais',
   'journal.nature.action': 'mot identique en anglais',
   'journal.nature.injection': 'mot identique en anglais',
   'journal.nature.brain': 'nom propre (le Brain d’Autowin)',

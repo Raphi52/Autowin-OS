@@ -3,6 +3,7 @@ import { formatCostCoverage, formatUsd, resolveCostCoverage } from './cost-estim
 import type { TokenUsage } from './token-usage'
 import { phasesRestantes, runDAnalyseSeule } from './portee-de-phase'
 import { extraireBilan } from './bilan-d-etape'
+import { lignesDeBlocage } from './blocage-declare'
 import { avisMessageDuRun, lireMessageDuRun } from './message-du-run'
 import { localiserTableauScout } from './scout-table'
 
@@ -865,6 +866,17 @@ function boundedMarkdownResult(
   let coupe = bilan ? maxLength - bilan.length - 2 : maxLength
   const traverse = tableaux.find((t) => t.debut < coupe && coupe < t.fin)
   if (traverse) coupe = traverse.scout ? traverse.fin : finDeLigneAvant(traverse, coupe)
+  /*
+   * LE BLOCAGE DÉCLARÉ RESTE VISIBLE : l'agent l'écrit après son récit, donc après la borne. Le plan
+   * de lots et la carte du fil lisent cette bulle : sans la ligne, le lot passait « fait ». Elle
+   * s'AJOUTE à la bulle, bornée, au lieu de prendre sa place sur le corps : reculer la coupe
+   * pourrait en cacher une autre. Une coupe tombée dedans recule à son début, pour la garder entière.
+   * fix-ok: compte rendu réel (fixture lot-conv-3119-sortie.md) : ligne absente avant,
+   * affichée après (orchestration-outcome.blocage-visible.test.ts).
+   */
+  const blocages = lignesDeBlocage(corps)
+  const entame = blocages.find((b) => b.debut < coupe && coupe < b.debut + b.texte.length)
+  if (entame) coupe = entame.debut
   if (corps.slice(coupe).trim() === '') return `${corps.trimEnd()}${piedBilan}`
   const fermer = (texte: string): string => {
     const open = openMarkdownFence(texte)
@@ -878,17 +890,21 @@ function boundedMarkdownResult(
     ? undefined
     : tableaux.find((t) => t.scout && t.debut >= coupe)
   const finScout = scout ? scout.fin : 0
+  const perdu = blocages.find(
+    (b) => b.debut >= coupe && !(scout && b.debut >= scout.debut && b.debut < finScout)
+  )
+  const pied = `${perdu ? `\n\n${perdu.texte}` : ''}${piedBilan}`
   if (scout && finScout > scout.debut) {
     const omisAvant = scout.debut - coupe
     const omisApres = corps.slice(finScout).trim() === '' ? 0 : corps.length - finScout
     const marqueApres = omisApres
       ? `\n…[tronqué : ${omisApres} caractères de plus après le tableau${ou}]`
       : ''
-    return `${fermer(corps.slice(0, coupe))}\n…[${omisAvant} caractères omis avant le tableau]\n\n${corps.slice(scout.debut, finScout)}${marqueApres}${piedBilan}`
+    return `${fermer(corps.slice(0, coupe))}\n…[${omisAvant} caractères omis avant le tableau]\n\n${corps.slice(scout.debut, finScout)}${marqueApres}${pied}`
   }
   const truncated = corps.slice(0, coupe)
   const reste = corps.length - truncated.length
-  return `${fermer(truncated)}\n…[tronqué : ${reste} caractères de plus${ou}]${piedBilan}`
+  return `${fermer(truncated)}\n…[tronqué : ${reste} caractères de plus${ou}]${pied}`
 }
 
 interface TableauMarkdown {

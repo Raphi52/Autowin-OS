@@ -169,7 +169,7 @@ export function entreeABlanc({ copie, fil = basename(resolve(copie)), depot = do
 /**
  * Le contrôle que l'app jouera sur `fichiers` avant l'envoi, par son propre code (`controleDeLaFusion`) : une copie
  * propre de la tête de main, l'arbre fusionné posé dessus, puis le typage et les tests qui les concernent.
- * @returns {Promise<{ refus?: string, testsJoues?: number }>}
+ * @returns {Promise<{ refus?: string, testsJoues?: number, testsEnEchec?: string[] }>}
  */
 export async function controleAvantEnvoi({ copie, depot, fichiers, arbre, arbreFusionne }) {
   // Même chargement que `node --import tsx`. `tsImport` ajoute `?namespace=…` aux adresses, et Node 24 cherche alors un
@@ -185,7 +185,7 @@ export async function controleAvantEnvoi({ copie, depot, fichiers, arbre, arbreF
     mesurerAvecRapport: (...args) => tests.mesurerAvecRapport(bus, ...args),
     spawnVerify: (...args) => spawnVerify(bus, ...args)
   }
-  let testsJoues
+  let testsJoues, testsEnEchec
   const { controler } = controleDeLaFusion(
     {
       conversationId: basename(copie),
@@ -194,7 +194,7 @@ export async function controleAvantEnvoi({ copie, depot, fichiers, arbre, arbreF
         typerCeQuiPart({ repo, fichiers: liste, ouvrirCopie, appliquer, typer: typeurTsc(process.execPath) }),
       verifierAvantPublication: async (racine, liste) => {
         const verification = await tests.verifierAvantPublication(bus, racine, liste)
-        testsJoues = verification.testsJoues
+        ;({ testsJoues, testsEnEchec } = verification)
         return verification
       }
     },
@@ -203,7 +203,7 @@ export async function controleAvantEnvoi({ copie, depot, fichiers, arbre, arbreF
     async (args, cwd, options) => git(cwd, args, options?.env)
   )
   const refus = await controler(arbreFusionne, fichiers, arbre)
-  return { refus, testsJoues }
+  return { refus, testsJoues, testsEnEchec }
 }
 
 const CODES = { entrera: 0, 'deja-dans-la-branche': 0, 'rien-a-entrer': 0, conflit: 1, bloque: 2 }
@@ -238,8 +238,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   console.log(`${libelle}${r.base ? ` — base du fil ${r.base.slice(0, 9)}` : ''}`)
   if (r.fichiers.length) console.log(`fichiers apportés : ${r.fichiers.join(', ')}`)
   if (avecTests && r.etat === 'entrera') {
-    const { refus, testsJoues } = await controleAvantEnvoi({ ...r, copie: resolve(copie), depot: resolve(partage) })
-    console.log(refus ? `CONTRÔLE REFUSÉ : ${refus}` : `CONTRÔLE VERT${testsJoues ? ` : ${testsJoues} tests joués` : ''}`)
+    const { refus, testsJoues, testsEnEchec } = await controleAvantEnvoi({ ...r, copie: resolve(copie), depot: resolve(partage) })
+    // Sans ces noms, « 1 suite rouge » ne dit pas laquelle relancer (conv-3190, 25/12/2026).
+    const rouges = testsEnEchec?.length ? ` — ${testsEnEchec.join(', ')}` : ''
+    console.log(refus ? `CONTRÔLE REFUSÉ : ${refus}${rouges}` : `CONTRÔLE VERT${testsJoues ? ` : ${testsJoues} tests joués` : ''}`)
     process.exit(refus ? 4 : 0)
   }
   process.exit(CODES[r.etat])

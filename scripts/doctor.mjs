@@ -12,7 +12,7 @@
  *
  * Une sonde qui casse rend « inconnu » : un axe ne disparaît jamais du bilan en silence.
  *
- * Usage : node scripts/doctor.mjs [--json] [--zone <zone>] [--data <dossier de données>]
+ * Usage : node --no-warnings scripts/doctor.mjs [--json] [--zone <zone>] [--data <dossier de données>]
  * Sortie 0 = aucun constat « ko » ; 1 = au moins un ; 3 = trop de sondes muettes pour conclure.
  */
 import { spawnSync } from 'node:child_process'
@@ -27,8 +27,9 @@ import {
   statSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loadProjectContextStack, racineDuDepot } from '../src/main/consignes/context-files.ts'
 import { racineDepot } from './racine-depot.mjs'
 
 export const ZONES = [
@@ -677,6 +678,59 @@ function sondeDoublonsInstructions({ racine, executer }) {
   }
 }
 
+/** Les dépôts où des fils tournent. Une copie de travail (`.git` FICHIER) suit celui de son dépôt. */
+function projetsDesFils(data) {
+  const racines = lireJson(join(data, 'conversations.json'))
+    .filter((fil) => fil.projectPath && existsSync(fil.projectPath))
+    .map((fil) => racineDuDepot(fil.projectPath))
+    .filter((dossier) => dossier && statSync(join(dossier, '.git')).isDirectory())
+  return [...new Map(racines.map((dossier) => [dossier.toLowerCase(), dossier])).values()]
+}
+
+/** Ce qui empêche un agent de recevoir les consignes d'un projet. Vide = tout arrive. */
+export function defautsDesConsignes(dossier, executer) {
+  const [lu] = loadProjectContextStack(dossier).parts
+  if (!lu) return ['aucun fichier de consignes']
+  const defauts = []
+  if (lu.keptBytes < lu.bytes) {
+    defauts.push(`${lu.file} coupé, ${lu.bytes - lu.keptBytes} octets sur ${lu.bytes} manquent`)
+  }
+  const claude = join(dossier, 'CLAUDE.md')
+  const masque =
+    lu.file === 'AGENTS.md' &&
+    existsSync(claude) &&
+    readFileSync(claude, 'utf8').replace('@AGENTS.md', '').trim() !== ''
+  if (masque) defauts.push('CLAUDE.md jamais lu, AGENTS.md passe devant')
+  // Le second appel écarte un poste qui a déjà repris ces fichiers sans avancer sa branche.
+  const amont = (commande) =>
+    executer(`git -C "${dossier}" ${commande} -- AGENTS.md CLAUDE.md`, 10_000).sortie.trim() !== ''
+  if (amont('log --oneline HEAD..@{u}') && amont('diff --name-only @{u}')) {
+    defauts.push('consignes publiées plus récentes que celles du poste')
+  }
+  return defauts
+}
+
+/*
+ * Un guide masqué, coupé ou en retard ne laisse aucune trace dans la réponse : l'agent ignore ce qui
+ * lui manque. Chaque projet est relu par le chargeur même des tours, pas par une copie de ses règles.
+ */
+function sondeConsignesDesProjets({ data, executer }) {
+  const projets = projetsDesFils(data)
+  const defauts = projets.flatMap((dossier) =>
+    defautsDesConsignes(dossier, executer).map((defaut) => `${basename(dossier)} : ${defaut}`)
+  )
+  return {
+    statut: defauts.length ? 'attention' : 'ok',
+    titre: defauts.length
+      ? `${defauts.length} défaut(s) dans les consignes des projets`
+      : `Consignes lues en entier dans ${projets.length} projet(s)`,
+    detail: defauts.join(' · '),
+    reparation: defauts.length
+      ? 'Un AGENTS.md court à la racine du projet, et un CLAUDE.md réduit à `@AGENTS.md`.'
+      : undefined
+  }
+}
+
 /* ── permissions ──────────────────────────────────────────────────────────────────────────── */
 
 function sondeGardes({ racine }) {
@@ -874,6 +928,7 @@ export const SONDES = [
   ['instructions', 'charge-permanente', sondeChargePermanente],
   ['instructions', 'references-mortes', sondeReferencesMortes],
   ['instructions', 'doublons', sondeDoublonsInstructions],
+  ['instructions', 'consignes-des-projets', sondeConsignesDesProjets],
   ['permissions', 'mode', sondeMode],
   ['permissions', 'gardes', sondeGardes],
   ['permissions', 'refus', sondeRefus],

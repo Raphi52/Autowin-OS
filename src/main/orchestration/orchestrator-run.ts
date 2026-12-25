@@ -233,9 +233,8 @@ export async function run(
     judgeFanOut: [...(this.deps.judgeFanOut?.() ?? [])]
   }
   // La reprise doit connaître le mode même quand le moteur a créé lui-même l'instantané.
-  const admittedRuntime = instantane.jugementPlan === jugementPlan
-    ? instantane
-    : { ...instantane, jugementPlan }
+  const admittedRuntime =
+    instantane.jugementPlan === jugementPlan ? instantane : { ...instantane, jugementPlan }
   if (executionQuote && !executionQuote.allocation) {
     const usage = this.deps.currentExecutionUsage?.()
     const completedPhases = resumeOutputs
@@ -379,6 +378,13 @@ export async function run(
     agents: this.agentsOf(runId)
   })
   const beginWorktree = this.deps.worktrees?.beginAsync?.bind(this.deps.worktrees)
+  // SANS COPIE, RIEN À REPRENDRE. Le point de reprise vient d'être posé : laissé en place, un départ refusé
+  // était repris au démarrage suivant, échouait encore (« copie durable absente ») et repeignait en échec un
+  // tour déjà conclu. Neuf fois du 18 au 25/12/2026. Une REPRISE garde le sien : son acquis existe.
+  const oublierSiJamaisParti = (erreur: unknown): never => {
+    if (!runOptions.resumeRunId) this.deps.onRunSettled?.(runId)
+    throw erreur
+  }
   const isolatedCwd = beginWorktree
     ? await beginWorktree(runId, 'Agent', requiresIsolatedWorkspace, {
         task,
@@ -393,7 +399,7 @@ export async function run(
               sourceBaseSha: runOptions.sourceSnapshot.baseSha
             }
           : {})
-      })
+      }).catch(oublierSiJamaisParti)
     : this.deps.worktrees?.begin(runId, 'Agent', requiresIsolatedWorkspace, {
         task,
         role: 'build',

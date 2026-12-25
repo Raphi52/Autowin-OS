@@ -191,7 +191,10 @@ import { createOrchestrateTurnPersistence } from './runs/orchestrate-turn-persis
 import { StartupResumeQueue } from './runs/startup-resume-queue'
 import { creerReprendreTout } from './runs/resume-all-interrupted-runs'
 import { creerReveilApresQuota } from './runs/reveil-apres-quota'
-import { publishedWorktreeProofForResume } from './runs/startup-resume-publication'
+import {
+  publishedWorktreeProofForResume,
+  repriseSansObjet
+} from './runs/startup-resume-publication'
 import { classifierRefusDeReprise } from './runs/resume-refusal'
 import {
   annoncerFinDuRun,
@@ -2587,6 +2590,24 @@ app.whenReady().then(async () => {
       return false
     }
     const publication = publishedWorktreeProofForResume(state.runId, worktreeActivityAtStartup)
+    const tourDuRun = state.conversationId
+      ? os.conversations
+          .get(state.conversationId)
+          ?.messages.find((m) => m.role === 'assistant' && m.turnId === state.turnId)
+      : undefined
+    if (
+      !publication &&
+      !state.quotaWall &&
+      repriseSansObjet(state.runId, tourDuRun?.status, worktreeActivityAtStartup, existsSync)
+    ) {
+      os.forgetResumableOrchestration(state.runId)
+      console.warn(
+        '[resume-orchestration]',
+        state.runId,
+        '-> checkpoint retire: tour deja conclu, copie deja rangee, rien a reprendre'
+      )
+      return false
+    }
     if (!publication) return true
 
     // Le coordinateur ecrit `publication=complete|published|...` AVANT le callback de publication.

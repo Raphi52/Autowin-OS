@@ -406,7 +406,8 @@ describe('SourceControlPane (prompt-first)', () => {
 
   it.each([
     ['porte-refusee', 'base du fil absente'],
-    ['porte-en-attente', 'fichier non commité dans le dossier partagé']
+    ['porte-en-attente', 'fichier non commité dans le dossier partagé'],
+    ['tour-plus-recent', 'un tour plus récent de ce fil']
   ])(
     'un tour de chat arrêté par la porte dit la cause en mots courants, jamais le mot brut « %s »',
     async (reason, attendu) => {

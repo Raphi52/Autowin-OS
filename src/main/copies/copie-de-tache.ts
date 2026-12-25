@@ -151,6 +151,8 @@ export type MotifDeRefusCopie =
   | 'conflit'
   | 'separation'
   | 'ecart'
+  /** La copie n'est plus celle que les contrôles ont jugée : l'appelant sait si un tour plus récent la reprend. */
+  | 'copie-changee'
   | 'utilisee'
   | 'suppression-en-cours'
   | 'echec'
@@ -808,7 +810,7 @@ async function faireEntrerLaFusion(
   const { git, copie, base, ecart, teteDuDepot, passage, arbreFusionne, messageDuCommit } = prete
   const { salesVises, dejaIdentiques, brouillons, avertissement } = prete
   if ((await arbreDeLaCopie(copie, git)) !== ecart.arbreCopie)
-    return refus('ecart', 'La copie a changé pendant les contrôles. Travail conservé.')
+    return refus('copie-changee', 'La copie a changé pendant les contrôles. Travail conservé.')
   if (!rejugee && (await git(['rev-parse', 'HEAD'], entree.depot)).trim() !== teteDuDepot)
     return 'branche-avancee'
 

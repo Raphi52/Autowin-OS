@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { travailGardeDuFil } from '../../shared/plan-de-lots-travail-garde'
 import { join } from 'path'
 import type { RunPilotChat } from '../chat/run-pilot-chat'
 import { lancerSansAttendre } from '../chat/lancer-sans-attendre'
@@ -293,6 +294,7 @@ export function demarrerLesPlansEtLesTaches(
         .flat()
         .filter((p) => !p.vuSeulement)
         .map((p) => p.conversationId),
+    travailGarde: (fil) => travailGardeDuFil(os.getWorktreeActivity(), fil),
     fermetureEngagee: () => bus.fermetureEngagee?.() ?? false,
     // Même voie qu'un agent qui envoie un ordre : un fil inactif reçoit un tour.
     ordonner: async (de, a, texte) => {

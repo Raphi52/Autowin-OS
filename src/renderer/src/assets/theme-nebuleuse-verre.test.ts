@@ -1395,14 +1395,20 @@ describe('Popups du modele et du contexte en holo (conv-250)', () => {
 
   it('rend l ascenseur fin du theme, arrete au-dessus du coin coupe', () => {
     // `scrollbar-color` non auto ferait dessiner l ascenseur du systeme, fleches comprises : la
-    // fleche du bas tombait dans le coin coupe de la palette /.
-    expect(derniere(CADRE)['scrollbar-color']).toBe('auto')
-    expect(derniere(`${CADRE}::-webkit-scrollbar-track`)['margin-bottom']).toBe(
+    // fleche du bas tombait dans le coin coupe de la palette /. Dans la fenetre des quotas, c est sa
+    // zone interieure qui defile ; le total, dessous, reserve la meme largeur pour rester aligne.
+    const defilants = FENETRES.flatMap((f) =>
+      f === '.model-quota-popover' ? ['.model-quota-defile', '.est-le-total'] : [f]
+    )
+    expect(defilants).toHaveLength(FENETRES.length + 1)
+    const ascenseurs = `${PREFIXE} :is( ${defilants.join(', ')} )`
+    expect(derniere(ascenseurs)['scrollbar-color']).toBe('auto')
+    expect(derniere(`${ascenseurs}::-webkit-scrollbar-track`)['margin-bottom']).toBe(
       'var(--nv-chanfrein)'
     )
     // Curseur par le jeton du fil : assombri dans Holographique blanc (un blanc ecrit en dur y
     // restait blanc, invisible sur la nacre).
-    expect(derniere(`${CADRE}::-webkit-scrollbar-thumb`).background).toBe(
+    expect(derniere(`${ascenseurs}::-webkit-scrollbar-thumb`).background).toBe(
       'var(--chat-ascenseur) padding-box'
     )
   })

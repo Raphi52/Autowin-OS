@@ -160,6 +160,11 @@ export type AutoCloseResult =
         /** Tour d'un fil en copie : la porte attend (fichier non commité dans le dossier partagé…). */
         | 'porte-en-attente'
         /**
+         * Tour d'un fil en copie : un tour plus récent a changé la copie pendant les contrôles. Son envoi porte
+         * tout ce que la copie contient, ce travail compris (`relais-entre-tours.ts`).
+         */
+        | 'tour-plus-recent'
+        /**
          * Un élément réservé à l'entreprise (nom, terme, fichier privé) était dans un commit à créer : ce
          * commit n'a pas été fait, rien n'est parti. `detail` vaut « commit » pour un commit du rejeu (déjà
          * dans l'historique local, aucun fichier à corriger) ; pour le commit du travail lui-même, il nomme

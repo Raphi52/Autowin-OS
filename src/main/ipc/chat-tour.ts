@@ -10,6 +10,7 @@ import {
 import { creerAvisAvantTour } from '../chat/avis-avant-tour'
 import { viseCouncil } from '../chat/council-tour'
 import { modeleDuTour } from '../chat/modele-de-conversation'
+import { RelaisEntreTours, estLaisseAuSuivant } from '../chat/relais-entre-tours'
 import { decisionDeReparation, lancerLaReparationDuRefus } from '../chat/reparation-du-refus'
 import { relireLeGrosTour, type DependancesDeRelecture } from '../chat/relecture-gros-tour'
 import { controlerRetourDuLot } from '../chat/controle-lot-direct'
@@ -128,6 +129,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
     deposerCompteRendu
   } = deps
   const enArrierePlan = new Set<string>()
+  const relaisEntreTours = new RelaisEntreTours()
   os.contextePublication = (fil) => ({
     chef: suiviDesPlans.coordinateur?.planDuFil(fil)?.plan.chef,
     deFond: enArrierePlan.has(fil)
@@ -143,7 +145,10 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
    * La demande compte toujours comme EN COURS des sa reception (voir trackPreparation).
    */
   const tourCompteDesReception: typeof lancerTour = (...args) =>
-    activeChatTurns.trackPreparation(args[2], async () => {
+    activeChatTurns.trackPreparation(args[2], () => tourRelaye(args))
+  // Compté aussi pour l'envoi du tour d'avant, qui lui laisse la copie (`relais-entre-tours.ts`).
+  const tourRelaye = (args: Parameters<typeof lancerTour>): ReturnType<typeof lancerTour> =>
+    relaisEntreTours.suivre(args[2], async (relais) => {
       const conversationId = args[2]
       // Même réservation et même arrêt. Le classement du fil appellerait un quatrième
       // modèle et la publication interpréterait le compte rendu comme un travail à envoyer.
@@ -365,6 +370,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
         // Même sans photo de départ, les traces du tour permettent de signaler le travail retenu.
         if (resultat.ok && !resultat.cancelled && refus) {
           publicationDuTour = signaler(refus)
+          relais.envoyer(publicationDuTour)
         } else if (debutPublication && resultat.ok && !resultat.cancelled) {
           const debut = debutPublication
           const tourRefuse = (
@@ -417,6 +423,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
                       else void publier(travail)
                     })
                   },
+              tourPlusRecent: relais.plusRecent,
               // Un autre fil encore en cours n'a peut-être rien écrit au journal des fichiers.
               autresToursEnCours: () =>
                 activeChatTurns
@@ -466,7 +473,20 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
               })
               .catch((error) => console.warn('[enchainement chat] publication impossible :', error))
               .finally(finPublication)
-              .finally(finDeLEnvoi)
+            // Laissé au tour suivant, l'envoi garde sa fiche : l'app fermée avant l'issue de ce tour, le fil l'apprend.
+            void rapportDuTour.then(
+              (rapport) => (estLaisseAuSuivant(rapport) ? undefined : finDeLEnvoi()),
+              finDeLEnvoi
+            )
+            relais.envoyer(rapportDuTour, {
+              oublier: finDeLEnvoi,
+              direLeRefus: () => {
+                finDeLEnvoi()
+                void signaler(
+                  'le tour suivant de ce fil, qui devait envoyer ce travail, s’est arrêté avant'
+                ).catch((error) => console.warn('[enchainement chat] refus non annoncé :', error))
+              }
+            })
             return rapportDuTour
           }
           const premier = publier()

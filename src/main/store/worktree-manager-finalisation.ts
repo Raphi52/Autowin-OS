@@ -15,6 +15,7 @@ import { texteReserve } from '../git/controle-de-separation'
 import type { FinalizeResult } from './worktree-manager-types'
 import {
   SAFE_ID,
+  POSE_DE_COPIE,
   messageCommitAgent,
   assertSafeId,
   shellPath,
@@ -356,15 +357,11 @@ export function finalizeSansSecours(
   // Le workspace utilisateur n'est publié que par fast-forward : il n'y a donc jamais de
   // MERGE_HEAD Autowin à attribuer puis à annuler dans la base.
   const integrationPath = join(this.worktreeRoot, `integration__${agentId}__${randomUUID()}`)
-  const integrationAdd = this.tryGitFn(this.baseRepo, [
-    '-c',
-    'core.longpaths=true',
-    'worktree',
-    'add',
-    '--detach',
-    integrationPath,
-    baseSha
-  ])
+  const integrationAdd = this.tryGitFn(
+    this.baseRepo,
+    ['-c', 'core.longpaths=true', 'worktree', 'add', '--detach', integrationPath, baseSha],
+    POSE_DE_COPIE
+  )
   if (integrationAdd.code !== 0) {
     return {
       outcome: 'blocked',
