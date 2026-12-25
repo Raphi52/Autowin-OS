@@ -373,6 +373,18 @@ function pucesDuJuge(text: string): PuceDuJuge[] {
 }
 
 /**
+ * Tous les MINEUR du verdict quand ce qui bloque n'est QUE des MINEUR, `[]` sinon. Ceux de forme ne
+ * comptent pas dans la décision, mais sont rendus avec les autres : le travail part sans nouveau
+ * passage, c'est la dernière occasion de les montrer à l'utilisateur.
+ */
+function mineursSeuls(text: string): string[] {
+  const puces = pucesDuJuge(text)
+  const bloquantes = puces.filter((p) => p.bloquante)
+  if (bloquantes.length === 0 || !bloquantes.every((p) => p.gravite === 'MINEUR')) return []
+  return puces.filter((p) => p.gravite === 'MINEUR').map((p) => p.texte)
+}
+
+/**
  * UN /scout NOMMÉ NE PAIE PAS UN NOUVEAU PASSAGE POUR DES OBJECTIONS MINEUR SEULES.
  *
  * fix-ok: tour a0d81c84 (2026-10-15, run scout-nouvelles-ameliorations-induites-mv9ia9nw) —
@@ -390,11 +402,7 @@ function pucesDuJuge(text: string): PuceDuJuge[] {
  * sinon : un MAJEUR, une puce nue (comptée MAJEUR) ou un refus sans objection gardent le blocage.
  */
 export function reservesMineuresDuScout(phaseNommee: string | undefined, text: string): string[] {
-  if (phaseNommee !== 'scout') return []
-  const objections = objectionsClassees(text, false)
-  if (objections.length === 0) return []
-  if (!objections.every((o) => o.gravite === 'MINEUR')) return []
-  return objections.map((o) => o.texte)
+  return phaseNommee === 'scout' ? mineursSeuls(text) : []
 }
 
 /**
@@ -413,11 +421,8 @@ export function reservesMineuresDuScout(phaseNommee: string | undefined, text: s
  * écart d'étendue (une partie de la demande manque) gardent le blocage.
  */
 export function reservesMineuresAuFrein(text: string): string[] {
-  const objections = objectionsClassees(text, false)
-  if (objections.length === 0) return []
-  if (!objections.every((o) => o.gravite === 'MINEUR')) return []
-  if (objections.some((o) => /^\**\s*etendue\b/.test(normaliser(o.texte)))) return []
-  return objections.map((o) => o.texte)
+  const reserves = mineursSeuls(text)
+  return reserves.some((texte) => /^\**\s*etendue\b/.test(normaliser(texte))) ? [] : reserves
 }
 
 /**

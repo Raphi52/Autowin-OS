@@ -6,7 +6,7 @@ import {
 } from './boucle-reparation'
 import { evaluateClosure } from '../gates/stopgate'
 import { memesReservesMineures } from '../juge/memoire-juge'
-import { dodDuVerdict } from '../juge/objections-juge'
+import { dodDuVerdict, reservesMineuresAuFrein } from '../juge/objections-juge'
 
 /**
  * 2026-11-05 : 202 passages build Opus, 364 $, le MÊME refus du contrôle final à chaque
@@ -125,6 +125,29 @@ describe('réserves mineures reformulées à chaque passage', () => {
       verdictDuPassage: VERDICTS_REFORMULES[2],
       refusDuVerdictSeul: true
     })
-    expect(livrees.join(' ')).toContain('jamais vu une vraie chaîne se couper toute seule')
+    // Les trois, y compris celle que le mot « bandeau » classe en remarque de forme : elle ne bloque
+    // pas, mais elle pose une question à l'utilisateur.
+    expect(livrees).toHaveLength(3)
+    expect(livrees[0]).toContain('jamais vu une vraie chaîne se couper toute seule')
+    expect(livrees[1]).toContain("C'est à l'utilisateur de dire si ça correspond")
+    expect(livrees[2]).toContain('modifié hors de la demande')
+  })
+
+  it('une remarque de forme ne lève aucun blocage, et une puce OK n’est pas une réserve', () => {
+    const forme = "MINEUR: le message d'arrêt est un bandeau en haut du fil."
+    const rendues = (...puces: string[]): string[] =>
+      reservesMineuresAuFrein(`DEFAUT: x\n\nOBJECTIONS:\n${puces.map((x) => `- ${x}`).join('\n')}`)
+    expect(rendues(forme)).toEqual([])
+    expect(rendues(forme, 'MAJEUR: le calcul est faux')).toEqual([])
+    expect(rendues(forme, 'une citation inventée')).toEqual([])
+    expect(rendues(forme, 'MINEUR: ÉTENDUE — la deuxième partie manque')).toEqual([])
+    expect(
+      rendues(
+        forme,
+        'MINEUR: un compte faux',
+        'OK: le reste tient',
+        'OK: forme — le bandeau manque de marge, c’est acceptable'
+      )
+    ).toEqual([forme.slice('MINEUR: '.length), 'un compte faux'])
   })
 })

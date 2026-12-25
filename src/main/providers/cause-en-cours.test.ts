@@ -25,7 +25,8 @@ import {
   findClaudeExecutable,
   reglagesCliAutowin
 } from './claude'
-import { OUTILS_D_EDITION, scriptHookCauseEnCours } from './cause-en-cours'
+import { COMMANDE_VERIFICATION, OUTILS_D_EDITION, scriptHookCauseEnCours } from './cause-en-cours'
+import { isVerificationCommand } from './evidence-vocabulary'
 
 /**
  * LE CONTRÔLE « CAUSE VÉRIFIÉE » SE SIGNALE PENDANT LE TRAVAIL (2026-10-31).
@@ -38,6 +39,48 @@ import { OUTILS_D_EDITION, scriptHookCauseEnCours } from './cause-en-cours'
  * Le banc lance le VRAI script par node, comme le CLI. Piège du cas réel : navigateur-integre.ts porte
  * déjà 21 `fix-ok:`. Le jeton compté doit donc être celui que l'agent ÉCRIT, jamais un ancien.
  */
+
+/**
+ * `COMMANDE_VERIFICATION` part en texte dans un script sans import : elle recopie la règle de
+ * `evidence-vocabulary.ts` au lieu de l'appeler. Cette liste commune tient les deux ensemble.
+ */
+describe('même liste de commandes, même réponse que evidence-vocabulary', () => {
+  // Relue depuis son texte, comme le fait le script du hook.
+  const relue = new RegExp(COMMANDE_VERIFICATION.source, 'i')
+
+  it.each([
+    ['npm test', true],
+    ['npm run test:unit', true],
+    ['npm run typecheck', true],
+    ['npx vitest run x', true],
+    ['  npx eslint src', true],
+    ['cd app && npx tsc --noEmit', true],
+    ['cargo test', true],
+    ['cargo +stable test', true],
+    ['cargo +stable-x86_64-pc-windows-gnu test --all', true],
+    ['npx playwright test', true],
+    ['playwright test e2e', true],
+    ['CI=1 npm test', true],
+    ['CI=1 npx vitest run x', true],
+    ['A="b c" CI=1 npx playwright test', true],
+    ['cd app && CARGO_TARGET_DIR=C:/t cargo +stable test', true],
+    ['python -m pytest', true],
+    ['echo "npx vitest"', false],
+    ['echo CI=1 npm test', false],
+    ['CI=1 echo npm test', false],
+    ['CI=1 npm install', false],
+    ['X=$(echo vitest)', false],
+    ['cargo +stable build', false],
+    ['cargo build test', false],
+    ['npx playwright install', false],
+    ['playwright codegen test', false],
+    ['rg "playwright test" src', false],
+    ['git status', false]
+  ])('%s → %s', (commande, attendu) => {
+    expect(isVerificationCommand(commande)).toBe(attendu)
+    expect(relue.test(commande)).toBe(attendu)
+  })
+})
 
 const FICHIER = 'src/main/bureau/navigateur-integre.ts'
 const dossiers: string[] = []

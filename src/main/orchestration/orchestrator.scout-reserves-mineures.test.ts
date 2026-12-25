@@ -239,6 +239,16 @@ describe('reservesMineuresDuScout — la règle pure', () => {
     ])
   })
 
+  it('une remarque de forme à côté d’un MINEUR bloquant est rendue aussi', () => {
+    const forme = 'le bandeau en haut du fil est trop long.'
+    expect(
+      reservesMineuresDuScout(
+        'scout',
+        `DEFAUT: x\n\nOBJECTIONS:\n- MINEUR: compte faux\n- MINEUR: ${forme}\n- OK: le reste tient`
+      )
+    ).toEqual(['compte faux', forme])
+  })
+
   it('le résultat porte les réserves en section dédiée, et reste intact sans réserve', () => {
     expect(resultatAvecReservesDuJuge('liste', [])).toBe('liste')
     const texte = resultatAvecReservesDuJuge('liste', ['compte faux', 'piste manquante'])

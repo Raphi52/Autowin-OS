@@ -28,11 +28,12 @@ const OUTILS_DE_MUTATION = 'Edit|Write|MultiEdit'
 
 /**
  * Commandes shell de vérification (alignées sur `evidence-vocabulary.ts`) : seul l'échec d'une de
- * ces commandes arme le compteur de retouches en cours de travail.
+ * ces commandes arme le compteur de retouches en cours de travail. Une expression seule, sans import :
+ * le script du hook la reçoit en texte. Le test « même réponse que evidence-vocabulary » les compare.
  */
 // fix-ok: accepter les espaces d'indentation en début de commande pour qu'une vérification indentée en échec arme aussi le compteur
 export const COMMANDE_VERIFICATION =
-  /(?:^|[\r\n;&|])\s*(?:(?:npx|npm(?:\.cmd)?|pnpm|yarn)\s+(?:(?:run(?:-script)?\s+)?(?:test|t|typecheck|lint|build|check)\b|(?:vitest|jest|tsc|eslint|pytest)\b)|(?:vitest|jest|pytest|tsc|eslint|ctest)\b|(?:cargo|go|dotnet)\s+test\b|(?:python3?|py)(?:\.exe)?\s+(?:(?:-m\s+(?:pytest|unittest)\b)|[^\r\n;&|]*test[^\r\n;&|]*\.py\b)|(?:pwsh|powershell)(?:\.exe)?\s+[^\r\n;&|]*test[^\r\n;&|]*\.ps1\b|lune(?:\.exe)?\s+run\s+[^\r\n;&|]*(?:bancs?|tests?))/i
+  /(?:^|[\r\n;&|])\s*(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s"'`(])*\s+)*(?:(?:npx|npm(?:\.cmd)?|pnpm|yarn)\s+(?:(?:run(?:-script)?\s+)?(?:test|t|typecheck|lint|build|check)\b|(?:vitest|jest|tsc|eslint|pytest)\b)|(?:vitest|jest|pytest|tsc|eslint|ctest)\b|(?:npx\s+)?playwright\s+test\b|cargo\s+(?:\+\S+\s+)?test\b|(?:go|dotnet)\s+test\b|(?:python3?|py)(?:\.exe)?\s+(?:(?:-m\s+(?:pytest|unittest)\b)|[^\r\n;&|]*test[^\r\n;&|]*\.py\b)|(?:pwsh|powershell)(?:\.exe)?\s+[^\r\n;&|]*test[^\r\n;&|]*\.ps1\b|lune(?:\.exe)?\s+run\s+[^\r\n;&|]*(?:bancs?|tests?))/i
 
 export const FICHIER_D_ETAT = 'cause-en-cours.json'
 
