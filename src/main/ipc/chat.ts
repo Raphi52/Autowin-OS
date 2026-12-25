@@ -14,7 +14,7 @@ import { registerWhisperIpc } from './whisper'
 import { registerDiarisationIpc } from './diarisation'
 import { app, shell, ipcMain } from 'electron'
 import { join } from 'path'
-import { execFileSync } from 'node:child_process'
+import { valeurPersistee } from '../app/env-reload'
 import {
   createRunPilotChat,
   refusCouncilNonEnregistre,
@@ -134,7 +134,11 @@ export function enregistrerEnvoiChat(
 // Les familles de canaux vivent dans les modules voisins `src/main/ipc/chat-*.ts` ; cette fonction les
 // appelle dans l’ORDRE du démarrage d’origine, qui compte : minuteries, écouteurs et boîtes partagées.
 /** IPC : chat, orchestration, dashboards et graphe. */
-export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
+export function registerChatIpc(
+  ctx: ContexteIpcChat,
+  /** `HKCU\Environment`, lu par index.ts : `reg` lancé d'ici figeait la fenêtre au démarrage. */
+  envUtilisateur: ReadonlyMap<string, string>
+): SuiviDuPlan {
   const {
     activeChatTurns,
     appDataRoot,
@@ -367,23 +371,8 @@ export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
   // fix-ok: 3 edits mesures - (1) remplacement Python a casse les antislashs, (2) bloc finally repris, (3) format de mes seules lignes (index.ts deja rouge au format avant moi).
   // Teams (Microsoft Graph) : configuration PERSONNELLE, lue dans l'environnement ou HKCU comme
   // AUTOWIN_WATCHDOG_MAILS. Sans AUTOWIN_TEAMS_CLIENT_ID, aucun appel reseau n'est fait.
-  const variablePerso = (name: string): string | undefined => {
-    const direct = process.env[name]?.trim()
-    if (direct) return direct
-    if (process.platform !== 'win32') return undefined
-    try {
-      const match = new RegExp(`${name}\\s+REG_\\w+\\s+(\\S+)\\s*$`, 'm').exec(
-        execFileSync('reg', ['query', 'HKCU\\Environment', '/v', name], {
-          encoding: 'utf8',
-          windowsHide: true,
-          timeout: 3_000
-        })
-      )
-      return match?.[1]
-    } catch {
-      return undefined
-    }
-  }
+  const variablePerso = (name: string): string | undefined =>
+    process.env[name]?.trim() || valeurPersistee(envUtilisateur, name)
   // Outlook, Teams et surveillance des mails : src/main/ipc/chat-courrier.ts.
   const { mailMemory, teamsClient } = registerCourrierIpc(ctx, { variablePerso })
 
@@ -437,21 +426,9 @@ export function registerChatIpc(ctx: ContexteIpcChat): SuiviDuPlan {
       // jamais chez tout le monde — elle lit la boite de l'utilisateur et repond en son nom.
       // `setx` n'atteint pas un lanceur deja ouvert : la relance heritait d'un environnement sans la
       // variable (2026-09-24). On relit donc aussi la valeur persistee HKCU.
-      const mailsPerso = (): boolean => {
-        if (process.env.AUTOWIN_WATCHDOG_MAILS === '1') return true
-        if (process.platform !== 'win32') return false
-        try {
-          return /AUTOWIN_WATCHDOG_MAILS\s+REG_\w+\s+1\s*$/m.test(
-            execFileSync('reg', ['query', 'HKCU\\Environment', '/v', 'AUTOWIN_WATCHDOG_MAILS'], {
-              encoding: 'utf8',
-              windowsHide: true,
-              timeout: 3_000
-            })
-          )
-        } catch {
-          return false // variable absente : regle non posee, c'est le cas normal des autres postes
-        }
-      }
+      const mailsPerso = (): boolean =>
+        process.env.AUTOWIN_WATCHDOG_MAILS === '1' ||
+        valeurPersistee(envUtilisateur, 'AUTOWIN_WATCHDOG_MAILS') === '1'
       // fix-ok: copie de test du 30/09 : règles mails + Teams posées par le seul réglage HKCU.
       if (
         reglesMailsPersoAutorisees({

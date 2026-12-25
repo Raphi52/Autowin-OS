@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
 import { nomHistorique } from '../profil/identite-entreprise'
 
@@ -52,7 +51,7 @@ export function variablesRechargeables(env: NodeJS.ProcessEnv = process.env): st
   return ancien ? [...VARIABLES_RECHARGEABLES, ancien] : [...VARIABLES_RECHARGEABLES]
 }
 
-export type LecteurEnvSysteme = (nom: string) => string | undefined
+export type LecteurEnvSysteme = (nom: string) => string | undefined | Promise<string | undefined>
 
 export interface RechargeEnv {
   nom: string
@@ -68,41 +67,28 @@ export const CLE_ENV_SYSTEME = String.raw`HKLM\SYSTEM\CurrentControlSet\Control\
 
 /**
  * `    NOM    REG_SZ    valeur` — la valeur peut contenir des espaces, pas les deux colonnes qui la
- * precedent. Partagé par les deux lectures ci-dessous pour qu'elles ne divergent jamais.
+ * precedent.
  */
 function valeurDeLigneReg(ligne: string): string | undefined {
   return ligne.split(/\s+REG_[A-Z_]+\s+/i)[1]?.trim() || undefined
 }
 
-/** Lecture de la valeur PERSISTEE par l'utilisateur (Windows : `HKCU\Environment`). */
-export const lecteurWindows: LecteurEnvSysteme = (nom) => {
-  try {
-    const sortie = execFileSync('reg', ['query', CLE_ENV_UTILISATEUR, '/v', nom], {
-      encoding: 'utf8',
-      windowsHide: true
-    })
-    const ligne = sortie
-      .split(/\r?\n/)
-      .find((l) => new RegExp(String.raw`\s${nom}\s+REG_`, 'i').test(l))
-    return ligne === undefined ? undefined : valeurDeLigneReg(ligne)
-  } catch {
-    return undefined
-  }
-}
-
 /**
  * TOUTES les variables persistées sous une clé, en un seul appel à `reg` : le coffre à clés doit
- * découvrir des NOMS qu'il ne connaît pas d'avance, ce que `lecteurWindows` (un nom donné) ne fait pas.
+ * découvrir des NOMS qu'il ne connaît pas d'avance.
  * Clé illisible ou hors Windows → table vide, jamais d'exception.
  * Hors du fil principal : au démarrage, deux `reg query` d'affilée ont figé la fenêtre 7,5 s.
  */
-export async function variablesDuRegistre(cle: string): Promise<Map<string, string>> {
+export async function variablesDuRegistre(
+  cle: string,
+  // Mesuré à 4,6 s au démarrage : trop court, il ferait manquer des clés sans rien dire.
+  delaiMs = 30_000
+): Promise<Map<string, string>> {
   const variables = new Map<string, string>()
   try {
     const { stdout } = await execFileHorsFil('reg', ['query', cle], {
       windowsHide: true,
-      // Mesuré à 4,6 s au démarrage : trop court, il ferait manquer des clés sans rien dire.
-      timeout: 30_000
+      timeout: delaiMs
     })
     for (const ligne of stdout.split(/\r?\n/)) {
       const nom = /^\s+(\S+)\s+REG_[A-Z_]+/i.exec(ligne)?.[1]
@@ -115,10 +101,24 @@ export async function variablesDuRegistre(cle: string): Promise<Map<string, stri
   return variables
 }
 
-export function rechargerEnv(
+/** Une variable dans une table du registre, sans tenir compte de la casse, comme Windows. */
+export function valeurPersistee(
+  variables: ReadonlyMap<string, string>,
+  nom: string
+): string | undefined {
+  const cherche = nom.toUpperCase()
+  for (const [cle, valeur] of variables) if (cle.toUpperCase() === cherche) return valeur
+  return undefined
+}
+
+/** Lecture de la valeur PERSISTEE par l'utilisateur (Windows : `HKCU\Environment`). */
+export const lecteurWindows: LecteurEnvSysteme = async (nom) =>
+  valeurPersistee(await variablesDuRegistre(CLE_ENV_UTILISATEUR), nom)
+
+export async function rechargerEnv(
   nom: unknown,
   options: { lecteur?: LecteurEnvSysteme; env?: NodeJS.ProcessEnv } = {}
-): RechargeEnv {
+): Promise<RechargeEnv> {
   const demande = typeof nom === 'string' ? nom.trim() : ''
   const env = options.env ?? process.env
   const rechargeables = variablesRechargeables(env)
@@ -129,8 +129,8 @@ export function rechargerEnv(
     )
   }
   const lecteur = options.lecteur ?? lecteurWindows
+  const apres = await lecteur(demande)
   const avant = env[demande]
-  const apres = lecteur(demande)
   if (apres === undefined) {
     return {
       nom: demande,
@@ -165,17 +165,26 @@ export function rechargerEnv(
  * environnement — même défaut que `AUTOWIN_SQLCMD_BIN`. Le catalogue appelle donc ceci
  * avant de lire les clés : une clé ABSENTE du processus est reprise de `HKCU\Environment`.
  * Jamais d'écrasement d'une valeur déjà là, jamais de valeur venue du modèle, aucun journal.
+ *
+ * UNE lecture du registre par relevé, quel que soit le nombre de clés absentes. Elle n'est pas gardée
+ * d'un relevé à l'autre : un `setx` fait entre les deux resterait invisible.
  */
-export function hydraterClesFournisseurs(
+export async function hydraterClesFournisseurs(
   noms: readonly string[],
-  options: { lecteur?: LecteurEnvSysteme; env?: NodeJS.ProcessEnv } = {}
-): string[] {
+  options: {
+    lireRegistre?: (cle: string) => Promise<Map<string, string>>
+    env?: NodeJS.ProcessEnv
+  } = {}
+): Promise<string[]> {
   const env = options.env ?? process.env
-  const lecteur = options.lecteur ?? lecteurWindows
+  const absente = (nom: string): boolean => !env[nom]?.trim()
+  if (!noms.some(absente)) return []
+  const variables = await (options.lireRegistre ?? variablesDuRegistre)(CLE_ENV_UTILISATEUR)
   const repris: string[] = []
   for (const nom of noms) {
-    if (env[nom]?.trim()) continue
-    const valeur = lecteur(nom)
+    // Relu après l'attente : une valeur posée entre-temps n'est pas écrasée.
+    if (!absente(nom)) continue
+    const valeur = valeurPersistee(variables, nom)
     if (valeur) {
       env[nom] = valeur
       repris.push(nom)
