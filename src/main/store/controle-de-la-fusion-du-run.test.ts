@@ -6,6 +6,7 @@ import {
   controleurCommunDUnArbre,
   type ControlerUnArbre
 } from './controle-de-la-fusion-du-run'
+import { cleDuProjet, entreesParProjet } from '../git/file-par-projet'
 import { CAUSES_REESSAYABLES } from './repechage-automatique'
 import { RunWorktreeCoordinator } from './run-worktree-coordinator'
 import type { WorktreeManager } from './worktree-manager'
@@ -142,6 +143,54 @@ describe('fin de run : la fusion avec la base actuelle est contrôlée avant d�
     expect(b.controles).toHaveLength(2)
     expect(b.controles[1].arbre).not.toBe(b.controles[0].arbre)
     expect(git(b.repo, 'rev-parse', 'main^{tree}')).toBe(b.controles[1].arbre)
+  })
+
+  it('deux runs finissent ensemble : le second attend l’entrée du premier, un seul contrôle chacun', async () => {
+    const b = banc(async () => {
+      // Le temps que l'autre run arrive : sans file, les deux contrôles partent de la même base.
+      await new Promise((suite) => setTimeout(suite, 1_500))
+      return { statut: 'vert' }
+    })
+    b.co.begin('run-b', 'Builder', true)
+    writeFileSync(join(b.gestionnaire.pathFor('run-b'), 'run-b.txt'), 'travail du second\n')
+
+    const issues = await Promise.all([b.co.endAsync('run-a'), b.co.endAsync('run-b')])
+
+    expect(issues.map((i) => i?.outcome)).toEqual(['merged', 'merged'])
+    expect(b.controles).toHaveLength(2)
+    expect(existsSync(join(b.repo, 'run.txt'))).toBe(true)
+    expect(existsSync(join(b.repo, 'run-b.txt'))).toBe(true)
+  })
+
+  it('un contrôle en échec libère le run suivant', async () => {
+    const b = banc(async (n) =>
+      n === 1 ? { statut: 'rouge', detail: 'tests rouges' } : { statut: 'vert' }
+    )
+    b.co.begin('run-b', 'Builder', true)
+    writeFileSync(join(b.gestionnaire.pathFor('run-b'), 'run-b.txt'), 'travail du second\n')
+
+    const issues = await Promise.all([b.co.endAsync('run-a'), b.co.endAsync('run-b')])
+
+    expect(issues.map((i) => i?.outcome).sort()).toEqual(['blocked', 'merged'])
+  })
+
+  it('un run attend l’entrée d’un fil de chat déjà en cours dans le même projet', async () => {
+    const b = banc(async () => ({ statut: 'vert' }))
+    let liberer = (): void => {}
+    const entreeDuChat = entreesParProjet.passer(
+      [cleDuProjet(b.repo)],
+      () => new Promise<void>((suite) => (liberer = suite))
+    )
+    const fin = b.co.endAsync('run-a')
+    await new Promise((suite) => setTimeout(suite, 1_500))
+    expect(b.controles).toHaveLength(0)
+
+    commit(b.repo, 'chat.txt', 'entré par le chat\n')
+    liberer()
+    await entreeDuChat
+
+    expect(await fin).toMatchObject({ outcome: 'merged' })
+    expect(b.controles).toHaveLength(1)
   })
 
   it('la base avance à chaque contrôle : rien n’entre sans contrôle, refus réessayable', async () => {

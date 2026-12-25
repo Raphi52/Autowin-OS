@@ -24,6 +24,13 @@ export class FileParCle {
 }
 
 /**
+ * Les entrées dans la branche d'un projet, contrôles compris : celles des fils de chat et celles des runs.
+ * Une seule file pour les deux, car chaque entrée fait avancer la branche et périmerait les contrôles en
+ * cours de toutes les autres, qui se rejoueraient en entier.
+ */
+export const entreesParProjet = new FileParCle()
+
+/**
  * Ce qui désigne le projet d'un dossier : son dépôt git principal. Une copie de fil partage les branches de
  * son dépôt, elle a donc la même clé ; un dossier sans git lisible se désigne lui-même.
  */
