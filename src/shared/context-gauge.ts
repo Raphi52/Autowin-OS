@@ -67,7 +67,7 @@ export const CONTEXT_WINDOWS: readonly ContextWindow[] = [
   // (platform.claude.com/docs/en/models/overview et les pages haiku-5-5, fable-5, fable-5-1,
   // mythos-5-1) donnent « Context window: 1M tokens » à toute la gamme courante ; le CLI le
   // confirme (`contextWindow: 1000000` pour `claude-haiku-5-5` dans 318 sorties de run). Les
-  // déclarer à 200 k faisait compacter le CLI vers 170 k au lieu de 850 k.
+  // déclarer à 200 k faisait compacter le CLI dès 170 k.
   // Seul HAIKU 4.5 reste à 200 k (page models/haiku-4-5/overview) : son entrée passe AVANT
   // `haiku`, la recherche prenant le premier motif contenu dans l'identifiant.
   { match: 'haiku-4-5', provider: 'claude', tokens: 200_000, source: 'Anthropic — platform.claude.com/docs/en/models/haiku-4-5/overview : Context window 200K tokens (lu le 2026-11-05)' },

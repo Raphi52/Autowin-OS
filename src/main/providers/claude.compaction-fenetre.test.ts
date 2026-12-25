@@ -3,7 +3,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { FENETRE_COMPACTION_CLI, findClaudeExecutable, reglagesCliAutowin } from './claude'
+import {
+  appendClaudeSelectionArgs,
+  FENETRE_COMPACTION_CLI,
+  findClaudeExecutable,
+  reglagesCliAutowin
+} from './claude'
 
 /**
  * FENÊTRE DE COMPACTION DES AGENTS (2026-10-19 : « réduit le coût d'un long fil »).
@@ -24,10 +29,31 @@ describe('fenêtre de compaction passée au CLI', () => {
     expect(reglagesCliAutowin('garde.mjs').autoCompactWindow).toBe(FENETRE_COMPACTION_CLI)
   })
 
-  // Le VRAI CLI lit-il la clé ? `/autocompact` est une commande LOCALE : aucun appel modèle.
+  // Le drapeau PRIME sur le réglage : à 850 000, il annulait les 300k sans qu'aucun test ne rougisse.
+  const argumentsDuModele = (model: string): string[] => {
+    const args: string[] = []
+    appendClaudeSelectionArgs(args, { model })
+    return args
+  }
+
+  it.each(['claude-opus-5-5', 'claude-fable-5', 'haiku'])(
+    '%s (1 M) : le drapeau ne dépasse pas la fenêtre des réglages',
+    (model) => {
+      const args = argumentsDuModele(model)
+      expect(args[args.indexOf('--autocompact') + 1]).toBe(String(FENETRE_COMPACTION_CLI))
+    }
+  )
+
+  it('jumeau : un modèle à 200k garde 85 % de sa fenêtre, déjà sous le plafond', () => {
+    const args = argumentsDuModele('claude-haiku-4-5-20251001')
+    expect(args[args.indexOf('--autocompact') + 1]).toBe('170000')
+  })
+
+  // Le VRAI CLI, avec les réglages ET les arguments d'un tour. `/autocompact` est une commande
+  // LOCALE : aucun appel modèle.
   const CLI = process.env.CLAUDE_BIN ?? findClaudeExecutable()
   it.skipIf(!CLI)(
-    'le CLI installé la prend « from settings »',
+    'le CLI installé retient 300k avec les réglages et le drapeau ensemble',
     () => {
       const dossier = mkdtempSync(join(tmpdir(), 'autowin-compaction-'))
       try {
@@ -39,10 +65,10 @@ describe('fenêtre de compaction passée au CLI', () => {
         )
         const r = spawnSync(
           CLI!,
-          ['-p', '/autocompact', '--model', 'claude-opus-5-5', '--settings', fichier],
+          ['-p', '/autocompact', ...argumentsDuModele('claude-opus-5-5'), '--settings', fichier],
           { encoding: 'utf8', timeout: 90_000, windowsHide: true }
         )
-        expect(r.stdout).toMatch(/Auto-compact window for [^:]+: 300k tokens \(from settings\)/)
+        expect(r.stdout).toMatch(/Auto-compact window for [^:]+: 300k tokens\b/)
       } finally {
         rmSync(dossier, { recursive: true, force: true })
       }

@@ -924,12 +924,14 @@ export function appendClaudeSelectionArgs(args: string[], opts: SendOptions): vo
   //
   // 85 % ET NON 100 %. Le seuil valait la fenetre ENTIERE : le CLI n'aurait donc resume qu'une
   // fois la place deja epuisee — or produire un resume demande justement de la place, et le tour
-  // qui declenche la compaction est celui qui deborde. On garde la meme marge que le palier
-  // `critique` de la jauge (`SEUIL_CRITIQUE = 0.85`, `shared/context-gauge.ts`) : ce que l'ecran
-  // appelle « critique » est exactement le moment ou le CLI compacte, au lieu de deux reglages
-  // qui divergent.
+  // qui declenche la compaction est celui qui deborde.
+  //
+  // PLAFOND `FENETRE_COMPACTION_CLI`. Ce drapeau PRIME sur le reglage `autoCompactWindow` : a 85 %
+  // de 1 M, il l'annulait et le CLI repondait « 850k tokens » a `/autocompact` au lieu de 300k.
+  // Les 85 % ne jouent donc plus que pour une petite fenetre (Haiku 4.5 : 170 k).
   const fenetre = contextWindowFor(opts.model, 'claude')?.tokens
-  const seuil = fenetre === undefined ? undefined : Math.floor(fenetre * 0.85)
+  const seuil =
+    fenetre === undefined ? undefined : Math.min(Math.floor(fenetre * 0.85), FENETRE_COMPACTION_CLI)
   if (seuil !== undefined && seuil >= 100_000) args.push('--autocompact', String(seuil))
 }
 
@@ -1112,8 +1114,8 @@ export function dossierModAutowin(
  * relit en entier depuis le cache. Mesure sur une semaine (172 sessions Opus 5.5) : 1,44 milliard de
  * jetons relus, dont 78 % par des appels déjà au-delà de 200k. Simulation sur ces sessions, prix
  * déduits de cost.jsonl et coût des résumés compris : 150k fait PERDRE (1 134 résumés par semaine),
- * 200k +59 $, 300k +85 $ (39 résumés), 400k +59 $. Clé lue par le CLI : `autoCompactWindow`,
- * vérifiée « from settings » par `/autocompact` (claude.compaction-fenetre.test.ts).
+ * 200k +59 $, 300k +85 $ (39 résumés), 400k +59 $. Passée au CLI par `autoCompactWindow` et
+ * par `--autocompact`, qui prime (`appendClaudeSelectionArgs`) : les deux ensemble sont vérifiés par `/autocompact` (claude.compaction-fenetre.test.ts).
  */
 export const FENETRE_COMPACTION_CLI = 300_000
 

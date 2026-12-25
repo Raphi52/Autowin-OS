@@ -555,15 +555,15 @@ describe('ClaudeCliAdapter — plafond de depense provider', () => {
 
     appendClaudeSelectionArgs(args, { model: 'haiku', maxBudgetUsd: 0.0625 })
 
-    // `--autocompact` suit la fenetre declaree, a 85 % : haiku (Haiku 5.5) porte 1 M dans
-    // CONTEXT_WINDOWS depuis le 2026-11-05, donc 850 k — et non plus 170 k.
+    // `--autocompact` vaut 85 % de la fenetre declaree, plafonne a FENETRE_COMPACTION_CLI : haiku
+    // (Haiku 5.5) porte 1 M dans CONTEXT_WINDOWS depuis le 2026-11-05, donc 300 k.
     expect(args).toEqual([
       '--model',
       'haiku',
       '--max-budget-usd',
       '0.0625',
       '--autocompact',
-      '850000'
+      '300000'
     ])
   })
 
