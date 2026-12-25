@@ -1240,7 +1240,11 @@ describe('sous-agent de run — prompt, retour et cause d’échec', () => {
   })
 
   it('une clôture rouge qui a ses raisons les reprend, sans aller chercher ailleurs', () => {
-    const events = projeter([workspace, cleanEnEchec, cloture(3, ['verdict REFUSE : tests rouges'])])
+    const events = projeter([
+      workspace,
+      cleanEnEchec,
+      cloture(3, ['verdict REFUSE : tests rouges'])
+    ])
     expect(events.find((event) => event.display?.kind === 'closure')?.display?.failure).toBe(
       'verdict REFUSE : tests rouges'
     )
@@ -1277,7 +1281,9 @@ describe('sous-agent de run — prompt, retour et cause d’échec', () => {
   it('une étape qui réussit ne porte aucune raison d’échec — discriminant', () => {
     const events = projeter([
       workspace,
-      runTrace('clean-ok', 'turn-d', 2, runId, { execution: exec('att-ok', 'clean:subagent', 'clean') })
+      runTrace('clean-ok', 'turn-d', 2, runId, {
+        execution: exec('att-ok', 'clean:subagent', 'clean')
+      })
     ])
     for (const event of events) expect(event.display?.failure).toBeUndefined()
   })
@@ -1778,7 +1784,18 @@ describe('tour en cours, gestes de l’agent, racine d’un run', () => {
       timestamp: '2026-10-12T09:05:00.000Z',
       label: 'refais le graphe'
     })
-    expect(projection.events[0].display?.title).toMatch(/12\/10\/2026 11:05$/)
+    // L'heure écrite est celle du poste qui joue le test, pas toujours celle de Paris : les heures
+    // attendues par fuseau sont dans `request-execution-tree-model.fuseau.test.ts`.
+    const envoi = new Date('2026-10-12T09:05:00.000Z')
+    const [jour, mois, heure, minute] = [
+      envoi.getDate(),
+      envoi.getMonth() + 1,
+      envoi.getHours(),
+      envoi.getMinutes()
+    ].map((n) => String(n).padStart(2, '0'))
+    expect(projection.events[0].display?.title).toMatch(
+      new RegExp(`${jour}/${mois}/2026 ${heure}:${minute}$`)
+    )
     expect(projection.turns?.[0].label).toBe('refais le graphe')
   })
 
