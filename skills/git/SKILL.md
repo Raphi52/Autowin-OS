@@ -166,7 +166,8 @@ exceptions, chacune nommée dans le rapport :
 - tes propres brouillons d'enquête : supprimés, pas commités.
 
 **Comment** : une copie séparée posée sur `<distant>/<branche>`, HORS du dépôt et dans le dossier
-temporaire (`git worktree add --detach "$TEMP/<dépôt>-git-<conv>" <distant>/<branche>`) : la garde
+temporaire (`git worktree add --detach "$TEMP/git-<dépôt>-<conv>" <distant>/<branche>`, nom qui commence par `git-` : la fin
+de toute suite de tests d'Autowin efface les dossiers temporaires nés pendant elle en `autowin…` et `aos-…`) : la garde
 d'Autowin refuse toute création à la racine d'un disque, donc `../<dépôt>-git-<conv>` pour un dépôt
 posé en `D:\<dépôt>` (refusé en conv-2052). Si les tests en ont besoin, une jonction vers
 `node_modules`, créée par PowerShell (`New-Item -ItemType Junction -Path <copie>\node_modules -Target
