@@ -101,6 +101,13 @@ async function mesurer<T>(
   }
 }
 
+/**
+ * La cause AVANT la commande : celle-ci peut citer des dizaines de chemins, et tout affichage qui
+ * coupe le refus perdait alors le nom du test rouge.
+ */
+const refusRouge = (constat: string, cause: string, commande: string): string =>
+  `${constat} : ${cause} (${commande})`
+
 export interface PreuvesDePublication {
   typage: TypageAvantPublication
   verification?: VerificationAvantPublication
@@ -131,7 +138,7 @@ export async function controlerAvantPublication(
   if (typage.statut === 'echec') {
     return {
       typage,
-      refus: 'typage rouge (' + typage.commande + ') : ' + typage.erreurs.slice(0, 3).join(' ; ')
+      refus: refusRouge('typage rouge', typage.erreurs.slice(0, 3).join(' ; '), typage.commande)
     }
   }
   if (typage.statut === 'non-verifie')
@@ -151,11 +158,11 @@ export async function controlerAvantPublication(
   if (verification.statut === 'echec')
     return {
       ...bilan,
-      refus:
-        'tests rouges (' +
-        verification.commande +
-        ') : ' +
-        (verification.testsEnEchec.join(', ') || verification.detail)
+      refus: refusRouge(
+        'tests rouges',
+        verification.testsEnEchec.join(', ') || verification.detail,
+        verification.commande
+      )
     }
   if (verification.statut === 'non-verifie')
     return {

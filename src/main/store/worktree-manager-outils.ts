@@ -106,6 +106,11 @@ export function messageCommitAgent(
   return estReserve?.(message) ? `agent ${agentId}` : message
 }
 
+/** Tant que cette référence existe, la copie est en plein règlement de conflit : elle garde le travail d'avant. */
+export function refDuReglement(agentId: string): string {
+  return `refs/autowin/reglement/${agentId}`
+}
+
 export function assertSafeId(value: string, label: string): void {
   if (!SAFE_ID.test(value))
     throw new Error(`${label} invalide (caractères non autorisés): ${value}`)

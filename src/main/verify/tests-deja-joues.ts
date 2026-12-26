@@ -176,6 +176,12 @@ export function estTestReutilisable(commande: string | undefined): boolean {
   return Boolean(commande && formeDeTest(commande))
 }
 
+/** Le test de la preuve a-t-il réussi ? `undefined` si son code de sortie n'est pas lisible. */
+export function issueDuTestJoue(item: ExecutionEvidence): boolean | undefined {
+  const forme = item.command ? formeDeTest(item.command) : undefined
+  return forme && issueDuTest(item, forme)?.reussi
+}
+
 /** Vrai seulement si la preuve n'a PROUVABLEMENT rien écrit. Le doute vaut écriture. */
 function sansEcriture(item: ExecutionEvidence): boolean {
   /*

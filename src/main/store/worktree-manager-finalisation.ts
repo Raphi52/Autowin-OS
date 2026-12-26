@@ -23,7 +23,8 @@ import {
   detailFinalisationJetee,
   copieGardeeParUnPointDeReprise,
   estCopieDuDepot,
-  tracerRetraitDeCopie
+  tracerRetraitDeCopie,
+  refDuReglement
 } from './worktree-manager-outils'
 import type { WorktreeManager } from './worktree-manager'
 
@@ -860,6 +861,7 @@ export function commitCopyIfDirty(
   path: string,
   task?: string
 ): { sha: string; committed: boolean } {
+  rendreLeTravailDAvantReglement.call(this, agentId, path)
   const dirty = this.git(path, ['status', '--porcelain=v1', '-z']).length > 0
   if (dirty) {
     this.git(path, ['add', '-A'])
@@ -871,6 +873,24 @@ export function commitCopyIfDirty(
     }
   }
   return { sha: this.git(path, ['rev-parse', 'HEAD']), committed: dirty }
+}
+
+/**
+ * L'app s'est arrêtée pendant un règlement de conflit : la copie porte la branche principale à moitié
+ * réglée, marqueurs compris. Aucun commit ne doit partir de là. Le travail d'avant est rendu d'abord ;
+ * si git ne peut pas le rendre, l'erreur remonte et rien n'est enregistré.
+ */
+function rendreLeTravailDAvantReglement(
+  this: WorktreeManager,
+  agentId: string,
+  path: string
+): void {
+  const ref = refDuReglement(agentId)
+  const avant = this.tryGitFn(this.baseRepo, ['rev-parse', '--verify', '--quiet', ref])
+  if (avant.code !== 0) return
+  this.git(path, ['-c', 'core.longpaths=true', 'reset', '--hard', avant.stdout.trim()])
+  this.git(path, ['-c', 'core.longpaths=true', 'clean', '-fd'])
+  this.git(this.baseRepo, ['update-ref', '-d', ref])
 }
 
 /**

@@ -327,7 +327,8 @@ export async function executerOrchestration(
             // Le plan du build découpé, relisible AVANT le code et suivi sous-tâche par sous-tâche.
             // Sans découpage, aucune lecture du RUN.md.
             if (runPath) void mettreAJourPlanDuRun(runPath, steps)
-            if (runPath && step.bascule && step.detail) void noterAuJournal(runPath, step.detail)
+            if (runPath && (step.bascule || step.auJournal) && step.detail)
+              void noterAuJournal(runPath, step.detail)
             /*
              * LA TRACE SUR DISQUE SUIT LE RUN ÉTAPE PAR ÉTAPE (2026-10-19).
              *
@@ -735,6 +736,7 @@ export async function executerOrchestration(
           ...(jugementPlan === 'lot' ? { controleDuLot: true } : {}),
           // Le texte du juge ne voyage pas (il vit dans RUN.md) : son verdict LU, si.
           ...(r.verdictDuJuge ? { verdictDuJuge: r.verdictDuJuge } : {}),
+          ...(r.conflitRegle ? { conflitRegle: r.conflitRegle } : {}),
           reused: run?.reused ?? false,
           // Le travail est-il reste dans la copie isolee ? C'est ce signal — jamais le vocabulaire
           // du conseil — qui decide si le `👉 Recommandé` du worker s'adresse encore a un arbre

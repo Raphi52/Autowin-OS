@@ -27,6 +27,8 @@ export interface OrchestrationOutcome {
   verdictDuJuge?: unknown
   /** Les contrôles du lot précèdent la relecture commune du plan. */
   controleDuLot?: boolean
+  /** Le conflit que l'agent a réglé avant l'entrée : une phrase, fichiers et zones nommés. */
+  conflitRegle?: unknown
   valid?: unknown
   gateBlocked?: unknown
   costUsd?: unknown
@@ -1316,7 +1318,13 @@ export function phasesAbouties(outcome: OrchestrationOutcome | undefined): strin
  * Une phase d'ANALYSE rend un livrable, elle ne realise pas le besoin. Le bloc nomme donc la phase
  * jouee et ce qui reste de la chaine, au lieu d'inviter a passer a autre chose.
  */
-function deliveredClosingBlock(outcome?: OrchestrationOutcome, faits: string[] = []): string[] {
+function deliveredClosingBlock(
+  outcome?: OrchestrationOutcome,
+  faitsDuTravail: string[] = []
+): string[] {
+  // Dans ce bloc, et pas seulement dans le résultat : le chef d'un plan ne reçoit que la fin du compte rendu.
+  const conflitRegle = asString(outcome?.conflitRegle)
+  const faits = conflitRegle ? [...faitsDuTravail, conflitRegle] : faitsDuTravail
   const phases = phasesJouees(outcome)
   /*
    * LISTE NUMEROTEE de ce qui a ete fait : les faits concrets du worker d'abord, la ligne de
@@ -1918,6 +1926,10 @@ function composerLIssue(
         ? action
         : `${action}, puis relancer la même demande`
     lines.push('', `👉 Recommandé : reprendre le travail arrêté — ${suite}.`)
+  } else {
+    // Une reprise livrée n'a pas ce pied : le conflit réglé se dit quand même, à la fin.
+    const conflitRegle = asString(outcome.conflitRegle)
+    if (conflitRegle) lines.push('', conflitRegle)
   }
   return lines.join('\n')
 }

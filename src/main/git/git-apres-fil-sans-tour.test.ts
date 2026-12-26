@@ -573,7 +573,7 @@ describe('publierSansTour — les commits restés sur la branche locale', () => 
     )
     expect(issueTypage.publie).toBe(false)
     expect(issueTypage.aTrier).toEqual([
-      'commits restés sur main local : typage rouge (tsc) : TS2304 x'
+      'commits restés sur main local : typage rouge : TS2304 x (tsc)'
     ])
     expect(rougeTypage.pousser).not.toHaveBeenCalled()
 
@@ -590,7 +590,7 @@ describe('publierSansTour — les commits restés sur la branche locale', () => 
       passeDePorte
     )
     expect(issueTests.aTrier).toEqual([
-      'commits restés sur main local : tests rouges (vitest) : a.test.ts'
+      'commits restés sur main local : tests rouges : a.test.ts (vitest)'
     ])
     expect(rougeTests.pousser).not.toHaveBeenCalled()
   })

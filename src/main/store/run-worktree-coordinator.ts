@@ -26,6 +26,12 @@ import {
   type RefusDIntegration
 } from './run-worktree-finalisation'
 import { RecensementDesTravaux, type TravailNonPublie } from './run-worktree-recensement'
+import {
+  reglerLeConflit,
+  rendreUnReglementInterrompu,
+  type DemandeDeReglement,
+  type IssueDuReglement
+} from './reglement-de-conflit'
 import { ReconciliationDesCopies } from './run-worktree-reconciliation'
 import { RecuperationDesRuns } from './run-worktree-recuperation'
 import {
@@ -220,7 +226,22 @@ export class RunWorktreeCoordinator {
     isMutation: boolean,
     metadata: MetadonneesDeDepart = {}
   ): Promise<string | undefined> {
-    return this.acquisition.beginAsync(runId, agentName, isMutation, metadata)
+    const copie = await this.acquisition.beginAsync(runId, agentName, isMutation, metadata)
+    const { baseRepo } = this.manager
+    if (metadata.resumeExisting && copie && baseRepo)
+      await rendreUnReglementInterrompu(baseRepo, copie, runId)
+    return copie
+  }
+
+  /**
+   * Avant la fin d'un travail validé : pose la branche principale dans SA copie et fait régler les
+   * zones en conflit. Hors de la file des entrées : les autres travaux entrent pendant ce temps.
+   */
+  async reglerLeConflit(runId: string, demande: DemandeDeReglement): Promise<IssueDuReglement> {
+    const { baseRepo } = this.manager
+    const copie = this.runs.get(runId)?.worktreePath
+    if (!baseRepo || !copie) return { etat: 'sans-conflit' }
+    return reglerLeConflit({ ...demande, repo: baseRepo, copie, runId })
   }
 
   /** Termine un run : publie, ou retient son travail (`merge: false`). Sans effet si le run est inconnu. */

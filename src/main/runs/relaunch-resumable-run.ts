@@ -403,7 +403,7 @@ export function creerRelanceDeRunReprenable(
             // Même règle que le run direct (`commands.ts`) : écrite AVANT la diffusion, pour que
             // l'interface qui relit le fichier en recevant l'étape la trouve déjà.
             if (resumedRunFile) saveConvRunTrace(resumedRunFile.path, resumedSteps)
-            if (resumedRunFile && step.bascule && step.detail) {
+            if (resumedRunFile && (step.bascule || step.auJournal) && step.detail) {
               void noterAuJournal(resumedRunFile.path, step.detail)
             }
             broadcast({ type: 'orchestrate-step', convId: conversationId, step })

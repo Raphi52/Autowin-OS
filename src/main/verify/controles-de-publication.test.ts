@@ -71,4 +71,40 @@ describe('preuves communes avant une publication', () => {
     expect(resultat.refus).toBeUndefined()
     expect(resultat.verification?.statut).toBe('sans-objet')
   })
+
+  // Une commande de publication cite des dizaines de chemins ; un affichage coupé doit garder la cause.
+  it('un refus nomme sa cause avant une commande très longue', async () => {
+    const commande = 'vitest related ' + 'src/main/x.ts '.repeat(360)
+    expect(commande.length).toBeGreaterThan(5_000)
+    const refusDesTests = async (testsEnEchec: string[]): Promise<string | undefined> => {
+      const resultat = await controlerAvantPublication(
+        'repo',
+        ['src/main/app.ts'],
+        typage,
+        async () => ({
+          statut: 'echec',
+          commande,
+          testsEnEchec,
+          detail: 'tests coupés au plafond de temps'
+        })
+      )
+      return resultat.refus?.slice(0, 200)
+    }
+    expect(await refusDesTests(['src/main/app.test.ts'])).toContain('src/main/app.test.ts')
+    expect(await refusDesTests([])).toContain('tests coupés au plafond de temps')
+
+    const typageRouge = await controlerAvantPublication(
+      'repo',
+      ['src/main/app.ts'],
+      async () => ({
+        statut: 'echec',
+        projets: ['node'],
+        commande,
+        erreurs: ['src/main/app.ts(1,1): TS2304']
+      }),
+      tests
+    )
+    expect(typageRouge.refus?.slice(0, 200)).toContain('TS2304')
+    expect(typageRouge.refus).toContain(commande)
+  })
 })

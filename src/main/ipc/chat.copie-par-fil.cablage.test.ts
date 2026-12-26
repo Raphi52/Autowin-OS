@@ -49,8 +49,11 @@ describe('une copie par fil — au début du tour', () => {
     const fin = corps.slice(
       corps.indexOf('} finally {', corps.indexOf('await lancerTour(...args)'))
     )
-    expect(fin.slice(0, 120)).toContain('retirerCopieALaDemande()')
-    expect(fin.slice(0, 160)).toContain('suiviDesGestes?.fermer()')
+    // Le bloc entier, pas ses N premiers caractères : une ligne de plus n'y change rien.
+    const nettoyage = fin.slice(0, fin.indexOf('\n      }\n'))
+    expect(nettoyage).toContain('retirerCopieALaDemande()')
+    // Fermé là, tout de suite ou après l'envoi du travail : jamais laissé ouvert.
+    expect(nettoyage).toMatch(/\b(?:suiviDesGestes|gestesDuTour)\?\.fermer\(\)/u)
   })
 
   it('le tour d’un modèle dont le contrôle demandera la copie n’en ouvre plus au départ, sauf /git, /maj, /gc qui n’en ont jamais', () => {

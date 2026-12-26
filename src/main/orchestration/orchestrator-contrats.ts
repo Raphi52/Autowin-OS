@@ -51,6 +51,7 @@ import { isShellMutation, isStateOracle } from '../providers/evidence-vocabulary
 import { estMurDeQuota } from '../../shared/reprise-quota'
 import type { AutoCloseResult } from '../runs/run-autoclose'
 import type { ChatArtifact } from '../../shared/artifacts'
+import type { DemandeDeReglement, IssueDuReglement } from '../store/reglement-de-conflit'
 import type { WorktreeAgentActivity } from '../../shared/worktree-activity-model'
 import { type ExecutionQuote } from './execution-quote'
 import type { ExecutionUsageSnapshot } from './execution-supervisor'
@@ -519,6 +520,8 @@ export interface OrchestrationStep {
    * phrase, que le Journal du RUN.md recopie.
    */
   bascule?: true
+  /** `detail` est un fait à garder : le Journal du RUN.md le recopie, comme une bascule. */
+  auJournal?: true
   /** Provenance causale stable utilisée par le graphe demande → phases → agents. */
   execution?: {
     phase?: NodePhase
@@ -616,6 +619,11 @@ export interface OrchestrationResult {
   failedTasks?: string[]
   /** Mode greedy : ids des sous-tâches jamais lancées car une dépendance a échoué (cascade). */
   skippedTasks?: string[]
+  /**
+   * Le conflit avec la branche principale que l'agent a réglé avant l'entrée : fichiers et zones,
+   * en une phrase. Présent seulement si le travail est entré.
+   */
+  conflitRegle?: string
   /** Copie verte volontairement conservée (tournoi) ; elle n'a pas été publiée dans la base. */
   retainedWorkspace?: {
     runId: string
@@ -1170,6 +1178,11 @@ export interface RunWorktrees {
    * impossible ne doit jamais se lire « copie vide » (2026-10-13).
    */
   fichiersChangesDeLaCopie?(runId: string): Promise<readonly string[]>
+  /**
+   * Règle, dans la copie du run, le conflit avec la branche principale (`reglement-de-conflit.ts`).
+   * Optionnel : sans lui, un conflit reste refusé à l'entrée. Rejette seulement si le run est arrêté.
+   */
+  reglerLeConflit?(runId: string, demande: DemandeDeReglement): Promise<IssueDuReglement>
   /** Attache/détache un processus CLI réel au lease durable du run. */
   process?(runId: string, pid: number, active: boolean): void
   /** Barrière durable couvrant l'intervalle avant que spawn fournisse un PID. */
