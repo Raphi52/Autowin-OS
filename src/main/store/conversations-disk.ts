@@ -14,6 +14,7 @@ import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:f
 import { dirname, join } from 'node:path'
 import {
   flattenChatParts,
+  sontDAutresPreuves,
   sontDesFichiersEcrits,
   sontDesTestsDuTerminal,
   type ChatTurnEvent
@@ -306,6 +307,7 @@ function isConversationMessage(value: unknown): boolean {
     return false
   if (value.fichiersEcrits !== undefined && !sontDesFichiersEcrits(value.fichiersEcrits))
     return false
+  if (value.autresPreuves !== undefined && !sontDAutresPreuves(value.autresPreuves)) return false
   if (
     value.reponsesRemplacees !== undefined &&
     !sontDesReponsesRemplacees(value.reponsesRemplacees)

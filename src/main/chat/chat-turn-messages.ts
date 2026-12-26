@@ -17,8 +17,12 @@ import { pagesHtmlEnTexte } from '../../shared/pages-html-pour-le-modele'
 import { defautDeCloture } from '../../shared/rubriques-de-cloture'
 import { type EtatPrompt, blocEtatSuivant } from './etat-diff'
 import { noteRepriseApresArret } from '../app/reprise-apres-arret'
-import { commandeJouee } from '../../shared/chat-turn'
-import { rougesRestants, verifyPeutLeverCeRouge } from '../../shared/preuve-du-tour'
+import { commandeJouee, type AutresPreuves } from '../../shared/chat-turn'
+import {
+  COMMANDES_DE_CAPTURE,
+  rougesRestants,
+  verifyPeutLeverCeRouge
+} from '../../shared/preuve-du-tour'
 import type { ExecutionEvidence } from '../providers/types'
 import { libelleDuVerifySur } from '../commands/verify-command'
 import { isShellMutation, isVerificationCommand } from '../providers/evidence-vocabulary'
@@ -1579,11 +1583,13 @@ const DOSSIERS_JETABLES: ReadonlySet<string> = new Set(['.autowin-tmp', '.autowi
 /** Regarder le rendu est une preuve pour un changement visuel. Même chose que ces outils directs. */
 const CAPTURE_EN_LIGNE_DE_COMMANDE =
   /\b(?:ui-capture|html-render-apercu|html-interactif-apercu|scene-3d-apercu)\b/u
-export const COMMANDES_DE_CAPTURE: ReadonlySet<string> = new Set([
-  'desktop_observe',
-  'bureau_cache_observer',
-  'navigateur_capture'
-])
+export { COMMANDES_DE_CAPTURE }
+/**
+ * Le script de capture vraiment LANCÉ, en tête de commande : la relance se tait dès qu'il est cité,
+ * mais la ligne « Preuves » ne peut pas compter `cat scripts/ui-capture.mjs` comme une capture.
+ */
+const LANCEMENT_DE_CAPTURE =
+  /(?:^|[;&|\n(])\s*(?:\w+=\S*\s+)*node(?:\.exe)?\s+(?:--?\S+\s+)*["']?(?:[^\s"';&|]*[\\/])?(?:ui-capture|html-render-apercu|html-interactif-apercu|scene-3d-apercu)\.mjs\b([\s\S]*)$/u
 
 const MAX_COMMANDE_DANS_LA_RELANCE = 300
 
@@ -1674,6 +1680,28 @@ export function preuveManquanteDuTour(faits: FaitsDePreuveDuTour): PreuveManquan
     return undefined
   const testNonCompte = faits.traces.flatMap((trace) => trace.testsNonComptes ?? []).at(-1)
   return { cas: 'sans-preuve', ...(testNonCompte ? { testNonCompte } : {}) }
+}
+
+/**
+ * Ce que les traces d'un appel savent et que `testsDuTerminal` ne garde pas : la ligne « Preuves » du
+ * fil le relit après un redémarrage, quand les traces ont disparu. Un test illisible puis rejoué tel
+ * quel avec un code lu n'est plus inconnu.
+ */
+export function autresPreuvesDesTraces(traces: readonly ExecutionEvidence[]): AutresPreuves {
+  const inconnues = new Set<string>()
+  const captures: string[] = []
+  for (const trace of traces) {
+    for (const test of trace.testsLus ?? []) inconnues.delete(commandeJouee(test))
+    for (const commande of trace.testsNonComptes ?? []) inconnues.add(commande)
+    const suite = LANCEMENT_DE_CAPTURE.exec(trace.command ?? '')?.[1]
+    if (!trace.command || suite === undefined || !trace.ok) continue
+    // Le code rendu est celui du DERNIER maillon : après `| tail`, seul le rapport du script fait foi.
+    const rapport = /"ok":\s*(true|false)/u.exec(trace.stdout ?? '')?.[1]
+    if (rapport === 'false') continue
+    if (rapport === 'true' || !/[;&|\n]/u.test(suite)) captures.push(trace.command)
+    else inconnues.add(trace.command)
+  }
+  return { sansIssue: [...inconnues].map((commande) => ({ commande })), captures }
 }
 
 /**

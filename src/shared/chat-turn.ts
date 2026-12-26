@@ -209,6 +209,8 @@ export interface ChatTurnState {
    * dossier impossible) : la carte du fil ne dit « rien à vérifier » que sur le premier.
    */
   fichiersEcrits?: string[]
+  /** Les preuves qu'aucun code de sortie ne porte (`AutresPreuves`). ABSENT = inconnu, pas « aucune ». */
+  autresPreuves?: AutresPreuves
   /**
    * Réponses remplacées par une relance, gardées repliées dans le fil (`PersistedReponseRemplacee`).
    * Hors de `parts` : elles ne comptent ni dans le contenu, ni dans l'historique renvoyé au modèle.
@@ -247,6 +249,18 @@ export function commandeJouee(
   return test.changementDeDossier
     ? `${test.changementDeDossier} && ${test.commande}`
     : test.commande
+}
+
+/**
+ * Ce que le terminal a montré sans rendre un code de test : la ligne « Preuves » du fil doit pouvoir
+ * dire « issue inconnue » et compter une capture après un rechargement. Hors de `testsDuTerminal`,
+ * que le Board lit : une issue inconnue n'y est ni verte ni rouge.
+ */
+export interface AutresPreuves {
+  /** Tests (ou captures) lancés dont l'issue n'a pas pu être lue. `at` : fin de l'appel au modèle. */
+  sansIssue: { commande: string; at?: number }[]
+  /** Commandes de capture d'écran qui ont réussi. */
+  captures: string[]
 }
 
 /** Plafond des tests gardés par tour : un tour qui boucle sur ses tests ne gonfle pas le fil. */
@@ -291,6 +305,40 @@ export function lireTestsDuTerminal(valeur: unknown): TestDuTerminal[] {
       ...(test.at === undefined ? {} : { at: test.at })
     }
   })
+}
+
+const estUneIssueInconnue = (valeur: unknown): valeur is { commande: string; at?: number } => {
+  const test = valeur as { commande?: unknown; at?: unknown } | null
+  return (
+    typeof test?.commande === 'string' &&
+    test.commande.trim() !== '' &&
+    (test.at === undefined || (typeof test.at === 'number' && Number.isFinite(test.at)))
+  )
+}
+
+/** Validation STRICTE (fichier des conversations). */
+export function sontDAutresPreuves(valeur: unknown): valeur is AutresPreuves {
+  const preuves = valeur as Partial<AutresPreuves> | null
+  return (
+    Array.isArray(preuves?.sansIssue) &&
+    preuves.sansIssue.every(estUneIssueInconnue) &&
+    Array.isArray(preuves.captures) &&
+    preuves.captures.every((commande) => typeof commande === 'string')
+  )
+}
+
+/** Lecture TOLÉRANTE et bornée. Une valeur d'une autre forme reste inconnue (`undefined`). */
+export function lireAutresPreuves(valeur: unknown): AutresPreuves | undefined {
+  if (!sontDAutresPreuves(valeur)) return undefined
+  return {
+    sansIssue: valeur.sansIssue.slice(-TESTS_DU_TERMINAL_MAX).map(({ commande, at }) => ({
+      commande: commande.trim().slice(0, COMMANDE_DE_TEST_MAX),
+      ...(at === undefined ? {} : { at })
+    })),
+    captures: valeur.captures
+      .slice(-TESTS_DU_TERMINAL_MAX)
+      .map((commande) => commande.trim().slice(0, COMMANDE_DE_TEST_MAX))
+  }
 }
 
 /** Plafond des chemins gardés par tour : au-delà, la carte sait déjà que le tour a écrit. */
@@ -408,7 +456,13 @@ export type ChatTurnEvent =
    * Tests joués par l'agent dans son terminal, écrits DÈS leur résultat (pas à la clôture) : un tour
    * qui plante après ses tests garde quand même leur preuve. `at` date chacun d'eux.
    */
-  | { kind: 'tests-du-terminal'; tests: TestDuTerminal[]; at?: number }
+  | {
+      kind: 'tests-du-terminal'
+      tests: TestDuTerminal[]
+      at?: number
+      /** Relevé en fin d'appel au modèle ; listes vides comprises, qui disent « rien d'autre ». */
+      autresPreuves?: AutresPreuves
+    }
   /** Les fichiers qu'un appel au modèle vient d'écrire ; une liste vide se garde aussi. */
   | { kind: 'fichiers-ecrits'; chemins: string[] }
   /**
@@ -639,10 +693,31 @@ export function reduceChatTurn(state: ChatTurnState, event: ChatTurnEvent): Chat
       const at = event.at ?? atDuTest
       return { ...test, ...(at === undefined ? {} : { at }) }
     })
-    if (recus.length === 0) return state
+    const autres = lireAutresPreuves(event.autresPreuves)
+    if (recus.length === 0 && !autres) return state
     return {
       ...state,
-      testsDuTerminal: [...(state.testsDuTerminal ?? []), ...recus].slice(-TESTS_DU_TERMINAL_MAX)
+      ...(recus.length > 0
+        ? {
+            testsDuTerminal: [...(state.testsDuTerminal ?? []), ...recus].slice(
+              -TESTS_DU_TERMINAL_MAX
+            )
+          }
+        : {}),
+      ...(autres
+        ? {
+            autresPreuves: lireAutresPreuves({
+              sansIssue: [
+                ...(state.autresPreuves?.sansIssue ?? []),
+                ...autres.sansIssue.map(({ commande }) => ({
+                  commande,
+                  ...(event.at === undefined ? {} : { at: event.at })
+                }))
+              ],
+              captures: [...(state.autresPreuves?.captures ?? []), ...autres.captures]
+            })
+          }
+        : {})
     }
   }
 

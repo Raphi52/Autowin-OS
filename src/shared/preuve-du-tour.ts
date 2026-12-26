@@ -377,6 +377,13 @@ function couvre(large: CommandeLue | null, etroite: CommandeLue | null): boolean
   )
 }
 
+/** Regarder le rendu est une preuve : les outils directs qui capturent un écran. */
+export const COMMANDES_DE_CAPTURE: ReadonlySet<string> = new Set([
+  'desktop_observe',
+  'bureau_cache_observer',
+  'navigateur_capture'
+])
+
 /** Une vérification constatée, d'où qu'elle vienne. Sans `commande` : ni couverte, ni couvrante. */
 export interface ConstatDePreuve {
   cle: string

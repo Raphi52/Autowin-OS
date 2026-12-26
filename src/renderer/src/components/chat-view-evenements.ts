@@ -1,5 +1,6 @@
 /** État de la réponse, reconstitué du disque ou complété événement par événement. */
 import {
+  lireAutresPreuves,
   lireFichiersEcrits,
   lireTestsDuTerminal,
   reduceChatTurn,
@@ -210,6 +211,7 @@ function activiteConservee(message: StoredAssistantMessage): Partial<HydratedAss
   const { reasoning, lookDecode, actionsLog } = relireBlocsCodex(message)
   const testsDuTerminal = lireTestsDuTerminal(message.testsDuTerminal)
   const fichiersEcrits = lireFichiersEcrits(message.fichiersEcrits)
+  const autresPreuves = lireAutresPreuves(message.autresPreuves)
   return {
     ...(reasoning ? { reasoning } : {}),
     ...(lookDecode ? { lookDecode } : {}),
@@ -219,6 +221,7 @@ function activiteConservee(message: StoredAssistantMessage): Partial<HydratedAss
     ...(typeof message.reasoningMs === 'number' ? { reasoningMs: message.reasoningMs } : {}),
     ...(testsDuTerminal.length > 0 ? { testsDuTerminal } : {}),
     ...(fichiersEcrits ? { fichiersEcrits } : {}),
+    ...(autresPreuves ? { autresPreuves } : {}),
     ...(message.reponsesRemplacees?.length
       ? { reponsesRemplacees: message.reponsesRemplacees }
       : {})
@@ -324,6 +327,7 @@ function evenementDuTour(event: AssistantPilotEvent, parts: ChatPart[]): ChatTur
       return {
         kind: event.kind,
         tests: lireTestsDuTerminal(event.data),
+        ...(event.autresPreuves ? { autresPreuves: event.autresPreuves } : {}),
         ...heureDeReception(event)
       }
     case 'fichiers-ecrits': {

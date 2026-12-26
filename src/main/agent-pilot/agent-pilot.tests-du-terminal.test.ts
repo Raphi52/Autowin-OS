@@ -58,4 +58,39 @@ describe('pilote — les tests du terminal partent au tour', () => {
     const textes = events.filter((e) => e.kind === 'delta').map((e) => e.text ?? '')
     expect(textes.join('')).not.toContain('npx vitest')
   })
+
+  it('relève en fin d’appel ce que les traces savent d’autre : issue inconnue et capture', async () => {
+    const capture = 'node scripts/ui-capture.mjs --view chat --out a.png'
+    const trace = { type: 'Bash', kind: 'verification', status: 'completed', ok: true, summary: '' }
+    const jouer = async (executionEvidence?: object[]): Promise<PilotEvent[]> => {
+      const events: PilotEvent[] = []
+      await new AgentPilot(
+        {
+          send: vi.fn(async () => ({ text: 'Fait.', provider: 'claude', executionEvidence })),
+          describePrompt: () => ({
+            provider: 'claude',
+            transport: 'fixture',
+            messages: [],
+            options: {},
+            limitation: 'test'
+          })
+        } as never,
+        {
+          getBinding: () => ({ provider: 'claude', model: 'claude-test', reasoningEffort: 'low' })
+        } as never,
+        { catalog: () => [], snapshotForPrompt, exec: vi.fn() } as never
+      ).chat([{ role: 'user', content: 'go' }], (e) => events.push(e), undefined, 4, 'conv-releve')
+      return events.filter((e) => e.kind === 'tests-du-terminal')
+    }
+    const [releve] = await jouer([
+      { ...trace, command: 'npm test | tail -3', testsNonComptes: ['npm test'] },
+      { ...trace, command: capture }
+    ])
+    expect(releve.autresPreuves).toEqual({
+      sansIssue: [{ commande: 'npm test' }],
+      captures: [capture]
+    })
+    // Un fournisseur sans trace ne dit rien : l'absence reste inconnue, jamais « aucune preuve ».
+    expect(await jouer()).toEqual([])
+  })
 })

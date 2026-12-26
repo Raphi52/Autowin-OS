@@ -296,6 +296,7 @@ export function applyTurnEventToMessages(
       ...(message.reasoningMs !== undefined ? { reasoningMs: message.reasoningMs } : {}),
       ...(message.testsDuTerminal?.length ? { testsDuTerminal: message.testsDuTerminal } : {}),
       ...(message.fichiersEcrits ? { fichiersEcrits: message.fichiersEcrits } : {}),
+      ...(message.autresPreuves ? { autresPreuves: message.autresPreuves } : {}),
       ...(message.reponsesRemplacees?.length
         ? { reponsesRemplacees: message.reponsesRemplacees }
         : {})
@@ -317,6 +318,7 @@ export function applyTurnEventToMessages(
   if (next.testsDuTerminal?.length) message.testsDuTerminal = next.testsDuTerminal
   // Une liste VIDE se recopie : elle dit « rien écrit », ce que l'absence ne dit pas.
   if (next.fichiersEcrits) message.fichiersEcrits = next.fichiersEcrits
+  if (next.autresPreuves) message.autresPreuves = next.autresPreuves
   if (next.reponsesRemplacees?.length) message.reponsesRemplacees = next.reponsesRemplacees
   return message
 }
@@ -394,6 +396,7 @@ function messageLeger(message: Msg, source?: SourceDuTexte, rang = 0): Msg {
   delete leger.lookDecode
   delete leger.actionsLog
   delete leger.testsDuTerminal
+  delete leger.autresPreuves
   if (source) {
     const archive = leger as MessageArchive
     archive[SOURCE_DU_TEXTE] = source

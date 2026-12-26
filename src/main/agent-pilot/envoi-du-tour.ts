@@ -13,6 +13,7 @@ import {
 import { adresseDesOutils } from '../chat/adresse-outils-directs'
 import { estUnOutilDirectDuChat, ouvrirOutilsNatifsDuChat } from '../chat/chat-mcp'
 import {
+  autresPreuvesDesTraces,
   baliserRelanceAutomatique,
   bilanDesOutilsNatifsRecuperes,
   buildTurnMessageBlocks,
@@ -623,6 +624,14 @@ export async function appelDuModele(
   }
   const preuves = [...relais.preuves, ...(res.executionEvidence ?? [])]
   etat.tracesDuTour.push(...preuves)
+  // Sans trace, le fournisseur ne dit rien de ses commandes : l'absence reste inconnue.
+  if (preuves.length > 0)
+    emit({
+      kind: 'tests-du-terminal',
+      data: [],
+      autresPreuves: autresPreuvesDesTraces(preuves),
+      iteration: i
+    })
   /*
    * JOURNAL DES FICHIERS : ce que l'appel a écrit, outils d'édition et commandes shell. Le commit
    * automatique du chat en dépend (voir chat-turn-publication.ts) ; l'écriture du journal ne fait
