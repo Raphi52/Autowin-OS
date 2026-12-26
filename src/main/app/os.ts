@@ -14,7 +14,7 @@ import { resolveAutomationInstanceMode } from './headless-instance'
 import { interfaceVisible } from './startup-gate'
 import { CoordinateursParDepot } from '../store/coordinateurs-par-depot'
 import {
-  controlerLaFusionDuRun,
+  rappelDuControleDeFusion,
   type ControlerUnArbre
 } from '../store/controle-de-la-fusion-du-run'
 import { cheminDuLivrableEntier, ecrireLivrableEntier } from '../runs/livrable-entier'
@@ -822,17 +822,13 @@ export class AutowinOS {
         },
         // L'arbre FUSIONNÉ avec la base du moment est typé et testé avant d'y entrer : le vert d'un
         // run valait pour la base d'où sa copie est partie, que d'autres runs ont fait avancer.
-        controlerLaFusion: async (runId, conflictStrategy) =>
-          this.controleurDeFusion
-            ? controlerLaFusionDuRun({
-                repo: depot,
-                copie: manager.pathFor(runId),
-                runId,
-                conflictStrategy,
-                fils: this.filsDuRun(runId),
-                controler: this.controleurDeFusion
-              })
-            : { etat: 'sans-controle' },
+        // Un passage de porte du chat en est exempté : la porte a déjà contrôlé sa fusion.
+        controlerLaFusion: rappelDuControleDeFusion({
+          repo: depot,
+          copieDuRun: (runId) => manager.pathFor(runId),
+          filsDuRun: (runId) => this.filsDuRun(runId),
+          controleur: () => this.controleurDeFusion
+        }),
         onRecoveredPublication: async (publication) => {
           // Un passage de porte fait entrer le travail d'un fil dans main LOCAL, sans plus : l'envoi
           // vers le distant reste celui de la publication après le fil, jamais un effet de la porte.

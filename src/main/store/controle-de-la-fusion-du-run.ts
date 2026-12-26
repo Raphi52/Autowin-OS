@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
 import { ouvrirCopieDeBase, type CopieDeBase } from '../git/comparaison-a-la-base'
 import type { TravailPose } from '../git/entree-groupee'
+import { estUnPassageDePorte } from '../orchestration/garder-un-essai'
 import type { VerificationAvantPublication } from '../runs/run-autoclose'
 import { controlerAvantPublication } from '../verify/controles-de-publication'
 import { seuleDocumentationNonTestee } from '../verify/documentation-non-testee'
@@ -72,6 +73,32 @@ const gitHorsFil: Git = async (args, cwd, env) =>
 
 /** Deux contrôles au plus : au-delà, la base est trop agitée, la reprise automatique repassera. */
 const CONTROLES_MAX = 2
+
+/** Le rappel `controlerLaFusion` que l'app donne à ses coordinateurs de copies. */
+export function rappelDuControleDeFusion(entree: {
+  repo: string
+  copieDuRun: (runId: string) => string
+  /** Les fils dont le run porte le travail, pour choisir ses tests ; inconnus, la suite entière. */
+  filsDuRun?: (runId: string) => readonly string[] | undefined
+  /** Lu à chaque entrée : l'app branche son contrôleur après avoir créé ses coordinateurs. */
+  controleur: () => ControlerUnArbre | undefined
+}): ControleDeLaFusionDuRun {
+  return async (runId, conflictStrategy) => {
+    const controler = entree.controleur()
+    // La porte d'un fil de chat a déjà typé et testé CET arbre fusionné dans sa copie de publication
+    // (`garderLeTravailDuFil`, avant son commit) : le recontrôler ici doublait la durée de chaque
+    // publication du chat et donnait un motif de refus de plus.
+    if (!controler || estUnPassageDePorte(runId)) return { etat: 'sans-controle' }
+    return controlerLaFusionDuRun({
+      repo: entree.repo,
+      copie: entree.copieDuRun(runId),
+      runId,
+      conflictStrategy,
+      fils: entree.filsDuRun?.(runId),
+      controler
+    })
+  }
+}
 
 export async function controlerLaFusionDuRun(entree: {
   /** Le dépôt de base, où la fusion entrera. */

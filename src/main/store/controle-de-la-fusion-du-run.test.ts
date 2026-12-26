@@ -1,9 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { estUnPassageDePorte } from '../orchestration/garder-un-essai'
 import {
   controlerLaFusionDuRun,
   controleurCommunDUnArbre,
+  rappelDuControleDeFusion,
   type ControlerUnArbre
 } from './controle-de-la-fusion-du-run'
 import { cleDuProjet, entreesParProjet } from '../git/file-par-projet'
@@ -385,6 +387,35 @@ describe('fin de run : la fusion avec la base actuelle est contrôlée avant d�
 
     expect(issue).toMatchObject({ etat: 'vert' })
     expect(controles).toEqual([['recupere.txt']])
+  })
+
+  it('le rappel de l’app ne recontrôle pas un passage de porte du chat, et contrôle un run ordinaire', async () => {
+    const repo = tempRepo()
+    const gestionnaire = vraiGestionnaire(repo)
+    const controles: { fichiers: string[]; fils?: readonly string[] }[] = []
+    const rappel = rappelDuControleDeFusion({
+      repo,
+      copieDuRun: (runId) => gestionnaire.pathFor(runId),
+      filsDuRun: () => ['conv-1'],
+      controleur:
+        () =>
+        async ({ fichiers, fils }) => {
+          controles.push({ fichiers, fils })
+          return { statut: 'vert' }
+        }
+    })
+    // L'identité que la porte donne à sa copie de publication (`garderLeTravailDuFil`).
+    const porte = 'porte-conv-1-x'
+    expect(estUnPassageDePorte(porte)).toBe(true)
+    // Deux copies qui portent chacune du travail : seule la décision sur l'identité les distingue.
+    writeFileSync(join(gestionnaire.acquire(porte), 'porte.txt'), 'travail du fil\n')
+    writeFileSync(join(gestionnaire.acquire('run-a'), 'run.txt'), 'travail du run\n')
+
+    expect(await rappel(porte)).toEqual({ etat: 'sans-controle' })
+    expect(controles).toEqual([])
+
+    expect(await rappel('run-a')).toMatchObject({ etat: 'vert' })
+    expect(controles).toEqual([{ fichiers: ['run.txt'], fils: ['conv-1'] }])
   })
 
   it('aucun test pour ce qui part, établi fichier par fichier : passe ; typage non vérifié : bloque', async () => {
