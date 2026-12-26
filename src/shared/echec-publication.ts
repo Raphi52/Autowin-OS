@@ -96,6 +96,12 @@ export interface ObstaclesDeLEnvoi {
   erreursDeTypage?: readonly string[]
 }
 
+/**
+ * Le contrôle des tests n'a pas eu le temps de finir : aucun test n'est rouge. Le dire « rouge » envoyait
+ * l'utilisateur corriger des échecs qui n'existent pas.
+ */
+export const TESTS_COUPES = 'tests coupés au plafond de temps'
+
 /** Une cause reprise d'une erreur brute tient en une ligne : au-delà, le fil et le panneau débordent. */
 const LONGUEUR_MAX_CAUSE = 240
 
@@ -214,8 +220,18 @@ function refusDeLaPorte(
 function refusDUnControle(
   reason: 'tests-rouges' | 'typage-rouge',
   obstacles: ObstaclesDeLEnvoi | undefined,
-  reparation: boolean | undefined
+  reparation: boolean | undefined,
+  detail: unknown
 ): RefusDePublication {
+  if (detail === TESTS_COUPES)
+    return {
+      titre: 'Envoi refusé',
+      raison:
+        'le contrôle des tests a été coupé avant la fin, faute de temps (aucun test rouge n’a été relevé)',
+      action: reparation
+        ? 'Autowin lance lui-même un tour dans ce fil pour régler la cause : rien à faire de ton côté.'
+        : 'Ton travail est gardé ; relance /git.'
+    }
   const { raison, action } = MOTIFS_SKIPPED[reason]
   const tests = obstacles?.testsEnEchec ?? []
   const [premiere, ...autres] = obstacles?.erreursDeTypage ?? []
@@ -332,7 +348,7 @@ function lireLeRefus(
   }
   if (reason === 'porte-refusee') return refusDeLaPorte(obstacles, reparation)
   if (reason === 'tests-rouges' || reason === 'typage-rouge')
-    return refusDUnControle(reason, obstacles, reparation)
+    return refusDUnControle(reason, obstacles, reparation, detail)
   const motif = MOTIFS_SKIPPED[reason]
   return motif ? { titre: 'Envoi refusé', ...motif } : undefined
 }

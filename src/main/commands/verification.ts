@@ -401,6 +401,12 @@ function passerDerriereLaFenetre(pid: number | undefined): void {
   }
 }
 
+/** Coupe une suite qui n'ecrit plus rien pendant `silenceMs`, et de toute facon apres `totalMs`. */
+export interface PlafondParSilence {
+  silenceMs: number
+  totalMs: number
+}
+
 /**
  * ANNULATION -- `signal` est le SECOND declencheur de mise a mort, a cote de l'horloge.
  *
@@ -421,7 +427,8 @@ export async function spawnVerify(
   signal?: AbortSignal,
   /** Dossier des binaires à mettre en tête du PATH ; défaut : celui de `cwd`, sinon du dossier du tour. */
   binDir?: string,
-  plafond: number = verifyTimeoutMs()
+  /** Une durée fixe, ou un silence maximal borné par une durée totale. */
+  plafond: number | PlafondParSilence = verifyTimeoutMs()
 ): Promise<VerifyOutcome & { allowed: boolean; reason?: string }> {
   const [file, ...rest] = argv
   const duProjet = join(cwd, 'node_modules', '.bin')
@@ -478,8 +485,10 @@ export async function spawnVerify(
      * page OEM (850 sur un poste francais), et un caractere pouvait etre coupe entre deux morceaux.
      */
     const morceaux: Buffer[] = []
+    let derniereSortie = Date.now()
     const collect = (chunk: Buffer): void => {
       morceaux.push(chunk)
+      derniereSortie = Date.now()
     }
     const sortie = (): string => decoderSortieConsole(Buffer.concat(morceaux), pageOem)
     child.stdout?.on('data', collect)
@@ -506,21 +515,28 @@ export async function spawnVerify(
     // Ne PAS retenir la boucle d'evenements en vie pour un simple signe de vie.
     battement?.unref?.()
     let expire = false
+    const { silenceMs, totalMs } =
+      typeof plafond === 'number' ? { silenceMs: plafond, totalMs: plafond } : plafond
     const auPlafond = (): void => {
-      const reste = resteAvantPlafond(plafond, Date.now() - debut, sortie())
+      const ecrit = sortie()
+      const reste = Math.min(
+        resteAvantPlafond(silenceMs, Date.now() - derniereSortie, ecrit),
+        resteAvantPlafond(totalMs, Date.now() - debut, ecrit)
+      )
       if (reste > 0) {
         horloge = setTimeout(auPlafond, reste)
         horloge.unref?.()
         return
       }
       expire = true
+      const coupeApres = typeof plafond === 'number' ? plafond : Date.now() - debut
       clearInterval(battement)
       couperLArbre()
       // La sortie deja collectee part AVEC le verdict : le plafond borne l'attente, il n'efface
       // pas ce que la suite avait prouve avant d'etre coupee (2026-08-25).
-      resolve({ allowed: true, ...verifyTimeoutOutcome(label, plafond, sortie()) })
+      resolve({ allowed: true, ...verifyTimeoutOutcome(label, coupeApres, ecrit) })
     }
-    let horloge = setTimeout(auPlafond, plafond)
+    let horloge = setTimeout(auPlafond, Math.min(silenceMs, totalMs))
     horloge.unref?.()
     /*
      * STOP -- le meme geste que l'horloge, declenche par l'utilisateur au lieu du temps.

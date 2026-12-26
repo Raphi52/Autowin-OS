@@ -17,6 +17,7 @@ import {
 } from './verify-command'
 import { LIGNE_DE_COMMANDE_MAX, sourceDuLanceurVitest } from './lanceur-vitest'
 import { refusAvecIssue } from '../chat/issue-de-refus'
+import { TESTS_COUPES } from '../../shared/echec-publication'
 import { sansSequencesAnsi } from '../../shared/ansi'
 import { readTestsCitant } from '../git/git-read-main'
 import type { VerificationAvantPublication } from '../runs/run-autoclose'
@@ -143,7 +144,7 @@ async function suiteDuProjet(
   const cibles = duLot && (await testsCiblesDuProjet(bus, repo, duLot))
   if (cibles) return cibles
   const mesure = await chronometrer('suite du projet', () =>
-    bus.mesurerAvecRapport(repo, [], join(repo, 'node_modules', '.bin'))
+    bus.mesurerAvecRapport(repo, [], join(repo, 'node_modules', '.bin'), undefined, undefined, true)
   )
   if (!mesure.allowed)
     return { statut: 'non-verifie', raison: mesure.reason ?? 'suite du projet indisponible' }
@@ -152,10 +153,7 @@ async function suiteDuProjet(
   return {
     statut: 'echec',
     commande: mesure.command,
-    detail:
-      mesure.exitCode === null
-        ? 'tests coupés au plafond de temps'
-        : `code de sortie ${mesure.exitCode}`,
+    detail: mesure.exitCode === null ? TESTS_COUPES : `code de sortie ${mesure.exitCode}`,
     testsEnEchec: []
   }
 }
@@ -173,7 +171,10 @@ async function mesurerParProjet(
     const mesure = await bus.mesurerAvecRapport(
       join(racine, dossier),
       chemins,
-      join(depotDesPaquets, dossier, 'node_modules', '.bin')
+      join(depotDesPaquets, dossier, 'node_modules', '.bin'),
+      undefined,
+      undefined,
+      true
     )
     mesures.push(dossier ? { ...mesure, command: `${mesure.command} (${dossier}/)` } : mesure)
   }
@@ -200,7 +201,7 @@ async function verifierLaPortee(
     return {
       statut: 'echec',
       commande: mesure.command,
-      detail: 'tests coupés au plafond de temps',
+      detail: TESTS_COUPES,
       testsEnEchec: []
     }
   }
@@ -317,6 +318,9 @@ async function verifierLaPortee(
   }
 }
 
+/** La borne totale d'un contrôle qui avance, en silences : 90 min pour 10, contre une suite qui bavarde sans fin. */
+const SILENCES_DANS_LE_TOTAL = 9
+
 /** La ligne d'erreur du runner, sinon sa dernière ligne : sans elle, un arrêt ne se diagnostique pas. */
 function causeDeLArret(sortie: string): string {
   const lignes = sansSequencesAnsi(sortie)
@@ -381,7 +385,12 @@ export async function mesurerAvecRapport(
   /** Signal d'arrêt du tour : le Stop de l'utilisateur tue la mesure en cours. */
   signal?: AbortSignal,
   /** Plafond propre à l'appelant (suite complète de fin de plan) ; défaut : `verifyTimeoutMs`. */
-  plafond?: number
+  plafond?: number,
+  /**
+   * Contrôle d'arrière-plan, que personne n'attend : tant que la suite écrit, elle continue. Une durée
+   * fixe coupait des suites saines dès que le poste était chargé, et l'envoi était refusé sans un rouge.
+   */
+  tantQuElleAvance = false
 ): Promise<MesureVerifiee> {
   /*
    * UN DOSSIER A NOM ALEATOIRE, PAS UN NOM DERIVE DU PID.
@@ -450,7 +459,9 @@ export async function mesurerAvecRapport(
       undefined,
       signal,
       binDir,
-      plafondMs
+      tantQuElleAvance
+        ? { silenceMs: plafondMs, totalMs: plafondMs * SILENCES_DANS_LE_TOTAL }
+        : plafondMs
     )
     /*
      * PAS DE FICHIER = PAS DE DIFFERENTIEL. C'est exactement le cas du plafond de temps : le

@@ -1049,9 +1049,19 @@ export class AppCommandBus {
     binDir?: string,
     /** Signal d'arrêt du tour : le Stop de l'utilisateur tue la mesure en cours. */
     signal?: AbortSignal,
-    plafond?: number
+    plafond?: number,
+    /** Contrôle d'arrière-plan : il n'est coupé que si la suite n'écrit plus rien. */
+    tantQuElleAvance?: boolean
   ): Promise<MesureVerifiee> {
-    return verificationAvantPublication.mesurerAvecRapport(this, workspaceRoot, cible, binDir, signal, plafond)
+    return verificationAvantPublication.mesurerAvecRapport(
+      this,
+      workspaceRoot,
+      cible,
+      binDir,
+      signal,
+      plafond,
+      tantQuElleAvance
+    )
   }
 
   /** Corps : `commands/verification-avant-publication.ts` (lot 6). */
@@ -1271,7 +1281,7 @@ export class AppCommandBus {
     signal?: AbortSignal,
     /** Dossier des binaires à mettre en tête du PATH ; défaut : celui du dossier du tour. */
     binDir?: string,
-    plafondMs?: number
+    plafondMs?: number | verificationDuBus.PlafondParSilence
   ): Promise<VerifyOutcome & { allowed: boolean; reason?: string }> {
     return verificationDuBus.spawnVerify(
       this,

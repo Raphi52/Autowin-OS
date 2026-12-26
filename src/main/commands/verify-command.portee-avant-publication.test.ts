@@ -39,6 +39,14 @@ describe('porteeAvantPublication — ce que le commit automatique rejoue avant d
     expect(portee).toEqual(['skills/curate/SKILL.md', 'src/main/skills/kit-cliquets.test.ts'])
   })
 
+  it('un .md est jugé aussi par les tests qui le nomment', async () => {
+    const portee = await porteeAvantPublication(
+      ['skills/curate/SKILL.md'],
+      citants({ '.md': ['balaie.test.ts'], 'SKILL.md': ['nomme.test.ts'] })
+    )
+    expect(portee).toEqual(['skills/curate/SKILL.md', 'balaie.test.ts', 'nomme.test.ts'])
+  })
+
   it('ne conclut pas quand UN fichier n’a aucune portée, ou quand la recherche n’a pas pu se faire', async () => {
     // Un texte que personne ne cite : aucun test ne le juge, la portée n'est pas dérivable.
     expect(

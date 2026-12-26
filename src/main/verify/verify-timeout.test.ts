@@ -45,6 +45,13 @@ function projetQuiNeRendJamaisLaMain(): string {
   return racine
 }
 
+/** Par un fichier : `cmd.exe` lirait le `>` d'un `node -e` comme une redirection. */
+function script(racine: string, source: string): string {
+  const chemin = join(racine, 'suite.cjs')
+  writeFileSync(chemin, source)
+  return chemin
+}
+
 const busSur = (workspace: string): AppCommandBus =>
   new AppCommandBus({ executionWorkspace: workspace } as never, () => undefined)
 
@@ -68,6 +75,51 @@ describe('verify — une attente sans plafond est un blocage, pas une attente', 
     expect(resteAvantPlafond(600_000, 600_000, attente(120_000))).toBe(120_000)
     expect(resteAvantPlafond(600_000, 600_000, attente(9_999_999))).toBe(ATTENTE_MAX_MS)
   })
+
+  // Une ligne toutes les 300 ms pendant 3 s : au-delà du silence permis (1,5 s), jamais muette aussi longtemps.
+  const BAVARDE =
+    'let n=0;const t=setInterval(()=>{console.log(n);if(++n===10)clearInterval(t)},300)'
+
+  it('un plafond par silence laisse finir une suite qui avance', async () => {
+    const racine = projetQuiNeRendJamaisLaMain()
+    const issue = await busSur(racine).spawnVerify(
+      ['node', script(racine, BAVARDE)],
+      racine,
+      'suite',
+      undefined,
+      undefined,
+      undefined,
+      { silenceMs: 1_500, totalMs: 25_000 }
+    )
+    expect(issue.exitCode).toBe(0)
+    expect(issue.output).toContain('9')
+  }, 30_000)
+
+  it.each([
+    ['muette', 'setInterval(()=>{},1000)', { silenceMs: 1_500, totalMs: 25_000 }],
+    [
+      'bavarde sans fin',
+      'setInterval(()=>console.log(1),100)',
+      { silenceMs: 1_500, totalMs: 3_000 }
+    ]
+  ])(
+    'un plafond par silence coupe une suite %s',
+    async (_nom, source, plafond) => {
+      const racine = projetQuiNeRendJamaisLaMain()
+      const issue = await busSur(racine).spawnVerify(
+        ['node', script(racine, source)],
+        racine,
+        'suite',
+        undefined,
+        undefined,
+        undefined,
+        plafond
+      )
+      expect(issue.exitCode).toBeNull()
+      expect(issue.output).toContain('plafond')
+    },
+    30_000
+  )
 
   it('plafond par défaut généreux, réglable par l’environnement', () => {
     expect(verifyTimeoutMs({} as NodeJS.ProcessEnv)).toBe(VERIFY_TIMEOUT_MS)

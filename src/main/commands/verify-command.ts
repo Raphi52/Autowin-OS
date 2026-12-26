@@ -459,7 +459,13 @@ export async function porteeDUneEdition(
   const cites = await testsQuiCitent(famille.motif)
   if (!cites) return undefined
   const portee: string[] = [normalise]
-  for (const brut of cites) {
+  // Un texte est aussi jugé par les tests qui le nomment : la recherche de sa famille ne rend que les
+  // balayages (« .md » sans nom devant), sinon un SKILL.md rejouait tout test citant un RUN.md.
+  const nommes = famille.exigeUnCitant
+    ? await testsQuiCitent(normalise.slice(normalise.lastIndexOf('/') + 1))
+    : []
+  if (!nommes) return undefined
+  for (const brut of [...cites, ...nommes]) {
     const test = brut.split(ANTISLASH).join('/')
     if (test.trim() && !portee.includes(test)) portee.push(test)
   }
@@ -643,7 +649,8 @@ export function porteeDuVert(fichiersNonCommites: readonly string[]): string | u
   if (sales.length === 0) return undefined
   const nommes = sales.slice(0, PORTEE_FICHIERS_NOMMES)
   const reste = sales.length - nommes.length
-  const liste = nommes.map((f) => `« ${f} »`).join(', ') + (reste > 0 ? ` et ${reste} autre(s)` : '')
+  const liste =
+    nommes.map((f) => `« ${f} »`).join(', ') + (reste > 0 ? ` et ${reste} autre(s)` : '')
   return (
     `Portée de ce résultat : il mesure l'ARBRE DE TRAVAIL, qui contient ${sales.length} fichier(s) ` +
     `non commité(s) — ${liste}. Il n'atteste pas l'état commité, et ne suffit donc pas à conclure ` +
@@ -660,8 +667,7 @@ export function porteeDuVert(fichiersNonCommites: readonly string[]): string | u
  *   - `true`  -> la cible est une SOURCE : on joue les tests qui l'IMPORTENT (`vitest related`).
  */
 export type VerdictDeCible =
-  | { ok: true; chemin: string; parPortee?: true }
-  | { ok: false; raison: string }
+  { ok: true; chemin: string; parPortee?: true } | { ok: false; raison: string }
 
 /**
  * Motifs de fichier de TEST acceptes. Volontairement etroits : ce point d'entree ne doit jamais
@@ -1058,7 +1064,8 @@ export function echecsDuRapport(
        * nouveaux, et un seul `beforeAll` casse couvrirait tout le fichier. Donc : REFUS.
        */
       if (echecsDeCetteSuite === 0) {
-        const cause = typeof s.message === 'string' && s.message.trim() ? s.message.trim() : 'cause hors test'
+        const cause =
+          typeof s.message === 'string' && s.message.trim() ? s.message.trim() : 'cause hors test'
         return RAPPORT_VIDE(
           `échec de niveau suite sur « ${fichier} » (${cause.split(SAUT)[0].slice(0, 160)}) — ` +
             `aucun différentiel n'est fiable`

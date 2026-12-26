@@ -9,7 +9,8 @@ import {
   refusDePublication,
   SUITE_NOUVEL_ESSAI,
   TOUR_DE_FOND,
-  TOUR_SUIVANT_ARRETE
+  TOUR_SUIVANT_ARRETE,
+  TESTS_COUPES
 } from './echec-publication'
 
 /** Le texte que `git push` rend quand le garde-fou de noms internes refuse (`scripts/separation-avant-push.mjs`). */
@@ -102,6 +103,14 @@ describe('refusDePublication', () => {
     expect(aLaMain).toContain('src/a.test.ts')
     expect(aLaMain).toContain('/git')
     expect(aLaMain).not.toContain('rien à faire')
+  })
+
+  it('des tests coupés avant la fin ne se disent pas rouges', () => {
+    const projet = { status: 'skipped', reason: 'tests-rouges', detail: TESTS_COUPES }
+    const phrase = phraseDuRefus(refusDePublication(projet, { reparation: true })!)
+    expect(phrase).toContain('coupé avant la fin')
+    expect(phrase).not.toMatch(/sont rouges|Corrige les tests/u)
+    expect(phrase).toContain('rien à faire de ton côté')
   })
 
   it('un typage rouge : la première erreur est nommée, le nombre des autres aussi', () => {

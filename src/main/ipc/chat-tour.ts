@@ -489,7 +489,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
                           void signaler(retrait).catch((error) =>
                             console.warn('[enchainement chat] refus non annoncé :', error)
                           )
-                        else void publier(travail)
+                        else void publier(travail).then(reparerSeul, () => undefined)
                       },
                       () => {
                         if (!refusDuPassage(autoriser()))

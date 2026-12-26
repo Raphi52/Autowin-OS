@@ -1,4 +1,14 @@
-import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi
+} from 'vitest'
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +23,7 @@ import type { rendementEnFinDeTache } from '../chat/rendement-fin-de-tache'
 import { creerLeTourDuChat } from './chat-tour'
 import { noterGesteEnDirect } from '../activity/gestes-en-direct'
 import { AutowinOS } from '../app/os'
+import { SUITE_NOUVEL_ESSAI, TESTS_COUPES } from '../../shared/echec-publication'
 import { REPARATIONS_MAX, composerPromptDeReparation } from '../chat/reparation-du-refus'
 import { promptDOrdre } from '../conversations/messages-entre-fils-app'
 
@@ -555,6 +566,33 @@ describe('fin de tour réelle, Git simulé', () => {
       expect(envoyerTour).toHaveBeenCalledTimes(2)
     })
   })
+  it('un nouvel essai refusé à son tour lance aussi la réparation', async () => {
+    const attendre = vi
+      .spyOn(reprisesDePublication, 'attendre')
+      .mockImplementationOnce((_fil, _travail, lancer) => lancer())
+    onTestFinished(() => attendre.mockRestore())
+    const refus = (reason: 'controle-indisponible' | 'tests-rouges', detail: string) => ({
+      runId: 'fil',
+      branch: 'main',
+      at: '2026-12-26',
+      project: { status: 'skipped' as const, reason, detail }
+    })
+    doubles.direct.mockImplementation(async (input) => {
+      if (input.reprise) return refus('tests-rouges', TESTS_COUPES)
+      input.attendre?.({ repo: process.cwd(), empreinte: 'e', controle: 'tests' })
+      return refus('controle-indisponible', `Tests absents${SUITE_NOUVEL_ESSAI}`)
+    })
+    const envoyerTour = vi.fn<(fil: string, prompt: string) => Promise<undefined>>(
+      async () => undefined
+    )
+    const { append } = await fin({ envoyerTour })
+    await vi.waitFor(() => expect(envoyerTour).toHaveBeenCalledOnce())
+    expect(envoyerTour.mock.calls[0][1]).toContain(TESTS_COUPES)
+    const dit = append.mock.calls.map(([, message]) => message.content).join('\n')
+    expect(dit).toContain('coupé avant la fin')
+    expect(dit).not.toContain('Corrige les tests')
+  })
+
   it('le refus nomme le fichier, et ne promet une réparation que si elle part', async () => {
     doubles.direct.mockResolvedValue({
       runId: 'fil',

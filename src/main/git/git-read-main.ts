@@ -129,6 +129,9 @@ export async function readLastCommitFiles(cwd: string): Promise<string[]> {
   }
 }
 
+/** Une extension `.md` qu'aucun nom ne précède. */
+const BALAYAGE_DES_TEXTES = '(^|[^[:alnum:]_-])\\.md([^[:alnum:]_-]|$)'
+
 /**
  * LES FICHIERS DE TEST QUI *NOMMENT* QUELQUE CHOSE — lecture seule, `git grep` et rien d'autre.
  *
@@ -156,6 +159,9 @@ export async function readTestsCitant(
   arbre?: string
 ): Promise<string[] | undefined> {
   if (!motif.trim()) return []
+  // « .md » seul cherche les tests qui BALAIENT les textes (`endsWith('.md')`, `*.md`, `${nom}.md`). Pris au
+  // mot, il rendait aussi ceux qui nomment un autre texte ou une classe `.md-…` : 414 fichiers au lieu de 64.
+  const recherche = motif === '.md' ? ['-E', '-e', BALAYAGE_DES_TEXTES] : ['-F', '-e', motif]
   try {
     const run = execFileHorsFil
     const r = await run(
@@ -164,9 +170,7 @@ export async function readTestsCitant(
         'grep',
         '-l',
         '-I',
-        '-F',
-        '-e',
-        motif,
+        ...recherche,
         ...(arbre ? [arbre] : []),
         '--',
         '*.test.ts',

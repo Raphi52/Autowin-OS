@@ -104,7 +104,7 @@ describe('porteeDUneEdition — ce qu’une édition oblige à rejouer', () => {
    * qui l'importe le rejoue), un texte seul N'EN EST PAS UNE. Zero citation = zero test juge ce
    * fichier = un vert qui n'a rien mesure.
    */
-  it('ajoute à un texte les tests qui le CITENT, en cherchant son extension', async () => {
+  it('ajoute à un texte les tests qui le CITENT, en cherchant son extension puis son nom', async () => {
     const demandes: string[] = []
     const portee = await porteeDUneEdition('skills/arena/SKILL.md', async (motif) => {
       demandes.push(motif)
@@ -115,7 +115,7 @@ describe('porteeDUneEdition — ce qu’une édition oblige à rejouer', () => {
       'skills/arena/SKILL.test.ts',
       'src/main/skills-textes.test.ts'
     ])
-    expect(demandes).toEqual(['.md'])
+    expect(demandes).toEqual(['.md', 'SKILL.md'])
   })
 
   it('ne dérive AUCUNE portée quand personne ne cite le texte édité', async () => {
@@ -131,7 +131,7 @@ describe('porteeDUneEdition — ce qu’une édition oblige à rejouer', () => {
       return ['docs.test.ts']
     })
     expect(portee).toEqual(['docs/NOTE.MD', 'docs.test.ts'])
-    expect(demandes).toEqual(['.md'])
+    expect(demandes).toEqual(['.md', 'NOTE.MD'])
   })
 
   /*
@@ -188,6 +188,24 @@ describe('readTestsCitant — les tests qui NOMMENT un type de fichier', () => {
     execFileSync('git', ['commit', '-q', '-m', 'base'], { cwd: repo })
 
     await expect(readTestsCitant(repo, '.css')).resolves.toEqual(['lit-le-style.test.ts'])
+  })
+
+  it('« .md » : les tests qui balaient les textes, pas ceux qui nomment un autre texte', async () => {
+    const repo = depotJetable()
+    const ecrire = (nom: string, ligne: string): void =>
+      writeFileSync(join(repo, nom), ligne + SAUT, 'utf8')
+    ecrire('balaie.test.ts', "liste.filter((f) => f.endsWith('.md'))")
+    ecrire('gabarit.test.ts', 'const chemin = `${nom}.md`')
+    ecrire('autre-texte.test.ts', "readFileSync('RUN.md')")
+    ecrire('classe.test.ts', "querySelector('.md-table')")
+    execFileSync('git', ['add', '-A'], { cwd: repo })
+    execFileSync('git', ['commit', '-q', '-m', 'base'], { cwd: repo })
+
+    await expect(readTestsCitant(repo, '.md')).resolves.toEqual([
+      'balaie.test.ts',
+      'gabarit.test.ts'
+    ])
+    await expect(readTestsCitant(repo, 'RUN.md')).resolves.toEqual(['autre-texte.test.ts'])
   })
 
   it('rend une liste VIDE quand personne ne le cite — ce n’est pas un échec', async () => {
