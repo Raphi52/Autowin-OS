@@ -88,6 +88,8 @@ describe('la suite complète, avec le vrai lanceur', () => {
   it('une copie impossible est indisponible', async () => {
     const repo = sansVitest('bon')
     supprimerArbre(join(repo, '.git'))
+    // Illisible plutôt qu'absent : sans lui, git remonterait au dépôt qui contient le dossier temporaire.
+    writeFileSync(join(repo, '.git'), 'illisible')
     expect(await jouerLaSuiteComplete(bus(repo), repo, Date.now())).toMatchObject({
       etat: 'indisponible'
     })
