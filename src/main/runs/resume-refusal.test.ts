@@ -11,6 +11,31 @@ describe('refus définitifs de reprise', () => {
     ).toBe('publication-acquise')
   })
 
+  it.each(['published', 'cleanup-pending'])('« %s » est aussi une publication acquise', (etat) => {
+    expect(
+      classifierRefusDeReprise(
+        `Reprise du worktree refusée pour run-x : publication ${etat} déjà engagée.`
+      )
+    ).toBe('publication-acquise')
+  })
+
+  // Un redémarrage avait coupé l'envoi de deux lots : annoncés « déjà publiés », absents de main.
+  it.each(['integrating', 'pending'])('« %s » : envoi commencé, jamais « acquis »', (etat) => {
+    expect(
+      classifierRefusDeReprise(
+        `Reprise du worktree refusée pour run-x : publication ${etat} déjà engagée.`
+      )
+    ).toBe('publication-inachevee')
+  })
+
+  it.each(['held', 'inconnue'])('« %s » ne prouve aucune publication', (etat) => {
+    expect(
+      classifierRefusDeReprise(
+        `Reprise du worktree refusée pour run-x : publication ${etat} déjà engagée.`
+      )
+    ).toBeUndefined()
+  })
+
   it('reconnaît la copie durable disparue (la reprise ne pourra jamais aboutir)', () => {
     expect(
       classifierRefusDeReprise('Reprise du worktree refusée : La copie durable à reprendre n’existe plus.')

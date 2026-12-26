@@ -657,6 +657,28 @@ export function creerRelanceDeRunReprenable(
           )
           return
         }
+        // Le travail est fini mais pas entré. Le point de reprise RESTE : au démarrage suivant, la
+        // publication aura abouti (clôture en vert) ou sera de nouveau à reprendre.
+        if (refus === 'publication-inachevee') {
+          const texte =
+            'Travail terminé, mais pas encore dans la branche principale : son envoi a été coupé par un ' +
+            'redémarrage. La copie de travail est conservée ; aucun nouvel appel au modèle.'
+          durableResumeTurn.succeed({ result: texte })
+          fin.issue = { ok: true, texte }
+          broadcast({
+            type: 'orchestrate-end',
+            convId: conversationId,
+            runPath: resumableRun.runId,
+            status: 'green'
+          })
+          broadcast({ type: 'refresh', scope: 'chat', convId: conversationId })
+          console.warn(
+            '[resume-orchestration]',
+            resumableRun.runId,
+            '→ envoi coupé avant la fin : point de reprise conservé'
+          )
+          return
+        }
         // `contexte-de-reprise-invalide` rejoint `copie-durable-absente` : même verdict, même
         // geste — l'échec est conclu UNE fois et le checkpoint est oublié, sinon la source ne
         // tarit jamais et le bandeau ⛔ se rejoue à chaque boot.

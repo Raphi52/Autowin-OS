@@ -784,6 +784,25 @@ describe('relance — un refus definitif tarit le checkpoint au lieu de le rejou
     expect(b.observe.cartes[0].fail).toEqual([])
   })
 
+  it('envoi coupé par le redémarrage : ni « publié » ni échec, et le point de reprise reste', async () => {
+    const b = banc({
+      sabotage: (d) => ({ ...d, classifierRefusDeReprise }),
+      resultat: async () => {
+        throw new Error(
+          'Reprise du worktree refusée pour run-repris : publication integrating déjà engagée.'
+        )
+      }
+    })
+    await b.relance()
+
+    expect(b.observe.oublis).toEqual([])
+    expect(b.observe.clotures).toEqual([])
+    expect(b.observe.cartes[0].fail).toEqual([])
+    const rendu = JSON.stringify(b.observe.cartes[0].succeed)
+    expect(rendu).toContain('pas encore dans la branche principale')
+    expect(rendu).not.toContain('acquise')
+  })
+
   it.each(['copie-durable-absente', 'contexte-de-reprise-invalide'])(
     '%s : conclut l echec UNE fois et retire le checkpoint',
     async (classe) => {

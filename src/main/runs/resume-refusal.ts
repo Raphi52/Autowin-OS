@@ -18,6 +18,8 @@
 
 export type RefusDeReprise =
   | 'publication-acquise'
+  /** L'envoi avait commencé, un redémarrage l'a coupé : le travail n'est PAS sur la branche. */
+  | 'publication-inachevee'
   | 'copie-durable-absente'
   | 'contexte-de-reprise-invalide'
   /**
@@ -77,6 +79,14 @@ const DETAILS_DEFINITIFS = [
   'Le SHA durable n’appartient plus à la branche capturée.'
 ] as const
 
+/** États de publication (`worktree-run-state.ts`) où le travail est sur la branche. */
+const PUBLICATIONS_ACQUISES: ReadonlySet<string> = new Set([
+  'published',
+  'cleanup-pending',
+  'complete'
+])
+const PUBLICATIONS_INACHEVEES: ReadonlySet<string> = new Set(['pending', 'integrating'])
+
 /** Apostrophe typographique ↔ ASCII : un transport peut normaliser l'une en l'autre. */
 function normaliserApostrophes(texte: string): string {
   return texte.replace(/[’']/g, "'")
@@ -89,9 +99,11 @@ export function classifierRefusDeReprise(message: string): RefusDeReprise | unde
   if (/Reprise refus[ée]+e?\s*:.*appel\(s\) provider encore actif/.test(message)) {
     return 'appel-provider-actif'
   }
-  if (/Reprise du worktree refusée[^:]*: publication \S+ déjà engagée/.test(message)) {
-    return 'publication-acquise'
-  }
+  // « Engagée » ne dit pas « finie » : seul l'état nommé le dit. Tout état y passait pour publié, et
+  // deux lots dont l'envoi avait été coupé ont été annoncés sur la branche sans y être.
+  const etat = /Reprise du worktree refusée[^:]*: publication (\S+) déjà engagée/.exec(message)?.[1]
+  if (etat && PUBLICATIONS_ACQUISES.has(etat)) return 'publication-acquise'
+  if (etat && PUBLICATIONS_INACHEVEES.has(etat)) return 'publication-inachevee'
   // Même verdict, AUTRE phrase : `worktree-manager-cycle.ts:663` ne l'émet que DANS la branche
   // `preparedShaIsPublished` — la SHA préparée est prouvée sur la base, seule sa SHA exacte de
   // publication manque pour ranger la copie (la branche de l'agent a bougé depuis). Non classé, ce
