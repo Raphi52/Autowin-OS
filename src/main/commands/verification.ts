@@ -20,6 +20,7 @@ import {
   porteeDuVert,
   VERIFY_RELATED_ANGLE_MORT,
   porteeDerivableDesChangements,
+  resteAvantPlafond,
   verifyTimeoutMs,
   verifyTimeoutOutcome,
   type VerifyOutcome
@@ -505,14 +506,21 @@ export async function spawnVerify(
     // Ne PAS retenir la boucle d'evenements en vie pour un simple signe de vie.
     battement?.unref?.()
     let expire = false
-    const horloge = setTimeout(() => {
+    const auPlafond = (): void => {
+      const reste = resteAvantPlafond(plafond, Date.now() - debut, sortie())
+      if (reste > 0) {
+        horloge = setTimeout(auPlafond, reste)
+        horloge.unref?.()
+        return
+      }
       expire = true
       clearInterval(battement)
       couperLArbre()
       // La sortie deja collectee part AVEC le verdict : le plafond borne l'attente, il n'efface
       // pas ce que la suite avait prouve avant d'etre coupee (2026-08-25).
       resolve({ allowed: true, ...verifyTimeoutOutcome(label, plafond, sortie()) })
-    }, plafond)
+    }
+    let horloge = setTimeout(auPlafond, plafond)
     horloge.unref?.()
     /*
      * STOP -- le meme geste que l'horloge, declenche par l'utilisateur au lieu du temps.

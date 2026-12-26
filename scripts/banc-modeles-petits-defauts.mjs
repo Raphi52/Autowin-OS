@@ -305,7 +305,8 @@ export function oracle(defaut, dossier, touches, { mode = 'strict', typage = tru
   const voisins = testsVoisins(touches, existe).filter((t) => !d.oracle.includes(t))
   const deBase = voisins.filter((t) => touches.includes(t))
   if (deBase.length) git(dossier, ['checkout', 'HEAD', '--', ...deBase])
-  const env = environnementPropre()
+  // Hors de la file des tests : son attente (10 min au plus) épuiserait ce délai et noterait le modèle en échec.
+  const env = { ...environnementPropre(), AUTOWIN_PLACES_DE_TESTS: '0' }
   const vitest = spawnSync(
     process.execPath,
     [path.join(dossier, 'node_modules', 'vitest', 'vitest.mjs'), 'run', ...d.oracle, ...voisins],

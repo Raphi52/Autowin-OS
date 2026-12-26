@@ -361,6 +361,8 @@ describe('bornes du rejeu', () => {
     expect(env.ELECTRON_RUN_AS_NODE).toBe('1')
     expect(env.UPDATE_SNAPSHOT).toBeUndefined()
     expect(env.PATH).toBe('x')
+    // Une attente dans la file des tests dépasserait le délai court du rejeu.
+    expect(env.AUTOWIN_PLACES_DE_TESTS).toBe('0')
   })
 })
 

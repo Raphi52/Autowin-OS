@@ -3,6 +3,7 @@ import { isAbsolute, join } from 'node:path'
 import { resolveVerifyCmd } from '../hooks/resolve-verify-cmd'
 import { declareVitest, dossierDeVerification, scriptsDeclares } from '../verify/projet-de-tests'
 import { sansSequencesAnsi } from '../../shared/ansi'
+import { ATTENTE_MAX_MS, attenteDansLaSortie } from '../../../scripts/places-de-tests.mjs'
 
 /**
  * COMMANDE DE VERIFICATION exposee a l'agent — pour qu'il puisse PROUVER au lieu de promettre.
@@ -81,6 +82,14 @@ export const VERIFY_TIMEOUT_MS = 600_000
 export function verifyTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
   const brut = Number(env.AUTOWIN_VERIFY_TIMEOUT_MS)
   return Number.isFinite(brut) && brut > 0 ? brut : VERIFY_TIMEOUT_MS
+}
+
+/**
+ * Ce qu'il reste avant le plafond, sans compter l'attente d'une place dans la file des tests du poste :
+ * attendre son tour n'est pas être bloqué. Cette attente est bornée, car n'importe quel test peut en écrire la ligne.
+ */
+export function resteAvantPlafond(plafond: number, ecouleMs: number, sortie: string): number {
+  return plafond + Math.min(attenteDansLaSortie(sortie), ATTENTE_MAX_MS) - ecouleMs
 }
 
 /**

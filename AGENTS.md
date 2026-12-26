@@ -25,6 +25,8 @@
 ## Vérifier
 - Typage : `npm run typecheck` — jamais `tsc -p` à la main (faux TS6307).
 - Test ciblé : `npx vitest run <fichier.test.ts>` ; `x.ts` a son test `x.test.ts` à côté.
+- Plus de 3 fichiers de test, `vitest related` ou la suite entière : le lancement fait la queue (2 à la fois sur tout le poste,
+  10 min au plus) ; jusqu'à 3 fichiers, il part tout de suite. État de la file : `node scripts/places-de-tests.mjs`.
 - Lint : `npm run lint`.
 - Coût mesuré, poste chargé (12 suites en même temps) : test ciblé 1 min, typage du seul `src/main` 9 min. Le typage
   n'apprend rien quand aucun type, import ni signature n'a changé.
