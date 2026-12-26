@@ -5,7 +5,8 @@ import {
   lirePlancher,
   messageDeRefus,
   partiesTropLourdes,
-  peserParties
+  peserParties,
+  retraitsDuDiff
 } from './consigne-servie.mjs'
 
 describe('consigne servie — le plafond ne fait que baisser', () => {
@@ -81,5 +82,45 @@ describe('consigne servie — classement des paragraphes', () => {
     const classes = classerParagraphes(composerLaConsigne())
     expect(classes.filter((p) => p.controles.length).length).toBeGreaterThan(10)
     expect(classes.some((p) => p.redites.length)).toBe(true)
+  })
+})
+
+describe('consigne servie — la liste des retraits vient du diff, pas de la mémoire de l’auteur', () => {
+  // Les lignes d'un vrai allègement dont le tableau, écrit à la main avant la dernière passe, avait
+  // oublié trois retraits.
+  const DIFF = [
+    'diff --git a/src/main/consignes/constitution.ts b/src/main/consignes/constitution.ts',
+    '--- a/src/main/consignes/constitution.ts',
+    '+++ b/src/main/consignes/constitution.ts',
+    '@@ -8 +8 @@ export const CONSTITUTION = `',
+    'Autowin OS, [-provider-neutral : tous modèles, tous chemins.-]{+provider-neutral.+} Chaque règle dit quand.',
+    '@@ -12 +12 @@',
+    "en répondre n'est pas le [-certifier (limite honnête).-]{+certifier.+} Et le critère d'arrêt reste.",
+    '@@ -29 +29 @@',
+    'Cela ne relâche aucune preuve (réflexe [-2) : un vert par pansement est un faux vert.-]{+2).+}'
+  ].join('\n')
+
+  it('rend chaque retrait avec son fichier et ce qui le remplace', () => {
+    const fichier = 'src/main/consignes/constitution.ts'
+    expect(retraitsDuDiff(DIFF)).toEqual([
+      {
+        fichier,
+        retire: 'provider-neutral : tous modèles, tous chemins.',
+        remplace: 'provider-neutral.'
+      },
+      { fichier, retire: 'certifier (limite honnête).', remplace: 'certifier.' },
+      { fichier, retire: '2) : un vert par pansement est un faux vert.', remplace: '2).' }
+    ])
+  })
+
+  it('ne compte ni un ajout, ni une ligne recoupée autrement, ni un commentaire du code', () => {
+    const sansRetrait = [
+      '+++ b/src/main/consignes/response-style.ts',
+      'une règle {+de plus+} ici',
+      '[-    `Une-]{+Une+} syntaxe invalide',
+      '// le pourquoi [-ancien-]{+nouveau+} du code',
+      ' * [-ancien commentaire-]'
+    ].join('\n')
+    expect(retraitsDuDiff(sansRetrait)).toEqual([])
   })
 })
