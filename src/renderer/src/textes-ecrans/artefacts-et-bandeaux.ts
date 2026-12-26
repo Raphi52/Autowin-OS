@@ -68,6 +68,7 @@ export const TEXTES_FR = {
 
   // ArtifactDiagramPreview
   'diagramme.invalide': 'Diagramme invalide ou syntaxe non prise en charge',
+  'diagramme.moteurAbsent': 'Le moteur de diagrammes n’a pas pu se charger',
   'diagramme.rendu': 'Rendu du diagramme…',
   // Grande vue d'un schéma
   'diagramme.agrandirAria': 'Agrandir le schéma',
@@ -282,6 +283,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'archive.inspectes': '{nombre} items inspected',
 
   'diagramme.invalide': 'Invalid diagram or unsupported syntax',
+  'diagramme.moteurAbsent': 'The diagram engine could not be loaded',
   'diagramme.rendu': 'Rendering the diagram…',
   'diagramme.agrandirAria': 'Enlarge the diagram',
   'diagramme.visionneuse': 'Enlarged diagram',

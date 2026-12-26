@@ -4,6 +4,7 @@ import { creerZoneDeDessinHorsPage } from './zone-dessin-diagramme'
 import { configMermaidDuDocument, teindreSankey } from './theme-mermaid'
 import { VisionneuseDiagramme } from './VisionneuseDiagramme'
 import { copieDuSvg } from './zoom-diagramme'
+import { chargerMermaid, estUnEchecDeChargement } from './moteur-mermaid'
 
 /**
  * Le thème appliqué au document (`data-theme` + `data-base` sur la racine, posés par
@@ -60,8 +61,8 @@ export function ArtifactDiagramPreview({ source }: { source: string }): React.JS
     svg?: string
     /** L'identifiant de CE dessin : la copie agrandie s'en distingue (`copieDuSvg`). */
     idDuDessin?: string
-    /** Dessin refusé par mermaid : le message est traduit au rendu. */
-    error?: true
+    /** Diagramme refusé, ou moteur non chargé : le message est traduit au rendu. */
+    error?: 'invalide' | 'moteur'
   }>()
   const [agrandi, setAgrandi] = useState(false)
   const fermer = useCallback(() => setAgrandi(false), [])
@@ -81,8 +82,8 @@ export function ArtifactDiagramPreview({ source }: { source: string }): React.JS
     // redessin au changement de thème effaçait le schéma le temps du rendu.
     dessinsRef.current += 1
     const idDuDessin = `${id}-${dessinsRef.current}`
-    void import('mermaid')
-      .then(async ({ default: mermaid }) => {
+    void chargerMermaid()
+      .then(async (mermaid) => {
         const theme = configMermaidDuDocument()
         mermaid.initialize({
           startOnLoad: false,
@@ -96,8 +97,9 @@ export function ArtifactDiagramPreview({ source }: { source: string }): React.JS
         // Le sankey a une palette figée que le thème n'atteint pas : elle est repeinte ici.
         if (active) setRendered({ source, svg: teindreSankey(result.svg, theme), idDuDessin })
       })
-      .catch(() => {
-        if (active) setRendered({ source, error: true })
+      .catch((erreur: unknown) => {
+        if (active)
+          setRendered({ source, error: estUnEchecDeChargement(erreur) ? 'moteur' : 'invalide' })
       })
       .finally(() => zone.remove())
     return () => {
@@ -116,7 +118,9 @@ export function ArtifactDiagramPreview({ source }: { source: string }): React.JS
   if (error)
     return (
       <div ref={placeRef}>
-        <div className="artifact-preview__blocked">{t('diagramme.invalide')}</div>
+        <div className="artifact-preview__blocked">
+          {t(error === 'moteur' ? 'diagramme.moteurAbsent' : 'diagramme.invalide')}
+        </div>
         <pre className="artifact-preview__source is-diagram">{source}</pre>
       </div>
     )

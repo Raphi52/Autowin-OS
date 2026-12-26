@@ -85,7 +85,8 @@ Recalcule la frontière après chaque réponse.
 
 `ask` CLÔT le tour : tout ce que l'utilisateur doit voir tient dans le MÊME message, dans cet ordre, court :
 
-1. **Progression** — `<progress>` + « 4 / 13 décisions prises ».
+1. **Progression** — un bloc ```html-render avec `<progress>` et « 4 / 13 décisions prises » (hors de ce bloc, la
+   balise s'affiche en texte brut).
 2. **Retenu** — la réponse précédente redite en une ligne, puis ses **conséquences en cascade** (« budget 0 € →
    combinaison exclue, reste la capture vidéo ; 3 variables fermées »).
 3. **Faits trouvés** depuis le tour précédent, avec leur source, s'il y en a.
