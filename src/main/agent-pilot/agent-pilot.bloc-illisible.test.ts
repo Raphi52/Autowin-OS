@@ -97,7 +97,9 @@ describe('bloc <cmd> illisible — le fil reste lisible', () => {
     // ... et remplace par le SEUL texte parle, sans une ligne de tuyauterie.
     const republies = deltas.filter((delta) => delta.streamId.endsWith(':sans-bloc'))
     expect(republies).toHaveLength(2)
-    expect(republies.map((delta) => delta.text)).toEqual(['Je depose la lecon.', 'Je retente.'])
+    // Le second suit le premier, toujours affiché : séparé comme le texte de toute itération
+    // suivante, pour que les deux phrases ne se soudent pas (`soudureDePhrases`).
+    expect(republies.map((delta) => delta.text)).toEqual(['Je depose la lecon.', '\n\nJe retente.'])
 
     // Aucune commande n'a ete inventee a partir d'un bloc casse.
     expect(bus.exec).not.toHaveBeenCalled()

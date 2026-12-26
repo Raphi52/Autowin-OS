@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { separationDeltaCollee, DeltaCollageTracker } from './agent-pilot'
+import { emetteurDuTour } from './emission-du-tour'
+import type { PilotEvent, PilotEventVariant } from './evenements'
 
 /**
  * COLLAGE DES DELTAS — un préambule streamé qui ne finit pas par un saut de ligne, suivi d'un delta
@@ -138,5 +140,77 @@ describe('DeltaCollageTracker', () => {
     const chunks = ['Le', ' tab', 'leau', ' est', ' prêt.']
     const recolle = chunks.map((chunk) => tracker.separation('s1', chunk) + chunk).join('')
     expect(recolle).toBe('Le tableau est prêt.')
+  })
+})
+
+/**
+ * UN FLUX EFFACÉ NE PRÉCÈDE PLUS RIEN. Réparée sur place (ligne de rendement ajoutée par l'app),
+ * une réponse est retirée du fil puis réécrite sous un flux neuf (`iteration-du-tour.ts`). Le collage
+ * la jugeait encore après elle-même : « …module. » + « Voilà… », deux phrases soudées, donc « \n\n »
+ * en tête du texte du fil. Relevé dans les journaux de tour du 26/12/2026 (`0:0:corrigee`).
+ */
+describe('emetteurDuTour : collage après un stream-reset', () => {
+  const textesPublies = (evenements: PilotEventVariant[]): string[] => {
+    const publies: PilotEvent[] = []
+    const { emit } = emetteurDuTour((e) => publies.push(e))
+    for (const e of evenements) emit(e)
+    return publies.flatMap((e) => (e.kind === 'delta' ? [e.text ?? ''] : []))
+  }
+  const reponse = 'Voilà la réponse.\n\n✅ Fait\n1. Module rangé.'
+  const corrigee = `${reponse}\n2. Rendement — 0,42 $`
+
+  it('la réponse réécrite après l’effacement de son flux ne prend aucun saut de ligne en tête', () => {
+    expect(
+      textesPublies([
+        { kind: 'delta', streamId: '1:1', text: reponse, iteration: 1 },
+        { kind: 'stream-reset', streamId: '1:1', iteration: 1 },
+        { kind: 'delta', streamId: '1:1:corrigee', text: corrigee, iteration: 1 }
+      ])
+    ).toEqual([reponse, corrigee])
+  })
+
+  it('jumeau : le texte encore affiché avant elle l’en sépare toujours', () => {
+    expect(
+      textesPublies([
+        { kind: 'delta', streamId: '0:0', text: 'Je note.', iteration: 0 },
+        { kind: 'delta', streamId: '1:1', text: reponse, iteration: 1 },
+        { kind: 'stream-reset', streamId: '1:1', iteration: 1 },
+        { kind: 'delta', streamId: '1:1:corrigee', text: corrigee, iteration: 1 }
+      ])
+    ).toEqual(['Je note.', `\n\n${reponse}`, `\n\n${corrigee}`])
+  })
+
+  it('conclusion seule retirée : c’est le récit gardé avant le geste qui la précède', () => {
+    const geste = { kind: 'command', actionId: '0:0', name: 'remember', args: {} } as const
+    // Le récit finit sur un saut de ligne : rien à séparer, quoi qu'ait dit la conclusion retirée.
+    expect(
+      textesPublies([
+        { kind: 'delta', streamId: '0:0', text: 'Je lance le test.\n', iteration: 0 },
+        geste,
+        { kind: 'delta', streamId: '0:0', text: 'Tout passe.', iteration: 0 },
+        { kind: 'stream-reset', streamId: '0:0', iteration: 0, conclusionSeule: true },
+        {
+          kind: 'delta',
+          streamId: '0:0:corrigee',
+          text: 'Tout passe, ligne ajoutée.',
+          iteration: 0
+        }
+      ]).at(-1)
+    ).toBe('Tout passe, ligne ajoutée.')
+    // Jumeau : un récit qui finit sur une phrase terminée s'en sépare.
+    expect(
+      textesPublies([
+        { kind: 'delta', streamId: '0:0', text: 'Je lance le test.', iteration: 0 },
+        geste,
+        { kind: 'delta', streamId: '0:0', text: '\nTout passe.', iteration: 0 },
+        { kind: 'stream-reset', streamId: '0:0', iteration: 0, conclusionSeule: true },
+        {
+          kind: 'delta',
+          streamId: '0:0:corrigee',
+          text: 'Tout passe, ligne ajoutée.',
+          iteration: 0
+        }
+      ]).at(-1)
+    ).toBe('\n\nTout passe, ligne ajoutée.')
   })
 })
