@@ -96,7 +96,12 @@ describe('preuves communes avant une publication', () => {
     const typageRouge = await controlerAvantPublication(
       'repo',
       ['src/main/app.ts'],
-      async () => ({ statut: 'echec', commande, erreurs: ['src/main/app.ts(1,1): TS2304'] }),
+      async () => ({
+        statut: 'echec',
+        projets: ['node'],
+        commande,
+        erreurs: ['src/main/app.ts(1,1): TS2304']
+      }),
       tests
     )
     expect(typageRouge.refus?.slice(0, 200)).toContain('TS2304')
