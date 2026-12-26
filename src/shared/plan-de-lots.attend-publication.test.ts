@@ -9,6 +9,7 @@ import {
   messageDeDemandeDeCommit,
   noterFinDeTour,
   relancerLot,
+  validerLot,
   type PlanDeLots
 } from './plan-de-lots'
 
@@ -94,6 +95,25 @@ describe('noterFinDeTour sur un refus base-dirty', () => {
     )
     const r = relancerLot(note.plan, 1)
     expect(r.ok).toBe(true)
+  })
+
+  it('entré par une autre copie : le chef le valide sur preuve, et rien ne guette plus ses runs', () => {
+    const { plan } = noterFinDeTour(
+      planLance(),
+      'conv-100',
+      { ok: true, echecOrchestration: ECHEC_BASE },
+      3
+    )
+    const guette = {
+      ...plan,
+      lots: plan.lots.map((l) => (l.rang === 1 ? { ...l, runsAPublier: ['run-x'] } : l))
+    }
+    const preuve = 'commit a600a52c3 relu sur main, vitest rejoué dessus, code 0'
+
+    expect(validerLot(guette, 1, '', 4, 'aucun').ok).toBe(false)
+    const r = validerLot(guette, 1, preuve, 4, 'aucun')
+    expect(r.ok && r.plan.lots[0]).toMatchObject({ etat: 'fait' })
+    expect(r.ok && r.plan.lots[0].runsAPublier).toBeUndefined()
   })
 })
 

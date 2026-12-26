@@ -392,7 +392,7 @@ function consignesDeReprise(plan: PlanDeLots, bilan: BilanDuPlan, aRecevoir: num
     '- un lot qui attend ta réponse (état « attend le chef ») reste en pause. Uniquement si la réponse permet de reprendre, réponds-lui avec ecrire_a_un_fil, nature « ordre ». Cet envoi lance un tour, ne le relance pas en plus. Si une information manque encore, signale le blocage sans réveiller le lot.',
     ...(plan.lots.some((l) => l.etat === 'attend-publication')
       ? [
-          '- un lot qui attend sa publication : son travail est fini et vérifié, gardé de côté ; il entrera seul dans le dossier dès que la cause écrite en face de lui aura disparu (fichiers à commiter : l’app a déjà demandé ce commit au fil qui les tient ; dossier occupé : l’app réessaie d’elle-même) : ne le relance pas (il referait tout pour le même refus), et ne reporte pas son travail à la main (le dossier se salirait pour les lots suivants). Si aucun fil connu ne tient les fichiers, dis-le à l’utilisateur ;'
+          '- un lot qui attend sa publication : son travail est fini et vérifié, gardé de côté ; il entrera seul dans le dossier dès que la cause écrite en face de lui aura disparu (fichiers à commiter : l’app a déjà demandé ce commit au fil qui les tient ; dossier occupé : l’app réessaie d’elle-même) : ne le relance pas (il referait tout pour le même refus), et ne reporte pas son travail à la main (le dossier se salirait pour les lots suivants). S’il est déjà entré par une autre copie (vérifie-le sur la branche), passe-le « fait » avec « valider ». Si aucun fil connu ne tient les fichiers, dis-le à l’utilisateur ;'
         ]
       : []),
     ...(manuels.length
