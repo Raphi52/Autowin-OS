@@ -15,10 +15,13 @@
  *   node --no-warnings scripts/consigne-servie.mjs            le classement (code 1 si un plafond est dépassé)
  *   node --no-warnings scripts/consigne-servie.mjs --json     la même chose en JSON
  *   node --no-warnings scripts/consigne-servie.mjs --baisser  enregistre les baisses, ne monte jamais un plafond
+ *   node --no-warnings scripts/consigne-servie.mjs --retraits <commit> [<commit>]
+ *                                                             tout texte retiré depuis ce commit (ou entre les deux)
  *
  * Aucun appel de modèle, deux secondes. Ce qui est signalé est à LIRE, pas à retirer d'office : un
  * contrôle ne tient que la part décidable de sa règle, et la redite peut être un rappel voulu.
  */
+import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire, registerHooks, stripTypeScriptTypes } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
@@ -212,7 +215,55 @@ export function messageDeRefus(fautes) {
   )
 }
 
+/**
+ * Les textes retirés d'après un `git diff --word-diff=plain` : une entrée par retrait, avec ce qui le
+ * remplace. Écrit à la main, le tableau des retraits oubliait ceux de la dernière passe. Une ligne
+ * seulement recoupée (mêmes mots) n'est pas un retrait, un commentaire du code n'est pas servi.
+ */
+export function retraitsDuDiff(diff) {
+  const mots = (texte) => texte.replace(/[^\p{L}\p{N}]+/gu, '')
+  const retraits = []
+  let fichier = ''
+  for (const ligne of diff.split(/\r?\n/u)) {
+    if (ligne.startsWith('+++ ')) fichier = ligne.slice(4).replace(/^b\//u, '')
+    if (/^(?:---|\+\+\+) |^\s*(?:\[-|\{\+)?\s*(?:\/\/|\/?\*)/u.test(ligne)) continue
+    for (const [, retire, remplace = ''] of ligne.matchAll(/\[-(.*?)-\](?:\{\+(.*?)\+\})?/gu)) {
+      if (mots(retire) === mots(remplace)) continue
+      retraits.push({ fichier, retire: retire.trim(), remplace: remplace.trim() })
+    }
+  }
+  return retraits
+}
+
+/** Les retraits de `depuis` à `jusque` (à défaut : les fichiers tels qu'ils sont sur le disque). */
+function retraitsDepuis(depuis, jusque) {
+  const git = (...args) =>
+    execFileSync('git', args, { cwd: join(ICI, '..'), encoding: 'utf8', maxBuffer: 2 ** 26 })
+  // `src/shared` porte surtout du code : seuls ses fichiers qui déclarent une consigne comptent.
+  const partages = git('grep', '-l', 'export const CONSIGNE', '--', 'src/shared')
+    .split('\n')
+    .filter((chemin) => chemin && !chemin.includes('.test.'))
+  const bornes = jusque ? [depuis, jusque] : [depuis]
+  const cibles = ['src/main/consignes', ...partages, ':(exclude,glob)**/*.test.ts']
+  return retraitsDuDiff(
+    git('diff', '--no-color', '--word-diff=plain', '--unified=0', ...bornes, '--', ...cibles)
+  )
+}
+
 function lancer(argv) {
+  const rangRetraits = argv.indexOf('--retraits')
+  if (rangRetraits >= 0) {
+    const bornes = argv.slice(rangRetraits + 1)
+    if (!bornes[0] || bornes.some((borne) => borne.startsWith('-'))) {
+      process.stderr.write('Usage : --retraits <commit> [<commit>]\n')
+      return 2
+    }
+    const retraits = retraitsDepuis(...bornes)
+    for (const { fichier, retire, remplace } of retraits)
+      process.stdout.write(`${fichier}\n  - ${retire}\n${remplace ? `  + ${remplace}\n` : ''}`)
+    process.stdout.write(`${retraits.length} retrait(s)\n`)
+    return 0
+  }
   const consigne = composerLaConsigne()
   const plancher = lirePlancher()
   if (argv.includes('--baisser')) {
