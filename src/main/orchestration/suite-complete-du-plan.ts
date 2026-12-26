@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { readdir, readFile, stat } from 'node:fs/promises'
+import { isAbsolute, join, posix, relative, sep } from 'node:path'
 import type { AppCommandBus } from '../commands/commands'
 import type { MesureVerifiee } from '../commands/publication'
 import {
@@ -10,41 +11,105 @@ import {
 } from '../commands/verify-command'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
 import { ouvrirCopieDeBase, type CopieDeBase } from '../git/comparaison-a-la-base'
+import type { VerificationAvantPublication } from '../runs/run-autoclose'
 import { declareVitest, projetsImbriques } from '../verify/projet-de-tests'
+import { testsCiblesDuProjet } from '../verify/tests-cibles-du-projet'
 import { sansSequencesAnsi } from '../../shared/ansi'
 import type { SuiteFinale } from '../../shared/plan-de-lots-contrats'
 
 /**
- * LA SUITE COMPLÈTE DE FIN DE PLAN : jouée une fois sur le travail réuni, avant le juge. Chaque lot n'a
- * joué que les tests de ses propres fichiers ; ce qu'aucun ne couvrait se juge ici.
+ * LA SUITE DE FIN DE PLAN : jouée une fois sur le travail réuni, avant le juge. Chaque lot n'a joué que
+ * les tests de ses propres fichiers ; ce qu'aucun ne couvrait se juge ici.
  *
  * Elle tourne sur une copie propre du dernier commit : le dossier partagé porte le travail en cours
  * d'autres fils, dont un rouge serait imputé au plan.
+ *
+ * ELLE NE JOUE QUE LES TESTS LIÉS AUX FICHIERS DU PLAN (2026-12-26). La suite entière (2 879 fichiers
+ * de test dans ce dépôt) ne finissait plus sous son heure sur un poste chargé : plan-f819c2f8 est resté
+ * bloqué sur « coupée au plafond de temps ». Les fichiers du plan sont ceux des commits de ses lots :
+ * 41 fichiers par 9 commits sur ce plan, quand 637 avaient changé sur main pendant sa durée. Le moindre
+ * doute (aucun commit retrouvé, configuration des tests touchée) rend la suite entière : un doute ne
+ * réduit jamais la couverture.
  */
 
 /**
- * Le plafond de CE contrôle, distinct de celui des contrôles d'envoi (`verifyTimeoutMs`), qui ne change
- * pas : une suite entière dépasse les dix minutes d'un contrôle ciblé sans être bloquée.
+ * Le plafond de la suite ENTIÈRE, distinct de celui des contrôles d'envoi (`verifyTimeoutMs`) : une suite
+ * entière dépasse les dix minutes d'un contrôle ciblé sans être bloquée.
  */
 export const PLAFOND_SUITE_COMPLETE_MS = 60 * 60_000
+
+/**
+ * LE COÛT D'UN FICHIER DE TEST SUR CE POSTE, pour un plafond à la mesure de ce qui se joue. Relevé du
+ * 2026-12-26 sur les 367 fichiers de test liés à plan-f819c2f8, lancés comme l'app les lance
+ * (`vitest related … --run`, Node du poste), pendant que deux autres gros lancements tenaient les deux
+ * places de la file : les 323 du groupe des tests unitaires en 2 654 s, soit 8,2 s chacun. Les 44 du
+ * groupe git lourd, joués un à un après eux, n'avaient pas démarré dans ce passage ; les durées que
+ * vitest garde (`node_modules/.vite/vitest/…/results.json`) leur donnent 1 757 s à eux seuls (42 connus).
+ * Ensemble, environ 4 400 s pour 367 fichiers, 12 s chacun ; 15 s laissent la marge de la charge. Le
+ * plafond borne une suite qui ne finit pas : il ne doit pas couper une suite seulement ralentie.
+ */
+export const COUT_PAR_FICHIER_DE_TEST_MS = 15_000
+/** Une poignée de fichiers paie encore le démarrage de vitest et la file d'attente des tests du poste. */
+export const PLANCHER_DU_PLAFOND_MS = 10 * 60_000
+/**
+ * Une sélection ne coûte jamais plus que la suite entière : d'après les mêmes durées gardées par vitest,
+ * 11 511 s de tests unitaires sur quatre fils et 3 656 s de tests git lourds un à un, 1 h 49 sans charge.
+ */
+export const PLAFOND_MAX_D_UNE_SELECTION_MS = 2 * 60 * 60_000
+
+export function plafondPour(fichiersDeTest: number): number {
+  return Math.min(
+    PLAFOND_MAX_D_UNE_SELECTION_MS,
+    Math.max(PLANCHER_DU_PLAFOND_MS, fichiersDeTest * COUT_PAR_FICHIER_DE_TEST_MS)
+  )
+}
 
 export type IssueDeSuiteComplete = SuiteFinale | { etat: 'rouge' | 'indisponible'; detail: string }
 
 type Rate = Extract<IssueDeSuiteComplete, { etat: 'rouge' | 'indisponible' }>
-/** Ce qu'un projet vert laisse à dire au juge. */
-type Projet = { ok: true; detail: string } | { ok: false; issue: Rate }
+/** Ce qu'un projet vert laisse à dire au juge ; `aucunTest` : rien ne s'y est joué. */
+type Projet = { ok: true; detail: string; aucunTest?: true } | { ok: false; issue: Rate }
 
 const messageDe = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 const indisponible = (detail: string): Rate => ({ etat: 'indisponible', detail })
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
-  const { stdout } = await execFileHorsFil('git', args, {
+  const { stdout } = await execFileHorsFil('git', ['-c', 'core.quotepath=false', ...args], {
     cwd,
     windowsHide: true,
-    timeout: 120_000
+    timeout: 120_000,
+    // Les lignes d'import de tous les fichiers de test d'un gros dépôt : plusieurs mégaoctets.
+    maxBuffer: 64 * 1024 * 1024
   })
   return stdout.trim()
 }
+
+/** `git grep` rend 1 quand rien ne correspond : ce n'est pas une panne. */
+async function gitGrep(cwd: string, ...args: string[]): Promise<string> {
+  try {
+    return await git(cwd, 'grep', ...args)
+  } catch (e) {
+    if ((e as { code?: unknown }).code === 1) return ''
+    throw e
+  }
+}
+
+/** Le dernier commit de la branche jugée d'avant le départ du plan, ou rien s'il n'y en a pas. */
+const commitDAvantLePlan = (copie: string, creeLe: number, commit: string): Promise<string> =>
+  git(
+    copie,
+    'rev-list',
+    '-1',
+    '--first-parent',
+    `--before=${new Date(creeLe).toISOString()}`,
+    commit
+  )
+
+const nommer = (fichiers: readonly string[], max = 12): string =>
+  fichiers.length > max
+    ? `${fichiers.slice(0, max).join(', ')} et ${fichiers.length - max} autres`
+    : fichiers.join(', ')
+const minutes = (ms: number): number => Math.max(1, Math.round(ms / 60_000))
 
 /** Une suite vitest à la racine joue déjà les sous-projets ; toute autre ne connaît que le sien. */
 function projetsAJouer(racine: string): string[] {
@@ -57,7 +122,9 @@ export async function jouerLaSuiteComplete(
   bus: AppCommandBus,
   repo: string | undefined,
   /** Départ du plan : un test déjà rouge à ce moment-là ne vient pas de lui. */
-  creeLe: number
+  creeLe: number,
+  /** Les fils des lots : leurs commits disent quels fichiers le plan a changés. Aucun : suite entière. */
+  fils: readonly string[] = []
 ): Promise<IssueDeSuiteComplete> {
   if (!repo) return { etat: 'sans-objet', detail: 'Le plan n’est rangé dans aucun projet.' }
   if (projetsAJouer(repo).length === 0)
@@ -73,19 +140,83 @@ export async function jouerLaSuiteComplete(
     const commit = await git(copie.chemin, 'rev-parse', 'HEAD')
     const projets = projetsAJouer(copie.chemin)
     if (projets.length === 0) return indisponible('la branche réunie ne déclare plus aucune suite')
-    const details: string[] = []
+    const portee = await porteeDuPlan(copie.chemin, commit, creeLe, fils)
+    const details: string[] = 'fichiers' in portee ? [portee.resume] : []
+    let joues = 0
     for (const projet of projets) {
-      const vu = await jouerUnProjet(bus, copie.chemin, repo, projet, creeLe, commit)
-      if (!vu.ok) return vu.issue
+      const duProjet: Portee =
+        'fichiers' in portee
+          ? { ...portee, fichiers: fichiersDuProjet(portee.fichiers, projet, projets) }
+          : portee
+      const vu = await jouerUnProjet(bus, copie.chemin, repo, projet, creeLe, commit, duProjet)
+      const duree = `Durée : ${minutes(Date.now() - debut)} min environ.`
+      if (!vu.ok) return { ...vu.issue, detail: `${vu.issue.detail} ${duree}` }
       details.push(vu.detail)
+      if (!vu.aucunTest) joues++
     }
-    const minutes = Math.max(1, Math.round((Date.now() - debut) / 60_000))
-    return { etat: 'verte', commit, detail: `${details.join(' ')} Durée : ${minutes} min environ.` }
+    // Zéro test joué n'est jamais un vert : le juge sait qu'aucun test n'a regardé ces fichiers.
+    if (!joues) return { etat: 'sans-objet', detail: details.join(' ') }
+    const duree = minutes(Date.now() - debut)
+    return { etat: 'verte', commit, detail: `${details.join(' ')} Durée : ${duree} min environ.` }
   } catch (e) {
     return indisponible(messageDe(e))
   } finally {
     await copie.fermer()
   }
+}
+
+/** Les fichiers du plan, ou la suite entière et pourquoi. */
+type Portee = { fichiers: string[]; resume: string } | { suiteEntiere: string }
+
+/**
+ * Les fichiers des commits dont le sujet finit par le fil d'un lot, `(conv-NNN)`, entre le commit d'avant
+ * le plan et celui jugé, supprimés compris. Pas tout le diff depuis le départ : main reçoit pendant ce
+ * temps le travail d'autres fils, que le plan n'a pas à rejouer.
+ */
+async function porteeDuPlan(
+  copie: string,
+  commit: string,
+  creeLe: number,
+  fils: readonly string[]
+): Promise<Portee> {
+  if (!fils.length) return { suiteEntiere: 'aucun lot du plan n’a de fil' }
+  const avant = await commitDAvantLePlan(copie, creeLe, commit)
+  // `--grep` trie déjà dans git ; le sujet est relu ici, car le fil peut aussi être cité dans un corps.
+  const journal = await git(
+    copie,
+    'log',
+    '--no-merges',
+    '--no-renames',
+    '--name-only',
+    '--format=%x00%s',
+    '-F',
+    ...fils.map((fil) => `--grep=${fil}`),
+    avant ? `${avant}..${commit}` : commit
+  )
+  const fichiers = new Set<string>()
+  let commits = 0
+  for (const bloc of journal.split('\0').slice(1)) {
+    const [sujet = '', ...noms] = bloc.split(/\r?\n/)
+    const marque = /\(([^()]*)\)\s*$/.exec(sujet)?.[1].split(/[\s,;]+/) ?? []
+    if (!marque.some((m) => fils.includes(m))) continue
+    commits++
+    for (const nom of noms) if (nom.trim()) fichiers.add(nom.trim())
+  }
+  if (!fichiers.size)
+    return {
+      suiteEntiere: `aucun commit des lots (${nommer([...fils])}) retrouvé depuis le départ du plan`
+    }
+  return {
+    fichiers: [...fichiers].sort(),
+    resume: `Fichiers du plan : ${fichiers.size}, changés par ${commits} commits de ses lots.`
+  }
+}
+
+/** Ceux du projet, relatifs à son dossier ; la racine garde ce qu'aucun autre projet joué ne contient. */
+function fichiersDuProjet(fichiers: string[], projet: string, projets: string[]): string[] {
+  if (projet)
+    return fichiers.filter((f) => f.startsWith(`${projet}/`)).map((f) => f.slice(projet.length + 1))
+  return fichiers.filter((f) => !projets.some((p) => p && f.startsWith(`${p}/`)))
 }
 
 async function jouerUnProjet(
@@ -94,35 +225,58 @@ async function jouerUnProjet(
   repo: string,
   projet: string,
   creeLe: number,
-  commit: string
+  commit: string,
+  portee: Portee
 ): Promise<Projet> {
   const dossier = join(copie, projet)
-  const mesurer = (suites: readonly string[]): Promise<MesureVerifiee> =>
+  const mesurer = (
+    suites: readonly string[],
+    plafond = PLAFOND_SUITE_COMPLETE_MS
+  ): Promise<MesureVerifiee> =>
     bus.mesurerAvecRapport(
       dossier,
       suites,
       join(repo, projet, 'node_modules', '.bin'),
       undefined,
-      PLAFOND_SUITE_COMPLETE_MS
+      plafond
     )
+  const choix = 'fichiers' in portee ? await choisir(bus, dossier, portee.fichiers) : portee
+  const prefixe = (detail: string): string => (projet ? `${projet}/ — ${detail}` : detail)
+  if ('fini' in choix)
+    return choix.fini.ok
+      ? { ...choix.fini, detail: prefixe(choix.fini.detail) }
+      : { ok: false, issue: { ...choix.fini.issue, detail: prefixe(choix.fini.issue.detail) } }
+  const selection = 'tests' in choix ? choix : undefined
+  const plafond = selection ? plafondPour(selection.tests.length) : PLAFOND_SUITE_COMPLETE_MS
+  // Ce que le juge doit savoir de ce qui a été joué : la sélection et ce qu'elle laisse, ou pourquoi tout.
+  const etendue =
+    'tests' in choix
+      ? `${choix.tests.length} fichiers de test liés aux ${choix.fichiers} fichiers du plan ` +
+        '(les siens et ceux qui en importent un directement, pas ceux qui ne l’atteignent que de proche en proche), ' +
+        `pas la suite entière (${choix.total} fichiers de test). Plafond ${minutes(plafond)} min.` +
+        (choix.sansTest.length ? ` Sans test lié : ${nommer(choix.sansTest)}.` : '')
+      : `Suite entière : ${choix.suiteEntiere}. Plafond ${minutes(plafond)} min.`
+  const avecEtendue = (detail: string): string =>
+    /[.!?]$/.test(detail) ? `${detail} ${etendue}` : `${detail}. ${etendue}`
   const rate = (etat: Rate['etat'], detail: string): Projet => ({
     ok: false,
-    issue: { etat, detail: projet ? `${projet}/ — ${detail}` : detail }
+    issue: { etat, detail: prefixe(avecEtendue(detail)) }
   })
-  const mesure = await mesurer([])
+  const vert = (detail: string): Projet => ({ ok: true, detail: avecEtendue(detail) })
+  const mesure = await mesurer(selection?.tests ?? [], plafond)
   const nom = projet ? `${mesure.command} (${projet}/)` : mesure.command
   if (!mesure.allowed) return rate('indisponible', mesure.reason ?? 'suite non lancée')
   if (mesure.exitCode === null)
-    return rate('indisponible', `${nom} : coupée au plafond de temps, ou jamais partie`)
+    return rate('indisponible', `${nom} : coupée au plafond de temps, ou jamais partie.`)
   if (!declareVitest(dossier))
     return mesure.ok
-      ? { ok: true, detail: `${nom} : code 0.` }
+      ? vert(`${nom} : code 0.`)
       : rate('rouge', `${nom} : code ${mesure.exitCode}. ${finDeSortie(mesure.output)}`)
 
   const rapport = echecsDuRapport(mesure.rapport)
   if (mesure.ok)
     return rapport.concluant && rapport.testsJoues > 0
-      ? { ok: true, detail: `${nom} : ${rapport.testsJoues} tests verts.` }
+      ? vert(`${nom} : ${rapport.testsJoues} tests verts.`)
       : rate('indisponible', `${nom} : code 0 sans aucun test joué`)
   if (!mesure.rapport)
     return rate(
@@ -146,10 +300,9 @@ async function jouerUnProjet(
   if (seules.ok) {
     const lu = echecsDuRapport(seules.rapport)
     return lu.concluant && lu.testsJoues > 0
-      ? {
-          ok: true,
-          detail: `${nom} : ${joues} tests. Rouges sous charge, verts rejoués seuls : ${rouges.join(', ')}.`
-        }
+      ? vert(
+          `${nom} : ${joues} tests. Rouges sous charge, verts rejoués seuls : ${rouges.join(', ')}.`
+        )
       : rate('rouge', `${nom} : ${rouges.join(', ')} (rejeu isolé sans test joué)`)
   }
   const encore = suitesRouges(seules)
@@ -159,12 +312,181 @@ async function jouerUnProjet(
   const anciens = await dejaRougesAvant(copie, dossier, encore, seules, mesurer, creeLe, commit)
   const nouveaux = encore.filter((s) => !anciens.includes(s))
   if (nouveaux.length) return rate('rouge', `${nom} : ${nouveaux.join(', ')}`)
-  return {
-    ok: true,
-    detail:
-      `${nom} : ${joues} tests. Déjà rouges avant le plan : ${anciens.join(', ')}.` +
+  return vert(
+    `${nom} : ${joues} tests. Déjà rouges avant le plan : ${anciens.join(', ')}.` +
       (instables.length ? ` Verts rejoués seuls : ${instables.join(', ')}.` : '')
+  )
+}
+
+/** Ce qui se joue dans un projet : une sélection, la suite entière, ou une issue déjà rendue. */
+type Choix =
+  | { tests: string[]; sansTest: string[]; total: number; fichiers: number }
+  | { suiteEntiere: string }
+  | { fini: Projet }
+
+async function choisir(bus: AppCommandBus, dossier: string, fichiers: string[]): Promise<Choix> {
+  if (!fichiers.length)
+    return { fini: { ok: true, aucunTest: true, detail: 'aucun fichier du plan dans ce projet.' } }
+  const configuration = await configurationTouchee(dossier, fichiers)
+  if (configuration)
+    return {
+      suiteEntiere: `${configuration} touché, il change la façon dont tous les tests tournent`
+    }
+  if (!declareVitest(dossier)) {
+    const cibles = await testsCiblesDuProjet(bus, dossier, fichiers)
+    return cibles
+      ? { fini: issueDesTestsCibles(cibles, fichiers) }
+      : { suiteEntiere: 'le projet ne déclare ni vitest ni test:cibles' }
   }
+  const lies = await testsLies(dossier, fichiers)
+  if (!lies.tests.length)
+    return {
+      fini: {
+        ok: true,
+        aucunTest: true,
+        detail: `Aucun test lié aux ${fichiers.length} fichiers du plan : ${nommer(fichiers)}. Ni eux ni la suite entière n’ont été joués.`
+      }
+    }
+  return { ...lies, fichiers: fichiers.length }
+}
+
+/** Le verdict de `test:cibles` (`tests-cibles-du-projet.ts`), dit au juge comme une sélection. */
+function issueDesTestsCibles(v: VerificationAvantPublication, fichiers: string[]): Projet {
+  const sansTest =
+    'sansTest' in v && v.sansTest?.length ? ` Sans test ciblé : ${nommer(v.sansTest)}.` : ''
+  switch (v.statut) {
+    case 'vert':
+      return {
+        ok: true,
+        detail: `${v.commande} : ${v.testsJoues} fichiers de test ciblés verts pour les ${fichiers.length} fichiers du plan, pas la suite entière.${sansTest}`
+      }
+    case 'sans-objet':
+      return {
+        ok: true,
+        aucunTest: true,
+        detail: `Aucun test ciblé du projet ne couvre les ${fichiers.length} fichiers du plan : ${nommer(fichiers)}.`
+      }
+    case 'echec':
+      return { ok: false, issue: { etat: 'rouge', detail: `${v.commande} : ${v.detail}` } }
+    case 'non-verifie':
+      return { ok: false, issue: indisponible(v.raison) }
+  }
+}
+
+/** Fichiers de test (motif par défaut de vitest) et fichiers de code, que des imports relient. */
+const FICHIER_DE_TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/
+const CODE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/
+const EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']
+/** `from '…'`, `import '…'`, `import('…')`, `require('…')` relatifs, comme `garde-commit-module-supprime.mjs`. */
+const IMPORT_RELATIF = /\b(?:from|import|require)\s*\(?\s*['"](\.{1,2}\/[^'"]*)['"]/g
+
+/** Les fichiers qu'un chemin relatif peut désigner, depuis `depuis` (relatif au projet). */
+function candidats(depuis: string, specificateur: string): string[] {
+  const base = posix.normalize(posix.join(posix.dirname(depuis), specificateur))
+  const sansExtension = base.replace(/\.[cm]?jsx?$/, '')
+  return [
+    base,
+    ...EXTENSIONS.flatMap((e) => [base + e, sansExtension + e]),
+    ...EXTENSIONS.map((e) => `${base}/index${e}`)
+  ]
+}
+
+/**
+ * LES TESTS LIÉS : ceux du plan, et ceux qui importent DIRECTEMENT un de ses fichiers. Pas la fermeture
+ * des imports que suit `vitest related` : mesuré le 2026-12-26 sur plan-f819c2f8, elle retient 1 561
+ * des 2 879 fichiers de test, parce que `os.ts`, `commands.ts`, `index.ts` et `worktree-manager.ts` sont
+ * importés presque partout, et elle a tourné 100 min sans finir ; la règle directe en retient 367.
+ *
+ * Un fichier qui n'est pas du code (`.css`, `.md`…) n'est importé par aucun test : ceux qui le LISENT le
+ * nomment, et c'est par son nom qu'ils sont retenus.
+ */
+async function testsLies(
+  dossier: string,
+  fichiers: readonly string[]
+): Promise<{ tests: string[]; sansTest: string[]; total: number }> {
+  const plan = new Set(fichiers)
+  const motifs = ['*.test.*', '*.spec.*']
+  const tous = (await git(dossier, 'ls-files', '--', ...motifs))
+    .split('\n')
+    .filter((f) => FICHIER_DE_TEST.test(f))
+  const retenus = new Set(tous.filter((t) => plan.has(t)))
+  const couverts = new Set<string>(retenus)
+  const retenir = (test: string, fichier: string): void => {
+    if (!FICHIER_DE_TEST.test(test)) return
+    retenus.add(test)
+    couverts.add(fichier)
+  }
+  // Toutes les lignes d'import relatif des tests, en un passage : `-z` sépare le chemin de la ligne.
+  const imports = await gitGrep(dossier, '-z', '-I', '-E', '-e', `['"]\\.\\.?/`, '--', ...motifs)
+  for (const ligne of imports.split('\n')) {
+    const [test = '', texte = ''] = ligne.split('\0')
+    for (const s of texte.matchAll(IMPORT_RELATIF)) {
+      const vise = candidats(test, s[1]).find((c) => plan.has(c))
+      if (vise) retenir(test, vise)
+    }
+  }
+  const autres = fichiers.filter((f) => !CODE.test(f))
+  for (let i = 0; i < autres.length; i += 200) {
+    const parNom = new Map<string, string[]>()
+    for (const f of autres.slice(i, i + 200))
+      parNom.set(posix.basename(f), [...(parNom.get(posix.basename(f)) ?? []), f])
+    const args = [...parNom.keys()].flatMap((nom) => ['-e', nom])
+    const nommes = await gitGrep(dossier, '-z', '-I', '-o', '-F', ...args, '--', ...motifs)
+    for (const ligne of nommes.split('\n')) {
+      const [test = '', nom = ''] = ligne.split('\0')
+      for (const f of parNom.get(nom) ?? []) retenir(test, f)
+    }
+  }
+  return {
+    tests: [...retenus].sort(),
+    sansTest: fichiers.filter((f) => !couverts.has(f) && !FICHIER_DE_TEST.test(f)),
+    total: tous.length
+  }
+}
+
+/**
+ * Ce qui change la façon dont TOUS les tests tournent : dépendances, configuration de TypeScript ou de
+ * vitest, et la préparation des tests que cette configuration nomme (`setupFiles`, `globalSetup`, son
+ * séquenceur), avec ce qu'elle importe.
+ */
+const CONFIGURATION_DES_TESTS =
+  /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|[jt]sconfig[^/]*\.json|(?:vitest|vite)\.[^/]*\.[cm]?[jt]s)$/
+const CHEMIN_RELATIF_CITE = /['"](\.{1,2}\/[^'"\s]+)['"]/g
+
+async function configurationTouchee(
+  dossier: string,
+  fichiers: string[]
+): Promise<string | undefined> {
+  const directe = fichiers.find((f) => CONFIGURATION_DES_TESTS.test(posix.basename(f)))
+  if (directe) return directe
+  const estUnFichier = (f: string): Promise<boolean> =>
+    stat(join(dossier, f)).then(
+      (s) => s.isFile(),
+      () => false
+    )
+  const vus = new Set<string>()
+  const aLire = (await readdir(dossier)).filter(
+    (f) => CONFIGURATION_DES_TESTS.test(f) && CODE.test(f)
+  )
+  while (aLire.length) {
+    const f = aLire.pop()!
+    if (vus.has(f)) continue
+    // Une préparation qui atteint des milliers de fichiers : impossible d'en exclure un, donc tout.
+    if (vus.size >= 2_000) return 'la préparation des tests (plus de 2 000 fichiers)'
+    vus.add(f)
+    // Un import de types ne s'exécute pas : il ne prépare rien.
+    const texte = (await readFile(join(dossier, f), 'utf8').catch(() => '')).replace(
+      /\b(?:import|export)\s+type\b[^;]*?from\s*['"][^'"]*['"]/g,
+      ''
+    )
+    for (const s of texte.matchAll(CHEMIN_RELATIF_CITE))
+      for (const c of candidats(f, s[1]))
+        if (await estUnFichier(c)) {
+          aLire.push(c)
+          break
+        }
+  }
+  return fichiers.find((f) => vus.has(f))
 }
 
 /**
@@ -181,14 +503,7 @@ async function dejaRougesAvant(
   creeLe: number,
   commit: string
 ): Promise<string[]> {
-  const avant = await git(
-    copie,
-    'rev-list',
-    '-1',
-    '--first-parent',
-    `--before=${new Date(creeLe).toISOString()}`,
-    commit
-  )
+  const avant = await commitDAvantLePlan(copie, creeLe, commit)
   if (!avant || avant === commit) return []
   await git(copie, 'checkout', '-q', '--detach', avant)
   try {

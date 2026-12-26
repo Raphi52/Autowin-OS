@@ -429,8 +429,9 @@ export async function mesurerAvecRapport(
       writeFileSync(lanceur, sourceDuLanceurVitest(argv.slice(1)), 'utf8')
       argv = ['node', lanceur]
       etiquette = `vitest related (${cible.length} chemins) --run`
-      // Le plafond vise une suite qui ne finit jamais, pas une longue liste : il grandit avec elle.
-      plafondMs *= Math.ceil(longueur / LIGNE_DE_COMMANDE_MAX)
+      // Le plafond vise une suite qui ne finit jamais, pas une longue liste : il grandit avec elle. Celui
+      // d'un appelant est déjà à la mesure de sa liste (suite de fin de plan) : il reste tel quel.
+      if (plafond === undefined) plafondMs *= Math.ceil(longueur / LIGNE_DE_COMMANDE_MAX)
     }
   } else {
     const globale = decideVerifyCommand(workspaceRoot)

@@ -276,7 +276,12 @@ export function demarrerLesPlansEtLesTaches(
       ),
     jouerSuiteComplete: (plan, dossier) =>
       os.executionSupervisor.runOutsideCurrent(() =>
-        jouerLaSuiteComplete(bus, dossier, plan.creeLe)
+        jouerLaSuiteComplete(
+          bus,
+          dossier,
+          plan.creeLe,
+          plan.lots.flatMap((lot) => (lot.fil ? [lot.fil] : []))
+        )
       ),
     ...filsDuPlan(os, bus),
     annoncer: annoncerDansLeFil,
