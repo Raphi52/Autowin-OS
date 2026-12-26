@@ -3370,6 +3370,17 @@ ol.md-list li {
   line-height: 1.4;
 }
 
+/* Le travail du fil continue sous le dernier message (TravailDuFil.tsx) : une ligne, sans cadre. */
+.chat-travail-du-fil {
+  margin: 4px 14px 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chat-workflow-notice button {
   flex: 0 0 auto;
   border: 0;

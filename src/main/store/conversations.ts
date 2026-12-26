@@ -848,6 +848,8 @@ export class ConversationStore {
       return 'ajoute'
     }
     existant.content = composer(existant.content)
+    // L'écran lit `parts` avant `content` : l'ancienne version y resterait affichée.
+    delete existant.parts
     this.recherche.indexerMessage(conversation.id, existant.content)
     conversation.updatedAt = this.now()
     // Une MODIFICATION en place ne se journalise pas comme un ajout : `append-messages` la

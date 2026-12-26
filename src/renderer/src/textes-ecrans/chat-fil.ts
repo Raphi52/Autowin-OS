@@ -696,6 +696,7 @@ export const TEXTES_FR = {
   'entete.details': 'Détails',
   'contexte.jauge':
     'Contexte : {utilises} tokens sur {limite} ({pourcent} %), dont {cache} relus du cache.',
+  'travail.enCours': 'Au travail',
   'integration.controles':
     'Ton travail entre dans son projet : contrôles en cours{depuis}, souvent un quart d’heure. Inutile de redémarrer.',
   'integration.depuis': ' depuis {minutes} min',
@@ -1445,6 +1446,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'entete.details': 'Details',
   'contexte.jauge':
     'Context: {utilises} tokens out of {limite} ({pourcent}%), of which {cache} read from the cache.',
+  'travail.enCours': 'Working',
   'integration.controles':
     'Your work is entering its project: checks running{depuis}, often fifteen minutes. No need to restart.',
   'integration.depuis': ' for {minutes} min',

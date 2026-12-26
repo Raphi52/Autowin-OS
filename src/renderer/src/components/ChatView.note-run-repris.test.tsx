@@ -16,6 +16,7 @@
 import { act, createElement } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { chatApi, installRafShim, mountChat, type ChatHarness } from './ChatView.harness'
+import { oublierTravailDuFil } from './travail-du-fil'
 
 vi.mock('./Markdown', () => ({
   Markdown: ({ text }: { text: string }) => createElement('span', null, text),
@@ -29,6 +30,8 @@ describe('ChatView — note d’activité d’un run repris sans tour de chat', 
   let h: ChatHarness | null = null
   afterEach(async () => {
     localStorage.clear()
+    oublierTravailDuFil('A')
+    oublierTravailDuFil('B')
     await h?.unmount()
     h = null
     vi.restoreAllMocks()
@@ -36,7 +39,8 @@ describe('ChatView — note d’activité d’un run repris sans tour de chat', 
 
   const monter = async (
     suite: Array<Record<string, unknown>> = [],
-    tourDeChatActif = false
+    tourDeChatActif = false,
+    recapitulatif = true
   ): Promise<(event: Record<string, unknown>) => void> => {
     const abonnes = new Set<(event: Record<string, unknown>) => void>()
     const appEvent = (event: Record<string, unknown>): void => {
@@ -70,12 +74,16 @@ describe('ChatView — note d’activité d’un run repris sans tour de chat', 
                 }
               ]
             },
-            {
-              role: 'assistant',
-              content: 'Reprise du fil — l’agent a continué de travailler.',
-              messageId: 'm3',
-              repriseDuChantier: 'run-7b7d533c318e-1'
-            },
+            ...(recapitulatif
+              ? [
+                  {
+                    role: 'assistant',
+                    content: 'Reprise du fil — l’agent a continué de travailler.',
+                    messageId: 'm3',
+                    repriseDuChantier: 'run-7b7d533c318e-1'
+                  }
+                ]
+              : []),
             ...suite
           ]
         })),
@@ -160,5 +168,58 @@ describe('ChatView — note d’activité d’un run repris sans tour de chat', 
     const bulles = [...h!.container.querySelectorAll('.msg.assistant')]
     expect(bulles[0].textContent).toContain('Docker est revenu.')
     expect(bulles.at(-1)?.textContent).not.toContain('Docker est revenu.')
+  })
+
+  const ligneDuBas = (): string =>
+    h!.container.querySelector('[data-testid="chat-travail-du-fil"]')?.textContent ?? ''
+  const battre = async (
+    appEvent: (event: Record<string, unknown>) => void,
+    evenement: Record<string, unknown>
+  ): Promise<void> => {
+    await act(async () => {
+      appEvent({ convId: 'A', ...evenement })
+      await new Promise((r) => setTimeout(r, 20))
+    })
+  }
+  const note = (texte: string): Record<string, unknown> => ({
+    type: 'orchestrate-delta',
+    deltaStep: 'exec',
+    delta: '',
+    note: texte
+  })
+
+  /*
+   * Rejeu du 2026-12-26 dans l'app : la ligne avançait, mais dans la bulle du travail, au-dessus du
+   * récapitulatif. Le fil ouvert en bas ne montrait qu'un texte figé. Et après une réponse terminée
+   * (celle à « tu bosses ? »), la bulle n'était même plus cherchée : plus aucune ligne nulle part.
+   */
+  it('sous un récapitulatif ou une réponse finie, le bas du fil dit ce que fait le travail', async () => {
+    const appEvent = await monter([
+      { role: 'user', content: 'tu bosses ?', messageId: 'm4' },
+      {
+        role: 'assistant',
+        content: 'Oui.',
+        messageId: 'm5',
+        turnId: 'b7f0c0de-0000-4000-8000-000000000002',
+        status: 'completed',
+        parts: [{ kind: 'text', text: 'Oui.' }]
+      }
+    ])
+    expect(ligneDuBas()).toBe('')
+    await battre(appEvent, note('19 h 5 min · build · Docker est revenu.'))
+    expect(ligneDuBas()).toContain('19 h 5 min · build · Docker est revenu.')
+    await battre(appEvent, note('19 h 6 min · build · Tout est vert.'))
+    expect(ligneDuBas()).toContain('19 h 6 min · build · Tout est vert.')
+    await battre(appEvent, { ...note('2 min · build · autre fil'), convId: 'B' })
+    expect(ligneDuBas()).not.toContain('autre fil')
+    await battre(appEvent, { type: 'orchestrate-end', runPath: 'run-1', status: 'green' })
+    expect(ligneDuBas()).toBe('')
+  })
+
+  it('la bulle du travail est la dernière : elle le dit déjà, le bas du fil ne le répète pas', async () => {
+    const appEvent = await monter([], true, false)
+    await battre(appEvent, note('2 min · build · Je lis.'))
+    expect(h!.container.querySelector('.msg.assistant')?.textContent).toContain('en cours')
+    expect(ligneDuBas()).toBe('')
   })
 })

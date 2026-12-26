@@ -29,6 +29,8 @@ import { BarriereErreur } from './BarriereErreur'
 import { SuperConvDuChat } from './SuperConvMosaique'
 import { TableauDesLots } from './TableauDesLots'
 import { QuestionACote } from './QuestionACote'
+import { TravailDuFil } from './TravailDuFil'
+import { porteUneOrchestrationOuverte } from './chat-view-model'
 import { SaisieDuFil } from './chat-view-saisie'
 import type {
   Conv,
@@ -380,6 +382,9 @@ export function SectionDuFil({
   const surGesteLecteur = useCallback(() => {
     gesteLecteurRef.current = true
   }, [gesteLecteurRef])
+  const derniere = messages.at(-1)
+  const travailEnDerniereBulle =
+    derniere?.role === 'assistant' && porteUneOrchestrationOuverte(derniere)
   return (
     <div className="fil-colonne">
       <EnTeteDuFil
@@ -698,6 +703,7 @@ export function SectionDuFil({
             />
           </BarriereErreur>
         )}
+        {activeId && <TravailDuFil fil={activeId} dejaVisible={travailEnDerniereBulle} />}
         <SaisieDuFil
           activeId={activeId}
           addFiles={addFiles}

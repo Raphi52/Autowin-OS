@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
+import { flattenChatParts } from '../../shared/chat-turn'
 import { ConversationStore } from './conversations'
 import { attendreEcrituresConversations, persistConversations } from './conversations-disk'
 
@@ -75,6 +76,33 @@ describe('ConversationStore — reprise du fil d’un chantier', () => {
     const encoreApres = new ConversationStore(() => 3000)
     persistConversations(encoreApres, p)
     expect(encoreApres.get(c.id)!.messages.map((m) => m.content)).toEqual(['reprise 1 + 2'])
+  })
+
+  /*
+   * Vécu (2026-12-26) : 10 récapitulatifs sur 10 enregistrés montraient à l'écran leur
+   * PREMIÈRE version. Un message relu du disque porte ses `parts`, que l'écran lit avant `content` ;
+   * la mise à jour ne touchait que `content`, et la suite du travail n'apparaissait jamais.
+   */
+  it('après un rechargement, l’écran lit la version À JOUR, pas la première', async () => {
+    const p = join(dir, 'parts.json')
+    const avant = new ConversationStore(() => 1000)
+    persistConversations(avant, p)
+    const c = avant.create({ title: 'relu', provider: 'claude' })
+    avant.noterRepriseDuChantier(c.id, RUN, () => 'reprise 1')
+    await attendreEcrituresConversations()
+
+    const apres = new ConversationStore(() => 2000)
+    persistConversations(apres, p)
+    expect(apres.get(c.id)!.messages[0].parts).toEqual([{ kind: 'text', text: 'reprise 1' }])
+    apres.noterRepriseDuChantier(c.id, RUN, (precedent) => `${precedent} + 2`)
+    await attendreEcrituresConversations()
+
+    const relu = new ConversationStore(() => 3000)
+    persistConversations(relu, p)
+    for (const store of [apres, relu]) {
+      const { parts, content } = store.get(c.id)!.messages[0]
+      expect(parts ? flattenChatParts(parts) : content).toBe('reprise 1 + 2')
+    }
   })
 
   it('un message de reprise ANCIEN, sans repère, n’est pas adopté : on ne devine pas son chantier', () => {

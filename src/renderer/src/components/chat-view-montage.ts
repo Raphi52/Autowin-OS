@@ -18,6 +18,7 @@ import {
 } from './chat-view-model'
 import { refreshesActiveConversation } from './chat-event-routing'
 import { INTEGRATIONS_A_RELIRE } from './integrations-a-relire'
+import { noterTravailDuFil, oublierTravailDuFil } from './travail-du-fil'
 import { optionsDeSortieDeFile } from './chat-view-sortie-de-file'
 import type {
   Conv,
@@ -511,6 +512,7 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
       // tourne 15 min — le défaut vécu le 2026-08-22, où l'utilisateur concluait à un blocage.
       const convId = e.convId
       const note = e.note
+      noterTravailDuFil(convId, note)
       setLiveRuns((current) =>
         reduceScopedLiveRuns(current, { type: 'note', convId, runPath: e.runPath, note })
       )
@@ -593,6 +595,7 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
       })
     } else if (e.type === 'orchestrate-end' && e.convId) {
       const convId = e.convId
+      oublierTravailDuFil(convId)
       const runPath = e.runPath
       /*
        * LES SUPPOSITIONS MEURENT AVEC LE RUN QUI LES PORTAIT.

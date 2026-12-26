@@ -136,7 +136,10 @@ export function failedTask(actions: ChatActionPart[]): string | undefined {
 export function ligneEtatLancement(actions: ChatActionPart[]): string | undefined {
   const enVol = actions.find(
     (action) =>
-      action.name === 'orchestrate' && action.ok === undefined && !action.interrupted && !action.progress
+      action.name === 'orchestrate' &&
+      action.ok === undefined &&
+      !action.interrupted &&
+      !action.progress
   )
   if (!enVol) return undefined
   const task = (enVol.args as { task?: unknown } | undefined)?.task
@@ -162,7 +165,7 @@ export function decouperBattement(
   battement: string,
   phase?: string
 ): { duree?: string; fait: string } {
-  const tete = /^(\d+ s|\d+ min(?: \d+ s)?) · (.*)$/.exec(battement)
+  const tete = /^(\d+ s|\d+ min(?: \d+ s)?|\d+ h(?: \d+ min)?) · (.*)$/.exec(battement)
   if (!tete) return { fait: battement }
   const reste = tete[2]
   const fait = phase && reste.startsWith(`${phase} · `) ? reste.slice(phase.length + 3) : reste

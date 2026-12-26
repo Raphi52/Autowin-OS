@@ -69,6 +69,11 @@ describe('decouperBattement — le battement d une orchestration', () => {
   })
 
   it('ne retire PAS un segment qui n est pas la phase connue', () => {
+    expect(decouperBattement('19 h 8 min · build · Je lis.', 'build')).toEqual({
+      duree: '19 h 8 min',
+      fait: 'Je lis.'
+    })
+    expect(decouperBattement('2 h · Je lis.')).toEqual({ duree: '2 h', fait: 'Je lis.' })
     expect(decouperBattement('45 s · Bash · node x', 'scout')).toEqual({
       duree: '45 s',
       fait: 'Bash · node x'
