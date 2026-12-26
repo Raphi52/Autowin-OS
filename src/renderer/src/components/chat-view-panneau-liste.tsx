@@ -138,6 +138,7 @@ export function PanneauDesConversations({
   mosaicIdsRef,
   newConv,
   nouvelleFenetreMosaique,
+  ouvrirCorbeille,
   ouvrirDansMosaique,
   quitterModeSelection,
   rendreLignesListe,
@@ -186,6 +187,7 @@ export function PanneauDesConversations({
   mosaicIdsRef: React.RefObject<string[]>
   newConv: () => void
   nouvelleFenetreMosaique: (brouillon?: string | undefined) => Promise<void>
+  ouvrirCorbeille: () => void
   ouvrirDansMosaique: (id: string) => Promise<void>
   quitterModeSelection: () => void
   rendreLignesListe: (dessinees: number) => React.JSX.Element[]
@@ -302,7 +304,9 @@ export function PanneauDesConversations({
                 onChange={(event) => setConvQuery(event.target.value)}
                 placeholder={texteFil('liste.recherche')}
                 aria-label={texteFil('liste.recherche.aria')}
+                aria-keyshortcuts="Control+K"
               />
+              {!convQuery && <kbd aria-hidden="true">Ctrl+K</kbd>}
               {convQuery && (
                 <button
                   onClick={() => setConvQuery('')}
@@ -597,6 +601,26 @@ export function PanneauDesConversations({
                 <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
                   <path
                     d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                  />
+                </svg>
+              </button>
+            )}
+            {/* La corbeille est à moi : chez un collègue, elle n'a rien à montrer. */}
+            {!collegue && (
+              <button
+                type="button"
+                className="conv-density-toggle"
+                data-testid="conv-corbeille"
+                title={texteFil('corbeille.bouton')}
+                aria-label={texteFil('corbeille.bouton')}
+                onClick={ouvrirCorbeille}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                  <path
+                    d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 8.5h6.6l.7-8.5"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="1.5"

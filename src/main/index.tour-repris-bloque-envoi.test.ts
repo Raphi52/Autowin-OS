@@ -18,12 +18,13 @@ function bloc(debut: string, longueur: number): string {
 
 /**
  * Le corps ENTIER d'une fonction déclarée à deux espaces de retrait : jusqu'à sa première ligne
- * `  }`. Une fenêtre de longueur fixe perdait la fin de `reprendreAppelChat` dès qu'elle grandissait.
+ * `  }` (`  })` pour un canal). Une fenêtre de longueur fixe perdait la fin de `reprendreAppelChat`,
+ * puis celle du canal d'envoi, dès qu'ils grandissaient.
  */
-function fonction(debut: string): string {
+function fonction(debut: string, fermeture = '  }'): string {
   const i = source.indexOf(debut)
   expect(i, `introuvable : ${debut}`).toBeGreaterThan(0)
-  const fin = source.indexOf('\n  }\n', i)
+  const fin = source.indexOf(`\n${fermeture}\n`, i)
   expect(fin, `fin introuvable : ${debut}`).toBeGreaterThan(i)
   return source.slice(i, fin)
 }
@@ -41,13 +42,15 @@ describe('index.ts — un tour repris bloque l’envoi d’un second tour', () =
   })
 
   it('l’envoi normal refuse AVANT de lancer un tour quand un tour repris occupe le fil', () => {
-    const envoi = bloc("ipcMain.handle('os:pilotChat',", 1200)
+    const envoi = fonction("ipcMain.handle('os:pilotChat',", '  })')
     const garde = envoi.indexOf('activeChatTurns.isRecovering(conversationId)')
     // Le premier appel lance le tour, même si sa promesse est conservée avant le retour.
     const lancement = envoi.indexOf('runPilotChat(')
     expect(garde).toBeGreaterThan(0)
     expect(lancement).toBeGreaterThan(garde)
     expect(envoi.slice(garde, lancement)).toContain('throw new Error(')
+    // Un message mis de côté avant un redémarrage finit lui aussi par lancer un tour.
+    expect(envoi.indexOf('.passer({')).toBeGreaterThan(garde)
   })
 
   it('les orientations tapées pendant la reprise sont rendues à l’écran à sa fin, même sans rejeu', () => {

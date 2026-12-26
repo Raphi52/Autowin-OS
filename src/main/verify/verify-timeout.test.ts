@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AppCommandBus } from '../commands/commands'
-import { verifyTimeoutMs, VERIFY_TIMEOUT_MS } from '../commands/verify-command'
+import { resteAvantPlafond, verifyTimeoutMs, VERIFY_TIMEOUT_MS } from '../commands/verify-command'
+import { ATTENTE_MAX_MS } from '../../../scripts/places-de-tests.mjs'
 
 /**
  * DEFAUT VECU le 22/08 : `verify` — donc chaque `edit_file`, qui le rejoue dans son
@@ -60,6 +61,13 @@ describe('verify — une attente sans plafond est un blocage, pas une attente', 
     expect(data.exitCode).toBeNull()
     expect(data.output).toContain('plafond')
   }, 30_000)
+
+  it('ne compte pas l’attente d’une place de test, sans la laisser repousser le plafond sans fin', () => {
+    const attente = (ms: number): string => `[places de tests] départ après un moment [${ms} ms]`
+    expect(resteAvantPlafond(600_000, 600_000, '✓ a.test.ts')).toBe(0)
+    expect(resteAvantPlafond(600_000, 600_000, attente(120_000))).toBe(120_000)
+    expect(resteAvantPlafond(600_000, 600_000, attente(9_999_999))).toBe(ATTENTE_MAX_MS)
+  })
 
   it('plafond par défaut généreux, réglable par l’environnement', () => {
     expect(verifyTimeoutMs({} as NodeJS.ProcessEnv)).toBe(VERIFY_TIMEOUT_MS)

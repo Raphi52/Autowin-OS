@@ -69,7 +69,7 @@ import {
 import { adresseBatiment, composerFalaise, nomDuBatiment, zoneTouchee } from './quartier-calques'
 import { jouerGong } from './quartier-son'
 import { lireTuilesSorties, TOUR_DU_WIDGET, widgetDeLaTour } from './quartier-tuiles'
-import { contexte, creerVie, image, toile, type VieDecor } from './quartier-vie'
+import { contexte, creerVie, image, peintureDecodee, toile, type VieDecor } from './quartier-vie'
 import { bornerVue, MARGE_BORD, rapprocherZoom, sourcesDesBords, zoomSur } from './quartier-zoom'
 
 const LARGEUR = 1344
@@ -189,7 +189,7 @@ interface Monde {
   /** La Falaise composée de ses calques : peinture, fond derrière les bâtiments, bâtiments. */
   F: HTMLCanvasElement
   /** La peinture prolongée à gauche puis à droite, `MARGE_BORD` de large chacune. */
-  B: HTMLImageElement
+  B: ImageBitmap
   S: number
   /**
    * Un atlas par animal, de même grille que celui du tanuki : mes agents prennent celui
@@ -244,17 +244,17 @@ function lueurDe(o: ObjetCoupe): HTMLCanvasElement {
 /** Les filtres de toile coûtent cher à chaque image : on les applique UNE fois, à l'atlas entier. */
 function peindreAtlas(
   animal: AnimalAgent,
-  atlas: HTMLImageElement,
+  atlas: ImageBitmap,
   an: { cw: number; ch: number }
 ): AtlasPeint {
   // Le tanuki v3 est rendu en ×2 : ses niveaux partent de ses cases de 252 × 340, et le
   // flou de l'ombre double avec lui pour rester le même une fois réduit.
-  const f = finesseDePlanche(atlas.naturalWidth, an.cw)
-  const A = toile(atlas.naturalWidth, atlas.naturalHeight)
+  const f = finesseDePlanche(atlas.width, an.cw)
+  const A = toile(atlas.width, atlas.height)
   const gA = contexte(A)
   gA.filter = 'saturate(1.06)'
   gA.drawImage(atlas, 0, 0)
-  const AO = toile(atlas.naturalWidth, atlas.naturalHeight)
+  const AO = toile(atlas.width, atlas.height)
   const gO = contexte(AO)
   gO.filter = `brightness(0) blur(${2 * f}px)`
   gO.drawImage(atlas, 0, 0)
@@ -295,8 +295,10 @@ function atlasALaDemande(an: { cw: number; ch: number }): AtlasALaDemande {
   const preparer = (animal: AnimalAgent): Promise<AtlasPeint> => {
     let p = enCours.get(animal)
     if (!p) {
-      p = image(URL_ATLAS[animal]).then((i) => {
+      p = peintureDecodee(URL_ATLAS[animal]).then((i) => {
         const peint = peindreAtlas(animal, i, an)
+        // Copiée dans ses toiles : ses ~115 Mo décompressés ne servent plus.
+        i.close()
         prets.set(animal, peint)
         return peint
       })
@@ -322,14 +324,16 @@ async function charger(animalInitial: AnimalAgent): Promise<Monde> {
   const animaux = atlasALaDemande(D.an)
   // L'animal de MES agents se prépare avec le décor : l'Accueil s'ouvre avec lui, sans attendre son premier dessin.
   const [peinture, derriere, batiments, B] = await Promise.all([
-    image(urlFalaise),
-    image(urlDerriere),
+    peintureDecodee(urlFalaise),
+    peintureDecodee(urlDerriere),
     Promise.all(D.obj.map((o) => image(adresseBatiment(nomDuBatiment(o))))),
-    image(urlBords),
+    peintureDecodee(urlBords),
     animaux.preparer(animalInitial)
   ])
-  const S = peinture.naturalWidth / LARGEUR
+  const S = peinture.width / LARGEUR
   const F = composerFalaise(peinture, derriere, D.obj, batiments, S)
+  peinture.close()
+  derriere.close()
   const OB = await Promise.all(D.obj.map((o) => coupe(F, S, o)))
   const FE = await Promise.all(D.feuilles.map((o) => coupe(F, S, o)))
   for (const id of HOME_WIDGET_IDS) {
@@ -952,7 +956,7 @@ export function creerSceneQuartier(): SceneQuartier | null {
     const { B } = M
     const mb = MARGE_BORD
     // Lus d'après la taille de `bords.avif`, pas l'échelle de la peinture (`sourcesDesBords`).
-    const bord = sourcesDesBords(B.naturalWidth, B.naturalHeight)
+    const bord = sourcesDesBords(B.width, B.height)
     if (gaucheMonde < 0 && m > 0) {
       x.globalAlpha = m
       x.drawImage(B, bord.gauche.x, 0, bord.gauche.l, bord.gauche.h, -mb, 0, mb, HAUTEUR)

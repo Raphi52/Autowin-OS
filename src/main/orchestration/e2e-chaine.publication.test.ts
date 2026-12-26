@@ -149,7 +149,9 @@ describe('e2e — ce qu’un refus de publier retient', () => {
       // Gardé, et dit où : le travail n'est pas perdu et l'utilisateur sait où le lire.
       expect(readFileSync(join(provider.copie!, CIBLE), 'utf8')).toBe(APRES)
       expect(dernier.text).toContain(provider.copie)
-      expect(dernier.text).toMatch(/commit interdit par une demande du fil/i)
+      expect(dernier.text).toMatch(
+        /Rien n’est envoyé : tu as demandé dans ce fil de ne rien commiter/
+      )
     },
     180_000
   )

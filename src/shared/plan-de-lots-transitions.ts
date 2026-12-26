@@ -407,9 +407,28 @@ export function noterDemandeDeCommit(
 /** Les états d'un run dont le travail est entré dans la base (`run-worktree-coordinator.ts`). */
 const RUN_PUBLIE: ReadonlySet<string> = new Set(['published', 'complete', 'cleanup-pending'])
 
+const RUN_EN_ROUTE: ReadonlySet<string> = new Set(['blocked', 'pending', 'integrating'])
+
+/**
+ * Le travail bloqué puis publié PENDANT le tour du lot : personne ne l'a vu bloqué, le lot n'attendait
+ * pas encore. Le lien est le tour, pas l'heure (`debut` survit aux relances). Le DERNIER run du tour
+ * doit être entré, sans qu'un autre travail valable de ce tour reste dehors.
+ */
+function publiePendantLeTour(
+  duFil: readonly ActiviteDeRun[],
+  tour: string | undefined
+): ActiviteDeRun | undefined {
+  const duTour = tour ? duFil.filter((a) => a.turnId === tour) : []
+  if (duTour.some((a) => RUN_EN_ROUTE.has(a.publication ?? '') && a.verdict !== 'red'))
+    return undefined
+  const [dernier] = duTour.sort((a, b) => (b.startedAtMs ?? 0) - (a.startedAtMs ?? 0))
+  return dernier && RUN_PUBLIE.has(dernier.publication ?? '') ? dernier : undefined
+}
+
 /**
  * LE LOT SUIT SON TRAVAIL GARDÉ DE CÔTÉ. Pour chaque lot qui attend sa publication : un run de son
- * fil vu BLOQUÉ est retenu. Seule sa publication avec contrôles réussis libère la suite.
+ * fil vu BLOQUÉ est retenu. Sa publication avec contrôles réussis libère la suite, comme celle déjà
+ * faite avant la fin du tour (`publiePendantLeTour`).
  * Sans résultat des contrôles, le chef garde la réception.
  */
 export function suivreLesPublications(
@@ -424,9 +443,9 @@ export function suivreLesPublications(
     const duFil = activites.filter((a) => a.conversationId === lot.fil)
     if (!duFil.length) continue
     const retenus = lot.runsAPublier ?? []
-    const publie = duFil.find(
-      (a) => retenus.includes(a.agentId) && RUN_PUBLIE.has(a.publication ?? '')
-    )
+    const publie =
+      duFil.find((a) => retenus.includes(a.agentId) && RUN_PUBLIE.has(a.publication ?? '')) ??
+      publiePendantLeTour(duFil, lot.tour)
     if (publie) {
       const resultat = resultatDePublication(publie.verdict)
       suivant = avecLot(suivant, lot.rang, {

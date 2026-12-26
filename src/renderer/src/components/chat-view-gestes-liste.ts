@@ -2,15 +2,19 @@ import { texteFil } from './chat-view-outils'
 import { clampConversationPaneWidth, type OrchStep } from './chat-view-model'
 import type { Conv, RunEntry, ComposerDraft } from './chat-view-types'
 import type { OpenRunState } from './WorkflowsPanel'
+import type { FilSupprime } from './corbeille-du-chat'
 
 // Fonctions extraites de ChatView.tsx telles quelles : chacune reçoit en premier argument les valeurs
 // du rendu qui l'appelle, que lui passe son relais (même nom) dans ChatView.
 /** Ce que les gestes de la liste des conversations (renommer, supprimer, sélection, largeur) lisent de ChatView. */
 export type GestesListeCtx = {
   activeId: string | null
+  /** Montre « Annuler » pour les fils qui viennent de partir à la corbeille. */
+  annoncerSuppression: (fils: FilSupprime[]) => void
   composerDraftsRef: React.RefObject<Map<string, ComposerDraft>>
   oublierBrouillons: (fils: readonly string[]) => void
   conversationsPaneWidth: number
+  convs: readonly Conv[]
   deleteCandidate: Conv | null
   deleteRunCandidate: {
     run: RunEntry
@@ -65,8 +69,25 @@ export async function confirmRenameConv(ctx: GestesListeCtx): Promise<void> {
 }
 
 export async function removeConv(ctx: GestesListeCtx, c: Conv): Promise<void> {
-  const { setDeleteCandidate } = ctx
+  const { setBulkDeleteError, setDeleteCandidate } = ctx
+  setBulkDeleteError(null)
   setDeleteCandidate(c)
+}
+
+/** À lire AVANT la suppression : elle retire les brouillons, « Annuler » doit pouvoir les rendre. */
+function filsAAnnuler(
+  { activeId, composerDraftsRef }: GestesListeCtx,
+  fils: readonly Conv[]
+): FilSupprime[] {
+  return fils.map(({ id, title }) => {
+    const brouillon = composerDraftsRef.current.get(id)
+    return {
+      id,
+      titre: title,
+      ...(brouillon ? { brouillon } : {}),
+      ...(activeId === id ? { etaitOuvert: true } : {})
+    }
+  })
 }
 
 export async function confirmRemoveConv(ctx: GestesListeCtx): Promise<void> {
@@ -76,12 +97,23 @@ export async function confirmRemoveConv(ctx: GestesListeCtx): Promise<void> {
     deleteCandidate,
     newConv,
     refreshConvs,
+    setBulkDeleteError,
     setDeleteCandidate
   } = ctx
   const c = deleteCandidate
   if (!c) return
+  setBulkDeleteError(null)
+  const annulables = filsAAnnuler(ctx, [c])
+  let removed: boolean
+  try {
+    removed = await window.api.conversationsRemove(c.id)
+  } catch (error) {
+    // La carte reste ouverte : le fil n'est pas parti, elle dit pourquoi.
+    setBulkDeleteError(error instanceof Error ? error.message : String(error))
+    return
+  }
   setDeleteCandidate(null)
-  await window.api.conversationsRemove(c.id)
+  if (removed) ctx.annoncerSuppression(annulables)
   composerDraftsRef.current.delete(c.id)
   ctx.oublierBrouillons([c.id])
   if (activeId === c.id) newConv()
@@ -115,18 +147,36 @@ export async function confirmBulkDelete(ctx: GestesListeCtx): Promise<void> {
     refreshConvs,
     selectedConvIds,
     setBulkDeleteAsking,
-    setBulkDeleteError
+    setBulkDeleteError,
+    setSelectedConvIds
   } = ctx
   const ids = [...selectedConvIds]
   if (ids.length === 0) return
   setBulkDeleteError(null)
+  const annulables = filsAAnnuler(
+    ctx,
+    ctx.convs.filter((c) => selectedConvIds.has(c.id))
+  )
   try {
-    const removed = await window.api.conversationsRemoveMany(ids)
+    const { removed, echecs } = await window.api.conversationsRemoveMany(ids)
     for (const id of removed) composerDraftsRef.current.delete(id)
     ctx.oublierBrouillons(removed)
     if (activeId && removed.includes(activeId)) newConv()
-    setBulkDeleteAsking(false)
-    quitterModeSelection()
+    ctx.annoncerSuppression(annulables.filter(({ id }) => removed.includes(id)))
+    if (echecs.length > 0) {
+      // La carte reste sur les seuls fils qui n'ont pas pu partir, et les nomme.
+      const titres = new Map(ctx.convs.map((c) => [c.id, c.title]))
+      setSelectedConvIds(new Set(echecs.map(({ id }) => id)))
+      setBulkDeleteError(
+        texteFil('suppression.echecs', {
+          n: echecs.length,
+          noms: echecs.map(({ id, raison }) => `${titres.get(id) ?? id} (${raison})`).join(', ')
+        })
+      )
+    } else {
+      setBulkDeleteAsking(false)
+      quitterModeSelection()
+    }
     await refreshConvs()
   } catch (error) {
     setBulkDeleteError(error instanceof Error ? error.message : String(error))

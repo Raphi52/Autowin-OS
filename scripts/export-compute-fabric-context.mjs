@@ -311,7 +311,11 @@ function runFabricTests(testPaths, skipTests) {
 
   const vitest = join(ROOT, 'node_modules', 'vitest', 'vitest.mjs')
   const commandArgs = [vitest, 'run', ...testPaths]
-  const result = run(process.execPath, commandArgs, { timeout: TEST_TIMEOUT_MS })
+  const result = run(process.execPath, commandArgs, {
+    timeout: TEST_TIMEOUT_MS,
+    // Hors de la file des tests : y attendre une place dépasserait ce délai court et ferait un faux rouge.
+    env: { ...process.env, AUTOWIN_PLACES_DE_TESTS: '0' }
+  })
   const raw = stripAnsi(`${result.stdout || ''}${result.stderr || ''}`).trim()
   const clipped = boundedTail(raw || '(aucune sortie)', MAX_TEST_OUTPUT_CHARS)
   const exitCode = typeof result.status === 'number' ? result.status : null

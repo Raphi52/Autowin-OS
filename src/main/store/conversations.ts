@@ -481,7 +481,7 @@ export { canonicalProjectPath } from '../../shared/project-path'
 /**
  * Plafond d'un lot de suppression. Valeur OPÉRABLE : la confirmation nomme le nombre, et un humain
  * relit « 200 » ; au-delà, l'intention est probablement un filtre mal posé, pas une purge voulue.
- * Le refus vit dans le store, donc aucun appelant (IPC compris) ne peut le contourner.
+ * Le refus vit dans la corbeille (`jeterLot`), donc aucun appelant ne peut le contourner.
  */
 export const LOT_SUPPRESSION_MAX = 200
 
@@ -520,6 +520,7 @@ export class ConversationStore {
    * Leur entrée d'archive reste : une éviction ne fait que rendre la place.
    */
   private readonly archivesRelues = new Set<string>()
+  private readonly revisions = new Map<string, number>()
   private readonly now: () => number
   private nextId = 1
   /** Hook de persistance : porte uniquement la conversation mutée, jamais le corpus complet. */
@@ -561,6 +562,7 @@ export class ConversationStore {
     // Il n'est donc plus ni servi depuis son archive, ni candidat à l'éviction.
     this.archivesRelues.delete(id)
     this.oublierArchive(id)
+    this.revisions.set(id, this.revision(id) + 1)
     this.onChange?.({
       id,
       // Jamais de relecture ici : un fil absent du store est une suppression, pas un fil à charger.
@@ -1074,6 +1076,14 @@ export class ConversationStore {
    */
   chargeurDArchive?: (id: string) => Conversation | undefined
 
+  /** Vrai tant qu'un changement de ce fil n'est pas encore sur le disque (`conversations-disk.ts`). */
+  ecritureEnAttente?: (id: string) => boolean
+
+  /** Avance à chaque changement du fil : dit si une copie prise plus tôt est encore à jour. */
+  revision(id: string): number {
+    return this.revisions.get(id) ?? 0
+  }
+
   /**
    * Résolue quand la relecture des archives est finie, avec le nombre ajouté — tout de suite sans
    * archive. Posée par `persistConversations` : le préchauffage du Board l'attend, sans
@@ -1098,7 +1108,7 @@ export class ConversationStore {
   }
 
   /** Vrai si l'id désigne un fil du store, en mémoire ou archivé : jamais réattribué. */
-  private connait(id: string): boolean {
+  connait(id: string): boolean {
     return this.conversations.has(id) || this.archives.has(id)
   }
 
@@ -1616,24 +1626,15 @@ export class ConversationStore {
   }
 
   /**
-   * Supprime un LOT d'ids NOMMÉS. Retourne les ids réellement supprimés, dans l'ordre reçu.
-   *
-   * Contrat volontairement étroit : ids inconnus ignorés, doublons dédupliqués, aucune conversation
-   * non nommée touchée. Le plafond `LOT_SUPPRESSION_MAX` est un refus AVANT toute suppression —
-   * un lot trop grand n'est pas tronqué en silence, il est rejeté (rien de partiel à expliquer).
+   * Remet un fil sorti de la corbeille, SOUS SON IDENTIFIANT, et l'écrit en entier au journal. Refuse
+   * (`false`) si l'id est déjà pris : un fil présent n'est jamais écrasé.
    */
-  removeMany(ids: readonly string[]): string[] {
-    if (ids.length > LOT_SUPPRESSION_MAX) {
-      throw new Error(`lot de suppression trop grand : ${ids.length} > ${LOT_SUPPRESSION_MAX}`)
-    }
-    const removed: string[] = []
-    const vus = new Set<string>()
-    for (const id of ids) {
-      if (vus.has(id)) continue
-      vus.add(id)
-      if (this.remove(id)) removed.push(id)
-    }
-    return removed
+  reinserer(fil: Conversation): boolean {
+    if (this.connait(fil.id)) return false
+    this.conversations.set(fil.id, fil)
+    for (const message of fil.messages) this.recherche.indexerMessage(fil.id, message.content)
+    this.changed(fil.id)
+    return true
   }
 
   /** Supprime une conversation. Retourne true si elle existait. */

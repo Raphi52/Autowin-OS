@@ -66,7 +66,7 @@ async function construire(racine) {
         {
           name: 'autowin:sources-exterieures',
           generateBundle() {
-            for (const id of [...this.getModuleIds(), ...this.getWatchFiles()]) {
+            for (const id of this.getModuleIds()) {
               const chemin = enBarres(relative(racine, id.split('?')[0]))
               if (/^\.\.|^[a-z]:|\0|(^|\/)node_modules\//iu.test(chemin)) continue
               if (!estUneSource(chemin) && existsSync(join(racine, chemin))) exterieurs.add(chemin)

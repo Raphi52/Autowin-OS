@@ -30,6 +30,7 @@ describe('ChatView — tete du panneau des conversations', () => {
     const panneau = h.container.querySelector('.conv-colonne')
     const nouveau = panneau?.querySelector('.conv-new-row')
     const recherche = panneau?.querySelector('.conv-search')
+    expect(recherche?.querySelector('kbd')?.textContent).toBe('Ctrl+K')
     const liste = panneau?.querySelector('.conv-list')
     const vues = panneau?.querySelector('.conv-vues')
     expect(nouveau).toBeTruthy()

@@ -9,13 +9,21 @@ import {
   CALME_AVANT_MENAGE_MS
 } from '../conversations/menage-des-copies-de-fil'
 import { controleDeLaFusion, titreDeLaReprise } from '../chat/chat-turn-publication'
-import { autorisationDuFil, depotsDesCopiesDeFil, estDepotAutowin } from '../git/git-apres-fil'
+import {
+  autorisationDuFil,
+  depotsDesCopiesDeFil,
+  estDepotAutowin,
+  planEnCoursDuFil
+} from '../git/git-apres-fil'
 import { cleDuProjet } from '../git/file-par-projet'
 import { defaultGitRunner } from '../runs/run-autoclose'
 import { typerCeQuiPart, typeurTsc } from '../verify/typage-avant-publication'
 import { annonceRefusDuProjet } from '../chat/annonce-commit-local'
+import { arreteParLaPersonne, lancerLaReparationDuRefus } from '../chat/reparation-du-refus'
+import { APP_FERMEE_AVANT } from '../../shared/echec-publication'
 import { jouerPasseDeRetention } from '../store/balayage-retention'
 import { chargerShaConsignes } from '../store/registres-consignes'
+import type { ReparationDuRefus, SuiviDesPlans } from './chat-boites'
 import type { ContexteIpcChat } from '../index'
 
 /**
@@ -32,6 +40,8 @@ import type { ContexteIpcChat } from '../index'
 export interface DependancesMenageDuChat {
   dossierDesRetours: () => string
   dossierDesCopiesDeFil: () => string
+  reparationDuRefus: ReparationDuRefus
+  suiviDesPlans: SuiviDesPlans
 }
 
 /** Ce que `demarrerLeMenageDuChat` rend à `registerChatIpc`, qui le passe aux modules suivants. */
@@ -48,7 +58,7 @@ export function demarrerLeMenageDuChat(
   deps: DependancesMenageDuChat
 ): MenageDuChat {
   const { activeChatTurns, appDataRoot, broadcast, os, publicationsEnVol } = ctx
-  const { dossierDesRetours, dossierDesCopiesDeFil } = deps
+  const { dossierDesRetours, dossierDesCopiesDeFil, reparationDuRefus, suiviDesPlans } = deps
   /**
    * Le balayage des copies d'agent abandonnées, RÉPÉTÉ pendant la session et non plus au seul démarrage.
    *
@@ -125,6 +135,27 @@ export function demarrerLeMenageDuChat(
    * l'ouverture. Vécu le 17/12/2026 : rouvert pour voir arriver son travail, l'utilisateur a réécrit au bout
    * de deux minutes, et la reprise prévue à cinq n'avait rien fait ni rien dit.
    */
+  /** Un travail que cette passe n'a pas pu faire entrer est confié à un tour du fil, comme en fin de tour. */
+  const reparer = (fil: string, projet: unknown): boolean => {
+    const { envoyerTour } = reparationDuRefus
+    const messages = os.conversations.get(fil)?.messages ?? []
+    if (!envoyerTour || autorisationDuFil(os, fil).refusLocal || arreteParLaPersonne(messages))
+      return false
+    return lancerLaReparationDuRefus(
+      {
+        envoyerTour,
+        journal: (message, detail) => console.warn('[reparation du refus]', message, detail ?? '')
+      },
+      {
+        conversationId: fil,
+        rapport: { project: projet },
+        demande: messages.findLast((m) => m.role === 'user')?.content ?? '',
+        deFond: false,
+        lotDePlan: planEnCoursDuFil(suiviDesPlans.coordinateur?.planDuFil(fil)),
+        filOccupe: activeChatTurns.isInFlight(fil)
+      }
+    )
+  }
   const passeDuMenageDesCopies = (reprisesSeules = false): void => {
     const depotDeLApp = os.executionWorkspace
     const depots = depotsDesCopiesDeFil(os.conversations.listResumes(), depotDeLApp)
@@ -166,13 +197,9 @@ export function demarrerLeMenageDuChat(
               const refusDePublication = (): string | undefined =>
                 autorisationDuFil(os, fil).refusLocal
               const annoncer = (detail: string): void => {
-                if (
-                  annonceRefusDuProjet(os.conversations, fil, {
-                    status: 'skipped',
-                    reason: 'controle-indisponible',
-                    detail
-                  })
-                )
+                const projet = { status: 'skipped', reason: 'controle-indisponible', detail }
+                const reparation = reparer(fil, projet)
+                if (annonceRefusDuProjet(os.conversations, fil, projet, { reparation }))
                   broadcast({ type: 'refresh', scope: 'chat', convId: fil })
               }
               const refus = refusDePublication()
@@ -216,9 +243,11 @@ export function demarrerLeMenageDuChat(
               retenir: async (fil, tour) => {
                 const rapport = await os.refuserLaPublication(
                   { conversationId: fil, turnId: tour },
-                  'Autowin s’est fermé avant cet envoi, puis un autre tour a commencé sans finir'
+                  APP_FERMEE_AVANT
                 )
-                if (rapport) broadcast({ type: 'refresh', scope: 'chat', convId: fil })
+                if (!rapport) return
+                broadcast({ type: 'refresh', scope: 'chat', convId: fil })
+                reparer(fil, rapport.project)
               }
             },
             // Refusé ou coupé, le fil l'attendait : il apprend que c'est entré.

@@ -195,6 +195,60 @@ describe('lot vérifié mais bloqué par le travail non commité d’un autre fi
     expect(b.lot(1)?.etat).toBe('attend-publication')
   })
 
+  describe('le travail publié AVANT la fin du tour', () => {
+    const duTour = { conversationId: 'conv-100', turnId: 'tour-1', verdict: 'green' }
+
+    it('libère le lot à la fin du tour, sans attendre un événement déjà passé', async () => {
+      const b = banc({ proprietaires: ['conv-1650'] })
+      b.deps.activiteDesRuns = () => [
+        { ...duTour, agentId: 'run-a', startedAtMs: 10, publication: 'complete' }
+      ]
+      await lotBloqueParLaBase(b)
+      await vi.waitFor(() => expect(b.lancements.map((l) => l.fil)).toContain('conv-101'))
+      expect(b.lot(1)?.etat).toBe('fait')
+      // Rien à commiter ni à arbitrer : personne n'est dérangé.
+      expect(b.ordres).toEqual([])
+      expect(b.lancements.map((l) => l.fil)).not.toContain('conv-1')
+      expect(b.ecrits.filter((e) => /Lot 1\/2 « Injection »/.test(e.texte))).toHaveLength(1)
+    })
+
+    it('est aussi reconnu par l’activité suivante, quand la fin du tour n’a pas pu la lire', async () => {
+      const b = banc()
+      b.deps.activiteDesRuns = () => {
+        throw new Error('activité illisible')
+      }
+      await lotBloqueParLaBase(b)
+      expect(b.lot(1)?.etat).toBe('attend-publication')
+      b.coord.surActiviteDesRuns([
+        { ...duTour, agentId: 'run-a', startedAtMs: 10, publication: 'published' }
+      ])
+      expect(b.lot(1)?.etat).toBe('fait')
+    })
+
+    it.each([
+      ['un autre tour du fil', [{ turnId: 'tour-0', publication: 'complete' }]],
+      [
+        'un premier essai publié, le dernier retenu',
+        [{ publication: 'complete' }, { publication: 'blocked' }]
+      ],
+      [
+        'un premier essai encore retenu, le dernier publié',
+        [{ publication: 'blocked' }, { publication: 'complete' }]
+      ],
+      [
+        'un dernier essai refusé par ses contrôles',
+        [{ publication: 'complete' }, { publication: 'blocked', verdict: 'red' }]
+      ]
+    ])('%s ne libère pas le lot', async (_cas, runs) => {
+      const b = banc()
+      b.deps.activiteDesRuns = () =>
+        runs.map((r, i) => ({ ...duTour, agentId: `run-${i}`, startedAtMs: i, ...r }))
+      await lotBloqueParLaBase(b)
+      expect(b.lot(1)?.etat).toBe('attend-publication')
+      expect(b.lot(2)?.etat).toBe('a-faire')
+    })
+  })
+
   it('l’attente survit à un redémarrage : le run retenu est relu du disque et le plan reste en cours', async () => {
     const b = banc({ proprietaires: ['conv-1650'] })
     await lotBloqueParLaBase(b)

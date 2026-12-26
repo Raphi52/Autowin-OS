@@ -61,13 +61,13 @@ export function zoneTouchee(o: { x: number; y: number; w: number; h: number; zh?
  * leur taille réelle, sans mise à l'échelle : un pixel du fichier est un pixel de la peinture.
  */
 export function composerFalaise(
-  peinture: HTMLImageElement,
-  derriere: HTMLImageElement,
+  peinture: ImageBitmap,
+  derriere: ImageBitmap,
   objets: readonly { x: number; y: number }[],
   batiments: readonly HTMLImageElement[],
   S: number
 ): HTMLCanvasElement {
-  const F = toile(peinture.naturalWidth, peinture.naturalHeight)
+  const F = toile(peinture.width, peinture.height)
   const g = contexte(F)
   g.drawImage(peinture, 0, 0)
   g.drawImage(derriere, 0, 0)

@@ -23,7 +23,8 @@ Trois garanties ici, dans cet ordre :
   1. AUCUN echec muet — toute sortie anormale produit une boite de dialogue ET une ligne de journal ;
   2. instance unique par un MUTEX nomme Windows, primitive exacte, au lieu d'une inspection de lignes
      de commande qui confond un `npm run dev` d'un autre depot ;
-  3. GARDE DE FRAICHEUR — apres lancement, on VERIFIE que le bundle est devenu plus recent que les
+  3. GARDE DE FRAICHEUR — soit le moteur deja compile est PROUVE a jour avant le lancement
+     (launch_dev_moteur.py), soit on VERIFIE ensuite que le bundle est devenu plus recent que les
      sources. S'il ne l'est pas, on le DIT : c'est la demande « demarrer perime ne devrait pas etre
      possible » rendue litterale.
 """
@@ -37,6 +38,7 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 from datetime import datetime
 from pathlib import Path
@@ -51,6 +53,7 @@ from launch_dev_dependances import (
     electron_verrouille,
     port_occupe,
 )
+from launch_dev_moteur import preparer_moteur
 from launch_dev_splash import Splash  # noqa: E402 - le chemin doit etre pose avant l'import
 import electron_dev  # noqa: E402 - l'exe de dev, voir `preparer_exe_dev`
 
@@ -109,7 +112,7 @@ def journaliser(message: str) -> None:
     try:
         JOURNAL.parent.mkdir(parents=True, exist_ok=True)
         with JOURNAL.open("a", encoding="utf-8") as fichier:
-            fichier.write(f"{datetime.now().isoformat(timespec='seconds')} {message}\n")
+            fichier.write(f"{datetime.now().isoformat(timespec='milliseconds')} {message}\n")
     except OSError:
         pass
 
@@ -230,6 +233,28 @@ def demarrer_dev(
         # Notre copie du handle ne sert plus : l'enfant a la sienne. La garder ferait croire au
         # fichier qu'un ecrivain de plus existe.
         fichier.close()
+
+
+def archiver_cartes_du_moteur() -> None:
+    """Archive les cartes de sources d'un moteur mis en place sans compilation, comme le fait une
+    compilation (`pluginArchiveCartesGels`) : sans elles, le journal des gels ne nommerait plus aucun
+    fichier de ce lancement. Detache et sans attente : l'archive ne sert qu'apres coup."""
+    code = (
+        "import { archiverCartes, DOSSIER_ARCHIVE_PAR_DEFAUT } from './scripts/gels-cartes-archive.mjs';"
+        "archiverCartes({ dossierMain: 'out/main', dossierArchive: DOSSIER_ARCHIVE_PAR_DEFAUT })"
+    )
+    try:
+        with JOURNAL.open("ab") as sortie:
+            subprocess.Popen(  # noqa: S603 - arguments fixes, cwd resolu
+                ["node", "--input-type=module", "-e", code],
+                cwd=str(RACINE),
+                stdout=sortie,
+                stderr=sortie,
+                stdin=subprocess.DEVNULL,
+                creationflags=CREATE_NO_WINDOW,
+            )
+    except OSError as erreur:
+        journaliser(f"cartes du moteur non archivees : {erreur}")
 
 
 def demarrer_enregistreur(pid: int) -> None:
@@ -462,7 +487,17 @@ def lancer_sonde_si_armee() -> None:
         journaliser(f"sonde de demarrage impossible ({erreur})")
 
 
+def passer_devant() -> None:
+    """L'utilisateur attend ce lanceur, pendant que les tests des agents prennent souvent tous les
+    coeurs. L'app et git ne suivent pas : Windows ne transmet pas une priorite superieure."""
+    noyau = ctypes.WinDLL("kernel32", use_last_error=True)
+    noyau.GetCurrentProcess.restype = wintypes.HANDLE
+    noyau.SetPriorityClass.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    noyau.SetPriorityClass(noyau.GetCurrentProcess(), 0x00008000)  # ABOVE_NORMAL_PRIORITY_CLASS
+
+
 def main() -> int:
+    passer_devant()
     if not (RACINE / "package.json").is_file():
         alerter(f"Projet Autowin OS introuvable :\n{RACINE}")
         return 1
@@ -523,8 +558,7 @@ def main() -> int:
         alerter("npm est introuvable dans le PATH : impossible de lancer le mode dev.")
         return 3
 
-    avant = sources_les_plus_recentes()
-    journaliser(f"lancement (sources={avant:.0f})")
+    journaliser("lancement")
     lancer_sonde_si_armee()
 
     # L'ECRAN D'ABORD. Il s'ouvre avant que `npm` soit lance : c'est tout l'objet — une fenetre a la
@@ -538,6 +572,13 @@ def main() -> int:
     # Le processus du mode dev, pose par `travailler` : le veilleur doit savoir s'il VIT encore pour
     # distinguer un demarrage lent d'un demarrage mort (voir `silence_tolere`).
     etat_dev: dict[str, object] = {}
+    # L'heure de la source la plus recente, lue PENDANT la compilation : ce parcours de 4 500 fichiers
+    # retardait l'ecran d'attente de 2,5 s (2026-12-25), et un moteur repris n'en a pas besoin.
+    releve: dict[str, float] = {}
+
+    def relever_les_sources() -> None:
+        releve["avant"] = sources_les_plus_recentes()
+        journaliser(f"sources={releve['avant']:.0f}")
 
     def git(args: list[str], delai: int = 25) -> tuple[int, str]:
         """Appel git borne. Une panne git ne doit JAMAIS empecher un demarrage.
@@ -562,7 +603,7 @@ def main() -> int:
         except Exception:  # noqa: BLE001 - git absent, lent ou hors depot : on continue sans
             return 1, ""
 
-    def mettre_a_jour() -> None:
+    def mettre_a_jour() -> bool:
         """Rapatrie ce qui manque AVANT de construire, en laissant git arbitrer le risque.
 
         Demande utilisateur : « ca devrait auto update en plus des le launcher », puis, apres l'avoir
@@ -579,26 +620,26 @@ def main() -> int:
         2026-08-13) et refuse de lui-meme si les commits entrants toucheraient un fichier modifie
         localement. On le TENTE donc, et git tranche — plus finement que ce veto.
 
+        Vrai si des commits ont ete appliques.
+
         Chaque issue est ANNONCEE a l'ecran : un lanceur muet est exactement ce qui a fait croire
         pendant des jours qu'on lançait la derniere version.
         """
-        splash.pousser("[demarrage] mise à jour : lecture de la référence distante\n")
-        # `fetch` seul : il ne touche PAS a l'arbre de travail, donc il est sur meme sur un arbre sale.
-        code_fetch, _ = git(["fetch", "origin", "main"], delai=40)
-        if code_fetch != 0:
-            splash.pousser("[demarrage] mise à jour : référence distante injoignable, on continue\n")
-            journaliser("maj: fetch impossible")
-            return
+        # Seulement ce qui est DEJA telecharge : l'app interroge GitHub toutes les 3 minutes, et
+        # `telecharger_pour_la_prochaine_fois` le fait apres chaque lancement. Un commit
+        # tres recent arrive donc au lancement suivant.
         _, brut = git(["rev-list", "--count", "HEAD..origin/main"])
         retard = int(brut) if brut.isdigit() else None
-        _, porcelain = git(["status", "--porcelain"])
-        non_committes = len([l for l in porcelain.splitlines() if l.strip()])
+        non_committes = 0
+        if retard:  # `git status` coute environ 1 s : seulement s'il y a quelque chose a appliquer
+            _, porcelain = git(["--no-optional-locks", "status", "--porcelain"])
+            non_committes = len([l for l in porcelain.splitlines() if l.strip()])
         decision = decider_mise_a_jour(retard, non_committes)
         libelle = libelle_mise_a_jour(decision, retard, non_committes)
         splash.pousser(f"[demarrage] {libelle}\n")
         journaliser(f"maj: {decision} (retard={retard}, non_committes={non_committes})")
         if decision != "appliquer":
-            return
+            return False
         # `--ff-only` : on AVANCE, on ne fusionne ni ne rebase. Sur un arbre propre en retard pur,
         # c'est sans perte possible ; tout autre cas a deja ete refuse au-dessus.
         code_pull, sortie_pull = git(["merge", "--ff-only", "origin/main"], delai=60)
@@ -615,8 +656,9 @@ def main() -> int:
                 "[demarrage] on lance la version locale telle quelle\n"
             )
             journaliser(f"maj: merge ff-only refuse ({detail})")
+        return code_pull == 0
 
-    def reparer_dependances() -> None:
+    def reparer_dependances(manquants: list[str]) -> None:
         """Complete `node_modules` AVANT `npm run dev`, quand il est a moitie vide.
 
         Sans elle, deux lancements (2026-10-02, 2026-10-05) finissaient sur « 'electron-vite' n'est
@@ -625,7 +667,6 @@ def main() -> int:
         (npm 10.8 le reecrit sinon, mesure). Jamais si une app tourne encore sur ces modules : c'est
         precisement l'install sous EBUSY qui les avait vides.
         """
-        manquants = dependances_manquantes(RACINE)
         if not manquants:
             return
         journaliser(f"dependances: incompletes ({', '.join(manquants[:3])}…)")
@@ -705,16 +746,54 @@ def main() -> int:
             "sans ses réglages locaux — ferme ce qui le tient et relance\n"
         )
 
+    def telecharger_pour_la_prochaine_fois() -> None:
+        """Une fois par lancement, sans attendre la reponse : voir launch_dev_telechargement.py."""
+        if etat_dev.get("telechargement_lance"):
+            return
+        etat_dev["telechargement_lance"] = True
+        try:
+            subprocess.Popen(  # noqa: S603 - chemin resolu, arguments fixes
+                [sys.executable, str(Path(__file__).resolve().parent / "launch_dev_telechargement.py"), str(RACINE)],
+                cwd=str(RACINE),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
+                creationflags=CREATE_NO_WINDOW | DETACHED_PROCESS,
+            )
+        except OSError as erreur:
+            journaliser(f"telechargement: impossible ({erreur})")
+
+    def bundle_a_jour() -> bool:
+        """Un moteur repris est PROUVE a jour par son manifeste : son heure peut preceder celle d'un
+        test ou d'un ecran modifie depuis, sans qu'il soit perime. Un moteur compile, lui, doit etre
+        plus recent que les sources."""
+        if etat_dev.get("moteur_prouve"):
+            return True
+        avant = releve.get("avant")
+        return avant is not None and BUNDLE.is_file() and BUNDLE.stat().st_mtime >= avant
+
     def travailler() -> None:
         try:
-            mettre_a_jour()
-            # APRES la mise a jour : un pull qui ajoute une dependance est repare du meme geste.
-            reparer_dependances()
+            # Lues pendant que git repond ; APRES la mise a jour si elle a change quelque chose : un
+            # commit qui ajoute une dependance est repare du meme geste.
+            with ThreadPoolExecutor(1) as lecteur:
+                lecture = lecteur.submit(dependances_manquantes, RACINE)
+                change = mettre_a_jour()
+                manquants = dependances_manquantes(RACINE) if change else lecture.result()
+            reparer_dependances(manquants)
             # APRES la reparation (une reinstallation d'Electron change les fichiers a lier) et
             # AVANT `npm run dev`, qui le recoit par ELECTRON_EXEC_PATH.
             env_dev = preparer_exe_dev()
             # Juste avant `npm run dev` : c'est lui qui choisit le port, donc l'origine de la vue.
             liberer_port_interface()
+            # APRES la fermeture de l'ancienne app : elle charge encore des morceaux de `out/`.
+            issue, detail_moteur = preparer_moteur(RACINE)
+            journaliser(f"moteur : {issue} ({detail_moteur})")
+            etat_dev["moteur_prouve"] = issue != "a-compiler"
+            # `scripts.dev` reste nu (dev-sans-watch.test.ts) : l'option passe par ici.
+            options = ["--", "--rendererOnly"] if etat_dev["moteur_prouve"] else []
+            # Decide ici : `electron.vite.config.ts` ne refait pas le controle.
+            env_dev = {**env_dev, "AUTOWIN_MOTEUR": issue}
             JOURNAL.parent.mkdir(parents=True, exist_ok=True)
             with JOURNAL.open("a", encoding="utf-8") as sortie:
                 # L'app ecrit dans SON fichier, pas dans un tube qui mourrait avec nous : c'est la
@@ -722,9 +801,15 @@ def main() -> int:
                 # d'attente SUIT ce fichier depuis la position d'avant le lancement.
                 depuis = SORTIE_APP.stat().st_size if SORTIE_APP.is_file() else 0
                 amorcer_catalogue_modeles()
-                processus = demarrer_dev([commande, "run", "dev"], RACINE, SORTIE_APP, env=env_dev)
+                processus = demarrer_dev([commande, "run", "dev", *options], RACINE, SORTIE_APP, env=env_dev)
                 etat_dev["processus"] = processus
                 demarrer_enregistreur(processus.pid)
+                telecharger_pour_la_prochaine_fois()
+                lecture_des_sources = threading.Thread(target=relever_les_sources, daemon=True)
+                if not etat_dev["moteur_prouve"]:
+                    lecture_des_sources.start()
+                if issue == "repris":
+                    archiver_cartes_du_moteur()
                 limite_totale = time.monotonic() + ATTENTE_TOTALE_S
                 # La fraicheur du bundle est TRANSMISE, elle ne ferme rien : c'est `SuiviDemarrage`
                 # qui decide, sur la preuve qu'une fenetre Electron existe. Confondre les deux fermait
@@ -733,7 +818,7 @@ def main() -> int:
                 for ligne in suivre_sortie(SORTIE_APP, ATTENTE_TOTALE_S + 5, depuis):
                     sortie.write(ligne)
                     sortie.flush()
-                    splash.bundle_frais(BUNDLE.is_file() and BUNDLE.stat().st_mtime >= avant)
+                    splash.bundle_frais(bundle_a_jour())
                     splash.pousser(ligne)
                     if splash.suivi.fermer():
                         break
@@ -752,7 +837,9 @@ def main() -> int:
                     resultat["code"] = 5
                     resultat["detail"] = f"le mode dev s'est arrêté (code {processus.returncode})"
                     return
-                splash.bundle_frais(BUNDLE.is_file() and BUNDLE.stat().st_mtime >= avant)
+                if lecture_des_sources.ident is not None:
+                    lecture_des_sources.join(timeout=60)
+                splash.bundle_frais(bundle_a_jour())
                 code, detail = splash.suivi.verdict(depasse)
                 resultat["code"] = code
                 if detail:
@@ -762,6 +849,8 @@ def main() -> int:
             resultat["code"] = 4
             resultat["detail"] = str(erreur)
         finally:
+            # L'app n'a pas demarre : son correctif doit quand meme arriver.
+            telecharger_pour_la_prochaine_fois()
             # L'ecran se referme TOUJOURS, meme sur echec : une fenetre d'attente qui reste ouverte
             # apres une erreur ferait croire que le demarrage continue.
             splash.terminer()

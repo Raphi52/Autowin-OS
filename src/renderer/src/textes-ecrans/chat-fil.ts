@@ -111,12 +111,41 @@ export const TEXTES_FR = {
   'suppression.autres': 'autres',
   'suppression.autre': 'autre',
   'suppression.detailLot':
-    'Leur historique local sera retiré de cet appareil. Les autres conversations ne sont pas touchées.',
-  'suppression.detail': 'Son historique local sera retiré de cet appareil.',
+    'Elles restent 30 jours dans la corbeille, où tu peux les restaurer. Ensuite, leurs messages et leurs images sont effacés de cet appareil. Les autres conversations ne sont pas touchées.',
+  'suppression.detail':
+    'Elle reste 30 jours dans la corbeille, où tu peux la restaurer. Ensuite, ses messages et ses images sont effacés de cet appareil.',
   'suppression.supprimerLot': 'Supprimer les {total}',
-  'suppression.supprimer': 'Supprimer définitivement',
+  'suppression.supprimer': 'Mettre à la corbeille',
   'suppression.garderLot': 'Garder',
   'suppression.garder': 'Garder la conversation',
+  'suppression.echecs': '{n} non supprimée(s), encore dans la liste : {noms}',
+
+  // CorbeilleConversations.tsx
+  'corbeille.titre': 'Corbeille',
+  'corbeille.detail':
+    'Les conversations supprimées restent ici 30 jours, puis sont effacées pour de bon.',
+  'corbeille.vide': 'La corbeille est vide.',
+  'corbeille.restaurer': 'Restaurer',
+  'corbeille.effacer': 'Supprimer définitivement',
+  'corbeille.confirmer': 'Confirmer : effacer pour de bon',
+  'corbeille.fermer': 'Fermer',
+  'corbeille.supprimeLe': 'supprimée le {date}',
+  'corbeille.reste.plusieurs': 'encore {n} jours',
+  'corbeille.reste.dernier': 'dernier jour',
+  'corbeille.sansDate': 'date inconnue, gardée sans limite',
+  'corbeille.illisibles': 'Illisibles, gardées sur le disque : {noms}',
+  'corbeille.bouton': 'Corbeille : conversations supprimées depuis moins de 30 jours',
+  'corbeille.avis.un': '« {titre} » est dans la corbeille.',
+  'corbeille.avis.plusieurs': '{n} conversations sont dans la corbeille.',
+  'corbeille.avis.fermer': 'Fermer cet avis',
+  'corbeille.annuler': 'Annuler',
+  'corbeille.reessayer': 'Réessayer',
+  'corbeille.echec.absent': 'Cette conversation n’est plus dans la corbeille.',
+  'corbeille.echec.deja-present':
+    'Cette conversation est déjà dans la liste : rien n’a été remplacé, la copie reste ici.',
+  'corbeille.echec.illisible': 'Sa copie est illisible. Elle reste sur le disque.',
+  'corbeille.echec.erreur': 'Le geste n’a pas abouti. La conversation reste dans la corbeille.',
+  'corbeille.echec.lecture': 'La corbeille n’a pas pu être lue.',
 
   // ChatMosaic.tsx
   'mosaique.sansTitre': 'Sans titre',
@@ -841,12 +870,40 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'suppression.autres': 'others',
   'suppression.autre': 'other',
   'suppression.detailLot':
-    'Their local history will be removed from this device. The other conversations are not affected.',
-  'suppression.detail': 'Its local history will be removed from this device.',
+    'They stay in the trash for 30 days, where you can restore them. After that, their messages and images are erased from this device. The other conversations are not affected.',
+  'suppression.detail':
+    'It stays in the trash for 30 days, where you can restore it. After that, its messages and images are erased from this device.',
   'suppression.supprimerLot': 'Delete all {total}',
-  'suppression.supprimer': 'Delete permanently',
+  'suppression.supprimer': 'Move to trash',
   'suppression.garderLot': 'Keep',
   'suppression.garder': 'Keep the conversation',
+  'suppression.echecs': '{n} not deleted, still in the list: {noms}',
+
+  // CorbeilleConversations.tsx
+  'corbeille.titre': 'Trash',
+  'corbeille.detail': 'Deleted conversations stay here for 30 days, then are erased for good.',
+  'corbeille.vide': 'The trash is empty.',
+  'corbeille.restaurer': 'Restore',
+  'corbeille.effacer': 'Delete permanently',
+  'corbeille.confirmer': 'Confirm: erase for good',
+  'corbeille.fermer': 'Close',
+  'corbeille.supprimeLe': 'deleted on {date}',
+  'corbeille.reste.plusieurs': '{n} days left',
+  'corbeille.reste.dernier': 'last day',
+  'corbeille.sansDate': 'unknown date, kept without limit',
+  'corbeille.illisibles': 'Unreadable, kept on disk: {noms}',
+  'corbeille.bouton': 'Trash: conversations deleted in the last 30 days',
+  'corbeille.avis.un': '“{titre}” is in the trash.',
+  'corbeille.avis.plusieurs': '{n} conversations are in the trash.',
+  'corbeille.avis.fermer': 'Close this notice',
+  'corbeille.annuler': 'Undo',
+  'corbeille.reessayer': 'Retry',
+  'corbeille.echec.absent': 'This conversation is no longer in the trash.',
+  'corbeille.echec.deja-present':
+    'This conversation is already in the list: nothing was replaced, the copy stays here.',
+  'corbeille.echec.illisible': 'Its copy is unreadable. It stays on disk.',
+  'corbeille.echec.erreur': 'The action failed. The conversation stays in the trash.',
+  'corbeille.echec.lecture': 'The trash could not be read.',
 
   // ChatMosaic.tsx
   'mosaique.sansTitre': 'Untitled',

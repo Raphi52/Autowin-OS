@@ -558,6 +558,7 @@ export function SectionDuFil({
           <SuppressionConversationsCarte
             fils={[deleteCandidate]}
             total={1}
+            erreur={bulkDeleteError}
             onGarder={() => setDeleteCandidate(null)}
             onSupprimer={() => void confirmRemoveConv()}
           />

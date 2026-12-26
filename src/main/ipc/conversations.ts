@@ -7,7 +7,7 @@
  * Déplacement MÉCANIQUE depuis `index.ts` : corps identiques, gardes d'expéditeur inchangés, et
  * surtout les deux protections que ces canaux portent et qui ont chacune une histoire — la
  * validation AVANT écriture de `create` (le 2026-08-24, un appel mal formé a rendu l'application
- * définitivement non démarrable) et le plafond de `removeMany`.
+ * définitivement non démarrable) et le plafond de `removeMany` (`corbeille-conversations.ts`).
  *
  * Ce qui reste dans `index.ts`, faute d'appartenir à cette famille : les lectures d'autres magasins
  * qui se trouvent seulement PORTER un identifiant de conversation (`os:conversationFileTraces`,
@@ -29,30 +29,23 @@ import {
   type ConversationSummary
 } from '../store/conversations'
 import { estMurDeQuota, type EtatDeRepriseDuFil } from '../../shared/reprise-quota'
-import { oublierGenes } from '../runs/genes-store'
-import { removeConversationTurnJournals } from '../runs/turn-journal'
-import { removeConvActivity } from '../activity/conv-activity'
-import { deletePromptCalls } from '../activity/prompt-observability'
 import { assertTrustedRendererSender } from './ipc-senders'
 import { guardString } from './ipc-guards'
 import { validerModeleDeConversation } from '../chat/modele-de-conversation'
 import { estCheminDeDossier } from '../../shared/project-path'
-import { removeConversationArtifacts } from '../store/chat-artifact-store'
 import { oublierFaitRetenu, rememberedFacts } from '../brain/session-memory-echo'
 import { revenirAuCodeDuTour } from '../git/photo-du-code'
+import type { CorbeilleDesConversations } from '../store/corbeille-conversations'
 import type { AutowinOS } from '../app/os'
 import type { ImportedModel } from '../modeles/models'
 import type { ActiveChatTurns } from '../chat/active-chat-turns'
 import { arreterLesTravauxDuFil } from '../gardes/arret-avant-suppression'
-import type { TraceStore } from '../activity/trace-store'
 import type { AppEvent } from '../commands/commands'
 
 /** Ce que les canaux de conversations prenaient dans `index.ts` — désormais passé explicitement. */
 export type ConversationsIpcDeps = {
   os: AutowinOS
   activeChatTurns: ActiveChatTurns
-  causalTrace: TraceStore
-  turnJournalRoot: string
   isolatedTestInstance: boolean
   broadcast: (e: AppEvent) => void
   /** Ouvre le sélecteur de dossier natif : une fenêtre, pas un chemin fourni par le renderer. */
@@ -83,8 +76,8 @@ export type ConversationsIpcDeps = {
    * comme le bouton Stop, au lieu d'attendre sa fin (`arret-avant-suppression.ts`).
    */
   couperLeRun: (conversationId: string, motif: string) => boolean
-  /** Les RUN.md légers du fil partent avec lui, comme ses autres fichiers. */
-  retirerLesFiches: (conversationId: string) => Promise<void>
+  /** Supprimer un fil le met ici : il reste restaurable 30 jours. */
+  corbeille: CorbeilleDesConversations
   /**
    * Une branche (« façon 1/3 », « revenir à ce tour ») : ses demandes recopiées pointent sur la fiche
    * de leur original. Rend le nombre de demandes rattachées.
@@ -117,8 +110,6 @@ export function resumesAvecReprise(
 export function registerConversationsIpc({
   os,
   activeChatTurns,
-  causalTrace,
-  turnJournalRoot,
   isolatedTestInstance,
   broadcast,
   pickDirectory,
@@ -128,14 +119,11 @@ export function registerConversationsIpc({
   dossierDuFil,
   dossierDesRetours,
   couperLeRun,
-  retirerLesFiches,
+  corbeille,
   rattacherLesFiches,
   agentModelsReady,
   lireModeles = () => os.roles.getCatalog() ?? []
 }: ConversationsIpcDeps): void {
-  const oublierLesFiches = (id: string): void => {
-    void retirerLesFiches(id).catch((erreur) => console.warn('[fiches] fil non retiré :', erreur))
-  }
   // Jamais attendu : la branche s'ouvre tout de suite, un échec ne la touche pas.
   const rattacherALaSource = (branche: Conversation): Conversation => {
     const source = branche.forkedFrom && os.conversations.get(branche.forkedFrom.conversationId)
@@ -426,23 +414,13 @@ export function registerConversationsIpc({
     assertTrustedRendererSender(event, 'Conversations')
     const id = guardString(rawId, 'id')
     await arreterLesTravauxDuFil(id, { couperLeRun, tours: activeChatTurns })
-    const removed = os.conversations.remove(id)
-    if (removed) {
-      removeConversationArtifacts(id)
-      causalTrace.deleteConversation(id)
-      deletePromptCalls(id)
-      removeConversationTurnJournals(turnJournalRoot, id)
-      removeConvActivity(id)
-      oublierLesFiches(id)
-      oublierGenes(id)
-      broadcast({ type: 'refresh', scope: 'conversations' })
-    }
+    const removed = await corbeille.jeter(id)
+    if (removed) broadcast({ type: 'refresh', scope: 'conversations' })
     return removed
   })
   /**
-   * Purge en LOT. Même travail que `os:conversations:remove` par conversation (abandon du tour en
-   * vol, artefacts, trace causale, appels de prompt), mais UN SEUL broadcast à la fin : à 200 ids,
-   * un rafraîchissement par suppression écroulerait la liste latérale.
+   * Suppression en LOT : même chemin que `os:conversations:remove` par conversation, mais UN SEUL
+   * broadcast à la fin : à 200 ids, un rafraîchissement par suppression écroulerait la liste latérale.
    */
   ipcMain.handle('os:conversations:removeMany', async (event, rawIds: unknown) => {
     assertTrustedRendererSender(event, 'Conversations')
@@ -452,17 +430,22 @@ export function registerConversationsIpc({
       throw new Error(`lot de suppression trop grand : ${ids.length} > ${LOT_SUPPRESSION_MAX}`)
     }
     for (const id of ids) await arreterLesTravauxDuFil(id, { couperLeRun, tours: activeChatTurns })
-    const removed = os.conversations.removeMany(ids)
-    for (const id of removed) {
-      removeConversationArtifacts(id)
-      causalTrace.deleteConversation(id)
-      deletePromptCalls(id)
-      removeConversationTurnJournals(turnJournalRoot, id)
-      removeConvActivity(id)
-      oublierLesFiches(id)
-      oublierGenes(id)
-    }
-    if (removed.length > 0) broadcast({ type: 'refresh', scope: 'conversations' })
-    return removed
+    const issue = await corbeille.jeterLot(ids)
+    if (issue.removed.length > 0) broadcast({ type: 'refresh', scope: 'conversations' })
+    return issue
+  })
+  ipcMain.handle('os:conversations:corbeille', (event) => {
+    assertTrustedRendererSender(event, 'Conversations')
+    return corbeille.lister()
+  })
+  ipcMain.handle('os:conversations:restaurer', async (event, rawId: unknown) => {
+    assertTrustedRendererSender(event, 'Conversations')
+    const issue = await corbeille.restaurer(guardString(rawId, 'id'))
+    if (issue.ok) broadcast({ type: 'refresh', scope: 'conversations' })
+    return issue
+  })
+  ipcMain.handle('os:conversations:effacerDefinitivement', (event, rawId: unknown) => {
+    assertTrustedRendererSender(event, 'Conversations')
+    return corbeille.effacer(guardString(rawId, 'id'))
   })
 }

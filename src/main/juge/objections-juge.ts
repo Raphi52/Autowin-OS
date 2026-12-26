@@ -661,7 +661,14 @@ export function cheminsRejouables(
 
 /** L'environnement du rejeu : `CI=1` (aucun instantané écrit), l'exécutable de l'app en mode Node. */
 export function environnementDuRejeu(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...base, CI: '1', ELECTRON_RUN_AS_NODE: '1', NO_COLOR: '1' }
+  const env: NodeJS.ProcessEnv = {
+    ...base,
+    CI: '1',
+    ELECTRON_RUN_AS_NODE: '1',
+    NO_COLOR: '1',
+    // Hors de la file des tests : y attendre une place dépasserait le délai court du rejeu.
+    AUTOWIN_PLACES_DE_TESTS: '0'
+  }
   // Sous CI, vitest n'écrit d'instantané que si UPDATE_SNAPSHOT est posé.
   delete env.UPDATE_SNAPSHOT
   return env

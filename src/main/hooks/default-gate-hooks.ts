@@ -630,7 +630,14 @@ const defaultVerifyRunner: VerifyRunner = (cmd, cwd) =>
   new Promise((resolve) => {
     execFile(
       cmd,
-      { cwd, shell: true, windowsHide: true, timeout: VERIFY_TIMEOUT_MS },
+      {
+        cwd,
+        shell: true,
+        windowsHide: true,
+        timeout: VERIFY_TIMEOUT_MS,
+        // Hors de la file des tests : y attendre une place dépasserait ce délai court et ferait un faux rouge.
+        env: { ...process.env, AUTOWIN_PLACES_DE_TESTS: '0' }
+      },
       (error) => {
         // timeout → error.killed=true → exitCode non-zéro → block (jamais un faux-vert sur dépassement).
         const exitCode =

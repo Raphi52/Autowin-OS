@@ -32,7 +32,7 @@ export interface RapportLatence {
   suspects: SegmentLatence[]
 }
 
-function quantile(triees: number[], q: number): number {
+export function quantile(triees: number[], q: number): number {
   if (triees.length === 0) return 0
   const i = Math.min(triees.length - 1, Math.floor(triees.length * q))
   return triees[i] as number

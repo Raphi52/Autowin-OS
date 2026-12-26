@@ -22,15 +22,25 @@ import { lireListeDeGel, lireMessagesDeGel } from '../../shared/gel-detector'
 import { lireDuelsParWorkflow } from '../orchestration/arena-duels'
 import { lireResultatsReelsParWorkflow } from '../activity/resultats-reels-workflows'
 import { join } from 'node:path'
+import { lecteurDeDureeHabituelle } from '../chat/duree-habituelle'
+import type { ConversationStore } from '../store/conversations'
+import { guardString } from './ipc-guards'
 import { assertTrustedRendererSender } from './ipc-senders'
 
 /** Ce que les canaux de latence prenaient dans `index.ts` — désormais passé explicitement. */
 export type PerfIpcDeps = {
   /** La racine des données de l'application, résolue à chaque appel comme dans `index.ts`. */
   appDataRoot: string
+  conversations: ConversationStore
 }
 
-export function registerPerfIpc({ appDataRoot }: PerfIpcDeps): void {
+export function registerPerfIpc({ appDataRoot, conversations }: PerfIpcDeps): void {
+  // Le repère du compteur d'un tour en cours. Lecture seule : l'écran ne donne que l'id du tour.
+  const dureeHabituelle = lecteurDeDureeHabituelle(conversations)
+  ipcMain.handle('perf:dureeHabituelle', (event, turnId: unknown) => {
+    assertTrustedRendererSender(event, 'PerfDureeHabituelle')
+    return dureeHabituelle(guardString(turnId, 'turnId'))
+  })
   // Onglet Latence de la vue Tests : rapport LU du journal de jalons ecrit par `turn-timing.ts`.
   // Lecture seule, bornee aux derniers tours.
   ipcMain.handle('perf:turnLatency', (event, derniers?: unknown) => {

@@ -1,6 +1,6 @@
 /** UN TOUR DE CHAT, DE SA RÉCEPTION À L'ENVOI : lecture, modification, interdiction, contrôle, fermeture. */
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { APRES, CLOTURE, DEMANDE, FICHIER, corrige, ouvrirApp } from './fin-de-tour.harness'
@@ -80,7 +80,7 @@ describe('une interdiction de la personne tient dès le premier passage et jusqu
     await app.tour(SANS_RIEN, [corrige()])
     expect(app.etat()).toEqual({ dossier, branche: false, distant: false })
     expect(app.ajouter).not.toHaveBeenCalled()
-    await vi.waitFor(() => expect(app.avis()).toMatch(/Envoi refusé : .*interdit/), {
+    await vi.waitFor(() => expect(app.avis()).toMatch(/Rien n’est envoyé : tu as demandé/), {
       timeout: 20_000
     })
     // Le travail n'est pas perdu : il est là où le modèle l'a écrit.
@@ -157,6 +157,28 @@ describe('un réglage qui n’envoie rien n’est pas un refus', () => {
     expect(app.avis().match(/Rien n’est envoyé/g)).toHaveLength(1)
     expect(app.avis()).not.toContain('⛔')
     expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
+  })
+})
+
+/** Vécu : « Envoi échoué : Permission denied to deploy key. Relance /git » terminait le fil. */
+describe('un envoi que le distant refuse', () => {
+  it('se répare tout seul : le fil le dit sans ⛔, et le tour lancé peut finir l’envoi', async () => {
+    const app = await ouvrirApp({ copieParFil: false })
+    const crochet = join(app.depot, '..', 'origin.git', 'hooks', 'pre-receive')
+    writeFileSync(crochet, '#!/bin/sh\necho "Permission denied to deploy key" >&2\nexit 1\n', {
+      mode: 0o755
+    })
+    const envoyerTour = vi.fn(async (_fil: string, _prompt: string) => ({ ok: true }))
+    app.reparationDuRefus.envoyerTour = envoyerTour
+    await app.tour(DEMANDE, [corrige()])
+    await vi.waitFor(() => expect(envoyerTour).toHaveBeenCalledOnce(), { timeout: 20_000 })
+    expect(app.etat()).toEqual({ dossier: true, branche: true, distant: false })
+    expect(app.avis()).toMatch(/🔧 Envoi en réparation : .*rien à faire de ton côté/)
+    expect(app.avis()).not.toContain('⛔')
+    const [fil, prompt] = envoyerTour.mock.calls[0]!
+    expect(fil).toBe(app.id)
+    expect(prompt).toContain('Permission denied to deploy key')
+    expect(prompt).toMatch(/finis l’envoi toi-même/u)
   })
 })
 
@@ -255,9 +277,16 @@ describe('l’app se ferme avant que le travail du tour parte', () => {
       { content: 'Ajoute le titre.' },
       { turnId: 'tour-suivant' }
     )
+    const envoyerTour = vi.fn(async (_fil: string, _prompt: string) => ({ ok: true }))
+    app.reparationDuRefus.envoyerTour = envoyerTour
     app.passerLeMenage({ rouverte: true })
-    await vi.waitFor(() => expect(app.avis()).toContain('Envoi refusé'), { timeout: 20_000 })
+    await vi.waitFor(() => expect(app.avis()).toContain('Envoi en attente'), { timeout: 20_000 })
     expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
+    // Personne n'a à revenir : un tour relit la copie, puis l'app envoie.
+    expect(envoyerTour).toHaveBeenCalledExactlyOnceWith(
+      app.id,
+      expect.stringContaining('Autowin s’est fermé avant cet envoi')
+    )
     expect(readFileSync(join(app.copie()!, FICHIER), 'utf8')).toBe(APRES)
   })
 

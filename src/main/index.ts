@@ -219,7 +219,7 @@ import {
   recoverableChatProviderCallForTurn,
   type RecoverableChatProviderCall
 } from './runs/chat-provider-recovery'
-import { appendConvActivity } from './activity/conv-activity'
+import { appendConvActivity, removeConvActivity } from './activity/conv-activity'
 import { reconcileLateRunLifecycle } from './activity/late-run-usage-settlement'
 import { deletePromptCalls, flushAllPromptCalls } from './activity/prompt-observability'
 import { appendObservedOrchestrationOutcome } from './activity/orchestration-outcome-trace'
@@ -341,6 +341,7 @@ import { restartApplication } from './app/app-restart'
 import {
   armerRelanceAutoMoteur,
   compilerLeMoteur,
+  demanderInterfaceCompilee,
   relanceAutoMoteurPermise,
   sourcesDuMoteurPlusRecentesQue,
   surveillerSourcesDuMoteur,
@@ -362,6 +363,7 @@ import { lecteurDeDeuxLectures } from './chat/deux-lectures-appel'
 import { creerMascotteDuBureau } from './mascotte/mascotte-fenetre'
 import { brancherAffichageSession } from './chat/affichage-session'
 import { materializeChatArtifact, removeConversationArtifacts } from './store/chat-artifact-store'
+import { CorbeilleDesConversations } from './store/corbeille-conversations'
 
 import { BrainWorkerClient } from './viz/brain-worker-client'
 import { BrainSearchCoordinator } from './viz/brain-search-coordinator'
@@ -1246,6 +1248,7 @@ const pilot = new AgentPilot(
   lecteurDeDeuxLectures(os)
 )
 const activeChatTurns = new ActiveChatTurns()
+activeChatTurns.departs.brancher(join(app.getPath('userData'), 'redemarrage', 'departs-retenus'))
 /**
  * La mascotte du bureau (« Bille · pastille ») : la bille au-dessus de l'horloge qui dit
  * si Autowin travaille, t'attend ou a échoué. Tenue ici car les runs (`os:presence`) et les fins
@@ -1302,7 +1305,7 @@ let preflightWatchHandle: { stop: () => void } | null = null
 // toute la session et relance le service s'il meurt (2026-09-04).
 let brainSupervisionHandle: { stop: () => void } | null = null
 /** Relance automatique du moteur en développement (`relance-auto-moteur.ts`), coupée à la fermeture. */
-let relanceMoteurHandle: Pick<RelanceMoteurArmee, 'arreter' | 'mettreEnFile' | 'etat'> | null = null
+let relanceMoteurHandle: RelanceMoteurArmee | null = null
 /** Posé au premier `before-quit` : la fermeture ne s'annule plus, elle attend seulement terminaux et traces. */
 let fermetureEngagee = false
 
@@ -1827,19 +1830,23 @@ installTraceEventSink((event) => {
 })
 bus.setTraceStore(causalTrace)
 /**
- * Les satellites disque d'une conversation supprimée PAR LE MODÈLE (commande `remove_conversation`)
- * partent avec elle, exactement comme sur le canal IPC de l'interface.
+ * Un fil supprimé, à l'écran ou par un agent, passe par la même corbeille. Ses fichiers ne partent
+ * qu'à la fin des 30 jours, ou sur « Supprimer définitivement » : ici, et nulle part ailleurs.
  */
-bus.onConversationRemoved = (id: string): void => {
-  removeConversationArtifacts(id)
-  causalTrace.deleteConversation(id)
-  deletePromptCalls(id)
-  removeConversationTurnJournals(turnJournalRoot, id)
-  oublierGenes(id)
-  void fichesDeDemande
-    .retirerLeFil(id)
-    .catch((error) => console.warn('[fiches] fil non retiré :', error))
-}
+const corbeilleDesConversations = new CorbeilleDesConversations({
+  store: os.conversations,
+  effacerFichiers: async (id) => {
+    removeConversationArtifacts(id)
+    causalTrace.deleteConversation(id)
+    deletePromptCalls(id)
+    removeConversationTurnJournals(turnJournalRoot, id)
+    removeConvActivity(id)
+    oublierGenes(id)
+    await fichesDeDemande.retirerLeFil(id)
+  }
+})
+bus.corbeille = corbeilleDesConversations
+corbeilleDesConversations.programmerPurge(60_000, 6 * 60 * 60_000)
 /**
  * REDEMARRAGE PILOTE PAR L'AGENT — meme chemin que la relance d'auto-update, donc meme lanceur dev
  * (`launch_dev.py`) et memes gardes. Cable ici parce que le bus de commandes ne connait ni Electron
@@ -2070,6 +2077,7 @@ function registerHdeskTvIpc(): void {
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- son type EST le contrat (ContexteIpcChat)
 function contexteIpcChat() {
   return {
+    corbeilleDesConversations,
     activeChatTurns,
     agentModelsReady,
     agentTopologyPath,
@@ -2136,6 +2144,9 @@ function contexteIpcChat() {
     ticketSources,
     tickets,
     turnJournalRoot,
+    get relanceMoteur() {
+      return relanceMoteurHandle
+    },
     get agentModels() {
       return agentModels
     },
@@ -2718,7 +2729,11 @@ app.whenReady().then(async () => {
     )
   const startupResumeQueue = new StartupResumeQueue(FILS_EN_PARALLELE_MAX)
   const mettreEnFile = (tache: () => Promise<void>, run: OrchestrationRunState): Promise<void> =>
-    startupResumeQueue.enqueue(tache, run.conversationId)
+    startupResumeQueue.enqueue(async () => {
+      // Le run reste reprenable sur le disque : un redémarrage le retrouve.
+      await activeChatTurns.departs.passer()
+      await tache()
+    }, run.conversationId)
 
   // « REPRENDRE TOUT » A LA DEMANDE. Le demarrage ne relance que ce qu'il trouve AU BOOT ; un run
   // interrompu plus tard restait a reprendre conversation par conversation. Ce bouton refait le
@@ -3169,11 +3184,21 @@ app.whenReady().then(async () => {
           console.warn(`[relance-moteur] ${ligne}`)
         ),
       compiler: () => compilerLeMoteur(racineDuDepot, process.execPath),
+      // Présente : `relanceAutoMoteurPermise` l'exige.
+      preparerInterface: () => demanderInterfaceCompilee(process.env['ELECTRON_RENDERER_URL']!),
       auRepos: () => conversationsOccupees().length === 0 && bus.orchestrationsEnVol() === 0,
       annoncer: (text) => broadcast({ type: 'toast', text }),
       relancer: (cause) => {
         annoncerFermeture(cause)
         restartApplication(app)
+      },
+      retenirDeparts: (retenir) => {
+        if (retenir) return activeChatTurns.departs.retenir()
+        activeChatTurns.departs.relacher()
+        // Les lots prêts n'attendaient pas dans la retenue : ils n'étaient pas partis du tout.
+        void bus.plansDeLots
+          ?.lancerApresDemarrage?.()
+          .catch((e) => console.warn('[plans de lots] reprise après la retenue', e))
       },
       sourcesModifieesDepuisLeDemarrage: () =>
         sourcesDuMoteurPlusRecentesQue(racineDuDepot, demarrageDuProcessus),

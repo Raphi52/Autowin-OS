@@ -2,6 +2,9 @@ import { app } from 'electron'
 import { travailGardeDuFil } from '../../shared/plan-de-lots-travail-garde'
 import { join } from 'path'
 import type { RunPilotChat } from '../chat/run-pilot-chat'
+import type { DepartRetenu } from '../chat/retenue-des-departs'
+import type { RoleBinding } from '../profil/roles'
+import type { Attachment } from '../providers/types'
 import { lancerSansAttendre } from '../chat/lancer-sans-attendre'
 import { demarrerPointEntreeLocal } from '../app/point-entree-local'
 import { creerRelanceurSurDisque, type RelanceurTachesDeFond } from '../chat/relance-taches-de-fond'
@@ -94,6 +97,22 @@ export function filsDuPlan(
             })
           : bus.lancerDansConversation(fil, prompt)
         : Promise.resolve({ ok: false, error: 'lancement dans un fil non câblé' })
+  }
+}
+
+/** Un message d'agent, tel que `runPrompt` l'envoie. */
+function departDUnAgent(
+  conversationId: string,
+  prompt: string,
+  modele?: RoleBinding,
+  images?: readonly Attachment[]
+): DepartRetenu {
+  return {
+    conversationId,
+    messages: [
+      { role: 'user', content: prompt, ...(images?.length ? { attachments: [...images] } : {}) }
+    ],
+    ...(modele ? { modele } : {})
   }
 }
 
@@ -219,6 +238,9 @@ export function demarrerLesPlansEtLesTaches(
         // est déjà actif, et il est annulé sur « Budget de concurrence atteint (1) » alors que
         // chat_send a déjà répondu « envoyé » (2026-10-05). Même isolement que
         // le réveil des watchdogs plus bas.
+        const depart = departDUnAgent(conversationId, prompt, binding, images)
+        if (!(await activeChatTurns.departs.passer(depart)))
+          return { ok: false, error: 'message arrêté avant son départ' }
         const resultat = await os.executionSupervisor.runOutsideCurrent(() =>
           scheduledChatRuntime.runPrompt(
             conversationId,
@@ -235,7 +257,10 @@ export function demarrerLesPlansEtLesTaches(
           ...(resultat.error ? { error: resultat.error } : {})
         }
       },
-      () => activeChatTurns.waitForActive(conversationId, 120_000),
+      // Retenu avant un redémarrage : le message est sur le disque, il partira.
+      async () =>
+        activeChatTurns.departs.retient(conversationId) ||
+        activeChatTurns.waitForActive(conversationId, 120_000),
       (erreur) =>
         console.warn(`[chat_send] tour de ${conversationId} en echec apres son envoi :`, erreur)
     )
@@ -303,8 +328,11 @@ export function demarrerLesPlansEtLesTaches(
         .flat()
         .filter((p) => !p.vuSeulement)
         .map((p) => p.conversationId),
+    activiteDesRuns: () => os.getWorktreeActivity(),
     travailGarde: (fil) => travailGardeDuFil(os.getWorktreeActivity(), fil),
-    fermetureEngagee: () => bus.fermetureEngagee?.() ?? false,
+    // Un lot retenu serait relu « interrompu » au démarrage : pendant l'attente d'un redémarrage, il
+    // reste à faire, et `lancerApresDemarrage` le lance.
+    fermetureEngagee: () => (bus.fermetureEngagee?.() ?? false) || activeChatTurns.departs.active,
     // Même voie qu'un agent qui envoie un ordre : un fil inactif reçoit un tour.
     ordonner: async (de, a, texte) => {
       const r = await bus.exec('ecrire_a_un_fil', { destinataire: a, texte, nature: 'ordre' }, de)
@@ -355,6 +383,8 @@ export function demarrerLesPlansEtLesTaches(
     dossier: join(app.getPath('userData'), 'taches-de-fond'),
     conversationOccupee: (conversationId) => activeChatTurns.isInFlight(conversationId),
     envoyerTour: async (conversationId, prompt) => {
+      // Le lot reste sur disque jusqu'à la fin du tour : un redémarrage le retrouve.
+      await activeChatTurns.departs.passer()
       const resultat = await os.executionSupervisor.runOutsideCurrent(() =>
         scheduledChatRuntime.runPrompt(conversationId, prompt)
       )
@@ -367,9 +397,12 @@ export function demarrerLesPlansEtLesTaches(
   })
   relanceTachesDeFond.relanceur = relanceurTachesDeFond
   // Même voie que la reprise d'une tâche de fond : un tour dans le fil, hors du devis du tour refusé.
-  reparationDuRefus.envoyerTour = (conversationId, prompt) =>
-    os.executionSupervisor.runOutsideCurrent(() =>
+  reparationDuRefus.envoyerTour = async (conversationId, prompt) => {
+    if (!(await activeChatTurns.departs.passer(departDUnAgent(conversationId, prompt))))
+      return { ok: false, cancelled: true }
+    return os.executionSupervisor.runOutsideCurrent(() =>
       scheduledChatRuntime.runPrompt(conversationId, prompt)
     )
+  }
   return { relanceurTachesDeFond, scheduledChatRuntime, relayScriptPath }
 }

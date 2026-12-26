@@ -83,7 +83,7 @@ describe('SuppressionConversationsCarte', () => {
     expect(texte('.delete-confirm-fil-titre')).toBe('/draft une plus jolie popup')
     expect(texte('.delete-confirm-fil-nombre')).toBe('2 msg')
     expect(boutons().map((b) => b.textContent)).toEqual([
-      'Supprimer définitivement',
+      'Mettre à la corbeille',
       'Garder la conversation'
     ])
     expect(document.activeElement?.textContent).toBe('Garder la conversation')

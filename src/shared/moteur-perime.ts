@@ -35,6 +35,25 @@ export interface EtatDuMoteur {
   retardMs?: number
 }
 
+/** Le redémarrage qui attend, vu de l'écran. Absent quand cette instance n'en a pas la file. */
+export interface RedemarrageEnAttente {
+  /** Un redémarrage est en file, pour un moteur modifié ou à la demande d'un fil. */
+  enFile: boolean
+  /** Les nouveaux départs sont retenus : l'app redémarre à la fin des agents en cours. */
+  departsRetenus: boolean
+  /** Fils dont un agent travaille encore. */
+  filsEnCours: number
+  /** Fils dont un message attend le redémarrage. */
+  filsEnAttente: number
+}
+
+export interface EtatDuMoteurAffiche extends EtatDuMoteur {
+  redemarrage?: RedemarrageEnAttente
+}
+
+/** Les deux gestes de l'avertissement. */
+export type GesteDeRedemarrage = 'redemarrer' | 'laisser-repartir'
+
 export interface SourceObservee {
   chemin: string
   modifieeMs: number
@@ -79,5 +98,5 @@ export function etatDuMoteur(
 export function messageMoteurPerime(etat: EtatDuMoteur): string | undefined {
   if (!etat.perime || !etat.fichier) return undefined
   const minutes = Math.max(1, Math.round((etat.retardMs ?? 0) / 60_000))
-  return `moteur périmé — ${etat.fichier} modifié il y a ${minutes} min, relance l’app pour l’exécuter`
+  return `moteur périmé — ${etat.fichier} modifié ${minutes} min après le démarrage, relance l’app pour l’exécuter`
 }

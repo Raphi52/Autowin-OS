@@ -1,4 +1,5 @@
 import { controleDeSeparation, texteReserve } from '../git/controle-de-separation'
+import { distantDuPush, envDeLaCleDEnvoi } from '../git/cle-d-envoi'
 import { titreDeCommitAuto } from '../git/titre-de-commit'
 import type { TypageAvantPublication } from '../verify/typage-avant-publication'
 import type { ObstaclesDeLEnvoi } from '../../shared/echec-publication'
@@ -992,7 +993,11 @@ export async function captureCloseBaseline(
  */
 export async function defaultGitRunner(): Promise<GitRunner> {
   const { execFileHorsFil } = await import('../gel/execution-hors-fil')
-  return async (args, cwd, options) =>
+  const lancer = async (
+    args: string[],
+    cwd: string,
+    env: Record<string, string> = {}
+  ): Promise<string> =>
     (
       await execFileHorsFil('git', args, {
         cwd,
@@ -1000,9 +1005,17 @@ export async function defaultGitRunner(): Promise<GitRunner> {
         // Le diff entier est lu pour y chercher un secret : le plafond par défaut d'execFile (1 Mo)
         // faisait tomber toute la publication d'un gros changement (run-2be0320894d3-1, 2026-10-11).
         maxBuffer: PLAFOND_SORTIE_GIT,
-        ...(options?.env ? { env: { ...process.env, ...options.env } } : {})
+        ...(Object.keys(env).length ? { env: { ...process.env, ...env } } : {})
       })
     ).stdout
+  return async (args, cwd, options) => {
+    const distant = distantDuPush(args)
+    // L'adresse lue par git applique ses réécritures (`insteadOf`) ; illisible, la clé du poste sert.
+    const adresse = distant
+      ? await lancer(['remote', 'get-url', '--push', distant], cwd).catch(() => '')
+      : ''
+    return lancer(args, cwd, { ...envDeLaCleDEnvoi(adresse), ...options?.env })
+  }
 }
 
 /** 256 Mo : au-delà, la publication échoue en le disant plutôt que d'épuiser la mémoire. */

@@ -31,42 +31,42 @@ function ecrire(racine: string, relatif: string, secondes: number): void {
 }
 
 describe('l’observation des sources du moteur', () => {
-  it('signale une source du moteur écrite après le démarrage', () => {
+  it('signale une source du moteur écrite après le démarrage', async () => {
     const racine = bac()
     ecrire(racine, join('src', 'main', 'index.ts'), recent)
 
-    const etat = observerLeMoteur(racine, ancien * 1000, false)
+    const etat = await observerLeMoteur(racine, ancien * 1000, false)
 
     expect(etat.perime).toBe(true)
     expect(etat.fichier).toBe('src/main/index.ts')
   })
 
-  it('IGNORE le renderer — lui est rechargé à chaud, le signaler serait FAUX', () => {
+  it('IGNORE le renderer — lui est rechargé à chaud, le signaler serait FAUX', async () => {
     // Le bord qui décide de la crédibilité de l'avertissement : si toucher un composant d'interface
     // criait « moteur périmé », l'avertissement se déclencherait en permanence et cesserait d'être lu.
     const racine = bac()
     ecrire(racine, join('src', 'renderer', 'src', 'App.tsx'), recent)
 
-    expect(observerLeMoteur(racine, ancien * 1000, false).perime).toBe(false)
+    expect((await observerLeMoteur(racine, ancien * 1000, false)).perime).toBe(false)
   })
 
-  it('IGNORE les tests — écrire un test ne périme aucun moteur', () => {
+  it('IGNORE les tests — écrire un test ne périme aucun moteur', async () => {
     const racine = bac()
     ecrire(racine, join('src', 'main', 'quelque-chose.test.ts'), recent)
 
-    expect(observerLeMoteur(racine, ancien * 1000, false).perime).toBe(false)
+    expect((await observerLeMoteur(racine, ancien * 1000, false)).perime).toBe(false)
   })
 
-  it('en PACKAGÉ, ne signale jamais rien — il n’y a pas de sources à comparer', () => {
+  it('en PACKAGÉ, ne signale jamais rien — il n’y a pas de sources à comparer', async () => {
     const racine = bac()
     ecrire(racine, join('src', 'main', 'index.ts'), recent)
 
-    expect(observerLeMoteur(racine, ancien * 1000, true).perime).toBe(false)
+    expect((await observerLeMoteur(racine, ancien * 1000, true)).perime).toBe(false)
   })
 
-  it('un dossier absent ne devient pas un avertissement', () => {
+  it('un dossier absent ne devient pas un avertissement', async () => {
     // S'abstenir plutôt qu'affirmer : l'absence de sources n'est pas une preuve de péremption.
-    expect(observerLeMoteur(join(tmpdir(), 'nexiste-pas-du-tout'), ancien * 1000, false).perime).toBe(
+    expect((await observerLeMoteur(join(tmpdir(), 'nexiste-pas-du-tout'), ancien * 1000, false)).perime).toBe(
       false
     )
   })
@@ -92,14 +92,9 @@ describe('le câblage jusqu’au pied de page', () => {
     expect(lire(join('preload', 'index.d.ts'))).toContain('etatDuMoteur')
   })
 
-  it('l’interface le DEMANDE et l’affiche', () => {
-    const app = lire(join('renderer', 'src', 'App.tsx'))
-    expect(app).toContain('window.api\n      .etatDuMoteur?.()')
-    expect(app).toContain('rail-foot--perime')
-  })
-
-  it('rien n’est rendu quand l’état est sain', () => {
-    // Un pied de page qui afficherait un bloc vide serait du bruit permanent.
-    expect(lire(join('renderer', 'src', 'App.tsx'))).toContain('{moteurPerime && (')
+  it('le menu porte l’avertissement', () => {
+    // Son comportement (relecture, bouton, silence quand tout est sain) :
+    // `src/renderer/src/components/AvertissementMoteur.test.tsx`.
+    expect(lire(join('renderer', 'src', 'App.tsx'))).toContain('<AvertissementMoteur />')
   })
 })

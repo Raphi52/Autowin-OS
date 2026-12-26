@@ -169,6 +169,11 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as serveur:
     port_pris = serveur.getsockname()[1]
     verifie(port_occupe(port_pris) is True, "un serveur ecoute : port vu occupe (sonde reelle)")
 verifie(port_occupe(port_pris) is False, "serveur ferme : port vu libre (sonde reelle)")
+for famille, adresse in ((socket.AF_INET, "0.0.0.0"), (socket.AF_INET6, "::"), (socket.AF_INET6, "::1")):
+    with socket.socket(famille, socket.SOCK_STREAM) as serveur:
+        serveur.bind((adresse, 0))
+        serveur.listen(1)
+        verifie(port_occupe(serveur.getsockname()[1]) is True, f"un serveur ecoute sur {adresse} : port vu occupe")
 
 instant = [0.0]
 TENU_JUSQUA = 1.0  # l'ancienne app lache le port au bout d'une seconde

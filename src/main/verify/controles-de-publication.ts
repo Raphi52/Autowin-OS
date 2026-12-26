@@ -27,10 +27,19 @@ class ReprisesDePublication {
     { travail: TravailEnAttente; lancer: () => void; expiration: ReturnType<typeof setTimeout> }
   >()
 
-  attendre(fil: string, travail: TravailEnAttente, lancer: () => void): void {
+  /** `renoncer` : l'heure est passée sans que le contrôle réponde. Une demande annulée ne l'appelle pas. */
+  attendre(
+    fil: string,
+    travail: TravailEnAttente,
+    lancer: () => void,
+    renoncer?: () => void
+  ): void {
     this.annuler(fil)
     // L'expiration libère la demande en mémoire. Seul un événement peut la relancer.
-    const expiration = setTimeout(() => this.annuler(fil), 60 * 60_000)
+    const expiration = setTimeout(() => {
+      this.annuler(fil)
+      renoncer?.()
+    }, 60 * 60_000)
     expiration.unref?.()
     this.#attente.set(fil, { travail, lancer, expiration })
   }

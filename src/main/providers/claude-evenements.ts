@@ -44,6 +44,7 @@ import {
 import { retenirSessionAvecWorkflow } from './sessions-avec-workflow'
 import { creerCoupeBoucle, erreurDeBoucle, sortieComparable } from '../chat/coupe-boucle'
 import { avancementDepuisCommande } from './arene-avancement'
+import { attenteDeLaCommande, filDuLancement } from '../../../scripts/places-de-tests.mjs'
 import { dureeLisible } from '../../shared/duree-lisible'
 
 type Evenement = Record<string, unknown>
@@ -265,6 +266,8 @@ class SessionClaude {
   resultatRecu = false
   private derniereEntree?: number
   private derniereEntreeCache?: number
+  /** Le fil au nom duquel cet appel lance ses commandes. */
+  readonly fil?: string
 
   constructor(
     private readonly opts: SendOptions,
@@ -273,6 +276,7 @@ class SessionClaude {
     configDesEtapes: NodeJS.ProcessEnv
   ) {
     this.sessionDesEtapes = opts.resumeSessionId
+    this.fil = filDuLancement(configDesEtapes)
     this.etapes = new SuiviDesEtapes(() =>
       this.sessionDesEtapes
         ? etapesSurDisque(dossierDesEtapes(this.sessionDesEtapes, configDesEtapes))
@@ -1044,6 +1048,9 @@ function preuveDeLOutil(
   }
 }
 
+/** Les commandes qui passent par la file des tests du poste (`scripts/places-de-tests.mjs`). */
+const LANCE_DES_TESTS = /vitest|\bnpm (?:run )?test/u
+
 class OutilsClaude {
   private readonly appels = new Map<string, AppelOutil>()
   private readonly coupeBoucle = creerCoupeBoucle()
@@ -1111,7 +1118,10 @@ class OutilsClaude {
     }
     const cibleLisible = resumerCommandeDeFond(cibleBattement)
     const avancement = cibleBattement ? avancementDepuisCommande(cibleBattement) : null
-    const detail = [cibleLisible, avancement].filter(Boolean).join(' - ')
+    const attente = LANCE_DES_TESTS.test(cibleBattement)
+      ? attenteDeLaCommande(this.session.fil, cibleBattement)
+      : null
+    const detail = [attente, cibleLisible, avancement].filter(Boolean).join(' - ')
     this.effets.diffuser({
       delta: '',
       status: detail

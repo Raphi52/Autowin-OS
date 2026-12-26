@@ -213,7 +213,7 @@ export const CATALOGUE_CONVERSATIONS: CommandSpec[] = [
   {
     name: 'remove_conversation',
     description:
-      'Supprimer UNE conversation. Irreversible : ses messages et ses satellites disque (artefacts, trace causale, prompts) partent avec elle ; le tour ou le run qui y tourne est arrete avant. Id inconnu : `removed: false`, rien de touche. Pour plusieurs : remove_conversations.',
+      'Supprimer UNE conversation. Elle part dans la corbeille : l utilisateur peut la restaurer 30 jours depuis le chat, puis ses messages et ses satellites disque (artefacts, trace causale, prompts) sont effaces pour de bon ; le tour ou le run qui y tourne est arrete avant. Id inconnu : `removed: false`, rien de touche. Pour plusieurs : remove_conversations.',
     args: { id: 'id' },
     annotations: {
       readOnlyHint: false,
@@ -225,7 +225,7 @@ export const CATALOGUE_CONVERSATIONS: CommandSpec[] = [
   {
     name: 'remove_conversations',
     description:
-      'Supprimer un LOT de conversations NOMMEES par leurs ids (max 200). Irreversible : les satellites disque (artefacts, trace causale, prompts) partent aussi. Ids inconnus ignores, doublons dedupliques, aucune conversation non nommee touchee.',
+      'Supprimer un LOT de conversations NOMMEES par leurs ids (max 200). Elles partent dans la corbeille : restaurables 30 jours depuis le chat, puis effacees pour de bon avec leurs satellites disque (artefacts, trace causale, prompts). Un fil qui n a pas pu etre copie reste en place et sort dans `echecs`. Ids inconnus ignores, doublons dedupliques, aucune conversation non nommee touchee.',
     args: { ids: 'liste d ids, ex. ["conv-1","conv-2"]' },
     argsTypes: { ids: LISTE_DE_TEXTES },
     annotations: {

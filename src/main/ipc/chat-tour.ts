@@ -11,7 +11,12 @@ import { creerAvisAvantTour } from '../chat/avis-avant-tour'
 import { viseCouncil } from '../chat/council-tour'
 import { modeleDuTour } from '../chat/modele-de-conversation'
 import { RelaisEntreTours, estLaisseAuSuivant } from '../chat/relais-entre-tours'
-import { decisionDeReparation, lancerLaReparationDuRefus } from '../chat/reparation-du-refus'
+import {
+  arreteParLaPersonne,
+  decisionDeReparation,
+  lancerLaReparationDuRefus
+} from '../chat/reparation-du-refus'
+import { TOUR_SUIVANT_ARRETE } from '../../shared/echec-publication'
 import { relireLeGrosTour, type DependancesDeRelecture } from '../chat/relecture-gros-tour'
 import { lireLesCommitsDuLot } from '../chat/commits-du-lot'
 import { controlerRetourDuLot } from '../chat/controle-lot-direct'
@@ -391,9 +396,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
           relais.envoyer(publicationDuTour)
         } else if (debutPublication && resultat.ok && !resultat.cancelled) {
           const debut = debutPublication
-          const tourRefuse = (
-            rapport: AutoCloseReport | undefined
-          ): Parameters<typeof decisionDeReparation>[0] => ({
+          const tourRefuse = (rapport: unknown): Parameters<typeof decisionDeReparation>[0] => ({
             rapport,
             // Le texte du TOUR, pas la dernière parole humaine : une réparation ne se relance pas.
             demande: demandeDuTour ?? '',
@@ -401,6 +404,20 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
             lotDePlan,
             filOccupe: activeChatTurns.isInFlight(conversationId)
           })
+          // La porte a refusé le travail du fil : l'app lance elle-même le tour qui règle la cause, une
+          // fois la publication close. Sans lui, l'utilisateur devait lire le refus et le demander.
+          const reparerSeul = (rapport: unknown): void => {
+            const { envoyerTour } = reparationDuRefus
+            if (!envoyerTour) return
+            lancerLaReparationDuRefus(
+              {
+                envoyerTour,
+                journal: (message, detail) =>
+                  console.warn('[reparation du refus]', message, detail ?? '')
+              },
+              { conversationId, ...tourRefuse(rapport) }
+            )
+          }
           const publier = (reprise?: TravailEnAttente): Promise<AutoCloseReport | undefined> => {
             const finPublication = publicationsEnVol.debut(
               conversationId,
@@ -433,15 +450,29 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
               attendre: reprise
                 ? undefined
                 : (travail) => {
-                    reprisesDePublication.attendre(conversationId, travail, () => {
-                      if (activeChatTurns.isInFlight(conversationId)) return
-                      const retrait = refusDuPassage(autoriser())
-                      if (retrait)
-                        void signaler(retrait).catch((error) =>
-                          console.warn('[enchainement chat] refus non annoncé :', error)
-                        )
-                      else void publier(travail)
-                    })
+                    reprisesDePublication.attendre(
+                      conversationId,
+                      travail,
+                      () => {
+                        if (activeChatTurns.isInFlight(conversationId)) return
+                        const retrait = refusDuPassage(autoriser())
+                        if (retrait)
+                          void signaler(retrait).catch((error) =>
+                            console.warn('[enchainement chat] refus non annoncé :', error)
+                          )
+                        else void publier(travail)
+                      },
+                      () => {
+                        if (!refusDuPassage(autoriser()))
+                          reparerSeul({
+                            project: {
+                              status: 'skipped',
+                              reason: 'controle-indisponible',
+                              detail: `${travail.controle} : aucun contrôle n’a répondu en une heure`
+                            }
+                          })
+                      }
+                    )
                   },
               tourPlusRecent: relais.plusRecent,
               // Un autre fil encore en cours n'a peut-être rien écrit au journal des fichiers.
@@ -502,31 +533,20 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
               oublier: finDeLEnvoi,
               direLeRefus: () => {
                 finDeLEnvoi()
-                void signaler(
-                  'le tour suivant de ce fil, qui devait envoyer ce travail, s’est arrêté avant'
-                ).catch((error) => console.warn('[enchainement chat] refus non annoncé :', error))
+                void signaler(TOUR_SUIVANT_ARRETE)
+                  .then((rapport) => {
+                    const messages = os.conversations.get(conversationId)?.messages ?? []
+                    if (!refusDuPassage(autoriser()) && !arreteParLaPersonne(messages))
+                      reparerSeul(rapport)
+                  })
+                  .catch((error) => console.warn('[enchainement chat] refus non annoncé :', error))
               }
             })
             return rapportDuTour
           }
           const premier = publier()
           publicationDuTour = lot ? premier : premier.catch(() => undefined)
-          // La porte a refusé le travail du fil : l'app lance elle-même le tour qui règle la cause, une
-          // fois la publication close. Sans lui, l'utilisateur devait lire le refus et le demander.
-          if (!lot) {
-            void publicationDuTour.then((rapport) => {
-              const { envoyerTour } = reparationDuRefus
-              if (!envoyerTour) return
-              lancerLaReparationDuRefus(
-                {
-                  envoyerTour,
-                  journal: (message, detail) =>
-                    console.warn('[reparation du refus]', message, detail ?? '')
-                },
-                { conversationId, ...tourRefuse(rapport) }
-              )
-            })
-          }
+          if (!lot) void publicationDuTour.then(reparerSeul)
         }
         finDesEnvois = publicationDuTour.catch(() => undefined)
         // Le bloc git des commits que CE tour a publiés, par lui-même ou par l'enchaînement auto,

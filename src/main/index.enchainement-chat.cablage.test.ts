@@ -79,7 +79,13 @@ describe('enchaînement auto du chat — câblage de fin de tour', () => {
   })
 
   it('relit les travaux d’agents à chaque fin de run, sous le même accord (conv-1544)', () => {
-    expect(source).toContain('os.onFinDeRun(balayerSansBruit)')
+    expect(source).toMatch(
+      /os\.onFinDeRun\(\(runId\) => \{\s+balayerSansBruit\(\)\s+void renvoyerLeRun\(runId\)/u
+    )
+    // Renvoyer l'envoi raté d'un run publie aussi : mêmes accords que le balayage, avant toute lecture.
+    expect(source).toMatch(
+      /const renvoyerLeRun = async \(runId: string\): Promise<void> => \{\s+if \(!os\.autoCloseEnabled\(\) \|\| !os\.gitApresFilActif\(\)\) return\s+const fil = [^\n]+\s+if \(!fil \|\| refusDuFil\(fil\)\) return/u
+    )
     const balayage = source.slice(source.indexOf('const balayerLesTravauxDAgents'))
     expect(balayage).toContain('if (!os.autoCloseEnabled() || !os.gitApresFilActif()) return')
     expect(balayage).toContain('dejaTentes: travauxTentes.lire()')

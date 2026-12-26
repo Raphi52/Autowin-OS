@@ -2,9 +2,11 @@ import { bandeauPublie } from '../git/git-apres-fil'
 import { messageCommitAgent } from '../store/worktree-manager'
 import {
   avertissementDePublication,
+  DEJA_UNE_PUBLICATION,
   estUnMotifDeReglage,
   phraseDuRefus,
   porteLAvisDuReglage,
+  proposeDePublier,
   refusDePublication,
   type RefusDePublication
 } from '../../shared/echec-publication'
@@ -118,8 +120,18 @@ export function annonceRefusAuFil(
   conversationId: string,
   refus: RefusDePublication
 ): boolean {
+  if (refus.raison === DEJA_UNE_PUBLICATION) return false
   if (estUnMotifDeReglage(refus.raison) && reglageDejaDit(fil, conversationId)) return false
-  return annonceAuFil(fil, conversationId, phraseDuRefus(refus))
+  const phrase = phraseDuRefus(refus)
+  // Un accord qui manque ne change pas d'un tour à l'autre : la question se pose une fois par fil.
+  if (proposeDePublier(phrase) && dejaDit(fil, conversationId, phrase)) return false
+  return annonceAuFil(fil, conversationId, phrase)
+}
+
+function dejaDit(fil: FilDuRefus, conversationId: string, phrase: string): boolean {
+  return (fil.get(conversationId)?.messages ?? []).some(
+    (m) => m.role === 'assistant' && m.content.includes(phrase)
+  )
 }
 
 /** Un réglage ne change pas d'un tour à l'autre : son avis se dit une fois par fil, pas une fois par tour. */

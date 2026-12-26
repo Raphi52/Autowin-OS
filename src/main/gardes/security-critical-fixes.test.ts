@@ -88,6 +88,9 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     'os:profiles:save',
     'os:profiles:delete',
     'os:conversations:remove',
+    'os:conversations:removeMany',
+    'os:conversations:restaurer',
+    'os:conversations:effacerDefinitivement',
     'os:conversations:rename',
     'os:openFolder',
     'os:revealFile',
@@ -993,7 +996,16 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   (`ipc/historique-local.ts`), gardés dès leur PREMIÈRE ligne. L'écran ne donne qu'un identifiant
     //   de fil (`guardString`, vide et inconnu refusés) ; le dossier est déduit ici. `creer` écrit un
     //   `.git` dans un dossier qui n'en a pas, jamais une racine de disque ni le dossier utilisateur.
-    expect(handlers).toHaveLength(337)
+    // 2026-12-25 — 337 → 338 : un ajout, `os:moteur:redemarrer` (`ipc/chat-modeles-et-topologie.ts`),
+    //   gardé « Redémarrage du moteur » dès sa PREMIÈRE ligne. Deux gestes admis, tout autre refusé ; il
+    //   ne coupe aucun agent : il met en file un redémarrage qui attend leur fin, ou relâche l'attente.
+    // 2026-12-25 (2) — 338 → 341 : trois ajouts, `os:conversations:corbeille`, `:restaurer` et
+    //   `:effacerDefinitivement` (`ipc/conversations.ts`), gardés dès leur PREMIÈRE ligne. L'écran ne
+    //   donne qu'un identifiant (`guardString`), filtré avant de servir de nom de fichier
+    //   (`ID_ARCHIVABLE`, `store/corbeille-conversations.ts`) : rien ne sort du dossier de la corbeille.
+    // 2026-12-25 (3) — 341 → 342 : un ajout, `perf:dureeHabituelle` (`ipc/perf.ts`), gardé dès sa
+    //   PREMIÈRE ligne. Lecture seule : l'écran donne un id de tour (`guardString`), il reçoit une fourchette.
+    expect(handlers).toHaveLength(342)
     expect(unguarded).toEqual([])
   })
 

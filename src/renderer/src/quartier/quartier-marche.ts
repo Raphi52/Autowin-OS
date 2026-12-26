@@ -208,6 +208,55 @@ const dans = (ps: readonly [number, number][], X: number, Y: number): boolean =>
   return o
 }
 
+/**
+ * Les cases à explorer, la moins chère en tête (tas binaire) : relire toute la liste à chaque case
+ * coûtait l'essentiel d'un trajet, sur le fil d'affichage.
+ * À coût égal, la case découverte la première sort d'abord : les trajets restent reproductibles.
+ */
+function fileDeCases(taille: number): {
+  ajouter(numero: number, cout: number): void
+  sortir(): number | undefined
+} {
+  const cases: number[] = []
+  const couts: number[] = []
+  const rang = new Int32Array(taille)
+  let vues = 0
+  const avant = (a: number, b: number): boolean =>
+    couts[a] < couts[b] || (couts[a] === couts[b] && rang[cases[a]] < rang[cases[b]])
+  const echanger = (a: number, b: number): void => {
+    ;[cases[a], cases[b]] = [cases[b], cases[a]]
+    ;[couts[a], couts[b]] = [couts[b], couts[a]]
+  }
+  return {
+    ajouter(numero, cout) {
+      if (!rang[numero]) rang[numero] = ++vues
+      let k = cases.push(numero) - 1
+      couts.push(cout)
+      while (k > 0) {
+        const parent = (k - 1) >> 1
+        if (!avant(k, parent)) break
+        echanger(k, parent)
+        k = parent
+      }
+    },
+    sortir() {
+      if (!cases.length) return undefined
+      echanger(0, cases.length - 1)
+      const tete = cases.pop()
+      couts.pop()
+      for (let k = 0; ;) {
+        let m = k
+        const fils = 2 * k + 1
+        if (fils < cases.length && avant(fils, m)) m = fils
+        if (fils + 1 < cases.length && avant(fils + 1, m)) m = fils + 1
+        if (m === k) return tete
+        echanger(k, m)
+        k = m
+      }
+    }
+  }
+}
+
 /** La volée telle que la marche la lit : sa carte, plus son sens et sa longueur. */
 export type EscalierEnMarche = EscalierQuartier & { i: number; dx: number; dy: number; L: number }
 
@@ -332,6 +381,18 @@ export function creerMarche(D: DonneesMarche, alea: () => number = Math.random):
     return false
   }
 
+  /** Les huit cases voisines, et la longueur au sol du pas qui y mène. */
+  const PAS_VOISINS = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+    [1, 1],
+    [1, -1],
+    [-1, 1],
+    [-1, -1]
+  ].map(([di, dj]) => ({ di, dj, long: Math.hypot(di, dj / SP) }))
+
   function chemin(a: number[], b: number[], moi: Tanuki | null, sansGene = false): Point[] {
     const [ai, aj] = proche(a[0], a[1])
     const [bi, bj] = proche(b[0], b[1])
@@ -341,35 +402,16 @@ export function creerMarche(D: DonneesMarche, alea: () => number = Math.random):
     const fait = new Uint8Array(N)
     const id = (i: number, j: number): number => j * G.w + i
     const H = (i: number, j: number): number => Math.hypot(i - bi, (j - bj) / SP)
-    const ouv = [id(ai, aj)]
+    const ouv = fileDeCases(N)
     cout[id(ai, aj)] = 0
-    while (ouv.length) {
-      let m = 0
-      let mv = 1e9
-      for (let k = 0; k < ouv.length; k++) {
-        const q = ouv[k]
-        const f = cout[q] + H(q % G.w, (q / G.w) | 0)
-        if (f < mv) {
-          mv = f
-          m = k
-        }
-      }
-      const q = ouv.splice(m, 1)[0]
+    ouv.ajouter(id(ai, aj), H(ai, aj))
+    for (let q = ouv.sortir(); q !== undefined; q = ouv.sortir()) {
       if (fait[q]) continue
       fait[q] = 1
       const i = q % G.w
       const j = (q / G.w) | 0
       if (i === bi && j === bj) break
-      for (const [di, dj] of [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-        [1, 1],
-        [1, -1],
-        [-1, 1],
-        [-1, -1]
-      ]) {
+      for (const { di, dj, long } of PAS_VOISINS) {
         const ni = i + di
         const nj = j + dj
         if (
@@ -379,11 +421,11 @@ export function creerMarche(D: DonneesMarche, alea: () => number = Math.random):
         )
           continue
         const n = id(ni, nj)
-        const cc = cout[q] + Math.hypot(di, dj / SP) * (1 + (dansEsc[n] ? 0 : PEINE[marge[n]]))
+        const cc = cout[q] + long * (1 + (dansEsc[n] ? 0 : PEINE[marge[n]]))
         if (cc < cout[n]) {
           cout[n] = cc
           de[n] = q
-          ouv.push(n)
+          ouv.ajouter(n, cout[n] + H(ni, nj))
         }
       }
     }

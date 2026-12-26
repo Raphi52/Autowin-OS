@@ -8,7 +8,7 @@ import { texteReserve } from '../git/controle-de-separation'
 import { titreDeCommitAuto } from '../git/titre-de-commit'
 import { lireLangueReglee } from '../profil/langue-reglage'
 import type { Langue } from '../../shared/langue'
-import type { ObstaclesDeLEnvoi } from '../../shared/echec-publication'
+import { SUITE_NOUVEL_ESSAI, type ObstaclesDeLEnvoi } from '../../shared/echec-publication'
 import {
   controlerAvantPublication,
   etatDuTravail,
@@ -1123,10 +1123,7 @@ async function verifierLeTravail(
         ')'
       : verification?.statut === 'echec'
         ? verification.detail
-        : preuves.refus +
-          (attendre
-            ? ' ; nouvel essai automatique, une fois, si ce contrôle répond dans l’heure'
-            : '')
+        : preuves.refus + (attendre ? SUITE_NOUVEL_ESSAI : '')
   const obstacles: ObstaclesDeLEnvoi | undefined =
     typage.statut === 'echec'
       ? { erreursDeTypage: typage.erreurs.slice(0, ERREURS_DE_TYPAGE_NOMMEES) }

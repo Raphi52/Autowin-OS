@@ -44,7 +44,8 @@ const RACINE_DONNEES_TESTS = join(tmpdir(), 'autowin-tests-appdata')
  * timeout interne de 60 s, même lorsque toutes les assertions passent. Le pool `threads` conserve
  * l'isolation par fichier mais remplace le canal `child_process` fautif par un `MessagePort`.
  * Quatre workers bornent en plus la contention des tests qui créent de vrais dépôts et worktrees Git,
- * y compris quand plusieurs worktrees Autowin valident leurs chantiers en même temps.
+ * y compris quand plusieurs worktrees Autowin valident leurs chantiers en même temps. Cette borne vaut par
+ * lancement ; celle du poste entier, pour les gros lancements, est la file de `scripts/places-de-tests.mjs`.
  */
 /** Perimetre exclu de la suite — voir la note portee par `exclude` ci-dessous. */
 const EXCLUSIONS = [
@@ -194,7 +195,8 @@ export default defineConfig({
      * teardown global le ferme pour TOUS les fichiers d'un coup, y compris ceux écrits demain.
      * Gardes et cas limites : `tests/temp-cleanup.test.ts`.
      */
-    globalSetup: ['./tests/global-nettoyage-temp.ts'],
+    // La place du poste d'abord : le nettoyage date alors ses dossiers du vrai départ, et elle est rendue après lui.
+    globalSetup: ['./tests/place-de-tests.ts', './tests/global-nettoyage-temp.ts'],
     /**
      * Voir `tests/reinit-couts-session.ts` : le magasin de cumuls de session CLI est persistant par
      * conception, la racine de donnees des tests est stable — il doit donc etre vide avant chaque

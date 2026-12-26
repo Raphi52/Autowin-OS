@@ -50,6 +50,7 @@ import {
   chronosDesEtapesMemorises,
   corpsDuBloc,
   dernierStatutDAction,
+  fourchetteEnMinutes,
   derniereLigneDuRaisonnement,
   dureeLisible,
   memoriserChrono,
@@ -67,6 +68,7 @@ import {
   type AvancementEtape,
   type Chrono
 } from './thinking-block-corps'
+import type { DureeHabituelle } from '../../../shared/duree-habituelle'
 import { etapesDuJournal, type Etape } from '../../../shared/etapes-du-tour'
 import { chantiersDuJournal, type Chantier } from '../../../shared/chantier-du-tour'
 import { useTextesChatDecisions } from '../textes-ecrans/chat-decisions'
@@ -703,6 +705,39 @@ function useChronoDuRaisonnement(
 }
 
 /**
+ * « , d'habitude 21 à 48 min » à côté du compteur d'un tour en cours. Lu UNE fois par tour, et mémorisé :
+ * le battement de chaque seconde ne le recalcule pas. Rien d'assez mesuré, ou lecture en échec : rien.
+ */
+const DureeHabituelleDuTour = memo(function DureeHabituelleDuTour({
+  turnId
+}: {
+  turnId: string
+}): React.JSX.Element | null {
+  const { t } = useTextesChatDecisions()
+  const [duree, setDuree] = useState<DureeHabituelle | null>(null)
+  useEffect(() => {
+    let monte = true
+    window.api?.dureeHabituelle?.(turnId).then(
+      (lue) => monte && setDuree(lue),
+      () => undefined
+    )
+    return () => {
+      monte = false
+    }
+  }, [turnId])
+  if (!duree) return null
+  const { cle, bas, haut } = fourchetteEnMinutes(duree)
+  return (
+    <span
+      data-testid="thinking-block-habitude"
+      title={t('pensee.habitude.titre', { n: duree.tours })}
+    >
+      {`, ${t(cle, { bas, haut })}`}
+    </span>
+  )
+})
+
+/**
  * Durée de chaque étape, MESURÉE à l'écran et rafraîchie chaque seconde tant qu'une étape est en
  * cours — voir `avancerChronosDesEtapes` (« le timer est fix dans ce bloc »). Mémorisée par
  * tour, comme le chrono du raisonnement : un bloc démonté puis remonté ne repart pas de zéro.
@@ -868,6 +903,7 @@ export function ThinkingBlock({
             secondesPensee !== null && (
               <span className="thinking-secondes" data-testid="thinking-block-secondes">
                 {dureeLisible(secondesPensee)}
+                {!penseeClose && turnId && <DureeHabituelleDuTour key={turnId} turnId={turnId} />}
               </span>
             )
           }

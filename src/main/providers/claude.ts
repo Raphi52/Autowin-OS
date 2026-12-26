@@ -9,6 +9,7 @@ import {
 } from './watchdog'
 import { contextWindowFor } from '../../shared/context-gauge'
 import { verifyTimeoutMs } from '../commands/verify-command'
+import { ATTENTE_MAX_MS } from '../../../scripts/places-de-tests.mjs'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
@@ -273,12 +274,12 @@ export function envSortieMcpNoeudSkill(
  * deux variables posées, le même appel de 330 s est rendu.
  *
  * Le délai suit le plafond EFFECTIF de `verify`, relu à chaque lancement (un `reload_env` de
- * `AUTOWIN_VERIFY_TIMEOUT_MS` le déplace aussi), plus une marge : la commande rend toujours SON
+ * `AUTOWIN_VERIFY_TIMEOUT_MS` le déplace aussi), plus une marge et l'attente d'une place de test : la commande rend toujours SON
  * verdict de plafond avant que le CLI ne coupe. Le détecteur de silence d'Autowin n'est pas en
  * cause : le CLI écrit une ligne `tool_progress` toutes les 30 s pendant l'attente. Une valeur déjà
  * posée par l'utilisateur garde le dernier mot, variable par variable.
  */
-export const MARGE_DELAI_OUTIL_MCP_MS = 2 * 60_000
+export const MARGE_DELAI_OUTIL_MCP_MS = 2 * 60_000 + ATTENTE_MAX_MS
 
 export function envDelaiOutilsMcp(
   outille: boolean,

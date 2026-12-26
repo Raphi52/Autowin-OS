@@ -1,9 +1,17 @@
+import { RetenueDesDeparts } from './retenue-des-departs'
+
 interface ActiveChatTurn {
   controller: AbortController
   completion: Promise<void>
 }
 
 export class ActiveChatTurns {
+  /**
+   * Les messages retenus avant un redémarrage. Leur fil est occupé pour l'écran et les autres agents
+   * (`isInFlight`), mais aucun agent n'y tourne : le redémarrage ne les attend pas
+   * (`inFlightConversations`).
+   */
+  readonly departs = new RetenueDesDeparts()
   private readonly turns = new Map<string, Map<AbortController, ActiveChatTurn>>()
   private readonly deleting = new Set<string>()
   /** Demandes recues mais pas encore (ou plus) enregistrees comme tour — voir `trackPreparation`. */
@@ -67,7 +75,11 @@ export class ActiveChatTurns {
 
   /** Une reponse est-elle en cours, preparation comprise ? Verite de la sonde `os:pilotChat:active`. */
   isInFlight(conversationId: string): boolean {
-    return Boolean(this.get(conversationId)) || this.preparing.has(conversationId)
+    return (
+      Boolean(this.get(conversationId)) ||
+      this.preparing.has(conversationId) ||
+      this.departs.retient(conversationId)
+    )
   }
 
   /**

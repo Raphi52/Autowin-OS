@@ -46,6 +46,15 @@ export function idsArchives(fichierConversations) {
     .filter((id) => !supprimes.has(id))
 }
 
+/** Les fils supprimés depuis moins de 30 jours, encore restaurables : leurs fichiers servent. */
+export function idsEnCorbeille(fichierConversations) {
+  const dossier = `${fichierConversations}.corbeille`
+  if (!existsSync(dossier)) return []
+  return readdirSync(dossier)
+    .filter((nom) => nom.endsWith('.json'))
+    .map((nom) => nom.slice(0, -'.json'.length))
+}
+
 /** Les conversations archivées lisibles ; une archive abîmée est ignorée, jamais devinée. */
 export function lireArchives(fichierConversations) {
   const sortie = []

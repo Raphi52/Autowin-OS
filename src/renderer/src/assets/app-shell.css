@@ -322,9 +322,21 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* Rail replie : le pied est deja masque par la regle d'au-dessus, celle-ci evite qu'un avertissement
-   long ne reapparaisse en debordant. */
+.rail-perime-geste {
+  display: block;
+  width: 100%;
+  margin-top: var(--s1);
+  white-space: normal;
+}
+/* Rail replie : le pied disparait, pas cet avertissement. Il s'y reduit au signe et au nombre de fils
+   en attente ; l'infobulle garde le texte entier. */
 .rail.is-collapsed .rail-foot--perime {
+  display: block;
+  padding-inline: 0;
+  text-align: center;
+}
+.rail:not(.is-collapsed) .rail-perime-nombre,
+.rail.is-collapsed .rail-perime-detail {
   display: none;
 }
 .main {

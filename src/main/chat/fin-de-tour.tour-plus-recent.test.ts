@@ -93,10 +93,10 @@ describe('la copie a changé pendant les contrôles d’un envoi', () => {
       }
     })
     expect(ok).toBe(false)
-    await vi.waitFor(() => expect(app.avis()).toMatch(/Envoi refusé : .*tour suivant/), {
+    await vi.waitFor(() => expect(app.avis()).toMatch(/Envoi en attente : .*tour suivant/), {
       timeout: 20_000
     })
-    expect(app.avis().split('Envoi refusé')).toHaveLength(2)
+    expect(app.avis().split('Envoi en attente')).toHaveLength(2)
     expect(app.envoiEngage()).toBeUndefined()
     expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
     // Le travail n'est pas perdu : le prochain tour du fil le reprendra dans la copie.
@@ -112,7 +112,7 @@ describe('la copie a changé pendant les contrôles d’un envoi', () => {
       reason: 'porte-refusee',
       detail: expect.stringContaining('La copie a changé pendant les contrôles')
     })
-    expect(app.avis()).toContain('Envoi refusé')
+    expect(app.avis()).toContain('Envoi en réparation')
     expect(app.envoyerTour).toHaveBeenCalledExactlyOnceWith(
       app.id,
       expect.stringContaining('La copie a changé pendant les contrôles')

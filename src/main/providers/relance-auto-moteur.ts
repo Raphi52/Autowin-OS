@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { FSWatcher } from 'node:fs'
-import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdtemp, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import { execFileHorsFil, type ErreurHorsFil } from '../gel/execution-hors-fil'
@@ -18,7 +17,7 @@ import { surveillerDossier } from '../fichiers/surveiller-dossier'
  *
  * Ce module garde ce qui était bon dans `--watch` et retire ce qui tuait :
  * 1. il SURVEILLE `src/main`, `src/preload` et `src/shared` (les fichiers de test sont ignorés) ;
- * 2. il RECOMPILE le moteur seul dans un dossier temporaire (~3 s, `electron.vite.config.moteur.ts`)
+ * 2. il RECOMPILE le moteur seul dans un dossier à part (~3 s, `electron.vite.config.moteur.ts`)
  *    — `out/` n'est jamais touché, le processus en service le lit encore ;
  * 3. il compare l'EMPREINTE du résultat à celle du moteur chargé : une retouche de commentaire ou
  *    un retour arrière ne change pas le code compilé, donc ne relance rien ;
@@ -26,7 +25,13 @@ import { surveillerDossier } from '../fichiers/surveiller-dossier'
  *    l'app ne reviendrait pas. Le motif est affiché ;
  * 5. il ne relance que quand AUCUN agent ne tourne (aucun tour de chat, aucune orchestration),
  *    après un repos continu, et PRÉVIENT d'abord : un agent qui démarre pendant le préavis annule
- *    la relance, qui attend le repos suivant.
+ *    la relance, qui attend le repos suivant ;
+ * 6. avant le préavis, il fait construire l'interface compilée si elle n'est plus à jour : sans elle,
+ *    l'app relancée s'ouvre par Vite, 25 s plus lentement. L'attente est bornée, la fenêtre reste
+ *    utilisable, et une interface qui ne se construit pas n'empêche pas la relance.
+ * 7. des agents qui se relaient sans pause ne repoussent pas la relance sans fin : passé
+ *    `attenteMaximaleMs`, les nouveaux départs sont retenus, ceux en cours finissent, et l'app
+ *    redémarre sans couper personne.
  *
  * Toutes les dépendances sont injectées : la machine à états se teste sans Electron, sans
  * compilation réelle et sans fichier.
@@ -70,14 +75,23 @@ export interface DependancesRelanceMoteur {
   /** Relance réelle de l'application. Appelée au plus une fois. */
   relancer(cause: string): void
   /**
+   * Retient (`true`) ou relâche (`false`) les nouveaux départs d'agents. Après la relance, rien ne
+   * les relâche : les messages retenus repartent dans l'app rouverte (`retenue-des-departs.ts`).
+   */
+  retenirDeparts?(retenir: boolean): void
+  /**
    * Des sources ont-elles été modifiées APRÈS la compilation du moteur en service, mais avant que la
    * surveillance soit armée ? Si oui, l'empreinte de départ ne décrit pas le code chargé.
    */
   sourcesModifieesDepuisLeDemarrage?(): Promise<boolean>
+  /** Met à jour l'interface compilée que l'app relancée ouvrira ; rend l'état obtenu, pour le journal. */
+  preparerInterface?(): Promise<string>
   journaliser?(ligne: string): void
 }
 
 export interface ReglagesRelanceMoteur {
+  /** Attente au bout de laquelle les nouveaux départs sont retenus pour laisser venir le repos. */
+  attenteMaximaleMs: number
   /** Calme demandé après la dernière modification avant de compiler (rafales d'édition). */
   attenteApresModificationMs: number
   /** Fréquence de la vérification du repos. */
@@ -86,13 +100,19 @@ export interface ReglagesRelanceMoteur {
   reposMinimalMs: number
   /** Délai entre l'annonce et la relance : le temps de voir le message. */
   preavisMs: number
+  /** Attente maximale de l'interface compilée : passé ce délai, la relance part sans elle. */
+  attenteInterfaceMaxMs: number
 }
 
 export const REGLAGES_RELANCE_MOTEUR: ReglagesRelanceMoteur = {
+  // Mesuré le 2026-12-25 : plus un seul creux de 30 s entre 10 h 25 et 21 h 44.
+  attenteMaximaleMs: 60 * 60_000,
   attenteApresModificationMs: 3_000,
   intervalleVerificationMs: 5_000,
   reposMinimalMs: 15_000,
-  preavisMs: 30_000
+  preavisMs: 30_000,
+  // Une construction prend 40 s sur un poste libre, 2 min 30 sur un poste saturé.
+  attenteInterfaceMaxMs: 180_000
 }
 
 /** Un fichier de test n'entre pas dans le moteur compilé : sa modification ne mérite pas une compilation. */
@@ -109,7 +129,7 @@ export function changementSansEffetSurLeMoteur(chemin: string): boolean {
  * bandeau qui annonçait l'échec sans jamais dire lequel. Les cadres de pile non plus.
  */
 const LIGNE_SANS_MOTIF = [
-  /^✗?\s*build failed in\b/i,
+  /^✗?\s*build failed (?:in\b|with \d+ errors?:?$)/i,
   /^error during build:?$/i,
   /^\[[\w:-]+\] transform failed with \d+ errors?:?$/i,
   /^at\s/
@@ -120,6 +140,9 @@ const MOTIF_PRECIS =
   /\bERROR:|\berror TS\d*|SyntaxError|is not exported by|could not resolve|failed to resolve|cannot find module/i
 const MOTIF_GENERIQUE = /error|erreur|failed|cannot|could not|expected|unexpected/i
 
+/** Vite 8 met l'emplacement sous le motif : « ╭─[ src/main/index.ts:1:11 ] ». */
+const EMPLACEMENT = /^╭─\[ (.+:\d+:\d+) \]$/
+
 /** Ligne qui dit ce qui casse dans une sortie de compilation, pour un bandeau lisible. */
 export function resumerErreurDeCompilation(erreur: string): string {
   // Sous Windows, picocolors (Vite) colore même une sortie redirigée : sans ce nettoyage, le
@@ -128,11 +151,13 @@ export function resumerErreurDeCompilation(erreur: string): string {
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l && !LIGNE_SANS_MOTIF.some((motif) => motif.test(l)))
-  const ligne =
+  const motif =
     lignes.find((l) => MOTIF_PRECIS.test(l)) ??
     lignes.find((l) => MOTIF_GENERIQUE.test(l)) ??
     lignes[0] ??
     ''
+  const lieu = EMPLACEMENT.exec(lignes[lignes.indexOf(motif) + 1] ?? '')?.[1]
+  const ligne = lieu ? `${motif} (${lieu})` : motif
   return ligne.length > 220 ? `${ligne.slice(0, 220)}…` : ligne || 'motif non rapporté'
 }
 
@@ -156,12 +181,20 @@ export interface RelanceMoteurArmee {
    * file est déjà arrêtée (relance partie, surveillance coupée) — rien n'est alors promis.
    */
   mettreEnFile(demande: DemandeDeRedemarrage): boolean
+  /**
+   * Retient les nouveaux départs sans attendre le délai. Rend `false` si aucun redémarrage ne peut
+   * suivre : file arrêtée, ou moteur qui ne compile pas.
+   */
+  presser(cause: string): boolean
+  /** Laisse repartir les agents retenus ; le redémarrage reste en file, avec un délai neuf. */
+  laisserRepartir(): void
   /** Pour le diagnostic et les tests. */
   etat(): {
     empreinteChargee: string | null | undefined
     relanceEnAttente: boolean
     preavisEnCours: boolean
     demandeEnFile: string | null
+    departsRetenus: boolean
   }
 }
 
@@ -208,21 +241,61 @@ export function armerRelanceAutoMoteur(
   let relanceEnAttente = false
   let reposDepuis: number | null = null
   let finPreavis: number | null = null
+  /** Interface demandée pendant CE repos : un travail repris depuis a pu la changer. */
+  let interfaceDemandee: { depuis: number; finie: boolean } | null = null
   let derniereErreurAnnoncee = ''
   let arrete = false
   let relancee = false
+  /** Début de l'attente du repos. Une compilation en échec ne le remet pas à zéro. */
+  let attenteDepuis: number | null = null
+  let departsRetenus = false
   /** Redémarrage demandé explicitement : il survit à une compilation « sans effet ». */
   let demande: DemandeDeRedemarrage | null = null
   let attente: ReturnType<typeof setTimeout> | null = null
   let verification: ReturnType<typeof setInterval> | null = null
 
+  const romprLeRepos = (): void => {
+    reposDepuis = null
+    interfaceDemandee = null
+  }
+
+  /** Vrai quand la relance n'a plus à attendre l'interface : prête, impossible, ou délai écoulé. */
+  const interfaceTraitee = (maintenant: number): boolean => {
+    if (!deps.preparerInterface) return true
+    if (interfaceDemandee) {
+      if (interfaceDemandee.finie) return true
+      if (maintenant - interfaceDemandee.depuis < reglages.attenteInterfaceMaxMs) return false
+      journal('interface compilée toujours pas prête : relance sans elle')
+      return true
+    }
+    const demandee = { depuis: maintenant, finie: false }
+    interfaceDemandee = demandee
+    deps
+      .preparerInterface()
+      .then(
+        (etat) => journal(`interface compilée : ${etat}`),
+        (e) =>
+          journal(`interface compilée non préparée : ${e instanceof Error ? e.message : String(e)}`)
+      )
+      .finally(() => (demandee.finie = true))
+    return false
+  }
+
   const couperVerification = (): void => {
     if (verification) clearInterval(verification)
     verification = null
-    reposDepuis = null
+    romprLeRepos()
+  }
+
+  const retenirDeparts = (retenir: boolean): void => {
+    if (departsRetenus === retenir || !deps.retenirDeparts) return
+    departsRetenus = retenir
+    deps.retenirDeparts(retenir)
+    journal(retenir ? 'nouveaux départs retenus' : 'départs relâchés')
   }
 
   const annulerRelance = (): void => {
+    retenirDeparts(false)
     relanceEnAttente = false
     finPreavis = null
     couperVerification()
@@ -232,10 +305,21 @@ export function armerRelanceAutoMoteur(
     if (arrete || relancee || !relanceEnAttente) return couperVerification()
     // Une modification est en cours de prise en compte : sa compilation décidera.
     if (compilationEnCours || attente) {
-      reposDepuis = null
+      romprLeRepos()
       return
     }
     if (!deps.auRepos()) {
+      if (
+        deps.retenirDeparts &&
+        !departsRetenus &&
+        attenteDepuis !== null &&
+        Date.now() - attenteDepuis >= reglages.attenteMaximaleMs
+      ) {
+        retenirDeparts(true)
+        deps.annoncer(
+          'Autowin attend de redémarrer depuis trop longtemps : les agents en cours finissent, les nouveaux messages partiront après le redémarrage.'
+        )
+      }
       if (finPreavis !== null) {
         finPreavis = null
         deps.annoncer(
@@ -243,19 +327,23 @@ export function armerRelanceAutoMoteur(
         )
         journal('préavis annulé : un agent a démarré')
       }
-      reposDepuis = null
+      romprLeRepos()
       return
     }
     const maintenant = Date.now()
     reposDepuis ??= maintenant
     if (finPreavis === null) {
       if (maintenant - reposDepuis < reglages.reposMinimalMs) return
+      if (!interfaceTraitee(maintenant)) return
       finPreavis = maintenant + reglages.preavisMs
       const secondes = Math.round(reglages.preavisMs / 1000)
+      const suite = departsRetenus
+        ? 'Un message envoyé d’ici là partira après le redémarrage.'
+        : "Un message envoyé d'ici là reporte le redémarrage."
       deps.annoncer(
         demande
-          ? `Redémarrage demandé (${demande.cause}) : Autowin redémarre dans ${secondes} s (aucun agent ne tourne). Un message envoyé d'ici là reporte le redémarrage.`
-          : `Moteur modifié : Autowin redémarre dans ${secondes} s pour le charger (aucun agent ne tourne). Un message envoyé d'ici là reporte le redémarrage.`
+          ? `Redémarrage demandé (${demande.cause}) : Autowin redémarre dans ${secondes} s (aucun agent ne tourne). ${suite}`
+          : `Moteur modifié : Autowin redémarre dans ${secondes} s pour le charger (aucun agent ne tourne). ${suite}`
       )
       journal(`préavis de ${secondes} s`)
       return
@@ -281,6 +369,7 @@ export function armerRelanceAutoMoteur(
 
   const attendreLeRepos = (): void => {
     relanceEnAttente = true
+    attenteDepuis ??= Date.now()
     if (!verification) {
       reposDepuis = null
       verification = setInterval(verifierRepos, reglages.intervalleVerificationMs)
@@ -334,6 +423,7 @@ export function armerRelanceAutoMoteur(
         return attendreLeRepos()
       }
       annulerRelance()
+      attenteDepuis = null
       journal('modification sans effet sur le code compilé : pas de relance')
       return
     }
@@ -402,26 +492,46 @@ export function armerRelanceAutoMoteur(
     }
   })()
 
+  const mettreEnFile = (nouvelle: DemandeDeRedemarrage): boolean => {
+    if (arrete || relancee) return false
+    // Une seconde demande S'AJOUTE à la première : une seule relance, et la consigne de CHAQUE fil
+    // reposée avant elle. La remplacer perdait la reprise du premier fil (2026-10-30 :
+    // un fil en file à 15:50 effaçait la demande de 15:31).
+    demande = demande ? cumulerDemandes(demande, nouvelle) : nouvelle
+    journal(`redémarrage mis en file : ${nouvelle.cause}`)
+    // Un moteur qui ne compile pas garde la relance bloquée (`annulerRelance`) : la demande reste
+    // mémorisée et repart à la prochaine compilation réussie, jamais vers un code cassé.
+    if (derniereErreurAnnoncee) return true
+    attendreLeRepos()
+    return true
+  }
+
   return {
     arreter: arreterTout,
-    mettreEnFile: (nouvelle) => {
-      if (arrete || relancee) return false
-      // Une seconde demande S'AJOUTE à la première : une seule relance, et la consigne de CHAQUE fil
-      // reposée avant elle. La remplacer perdait la reprise du premier fil (2026-10-30 :
-      // un fil en file à 15:50 effaçait la demande de 15:31).
-      demande = demande ? cumulerDemandes(demande, nouvelle) : nouvelle
-      journal(`redémarrage mis en file : ${nouvelle.cause}`)
-      // Un moteur qui ne compile pas garde la relance bloquée (`annulerRelance`) : la demande reste
-      // mémorisée et repart à la prochaine compilation réussie, jamais vers un code cassé.
-      if (derniereErreurAnnoncee) return true
+    mettreEnFile,
+    presser: (cause) => {
+      if (arrete || relancee || !deps.retenirDeparts || derniereErreurAnnoncee) return false
+      if (!demande && !mettreEnFile({ cause })) return false
       attendreLeRepos()
+      retenirDeparts(true)
       return true
+    },
+    laisserRepartir: () => {
+      if (relancee || !departsRetenus) return
+      if (relanceEnAttente) attenteDepuis = Date.now()
+      if (finPreavis !== null) {
+        finPreavis = null
+        deps.annoncer('Redémarrage reporté : les agents retenus repartent.')
+      }
+      romprLeRepos()
+      retenirDeparts(false)
     },
     etat: () => ({
       empreinteChargee,
       relanceEnAttente,
       preavisEnCours: finPreavis !== null,
-      demandeEnFile: demande?.cause ?? null
+      demandeEnFile: demande?.cause ?? null,
+      departsRetenus
     })
   }
 }
@@ -460,6 +570,21 @@ export function surveillerSourcesDuMoteur(
 }
 
 /**
+ * Demande au serveur de développement de construire l'interface compilée si elle n'est plus à jour, et
+ * attend sa réponse. L'adresse est celle du greffon `scripts/interface-compilee.mjs`, absent quand l'app
+ * est lancée en mode développement complet : il n'y a alors rien à attendre.
+ */
+export async function demanderInterfaceCompilee(urlDuServeur: string): Promise<string> {
+  const reponse = await fetch(new URL('/__autowin/interface-compilee', urlDuServeur), {
+    method: 'POST'
+  })
+  if (!reponse.headers.get('content-type')?.includes('application/json')) {
+    return 'sans version compilée'
+  }
+  return ((await reponse.json()) as { etat: string }).etat
+}
+
+/**
  * Empreinte du code compilé : les `.js` seulement (les `.map` portent les commentaires d'origine).
  * Lecture ASYNCHRONE depuis le 2026-10-22 : appelée dans le `close` de la compilation,
  * donc sur le processus principal, la version synchrone figeait la fenêtre le temps de relire tout
@@ -494,9 +619,45 @@ const COMPILATION_MAX_MS = 120_000
 const SORTIE_MAX = 4_000
 
 /**
- * Compile le moteur seul avec le MÊME outil que `npm run dev` (electron-vite), dans un dossier
- * temporaire supprimé ensuite. Lancé avec l'exécutable de l'app en mode Node
- * (`ELECTRON_RUN_AS_NODE`) : aucune dépendance à un `node` présent sur le PATH.
+ * Le moteur compilé gardé pour le prochain lancement : `scripts/launch_dev_moteur.py` le met en place s'il
+ * vient des sources du moment. DIRECTEMENT sous la racine : les cartes de sources portent des chemins
+ * relatifs, justes seulement à la même profondeur que `out/`.
+ */
+export const DOSSIER_MOTEUR_GARDE = '.autowin-moteur'
+/** Une app tuée pendant une compilation laisse son dossier : au-delà de cet âge, il est abandonné. */
+const CHANTIER_ABANDONNE_MS = 60 * 60_000
+
+async function retirerLesChantiersAbandonnes(racine: string): Promise<void> {
+  for (const nom of await readdir(racine)) {
+    if (!nom.startsWith(`${DOSSIER_MOTEUR_GARDE}-`)) continue
+    const chemin = join(racine, nom)
+    const etat = await stat(chemin).catch(() => null)
+    if (etat && Date.now() - etat.mtimeMs > CHANTIER_ABANDONNE_MS) {
+      await rm(chemin, { recursive: true, force: true })
+    }
+  }
+}
+
+/** Sans manifeste (`scripts/moteur-compile.mjs`), rien ne dit de quelles sources il vient : non gardé. */
+async function garderLeMoteur(racine: string, dossier: string): Promise<void> {
+  if (!(await stat(join(dossier, 'moteur-compile.json')).catch(() => null))) return
+  const garde = join(racine, DOSSIER_MOTEUR_GARDE)
+  const ancien = `${dossier}-ancien`
+  await rename(garde, ancien).catch(() => {
+    /* premier moteur gardé */
+  })
+  try {
+    await rename(dossier, garde)
+  } finally {
+    await rm(ancien, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Compile le moteur seul avec le MÊME outil que `npm run dev` (electron-vite), dans un dossier à part.
+ * Réussie, la compilation est gardée pour le prochain lancement ; en échec, elle est supprimée. Lancé
+ * avec l'exécutable de l'app en mode Node (`ELECTRON_RUN_AS_NODE`) : aucune dépendance à un `node`
+ * présent sur le PATH.
  */
 export async function compilerLeMoteur(
   racine: string,
@@ -504,14 +665,17 @@ export async function compilerLeMoteur(
 ): Promise<ResultatCompilation> {
   let dossier = ''
   try {
-    dossier = await mkdtemp(join(tmpdir(), 'autowin-moteur-'))
+    await retirerLesChantiersAbandonnes(racine).catch(() => {
+      /* repris à la compilation suivante */
+    })
+    dossier = await mkdtemp(join(racine, `${DOSSIER_MOTEUR_GARDE}-`))
   } catch (e) {
-    return { ok: false, erreur: `dossier temporaire impossible : ${e}` }
+    return { ok: false, erreur: `dossier de compilation impossible : ${e}` }
   }
   // Suppression ASYNCHRONE : `rmSync` récursif a tenu la fenêtre 9,6 s (`gels.jsonl`, 2026-10-31 ).
   const nettoyer = (): Promise<void> =>
     rm(dossier, { recursive: true, force: true }).catch(() => {
-      /* dossier temporaire : le système le videra */
+      /* repris par `retirerLesChantiersAbandonnes` */
     })
   // Hors du fil principal : la CRÉATION de ce processus a tenu la fenêtre 68,8 s d'un seul coup
   // (`gels.jsonl`, 2026-10-31, 94,5 s cumulées). La compilation se relance dès qu'un fil
@@ -552,9 +716,13 @@ export async function compilerLeMoteur(
       erreur: sortie || `compilation arrêtée (code ${code}, signal ${e.signal ?? 'aucun'})`
     }
   }
-  // Le dossier temporaire part APRÈS la lecture : l'empreinte est asynchrone.
+  // Le dossier part APRÈS la lecture : l'empreinte est asynchrone.
   try {
-    return { ok: true, empreinte: await empreinteDuCodeCompile(dossier) }
+    const empreinte = await empreinteDuCodeCompile(dossier)
+    await garderLeMoteur(racine, dossier).catch((e) => {
+      console.warn(`[relance-moteur] moteur compilé non gardé pour le prochain lancement : ${e}`)
+    })
+    return { ok: true, empreinte }
   } catch (e) {
     return { ok: false, erreur: `empreinte illisible : ${e}` }
   } finally {

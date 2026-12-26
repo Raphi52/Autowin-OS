@@ -1,3 +1,9 @@
+import type {
+  ContenuDeLaCorbeille,
+  IssueMiseEnCorbeille,
+  IssueRestauration
+} from '../shared/corbeille-conversations'
+import type { DureeHabituelle } from '../shared/duree-habituelle'
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { ReponseServeursMcp, ServeurMcpUtilisateur } from '../main/providers/mcp-servers'
 import type { EtatCoffre, ReponseGesteCoffre } from '../main/app/coffre-cles'
@@ -465,6 +471,9 @@ const api = {
   // Mesures d'arene deja journalisees, agregees par workflow (lecture seule, aucun rejeu).
   arenaDuelsParWorkflow: (derniers?: number) =>
     ipcRenderer.invoke('arena:duelsParWorkflow', derniers),
+  /** La fourchette habituelle de la commande de ce tour ; `null` sous 10 tours mesurés. */
+  dureeHabituelle: (turnId: string): Promise<DureeHabituelle | null> =>
+    ipcRenderer.invoke('perf:dureeHabituelle', turnId),
   // Résultats RÉELS de chaque workflow, relus dans la trace causale (lecture seule).
   workflowResultatsReels: () => ipcRenderer.invoke('workflows:resultatsReels'),
   // Depose une tache longue du thread d'interface dans le journal de gels commun.
@@ -662,8 +671,12 @@ const api = {
   genesDesAgents: (): Promise<import('../shared/genes').GenesDesAgents> =>
     ipcRenderer.invoke('preflight:genes'),
   /** Le moteur qui tourne contient-il encore les sources ? Voir `shared/moteur-perime`. */
-  etatDuMoteur: (): Promise<{ perime: boolean; fichier?: string; retardMs?: number }> =>
+  etatDuMoteur: (): Promise<import('../shared/moteur-perime').EtatDuMoteurAffiche> =>
     ipcRenderer.invoke('os:moteur:etat'),
+  /** Redémarrer dès la fin des agents en cours, ou laisser repartir ceux que l'attente retient. */
+  redemarrerLeMoteur: (
+    geste: import('../shared/moteur-perime').GesteDeRedemarrage
+  ): Promise<{ ok: boolean }> => ipcRenderer.invoke('os:moteur:redemarrer', geste),
   /** Opt-in persistant du pilote de routage shadow (mesure verte/coût par route). */
   shadowRoutingPilot: (): Promise<ShadowRoutingPilotState> =>
     ipcRenderer.invoke('os:shadowRoutingPilot:get'),
@@ -1161,9 +1174,17 @@ const api = {
     ipcRenderer.invoke('os:conversations:importSession', ref),
   conversationsRemove: (id: string): Promise<boolean> =>
     ipcRenderer.invoke('os:conversations:remove', id),
-  /** Purge en lot. Rend les ids RÉELLEMENT supprimés (inconnus ignorés). */
-  conversationsRemoveMany: (ids: readonly string[]): Promise<string[]> =>
+  /** Suppression en lot : les ids RÉELLEMENT supprimés (inconnus ignorés) et ceux qui ont échoué. */
+  conversationsRemoveMany: (ids: readonly string[]): Promise<IssueMiseEnCorbeille> =>
     ipcRenderer.invoke('os:conversations:removeMany', ids),
+  /** Les fils supprimés depuis moins de 30 jours. */
+  conversationsCorbeille: (): Promise<ContenuDeLaCorbeille> =>
+    ipcRenderer.invoke('os:conversations:corbeille'),
+  conversationsRestaurer: (id: string): Promise<IssueRestauration> =>
+    ipcRenderer.invoke('os:conversations:restaurer', id),
+  /** Efface un fil de la corbeille pour de bon, avec ses images et ses journaux. */
+  conversationsEffacerDefinitivement: (id: string): Promise<boolean> =>
+    ipcRenderer.invoke('os:conversations:effacerDefinitivement', id),
   readChatArtifact: (
     conversationId: string,
     turnId: string,

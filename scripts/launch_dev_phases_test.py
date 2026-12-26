@@ -380,6 +380,11 @@ verifie(_c is not None and _c[0] == "erreur", "un import non resolu est un ECHEC
 verifie(_c[1] == "Compilation en ECHEC", "le libelle reste COURT pour l'etiquette d'etape")
 verifie(classer_ligne('Could not resolve "./absent" from "src/main/index.ts"')[0] == "erreur",
         "module introuvable a la resolution")
+# Vite 8 (rolldown) n'ecrit ni « Transform failed » ni des guillemets doubles.
+verifie((classer_ligne('[builtin:vite-transform] Unexpected token') or ("",))[0] == "erreur",
+        "erreur de syntaxe vue par Vite 8")
+verifie((classer_ligne("[UNRESOLVED_IMPORT] Could not resolve './pas-la' in src/main/index.ts") or ("",))[0] == "erreur",
+        "module introuvable vu par Vite 8")
 verifie(classer_ligne('Rollup failed to resolve import "x" from "a.ts"')[0] == "erreur",
         "echec de resolution annonce par rollup")
 verifie(classer_ligne("ERROR:gpu_process_host.cc(1000) Network service crashed.") is None,
@@ -416,6 +421,27 @@ for _ in range(5):
     blanches.voir_ligne("   " + chr(10))
 verifie(blanches.lignes_vues == 0,
         "des lignes VIDES ne prouvent rien : elles ne doivent pas faire passer un silence pour du travail")
+
+# --- L'ANNEAU GARDE d'un lancement a l'autre : le meme, et redessine si son fichier est abime -------
+import tempfile  # noqa: E402
+
+import launch_dev_splash as _splash  # noqa: E402
+
+if _splash.logo_anneau.PILLOW:
+    _reference = _splash._REFERENCE
+    with tempfile.TemporaryDirectory() as _dossier:
+        _splash._REFERENCE = Path(_dossier) / "etapes.json"
+        try:
+            _dessine = _splash._anneau_dessine(40, 30)
+            _fichiers = list(Path(_dossier).glob("*.png"))
+            verifie(len(_fichiers) == 1, "l'anneau dessine doit etre garde")
+            verifie(_splash._anneau_dessine(40, 30).tobytes() == _dessine.tobytes(),
+                    "l'anneau relu doit etre identique au dessin")
+            _fichiers[0].write_bytes(_fichiers[0].read_bytes()[:60])
+            verifie(_splash._anneau_dessine(40, 30).tobytes() == _dessine.tobytes(),
+                    "un fichier tronque doit etre redessine, pas arreter le lanceur")
+        finally:
+            _splash._REFERENCE = _reference
 
 # --- l'ECRAN lui-meme : construit, absorbe, affiche une DUREE par etape -------------------------
 # Verifie sans `mainloop` : on vide la file a la main, sinon le test attendrait la fermeture.

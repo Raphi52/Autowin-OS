@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import packageManifest from '../../../package.json'
-import { messageMoteurPerime } from '../../shared/moteur-perime'
 import { basculerVue } from './transition-de-vue'
 import { jouerEntreeCadre, jouerEntreeCascade } from './entree-cascade'
 
@@ -94,6 +93,7 @@ import './assets/theme-tableaux-clair.genere.css'
 import './assets/theme-tableaux-sombre.genere.css'
 import './assets/theme-tableaux.css'
 import { importMigratedStorage, migrateAutowinStorage } from './storage-keys'
+import { AvertissementMoteur } from './components/AvertissementMoteur'
 import { nomDeDestination, useTextes } from './textes'
 import { useTextesAgentStudio } from './textes-ecrans/agent-studio'
 import type { InspectTurnTarget, ObservatoryFocus } from './observatory-focus'
@@ -203,14 +203,6 @@ export function MainApp(): React.JSX.Element {
   const [railCollapsed, setRailCollapsed] = useState<boolean>(
     () => localStorage.getItem('autowin:rail-collapsed') === '1'
   )
-  /**
-   * L'AVERTISSEMENT « moteur perime », ou `null` quand tout est sain.
-   *
-   * Interroge UNE FOIS a l'ouverture : la reponse compare l'instant de demarrage du processus aux
-   * dates des sources, et ni l'un ni les autres ne bougent tant que l'app tourne. Repeter la
-   * question ne changerait rien -- sauf a payer un balayage disque pour le meme resultat.
-   */
-  const [moteurPerime, setMoteurPerime] = useState<string | null>(null)
   const [visitedTabs, setVisitedTabs] = useState<Set<Tab>>(() => new Set(['accueil']))
   /**
    * « Va sur les bureaux cachés » : un panneau du chat. Un compteur et pas un booléen :
@@ -227,14 +219,6 @@ export function MainApp(): React.JSX.Element {
   // son message juste après avoir ouvert le chat : chat jamais affiché, il était PERDU (mesuré).
   // Le relais le garde jusqu'à ce que le chat l'écoute.
   useEffect(() => installerRelaisPrefill(), [])
-  useEffect(() => {
-    // Un pied de page ne fait jamais tomber l'interface : toute panne laisse l'avertissement absent
-    // plutot que de propager une erreur. Silence = rien a signaler, jamais « on ne sait pas ».
-    void window.api
-      .etatDuMoteur?.()
-      .then((etat) => setMoteurPerime(messageMoteurPerime(etat) ?? null))
-      .catch(() => setMoteurPerime(null))
-  }, [])
   const [observatoryFocus, setObservatoryFocus] = useState<ObservatoryFocus | null>(null)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('capabilities')
   // L'alerte preflight vit dans la NAV principale : un prérequis KO ne doit pas rester caché
@@ -469,11 +453,21 @@ export function MainApp(): React.JSX.Element {
   // #11 — raccourcis clavier : Ctrl/Cmd+1..N changent d'onglet, Ctrl/Cmd+K focalise la recherche de
   // conversation (best-effort : ne fait rien si le champ n'est pas monté). N'interfère pas avec le
   // zoom (Ctrl+0/±) ni la saisie (on ignore Alt).
+  // Ctrl+K part aussi d'un champ de saisie : le chat y remet sans cesse le curseur. Sauf dans le
+  // terminal intégré, où il efface la fin de la ligne.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if ((!e.ctrlKey && !e.metaKey) || e.altKey) return
-      // Ne pas voler les raccourcis à un champ de saisie actif (le contrat le promettait).
       const t = e.target as HTMLElement | null
+      if (e.key.toLowerCase() === 'k' && !e.shiftKey && !t?.closest?.('.xterm')) {
+        const el = document.querySelector<HTMLInputElement>('input.conv-search, .conv-search input')
+        if (el) {
+          e.preventDefault()
+          el.focus()
+        }
+        return
+      }
+      // Les autres raccourcis ne se volent pas à un champ de saisie actif.
       const tag = t?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || t?.isContentEditable) return
       const n = Number(e.key)
@@ -481,12 +475,6 @@ export function MainApp(): React.JSX.Element {
         e.preventDefault()
         const id = NAV[n - 1].id
         navigate(id)
-      } else if (e.key.toLowerCase() === 'k') {
-        const el = document.querySelector<HTMLInputElement>('input.conv-search, .conv-search input')
-        if (el) {
-          e.preventDefault()
-          el.focus()
-        }
       }
     }
     window.addEventListener('keydown', onKey)
@@ -742,14 +730,8 @@ export function MainApp(): React.JSX.Element {
         </div>
         {/* MOTEUR PÉRIMÉ — mesuré le 25/08 : `electron-vite dev` ne reconstruit PAS le processus
             principal, donc un correctif reste invisible jusqu'à un redémarrage manuel. Le renderer,
-            lui, est bien rechargé à chaud : l'interface bouge, le moteur non, et rien ne le disait.
-            On MONTRE au lieu de redémarrer — `--watch` tuait l'app pendant le travail
-            (`dev-sans-watch.test.ts`). Rien n'est rendu quand l'état est sain. */}
-        {moteurPerime && (
-          <div className="rail-foot rail-foot--perime" role="status" title={moteurPerime}>
-            ⚠ {moteurPerime}
-          </div>
-        )}
+            lui, est bien rechargé à chaud : l'interface bouge, le moteur non, et rien ne le disait. */}
+        <AvertissementMoteur />
       </aside>
       <main className={`main${driven ? ' driven' : ''}`} data-driven={driven}>
         {visitedTabs.has('accueil') && (

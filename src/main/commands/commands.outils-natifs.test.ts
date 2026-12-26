@@ -458,6 +458,13 @@ describe('(d) les vrais types sont publiés', () => {
       const a = conversations.create({ title: 'a', provider: 'claude' })
       const b = conversations.create({ title: 'b', provider: 'claude' })
       const bus = nouveauBus({ conversations })
+      bus.corbeille = {
+        jeter: async (id) => conversations.remove(id),
+        jeterLot: async (ids) => ({
+          removed: ids.filter((id) => conversations.remove(id)),
+          echecs: []
+        })
+      }
       const texte = await bus.exec('remove_conversations', { ids: JSON.stringify([a.id]) })
       expect(texte.data).toMatchObject({ removed: [a.id] })
       const liste = await bus.exec('remove_conversations', { ids: [b.id] })
@@ -558,9 +565,10 @@ describe('(d) les vrais types sont publiés', () => {
 })
 
 describe('(e) les descriptions disent ce que l’outil fait vraiment', () => {
-  it('remove_conversation dit qu’elle est irréversible et ce qui disparaît', () => {
+  it('remove_conversation dit que le fil reste restaurable 30 jours, puis ce qui disparaît', () => {
     const description = specDe('remove_conversation')?.description ?? ''
-    expect(description.toLowerCase()).toMatch(/irr[eé]versible/)
+    expect(description).toMatch(/corbeille.*30 jours.*pour de bon/)
+    expect(description.toLowerCase()).not.toMatch(/irr[eé]versible/)
     for (const mot of ['artefacts', 'trace causale', 'prompts']) {
       expect(description).toContain(mot)
     }

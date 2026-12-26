@@ -28,6 +28,9 @@ import { buildContinuationProviderHistory } from '../chat/chat-continuation'
 import { type SuiviDuPlan } from '../runs/relaunch-resumable-run'
 import { assertTrustedRendererSender } from './ipc-senders'
 import { homedir } from 'node:os'
+import { randomUUID } from 'node:crypto'
+import { FILS_EN_PARALLELE_MAX } from '../../shared/lancer-en-fils'
+import { StartupResumeQueue } from '../runs/startup-resume-queue'
 import { canonicalProjectPath } from '../../shared/project-path'
 import { guardString } from './ipc-guards'
 import { seedWatchdogTasks } from '../task-manager/watchdog-seeds'
@@ -75,6 +78,13 @@ import type {
   SuiviGitApresFil
 } from './chat-boites'
 
+/** Arrêté avant d'être parti : aucun tour n'a existé. */
+const departAnnule = (): Awaited<ReturnType<RunPilotChat>> => ({
+  ok: false,
+  cancelled: true,
+  turnId: randomUUID()
+})
+
 export function enregistrerEnvoiChat(
   activeChatTurns: ContexteIpcChat['activeChatTurns'],
   runPilotChat: RunPilotChat
@@ -111,6 +121,15 @@ export function enregistrerEnvoiChat(
       }
       throw new Error(motif)
     }
+    // Un conseil ne se rejoue pas après un redémarrage (sa tentative vit dans l'écran) : il part.
+    if (activeChatTurns.departs.active && !cle && typeof conversationId === 'string') {
+      const { departs } = activeChatTurns
+      return departs
+        .passer({ conversationId, messages, depuisLEcran: true })
+        .then((parti) =>
+          parti ? runPilotChat(event.sender, messages, conversationId) : departAnnule()
+        )
+    }
     const tour = runPilotChat(event.sender, messages, conversationId)
     if (cle) {
       enCours.set(cle, Promise.withResolvers<string | undefined>())
@@ -126,6 +145,45 @@ export function enregistrerEnvoiChat(
     attendre: async (fil, tentative) =>
       enCours.get(tentative + fil)?.promise ?? motifs.get(tentative + fil),
     inscrire: (fil, tentative) => terminer(tentative + fil)
+  }
+}
+
+/**
+ * Les messages retenus avant le redémarrage (`retenue-des-departs.ts`) repartent : quelques-uns à la
+ * fois, jamais deux ensemble dans le même fil, ni par-dessus un tour qui y a survécu.
+ */
+export function reprendreLesDepartsRetenus(
+  activeChatTurns: ContexteIpcChat['activeChatTurns'],
+  os: Pick<ContexteIpcChat['os'], 'waitUntilReady' | 'conversations' | 'executionSupervisor'>,
+  runPilotChat: RunPilotChat
+): void {
+  const file = new StartupResumeQueue(FILS_EN_PARALLELE_MAX)
+  for (const { depart, retirer } of activeChatTurns.departs.heritage()) {
+    const { conversationId, messages, modele, depuisLEcran, continuation } = depart
+    const partir = async (): Promise<void> => {
+      await os.waitUntilReady()
+      await activeChatTurns.get(conversationId)?.completion
+      await activeChatTurns.departs.passer()
+      retirer()
+      if (!os.conversations.get(conversationId)) return
+      await os.executionSupervisor.runOutsideCurrent(() =>
+        runPilotChat(
+          depuisLEcran ? 'message-retenu' : undefined,
+          messages,
+          conversationId,
+          modele,
+          undefined,
+          undefined,
+          undefined,
+          continuation
+        )
+      )
+    }
+    void file
+      .enqueue(partir, conversationId)
+      .catch((erreur) =>
+        console.warn(`[départs retenus] message de ${conversationId} non repris :`, erreur)
+      )
   }
 }
 
@@ -217,7 +275,7 @@ export function registerChatIpc(
   // Les canaux de la vue Tests vivent dans src/main/ipc/tests-view.ts.
   registerTestsViewIpc({ os, pickDirectory })
   // Les canaux de l'onglet Latence vivent dans src/main/ipc/perf.ts.
-  registerPerfIpc({ appDataRoot })
+  registerPerfIpc({ appDataRoot, conversations: os.conversations })
   // Clôture des runs et copies de travail : src/main/ipc/chat-cloture-des-runs.ts.
   registerClotureDesRunsIpc(ctx, { suiviDesPlans })
   // Topologie, workflows, modèles et fabric : src/main/ipc/chat-modeles-et-topologie.ts.
@@ -324,11 +382,13 @@ export function registerChatIpc(
   // Les balayages périodiques (copies, rétention) : src/main/ipc/chat-menage.ts.
   const { planifierLeMenageDesCopies } = demarrerLeMenageDuChat(ctx, {
     dossierDesRetours,
-    dossierDesCopiesDeFil
+    dossierDesCopiesDeFil,
+    reparationDuRefus,
+    suiviDesPlans
   })
 
   const suiviCouncil = enregistrerEnvoiChat(activeChatTurns, runPilotChat)
-  ipcMain.handle('os:pilotChat:resume', (event, rawConversationId: unknown) => {
+  ipcMain.handle('os:pilotChat:resume', async (event, rawConversationId: unknown) => {
     assertTrustedRendererSender(event, 'ResumePilotChat')
     const conversationId = guardString(rawConversationId, 'conversationId')
     const conversation = os.conversations.get(conversationId)
@@ -339,9 +399,19 @@ export function registerChatIpc(
       role: message.role,
       content: message.content
     }))
+    const messages = buildContinuationProviderHistory(history)
+    if (
+      !(await activeChatTurns.departs.passer({
+        conversationId,
+        messages,
+        depuisLEcran: true,
+        continuation: true
+      }))
+    )
+      return departAnnule()
     return runPilotChat(
       event.sender,
-      buildContinuationProviderHistory(history),
+      messages,
       conversationId,
       undefined,
       undefined,
@@ -350,6 +420,8 @@ export function registerChatIpc(
       true
     )
   })
+
+  reprendreLesDepartsRetenus(activeChatTurns, os, runPilotChat)
 
   // Tâches planifiées, plans de lots et tâches de fond : src/main/ipc/chat-plans-et-taches.ts.
   const { relanceurTachesDeFond, scheduledChatRuntime, relayScriptPath } =
@@ -366,7 +438,12 @@ export function registerChatIpc(
     })
   // La publication des fils finis (git après fil, commits locaux) :
   // src/main/ipc/chat-travaux-d-agents.ts.
-  demarrerLaPublicationDesTravaux(ctx, { suiviGitApresFil, suiviDesPlans, relanceurTachesDeFond })
+  demarrerLaPublicationDesTravaux(ctx, {
+    suiviGitApresFil,
+    suiviDesPlans,
+    relanceurTachesDeFond,
+    reparationDuRefus
+  })
   // Dispatch des tâches, fils coupés et veille : src/main/ipc/chat-veille.ts.
   const { taskDispatcher, scheduledTaskScheduler } = demarrerLeDispatchEtLaVeille(ctx, {
     suiviDesFilsCoupes,

@@ -106,7 +106,7 @@ describe('un refus que les règles de mots ne voient pas, déclaré par l’agen
       writeFileSync(join(chemin!, FICHIER), APRES, 'utf8')
       await os.worktrees!.endAsync(run, { merge: true })
       expect(app.etat()).toEqual({ dossier: true, branche: true, distant })
-      if (!distant) expect(app.avis()).toMatch(/Envoi refusé : .*interdite/)
+      if (!distant) expect(app.avis()).toMatch(/Rien n’est envoyé : tu as demandé/)
     })
   })
 })

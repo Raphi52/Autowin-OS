@@ -683,6 +683,8 @@ export async function run(
     // Pourquoi l'envoi n'est pas parti (refus de règle, erreur) : la réponse du run le dit dans le fil.
     // fix-ok: la clôture peut lever après un refus ; le motif est gardé avant que l'erreur remonte.
     let refusDuRun: RefusDePublication | undefined
+    // La fin du run rend ses commits à la file des envois, qui a besoin d'un fil pour repartir.
+    const renvoi = { renvoi: Boolean(conversationId) }
     const closePublishedRun = async (publication?: {
       baseSha: string
       publishedSha: string
@@ -700,11 +702,12 @@ export async function run(
       } catch (erreur) {
         // Publication à rejouer : l'erreur porte le compte rendu. On garde la raison, puis l'erreur
         // remonte comme avant pour que le coordinateur garde la publication à rejouer.
-        if (erreur instanceof PublicationARejouer) refusDuRun = refusDePublication(erreur.project)
+        if (erreur instanceof PublicationARejouer)
+          refusDuRun = refusDePublication(erreur.project, renvoi)
         throw erreur
       }
       pushDuRun = pushDuCompteRendu(compteRendu)
-      refusDuRun = refusDePublication(compteRendu)
+      refusDuRun = refusDePublication(compteRendu, renvoi)
     }
     const onPublished = async (publication: {
       baseSha: string

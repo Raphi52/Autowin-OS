@@ -65,6 +65,10 @@ artifacts/preuve-*.png
 # famille que `.autowin-preuve/` : ils servent pendant un tour, pas dans l historique partage.
 # Les 9 fichiers deja suivis le restent (un ignore ne retire rien de l index).
 /.autowin-tmp/
+# Moteur compile garde pour le prochain lancement, et ses compilations en cours (`compilerLeMoteur`,
+# src/main/providers/relance-auto-moteur.ts). A la racine : les cartes de sources l'exigent.
+/.autowin-moteur/
+/.autowin-moteur-*/
 # Mod propre a UN run, ajoute le 2026-11-03 (conv-1457) : `.autowin/mod-run/` vit dans la copie
 # de travail du run (claude.ts, DOSSIER_MOD_RUN) et porte son PROMOTION.md, exige par le controle
 # promotion-mod. La cloture d un run committe sa copie par `add -A` (worktree-manager.ts,

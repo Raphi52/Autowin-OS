@@ -2747,7 +2747,9 @@ describe('câblage — le démarrage consulte la garde avant de relancer', () =>
     expect(source).toContain(
       'const startupResumeQueue = new StartupResumeQueue(FILS_EN_PARALLELE_MAX)'
     )
-    expect(source).toContain('startupResumeQueue.enqueue(tache, run.conversationId)')
+    expect(source).toMatch(
+      /startupResumeQueue\.enqueue\(async \(\) => \{[\s\S]{0,200}await tache\(\)\s*\}, run\.conversationId\)/
+    )
     expect(source.match(/startupResumeQueue\.enqueue\(/g)).toHaveLength(1)
     expect(source).toContain('await mettreEnFile(() => relaunchResumableRun(latest), latest)')
     // `await resumedRuntime` vivait ici : la relance est sortie dans son propre module et le fait

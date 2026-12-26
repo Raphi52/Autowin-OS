@@ -14,14 +14,16 @@ function busAvecFils(ids: string[]) {
   const restants = new Set(ids)
   const os = {
     conversations: {
-      get: (id: string) => (restants.has(id) ? { id } : undefined),
-      remove: (id: string) => restants.delete(id),
-      removeMany: (demandes: readonly string[]) => demandes.filter((id) => restants.delete(id))
+      get: (id: string) => (restants.has(id) ? { id } : undefined)
     }
   } as never
   const bus = new AppCommandBus(os, () => {})
   const tours = new ActiveChatTurns()
   bus.toursDeChat = tours
+  bus.corbeille = {
+    jeter: async (id) => restants.delete(id),
+    jeterLot: async (ids) => ({ removed: ids.filter((id) => restants.delete(id)), echecs: [] })
+  }
   return { bus, tours, restants }
 }
 

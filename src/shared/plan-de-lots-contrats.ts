@@ -170,9 +170,9 @@ export interface LotDuPlan {
   debut?: number
   fin?: number
   /**
-   * Lot qui attend sa publication : les runs de son fil vus BLOQUÉS après la note. Seule la
-   * publication de l'un d'eux le fait passer « fait » — un ancien run déjà publié du même fil ne
-   * prouve rien sur ce travail-ci.
+   * Lot qui attend sa publication : les runs de son fil vus BLOQUÉS après la note. La
+   * publication de l'un d'eux le fait passer « fait », comme celle du dernier run de SON tour — un
+   * ancien run déjà publié du même fil ne prouve rien sur ce travail-ci.
    */
   runsAPublier?: string[]
   /**
@@ -389,6 +389,9 @@ export interface IssueDuTour {
 export interface ActiviteDeRun {
   agentId: string
   conversationId?: string
+  /** Le tour de chat qui a lancé ce run. */
+  turnId?: string
+  startedAtMs?: number
   publication?: string
   verdict?: string
 }

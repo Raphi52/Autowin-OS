@@ -113,6 +113,8 @@
     "test:electron-dev": "py -3 scripts/electron_dev_test.py",
     "test:exit-recorder": "py -3 scripts/enregistreur_sortie_test.py",
     "test:launch-dev-dependances": "py -3 scripts/launch_dev_dependances_test.py",
+    "test:launch-dev-demarrage": "py -3 scripts/launch_dev_demarrage_test.py",
+    "test:launch-dev-moteur": "py -3 scripts/launch_dev_moteur_test.py",
     "test:package-content": "powershell -ExecutionPolicy Bypass -File scripts/assert-package-content.ps1",
     "test:package-content-gate": "powershell -ExecutionPolicy Bypass -File scripts/assert-package-content.test.ps1",
     "bootstrap:deps": "powershell -ExecutionPolicy Bypass -File scripts/bootstrap-deps.ps1",
@@ -172,7 +174,8 @@
     "@vitejs/plugin-react": "^5.1.1",
     "electron": "^44.11.3",
     "electron-builder": "^26.0.12",
-    "electron-vite": "^5.0.0",
+    "electron-vite": "^6.0.0",
+    "esbuild": "^0.28.2",
     "eslint": "^9.39.1",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.0.1",
@@ -185,7 +188,7 @@
     "tsx": "^4.23.1",
     "typescript": "^5.9.3",
     "typescript-7": "npm:typescript@^7.1.2",
-    "vite": "^7.2.6",
+    "vite": "^8.4.6",
     "vitest": "^3.2.7"
   }
 }

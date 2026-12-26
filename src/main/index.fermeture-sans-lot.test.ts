@@ -14,7 +14,10 @@ describe('fermeture de l’app et plans de lots', () => {
   it('le coordinateur lit la fermeture même après la coupure de la relance', () => {
     const liaison = readFileSync(new URL('./ipc/chat-plans-et-taches.ts', import.meta.url), 'utf8')
     expect(source).toContain('bus.fermetureEngagee = () => fermetureEngagee')
-    expect(liaison).toContain('fermetureEngagee: () => bus.fermetureEngagee?.() ?? false')
+    // Les départs retenus avant un redémarrage comptent aussi : un lot lancé là serait relu « interrompu ».
+    expect(liaison).toContain(
+      'fermetureEngagee: () => (bus.fermetureEngagee?.() ?? false) || activeChatTurns.departs.active'
+    )
   })
 
   it('before-quit engage la fermeture avant de couper la relance du moteur', () => {

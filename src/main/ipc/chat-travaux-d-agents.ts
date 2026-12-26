@@ -27,7 +27,8 @@ import {
   publierLesCommitsLocaux
 } from '../runs/run-autoclose'
 import { ouvrirCopieDesCommitsLocaux } from '../git/comparaison-a-la-base'
-import type { SuiviGitApresFil, SuiviDesPlans } from './chat-boites'
+import { lancerLeTriDuReste } from '../chat/reparation-du-refus'
+import type { ReparationDuRefus, SuiviGitApresFil, SuiviDesPlans } from './chat-boites'
 import type { ContexteIpcChat } from '../index'
 
 /** La copie des commits locaux porte déjà leurs fichiers : rien à y poser depuis l'arbre partagé. */
@@ -48,6 +49,7 @@ export interface DependancesPublicationDesTravaux {
   suiviGitApresFil: SuiviGitApresFil
   suiviDesPlans: SuiviDesPlans
   relanceurTachesDeFond: RelanceurTachesDeFond
+  reparationDuRefus: ReparationDuRefus
 }
 
 /** La publication des travaux d’agents finis. */
@@ -56,7 +58,7 @@ export function demarrerLaPublicationDesTravaux(
   deps: DependancesPublicationDesTravaux
 ): void {
   const { activeChatTurns, broadcast, bus, dossierDuTour, os, publicationsEnVol } = ctx
-  const { suiviGitApresFil, suiviDesPlans, relanceurTachesDeFond } = deps
+  const { suiviGitApresFil, suiviDesPlans, relanceurTachesDeFond, reparationDuRefus } = deps
   /*
    * « PUBLIER LES FILS FINIS » : une passe à la fois. AUCUN tour ni
    * message dans le fil : l'app vérifie, commite et pousse elle-même, et seul le titre du commit part
@@ -65,6 +67,9 @@ export function demarrerLaPublicationDesTravaux(
   const redigerUnCommit = redacteurDeCommit(os)
   const travauxTentes = travauxTentesSurDisque(
     join(autowinAppDataRoot(), 'git-apres-fil-travaux-tentes.json')
+  )
+  const motifsConfies = travauxTentesSurDisque(
+    join(autowinAppDataRoot(), 'git-apres-fil-motifs-confies.json')
   )
   // Le dossier d'un fil en copie EST sa copie, à tête détachée : la branche où la porte a fait entrer
   // son travail, son amont et ses commits publiés vivent dans le dépôt de la copie.
@@ -171,6 +176,23 @@ export function demarrerLaPublicationDesTravaux(
       broadcast({ type: 'refresh', scope: 'chat', convId: fil })
       broadcast({ type: 'refresh', scope: 'conversations' })
     },
+    trierSeul: (fil, motifs) => {
+      const { envoyerTour } = reparationDuRefus
+      if (!envoyerTour) return false
+      return lancerLeTriDuReste(
+        {
+          envoyerTour,
+          journal: (message, detail) => console.warn('[git apres fil]', message, detail ?? ''),
+          dejaConfies: motifsConfies
+        },
+        {
+          conversationId: fil,
+          motifs,
+          demande: os.conversations.get(fil)?.messages.findLast((m) => m.role === 'user')?.content,
+          retenu: Boolean(refusDuFil(fil)) || activeChatTurns.isInFlight(fil)
+        }
+      )
+    },
     contenusDuFil: (fil) =>
       (os.conversations.get(fil)?.messages ?? []).map((message) => String(message.content ?? '')),
     noterTravauxTentes: (agentIds) => travauxTentes.noter(agentIds),
@@ -209,7 +231,28 @@ export function demarrerLaPublicationDesTravaux(
     void balayerLesTravauxDAgents().catch((erreur) =>
       console.warn('[git apres fil] travaux d’agents illisibles :', erreur)
     )
-  os.onFinDeRun(balayerSansBruit)
+  /*
+   * L'ENVOI RATÉ D'UN RUN. Sa clôture commite dans la branche puis pousse : un push refusé laissait le commit
+   * sur ce poste, et le fil s'arrêtait sur « Relance /git ». La file le renvoie, et confie ce qui bloque.
+   */
+  const renvoyerLeRun = async (runId: string): Promise<void> => {
+    if (!os.autoCloseEnabled() || !os.gitApresFilActif()) return
+    const fil = os.getWorktreeActivity().find((agent) => agent.agentId === runId)?.conversationId
+    if (!fil || refusDuFil(fil)) return
+    if (!(await plageDesCommitsLocaux(depotDeLaPasse(fil), await defaultGitRunner()))) return
+    suiviGitApresFil.file?.ajouter(
+      filDeLaPasse(fil, suiviDesPlans.coordinateur?.planDuFil(fil)),
+      [],
+      fil,
+      { commitsLocaux: true }
+    )
+  }
+  os.onFinDeRun((runId) => {
+    balayerSansBruit()
+    void renvoyerLeRun(runId).catch((erreur) =>
+      console.warn('[git apres fil] envoi du run illisible :', erreur)
+    )
+  })
   // Une minute après le démarrage : le recensement git ne s'ajoute pas au coût du lancement.
   setTimeout(balayerSansBruit, 60_000).unref?.()
   /*

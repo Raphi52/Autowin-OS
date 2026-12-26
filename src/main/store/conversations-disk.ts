@@ -78,7 +78,7 @@ function messagePourLeDisque(message: Msg): Msg {
   return message.content === flattenChatParts(message.parts) ? { ...message, content: '' } : message
 }
 
-function conversationPourLeDisque(conversation: Conversation): Conversation {
+export function conversationPourLeDisque(conversation: Conversation): Conversation {
   let change = false
   const messages = conversation.messages.map((message) => {
     const disque = messagePourLeDisque(message)
@@ -96,7 +96,7 @@ function restaurerContenuDuMessage(message: Msg): Msg {
   return message
 }
 
-function restaurerContenus(conversation: Conversation): Conversation {
+export function restaurerContenus(conversation: Conversation): Conversation {
   for (const message of conversation.messages) restaurerContenuDuMessage(message)
   return conversation
 }
@@ -528,7 +528,7 @@ export function conversationArchiveDir(path = conversationsPath()): string {
 export const SEUIL_ARCHIVE_MS = 3 * 24 * 60 * 60 * 1000
 
 /** Un id de conversation est un NOM DE FICHIER d'archive : rien qui puisse sortir du dossier. */
-const ID_ARCHIVABLE = /^[A-Za-z0-9._-]{1,120}$/
+export const ID_ARCHIVABLE = /^[A-Za-z0-9._-]{1,120}$/
 
 function cheminArchive(path: string, id: string): string {
   return join(conversationArchiveDir(path), `${id}.json`)
@@ -615,6 +615,16 @@ function supprimerArchive(path: string, id: string): void {
     }
     console.warn(`[conversations] archive de ${id} non supprimée`, erreur)
   }
+}
+
+/**
+ * Avant de remettre un fil dans le store (corbeille) : ni son ancienne archive ni sa pierre tombale ne
+ * doivent rester, elles l'effaceraient ou le remplaceraient plus tard. Lève si la tombe résiste.
+ */
+export async function oublierArchiveDuDisque(path: string, id: string): Promise<void> {
+  if (!ID_ARCHIVABLE.test(id)) return
+  await rm(cheminArchive(path, id), { force: true })
+  await rm(join(conversationArchiveDir(path), `${id}${SUFFIXE_SUPPRIME}`), { force: true })
 }
 
 type ConversationJournalRecord =
@@ -1448,6 +1458,7 @@ export function persistConversations(
     normalisee.hydrate([lue])
     return normalisee.get(id)
   }
+  store.ecritureEnAttente = (id) => pending.some((change) => change.id === id)
   if (archivees.size > 0) {
     archivesChargees = chargerArchives()
     // Le store la porte aussi : ses lecteurs n'ont pas accès à cette persistance.

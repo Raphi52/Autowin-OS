@@ -371,7 +371,9 @@ export async function ouvrirApp(
     try {
       demarrerLeMenageDuChat({ ...ctx, publicationsEnVol } as never, {
         dossierDesRetours: () => join(racine, 'retours-de-tour'),
-        dossierDesCopiesDeFil: () => join(racine, 'copies-de-fil')
+        dossierDesCopiesDeFil: () => join(racine, 'copies-de-fil'),
+        reparationDuRefus,
+        suiviDesPlans: {}
       })
       vi.advanceTimersByTime(minutes * 60_000)
     } finally {

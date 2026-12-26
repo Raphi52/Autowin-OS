@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { demanderInterfaceCompilee } from '../src/main/providers/relance-auto-moteur.ts'
 import {
   empreinteDesSources,
   estUneSource,
@@ -64,7 +65,8 @@ async function demarrer(options = {}) {
   })
   const lire = (chemin, headers) =>
     fetch(`http://127.0.0.1:${http.address().port}${chemin}`, { headers })
-  return { serveur, lire, texte: async (chemin) => (await lire(chemin)).text() }
+  const url = `http://127.0.0.1:${http.address().port}`
+  return { serveur, lire, url, texte: async (chemin) => (await lire(chemin)).text() }
 }
 
 beforeEach(() => {
@@ -136,6 +138,64 @@ describe('interface compilée du mode dev', () => {
     const { texte } = await demarrer({ construireVersion, calmeMs: 10 })
     await vi.waitFor(async () => expect(await texte('/')).toContain('neuve'), { timeout: 5_000 })
     expect(construireVersion).toHaveBeenCalledOnce()
+  })
+
+  // L'app demande l'interface avant de se relancer : sans cela, une relance partie avant les 3 min de
+  // calme retombait sur Vite.
+  it('la demande faite avant une relance construit sans attendre le calme, et la relance suivante sert la version compilée', async () => {
+    await publier('ancienne')
+    const construireVersion = vi.fn(() => publier('neuve'))
+    const { serveur, url } = await demarrer({ construireVersion })
+    ecrire('src/renderer/src/main.tsx', 'deux')
+    serveur.watcher.emit('all', 'change', join(racine, 'src/renderer/src/main.tsx'))
+    expect(await demanderInterfaceCompilee(url)).toBe('prête')
+    // Déjà à jour : la redemander ne reconstruit rien.
+    expect(await demanderInterfaceCompilee(url)).toBe('prête')
+    expect(construireVersion).toHaveBeenCalledOnce()
+
+    const relancee = await demarrer()
+    expect(relancee.serveur.config.logger.info).toHaveBeenCalledWith(
+      '[interface] version compilée à jour : servie'
+    )
+    expect(await relancee.texte('/')).toContain('neuve')
+  })
+
+  it('une source modifiée pendant la construction demandée : elle repart sur les sources actuelles', async () => {
+    let serveur
+    const construireVersion = vi.fn(async () => {
+      await publier()
+      if (construireVersion.mock.calls.length > 1) return
+      ecrire('src/shared/partage.ts', 'deux')
+      serveur.watcher.emit('all', 'change', join(racine, 'src/shared/partage.ts'))
+    })
+    const demarre = await demarrer({ construireVersion })
+    serveur = demarre.serveur
+    expect(await demanderInterfaceCompilee(demarre.url)).toBe('prête')
+    expect(construireVersion).toHaveBeenCalledTimes(2)
+  })
+
+  it('un signal en retard sur une source déjà compilée ne fait pas reconstruire', async () => {
+    let serveur
+    const construireVersion = vi.fn(async () => {
+      serveur.watcher.emit('all', 'change', join(racine, 'src/shared/partage.ts'))
+      await publier()
+    })
+    const demarre = await demarrer({ construireVersion })
+    serveur = demarre.serveur
+    expect(await demanderInterfaceCompilee(demarre.url)).toBe('prête')
+    expect(construireVersion).toHaveBeenCalledOnce()
+  })
+
+  it('une construction demandée en échec répond, sans se répéter', async () => {
+    const construireVersion = vi.fn(async () => 'cassé')
+    const { url } = await demarrer({ construireVersion })
+    expect(await demanderInterfaceCompilee(url)).toBe('construction en échec')
+    expect(construireVersion).toHaveBeenCalledOnce()
+  })
+
+  it('mode développement demandé : rien à attendre, la demande répond aussitôt', async () => {
+    const { url } = await demarrer({ active: false })
+    expect(await demanderInterfaceCompilee(url)).toBe('sans version compilée')
   })
 
   it('une construction en échec est dite et ne tourne pas en boucle', async () => {
