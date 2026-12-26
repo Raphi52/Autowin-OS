@@ -1121,7 +1121,11 @@
 :root[data-theme^='malvoyant-'] .tests-case-error,
 :root[data-theme^='malvoyant-'] .tests-memo,
 :root[data-theme^='malvoyant-'] .tests-file-count,
-:root[data-theme^='malvoyant-'] .tests-case-tools button {
+:root[data-theme^='malvoyant-'] .tests-case-tools button,
+:root[data-theme^='malvoyant-'] .tests-bloc-nom small,
+:root[data-theme^='malvoyant-'] .tests-blocs-tete button,
+:root[data-theme^='malvoyant-'] .tests-bloc-lancer,
+:root[data-theme^='malvoyant-'] .tests-blocs .tests-bloc-fichiers {
   font-size: 13px;
 }
 
@@ -1148,6 +1152,16 @@
 :root[data-theme^='malvoyant-'] .tickets-auto-status,
 :root[data-theme^='malvoyant-'] .tickets-auto-guards,
 :root[data-theme^='malvoyant-'] .tickets-server-query {
+  font-size: 13px;
+}
+
+/* components/ToutesConversations.css — tailles */
+:root[data-theme^='malvoyant-'] .toutes-conv__legende,
+:root[data-theme^='malvoyant-'] .toutes-conv__axe,
+:root[data-theme^='malvoyant-'] .toutes-conv__nom small,
+:root[data-theme^='malvoyant-'] .toutes-conv__bulle,
+:root[data-theme^='malvoyant-'] .toutes-conv__vide,
+:root[data-theme^='malvoyant-'] .toutes-conv__note {
   font-size: 13px;
 }
 
