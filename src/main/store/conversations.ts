@@ -14,7 +14,7 @@ import type { ChatArtifact } from '../../shared/artifacts'
 import type { AutoKaizenConversationLink } from '../../shared/auto-kaizen-link'
 import { canonicalProjectPath, estCheminDeDossier } from '../../shared/project-path'
 import { texteQuiNomme, titreApresMessage, type OrigineTitre } from '../../shared/titre-automatique'
-import { parseAskDecision } from '../../renderer/src/components/ask-choices'
+import { parseAskDecision, type QuestionOuverte } from '../../renderer/src/components/ask-choices'
 import {
   estTourCoupeParQuota,
   tourDuFil,
@@ -356,6 +356,8 @@ export type ChampsDerivesDesMessages = {
    * ferait grossir chaque résumé IPC sans rien dire de plus.
    */
   lastAssistantAsksUser?: true
+  /** Cette question, quand `lastAssistantAsksUser` est vrai : ce que montre la boîte « À décider ». */
+  questionOuverte?: QuestionOuverte
   /**
    * Le DERNIER tour (hors consignes) est une coupure par le quota : seul un tel fil peut être repris.
    * `filsCoupesALire` (chat/reprise-fil-apres-quota.ts) ne relit l'historique que de ceux-là.
@@ -402,21 +404,29 @@ function estAvisDeLApp(message: Msg): boolean {
 }
 
 /**
- * Vrai quand le DERNIER message est un tour assistant portant une question à choix encore
- * ouverte. Un message utilisateur postérieur ferme la question : elle a été répondue. La
+ * La question du DERNIER message, quand c'est un tour assistant portant une question à choix encore
+ * ouverte ; sinon rien. Un message utilisateur postérieur ferme la question : elle a été répondue. La
  * reconnaissance d'une vraie question est déléguée à `parseAskDecision` — même règle que le
  * rendu du bloc de décision (deux options minimum), pour qu'aucune pastille n'apparaisse sur
  * une question que la vue n'affiche pas comme telle.
  */
-function attendUneDecision(messages: readonly Msg[]): boolean {
+function questionOuverte(messages: readonly Msg[]): QuestionOuverte | undefined {
   // Une carte de l'app posée après la question (publication auto) ne l'a pas répondue.
   const dernier = [...messages].reverse().find((m) => !estAvisDeLApp(m))
-  if (!dernier || dernier.role !== 'assistant') return false
+  if (!dernier || dernier.role !== 'assistant') return undefined
   const parts = (dernier as { parts?: PersistedChatPart[] }).parts
-  if (!Array.isArray(parts)) return false
-  return parts.some(
-    (part) => parseAskDecision(part as Parameters<typeof parseAskDecision>[0]) !== null
-  )
+  if (!Array.isArray(parts)) return undefined
+  const posees = parts.flatMap((part) => {
+    const decision = parseAskDecision(part as Parameters<typeof parseAskDecision>[0])
+    return decision ? [{ decision, at: (part as { at?: number }).at }] : []
+  })
+  if (posees.length === 0) return undefined
+  const [{ decision, at }] = posees
+  return {
+    question: decision.question,
+    depuis: at ?? dernier.ts,
+    ...(posees.length === 1 ? { decision } : {})
+  }
 }
 
 /**
@@ -437,6 +447,7 @@ export function resumeDuFil(conversation: Conversation): ConversationResume {
     assistantsRecents.find((message) => !estAvisDeLApp(message)) ?? assistantsRecents[0]
   const dateDeLUtilisateur = lastUserMessageAt(messages)
   const dernierTour = tourDuFil(messages)
+  const question = questionOuverte(messages)
   return {
     ...metadonnees,
     messageCount: messages.length,
@@ -459,7 +470,7 @@ export function resumeDuFil(conversation: Conversation): ConversationResume {
     ...(dernierTour !== undefined && estTourCoupeParQuota(dernierTour)
       ? { dernierTourCoupeParQuota: true as const }
       : {}),
-    ...(attendUneDecision(messages) ? { lastAssistantAsksUser: true as const } : {}),
+    ...(question ? { lastAssistantAsksUser: true as const, questionOuverte: question } : {}),
     ...(messages.some((m) => m.role === 'assistant' && m.status === 'streaming')
       ? { hasStreamingTurn: true as const }
       : {})

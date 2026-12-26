@@ -31,10 +31,6 @@ import type { Msg } from './chat-view-types'
 import { colonnesPour } from './chat-mosaic-grille'
 import { askReponseDuFil, finDuRaisonnementRelaye, tourDuMessageEnCours } from './chat-message-keys'
 import './ChatMosaic.css'
-import {
-  marquerConversationEnAttente,
-  retirerConversationEnAttente
-} from './conversations-attention'
 
 export type ChatMosaicWindow = {
   id: string
@@ -133,33 +129,13 @@ function FenetreChatBrut({
    * (`react-hooks/set-state-in-effect`) : la bordure doree apparaissait donc un rendu en retard.
    * Comparer la valeur precedente pendant le rendu est le patron prevu par React pour ce cas ; le
    * rendu en cours est relance avant tout affichage.
-   *
-   * La PUBLICATION vers l'accueil, elle, reste dans un effet : c'est une ecriture vers l'exterieur
-   * du composant, et elle n'a rien a faire dans un rendu.
    */
   const [busyPrecedent, setBusyPrecedent] = useState(fenetre.busy)
   if (busyPrecedent !== fenetre.busy) {
     setBusyPrecedent(fenetre.busy)
     setAttention(busyPrecedent && !fenetre.busy)
   }
-  /*
-   * L'etat est aussi PUBLIE : l'accueil affiche la meme liste que ces bordures dorees. Sans cette
-   * publication, l'information restait prisonniere de ce composant.
-   *
-   * On ne publie QUE sur un CHANGEMENT. Publier a chaque montage ferait retirer de la liste, au
-   * simple affichage d'une tuile, une attente deposee par quelqu'un d'autre.
-   */
-  const attentionPubliee = useRef(attention)
-  useEffect(() => {
-    if (attentionPubliee.current === attention) return
-    attentionPubliee.current = attention
-    if (attention) marquerConversationEnAttente(fenetre.id, fenetre.title)
-    else retirerConversationEnAttente(fenetre.id)
-  }, [attention, fenetre.id, fenetre.title])
-  const repris = (): void => {
-    setAttention(false)
-    retirerConversationEnAttente(fenetre.id)
-  }
+  const repris = (): void => setAttention(false)
   const cadreRef = useRef<HTMLElement>(null)
   /**
    * Cliquer dans une fenetre pose le curseur DANS son champ de saisie : sinon chaque bascule de

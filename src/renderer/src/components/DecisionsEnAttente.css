@@ -1,0 +1,153 @@
+/*
+ * LE COMPTEUR « À DÉCIDER » ET SA LISTE (DecisionsEnAttente.tsx). Le compteur n'existe que s'il y a
+ * une question ; l'or est celui de la pastille « attend ta réponse » de la liste des fils.
+ */
+.decisions-bouton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.decisions-bouton b {
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.decisions-bouton:hover,
+.decisions-bouton[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--gold) 12%, transparent);
+}
+/* Dans la colonne du chat : sa propre ligne, au-dessus de la recherche. */
+.conv-tete > .decisions-bouton {
+  flex: 1 0 100%;
+}
+/* Dans l'en-tête inerte de l'accueil, comme les autres boutons : seul à prendre les clics. */
+.home-view__masthead > .decisions-bouton {
+  margin: 7px 0 0 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  pointer-events: auto;
+}
+
+/* Rendu dans <body>, au même plan que la fenêtre des quotas : `#root` est à z-index 1. */
+.decisions-panneau {
+  position: fixed;
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  /* `--bg-2` est un voile dans les thèmes de verre : sans `--bg-0` dessous, la page se lisait à
+     travers la liste. */
+  background: linear-gradient(var(--bg-2), var(--bg-2)) var(--bg-0);
+  color: var(--text);
+  font-size: 13px;
+}
+.decisions-panneau:focus {
+  outline: none;
+}
+.decisions-tete {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 6px;
+  font-size: 12px;
+}
+.decisions-tete button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.decisions-tete button:hover {
+  color: var(--text);
+}
+.decisions-avis {
+  flex: none;
+  margin: 0;
+  padding: 0 4px 8px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.decisions-liste {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.decisions-liste > li + li {
+  border-top: 1px solid var(--line);
+}
+.decisions-ligne {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  width: 100%;
+  padding: 8px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.decisions-ligne:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.decisions-titre {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.decisions-ligne time {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.decisions-question {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.decisions-reponse {
+  padding: 0 4px 10px;
+}
+.decisions-ouvrir {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.decisions-ouvrir:hover {
+  color: var(--text);
+}
+.decisions-bouton:focus-visible,
+.decisions-panneau button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+  border-radius: 4px;
+}

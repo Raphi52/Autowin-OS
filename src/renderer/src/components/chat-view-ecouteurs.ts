@@ -132,7 +132,15 @@ export function ecouterPrefillEtBrainwash(ctx: EcouteursCtx): () => void {
 // Survie niveau 2 : « Reprendre » depuis le bandeau de démarrage ouvre la conversation dont le
 // tour a été interrompu par la fermeture de l'app (son fil est rechargé depuis le store).
 export function ecouterOuvertureDeConversation(ctx: EcouteursCtx): () => void {
-  const { convsRef, loadConv, refreshConvs, refreshFiches, replayTurnJournal } = ctx
+  const {
+    convsRef,
+    convViewModeRef,
+    loadConv,
+    ouvrirDansMosaique,
+    refreshConvs,
+    refreshFiches,
+    replayTurnJournal
+  } = ctx
   const openConversation = (event: Event): void => {
     // DEUX FORMES acceptées : l'objet `{ conversationId }` (bandeau de reprise) et l'id NU en
     // chaîne, envoyé par l'écran des fiches et l'accueil. Avant, la chaîne tombait dans
@@ -142,6 +150,8 @@ export function ecouterOuvertureDeConversation(ctx: EcouteursCtx): () => void {
     const detail = typeof raw === 'string' ? { conversationId: raw } : raw
     const id = detail?.conversationId
     if (!id) return
+    // L'émetteur sait ainsi que le chat a reçu la demande (`ouvrirLeFilDeLaDecision`).
+    event.preventDefault()
     // La conversation demandée peut ne PAS être dans la liste en mémoire : celle créée depuis
     // l'écran des fiches est plus récente que le dernier chargement. Sans ce rafraîchissement, la
     // recherche échouait et le chat restait sur la conversation affichée — on croyait « atterrir
@@ -150,6 +160,8 @@ export function ecouterOuvertureDeConversation(ctx: EcouteursCtx): () => void {
       if (!convsRef.current.some((conversation) => conversation.id === id)) await refreshConvs()
       const target = convsRef.current.find((conversation) => conversation.id === id)
       if (target) await loadConv(target)
+      // En mosaïque, le fil unique n'est pas à l'écran : sans sa fenêtre, rien ne s'ouvrait.
+      if (target && convViewModeRef.current === 'mosaic') await ouvrirDansMosaique(id)
       // Fil déjà ouvert : `activeId` ne change pas, l'effet ne relirait pas ses fiches, et la fiche
       // demandée depuis le Board ne se déplierait pas.
       if (target) await refreshFiches()

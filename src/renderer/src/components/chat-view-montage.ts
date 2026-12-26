@@ -1,5 +1,6 @@
 import { reclamerOuvertureConversation } from './pending-conversation-open'
 import { ecouterElementsCibles, type ElementCible } from './alt-clic'
+import { ecouterLesReponses } from './decisions-en-attente'
 import { traceSilentFailure, newestNotice, texteFil, type AppNotice } from './chat-view-outils'
 import {
   createLiveRunDeltaBatcher,
@@ -128,6 +129,15 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
       traceSilentFailure('chat-runtime', error)
     )
   }
+  /*
+   * Un texte part dans un fil comme un message tapé, sans changer le fil affiché ni vider son
+   * brouillon. Fil encore occupé (un tour est reparti entre-temps) : il attend en file et part à la
+   * fin du tour.
+   */
+  const envoyerSansOuvrir = async (convId: string, texte: string): Promise<void> => {
+    if (busyConversationsRef.current.has(convId)) enqueueMessage(convId, texte)
+    else await send(texte, { targetConversationId: convId, keepComposerDraft: true })
+  }
   const selectionInitiale = Promise.resolve().then(async () => {
     await refreshConvs()
     // ALIGNEMENT AU MONTAGE : le main est la source de vérité de la conversation active. Le scout
@@ -172,11 +182,13 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
   // Le fil ouvert au démarrage n'est connu qu'après ces deux étapes : écouter plus tôt posait le
   // texte dans le brouillon « nouveau fil », que l'ouverture du dernier fil cachait aussitôt.
   let couperElementsCibles: (() => void) | undefined
+  let couperLesReponses: (() => void) | undefined
   const ecouterLesElements = (): void => {
     if (disposed) return
     couperElementsCibles = ecouterElementsCibles((element) =>
       recevoirElementCibleRef.current?.(element)
     )
+    couperLesReponses = ecouterLesReponses(envoyerSansOuvrir)
   }
   void selectionInitiale
     .then(() => repriseDemarrageRef.current)
@@ -261,18 +273,10 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
         setAppNotice((current) => newestNotice(current, { text, noticeId: e.noticeId }))
       }
     } else if (e.type === 'suite-depuis-notification') {
-      /*
-       * BOUTON DE SUITE DE LA NOTIFICATION DE FIN DE TOUR (2026-10-21) : la suite part
-       * dans le fil DU TOUR comme un message tapé, sans changer le fil affiché ni vider son
-       * brouillon. Fil encore occupé (un tour est reparti entre-temps) : elle attend en file et
-       * part à la fin du tour, comme un message tapé pendant un tour.
-       */
+      // BOUTON DE SUITE DE LA NOTIFICATION DE FIN DE TOUR (2026-10-21).
       const convId = e.convId
       const texte = typeof e.texte === 'string' ? e.texte.trim() : ''
-      if (convId && texte) {
-        if (busyConversationsRef.current.has(convId)) enqueueMessage(convId, texte)
-        else void send(texte, { targetConversationId: convId, keepComposerDraft: true })
-      }
+      if (convId && texte) void envoyerSansOuvrir(convId, texte)
     } else if (e.type === 'directives-orphelines') {
       /*
        * ORIENTATION ARRIVEE TROP TARD : le tour s'est termine sans jamais la lire.
@@ -652,6 +656,7 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
   return () => {
     disposed = true
     couperElementsCibles?.()
+    couperLesReponses?.()
     deltaBatcher.cancel()
     raisonnementBatcher.cancel()
     offApp()

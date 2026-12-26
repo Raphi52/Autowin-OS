@@ -3,7 +3,9 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-vi.mock('./components/ChatView', () => ({ ChatView: () => createElement('div') }))
+vi.mock('./components/ChatView', () => ({
+  ChatView: () => createElement('div', { 'data-testid': 'chat-monte' })
+}))
 vi.mock('./components/ObservatoryView', () => ({ ObservatoryView: () => null }))
 vi.mock('./components/TicketsView', () => ({ TicketsView: () => null }))
 vi.mock('./components/WorkflowProfilesView', () => ({ WorkflowProfilesView: () => null }))
@@ -11,6 +13,7 @@ vi.mock('./components/KnowledgeView', () => ({ KnowledgeView: () => null }))
 vi.mock('./components/SettingsView', () => ({ SettingsView: () => null }))
 
 import { MainApp } from './App'
+import { ecouterLesReponses, repondreALaDecision } from './components/decisions-en-attente'
 import { reclamerOuvertureConversation } from './components/pending-conversation-open'
 
 /**
@@ -127,6 +130,39 @@ describe('notification de fin de tour → bouton de suite', () => {
     })
     expect(localStorage.getItem('autowin.chat.brouillons')).toBeNull()
     expect(reclamerOuvertureConversation()).toBeNull()
+    await act(async () => root.unmount())
+  })
+})
+
+describe('réponse à une question depuis l’accueil, chat jamais monté', () => {
+  it('le chat se monte sans quitter l’accueil, et reçoit la réponse', async () => {
+    const { root } = await monter('accueil')
+    const decision = { question: 'On publie ?', options: [{ libelle: 'Oui' }, { libelle: 'Non' }] }
+    ;(window.api as unknown as { conversations: unknown }).conversations = vi.fn(async () => [
+      {
+        id: 'conv-7',
+        title: 'Publication',
+        messageCount: 2,
+        lastMessageRole: 'assistant',
+        lastAssistantStatus: 'completed',
+        lastAssistantAsksUser: true,
+        questionOuverte: { question: decision.question, depuis: 1, decision },
+        updatedAt: 1
+      }
+    ])
+    expect(document.querySelector('[data-testid="chat-monte"]')).toBeNull()
+    await act(async () => {
+      await repondreALaDecision(
+        { id: 'conv-7', titre: 'Publication', question: decision.question, depuis: 1, decision },
+        'Oui'
+      )
+    })
+    const chat = document.querySelector('[data-testid="chat-monte"]')
+    expect(chat).not.toBeNull()
+    expect(chat?.closest('.view-slot')?.classList.contains('is-active')).toBe(false)
+    const envoi = vi.fn(async () => undefined)
+    ecouterLesReponses(envoi)()
+    expect(envoi.mock.calls).toEqual([['conv-7', 'Oui']])
     await act(async () => root.unmount())
   })
 })

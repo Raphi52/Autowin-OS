@@ -6,6 +6,7 @@ import { traduireChatFilsEtLots } from '../textes-ecrans/chat-fils-et-lots'
 import { langueCourante } from '../langue'
 import { ConvListeProgressive } from './ConvListeProgressive'
 import { ChoixDeLaVue } from './ChoixDeLaVue'
+import { DecisionsEnAttente } from './DecisionsEnAttente'
 import type { VueDesFils } from './vue-des-fils'
 import { vueChezLeCollegue } from './lots-chez-le-collegue'
 import {
@@ -283,6 +284,7 @@ export function PanneauDesConversations({
             {...(collegue ? { sansEtat: texteFil('vue.sansEtat', { nom: collegue.nom }) } : {})}
           />
           <div className="conv-tete">
+            <DecisionsEnAttente fils={convs} />
             <div className="conv-search">
               <span aria-hidden="true">⌕</span>
               <input

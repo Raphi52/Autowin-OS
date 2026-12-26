@@ -67,6 +67,18 @@ export interface AskDecision {
   provenance?: { source: 'run'; run?: string; resume?: string }
 }
 
+/**
+ * La question encore ouverte d'un fil, portée par son résumé : la boîte « À décider » la montre et y
+ * répond sans charger l'historique du fil.
+ */
+export interface QuestionOuverte {
+  question: string
+  /** Heure de la question (ms depuis l'époque). */
+  depuis: number
+  /** Absente quand le tour pose PLUSIEURS questions : une réponse seule fermerait les autres. */
+  decision?: AskDecision
+}
+
 const PLAFOND_LIBELLE = 200
 const PLAFOND_LIGNE = 400
 

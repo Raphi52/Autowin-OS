@@ -1,13 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore
-} from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   formatEventDay,
   formatEventTime,
@@ -63,12 +54,12 @@ import {
   TENUES_AGENTS,
   tenueLisible
 } from '../../../shared/quartier-presence'
+import { DecisionsEnAttente } from './DecisionsEnAttente'
 import {
-  instantaneConversationsEnAttente,
-  retirerConversationEnAttente,
-  souscrireConversationsEnAttente,
-  type ConversationEnAttente
-} from './conversations-attention'
+  ouvrirLeFilDeLaDecision,
+  useDecisionsEnAttente,
+  type DecisionEnAttente
+} from './decisions-en-attente'
 import { autowinStorageKey } from '../storage-keys'
 import { formaterDate, langueCourante } from '../langue'
 import { traduireAccueil, useTextesAccueil, type CleAccueil } from '../textes-ecrans/accueil'
@@ -371,9 +362,7 @@ export function HomeView({
   const headerRef = useRef<HTMLDivElement | null>(null)
   const ouvrirConversation = useCallback(
     (id: string): void => {
-      // Ouvrir, c'est y revenir : la conversation quitte la liste au moment ou on la demande.
-      retirerConversationEnAttente(id)
-      window.dispatchEvent(new CustomEvent('autowin:open-conversation', { detail: id }))
+      ouvrirLeFilDeLaDecision(id)
       onNavigate?.('chat')
     },
     [onNavigate]
@@ -684,15 +673,8 @@ export function HomeView({
    * non lue.
    */
   const pending = snapshot ? unacknowledgedAlertCount(snapshot.alerts) : 0
-  /**
-   * Les conversations dont la fenetre de mosaique est en etat « cadre dore / pastille jaune » :
-   * tour termine, l'utilisateur n'y est pas revenu. L'accueil ne les DEDUIT pas — la mosaique les
-   * publie dans un registre partage, seule source qui sache quand la bordure s'allume.
-   */
-  const enAttente = useSyncExternalStore(
-    souscrireConversationsEnAttente,
-    instantaneConversationsEnAttente
-  )
+  /** Les questions sans réponse : la liste du compteur « À décider », donc le même nombre. */
+  const enAttente = useDecisionsEnAttente()
   /**
    * Le compteur de la tuile Mails ne compte QUE les personnes.
    *
@@ -1222,6 +1204,7 @@ export function HomeView({
               </button>
             ))}
           </div>
+          <DecisionsEnAttente onOuvrirLeChat={() => onNavigate?.('chat')} />
           {erreurOuverture !== null ? (
             <p className="home-view__alerte" role="status">
               {erreurOuverture}
@@ -1528,7 +1511,7 @@ function WidgetBody({
   loading: boolean
   error: string | null
   onNavigate?: (destination: string) => void
-  enAttente: readonly ConversationEnAttente[]
+  enAttente: readonly DecisionEnAttente[]
   onOuvrirConversation: (id: string) => void
   onOuvrir: (id: string) => Promise<void>
   /**
@@ -1700,17 +1683,12 @@ function WidgetBody({
   )
 }
 
-/**
- * Les conversations qui ATTENDENT une reprise, une ligne cliquable chacune.
- *
- * La pastille jaune reprend le code couleur de la fenetre de mosaique : ce qui est dore la-bas
- * est jaune ici, sinon l'accueil parlerait une autre langue que le chat.
- */
+/** Les conversations dont une question attend l'utilisateur, une ligne cliquable chacune. */
 function ConversationsEnAttenteList({
   items,
   onOuvrir
 }: {
-  items: readonly ConversationEnAttente[]
+  items: readonly DecisionEnAttente[]
   onOuvrir: (id: string) => void
 }): React.JSX.Element {
   const { t } = useTextesAccueil()
