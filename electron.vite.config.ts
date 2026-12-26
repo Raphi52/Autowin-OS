@@ -102,6 +102,7 @@ export const configuration: UserConfig = {
           'brain-worker': resolve('src/main/viz/brain-worker.ts'),
           'worktree-operation-worker': resolve('src/main/store/worktree-operation-worker.ts'),
           'audit-depot-worker': resolve('src/main/veille/audit-depot-worker.ts'),
+          'timeline-worker': resolve('src/main/activity/timeline-worker.ts'),
           'agy-acp-relais': resolve('src/main/providers/agy-acp-relais.ts')
         },
         output: { entryFileNames: '[name].js' }

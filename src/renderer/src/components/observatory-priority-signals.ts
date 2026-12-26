@@ -1,3 +1,4 @@
+import { estUnEchecDeTrace } from '../../../shared/timeline-multi-fils'
 import type { HarnessAnomaly, HarnessTimelineEvent } from './harness-timeline-model'
 import { langueCourante } from '../langue'
 import { traduireObservatory } from '../textes-ecrans/observatory'
@@ -39,9 +40,7 @@ const SEVERITY_LABEL: Record<ObservatorySignalSeverity, string> = {
 
 /** Un échec se lit au type OU au statut : la même règle sert le filtre « Erreurs ». */
 export function isFailedEvent(event: HarnessTimelineEvent): boolean {
-  if (event.kind === 'error' || event.kind === 'cancellation') return true
-  const status = (event.status ?? '').toLocaleLowerCase('fr')
-  return status === 'error' || status === 'failed' || status === 'failure' || status === 'denied'
+  return estUnEchecDeTrace(event.kind, event.status)
 }
 
 function anomalySeverity(anomaly: HarnessAnomaly): ObservatorySignalSeverity {

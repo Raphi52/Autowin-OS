@@ -1,0 +1,117 @@
+import { tableDeTextes } from '../textes'
+
+/**
+ * TEXTES — LA VUE « TOUTES LES CONVERSATIONS » de l'Observatory : `ToutesConversations`, son entrée dans
+ * le choix de vue et le retour depuis le détail. Table à part de `observatory.ts`. Mêmes règles,
+ * vérifiées par `tables.test.ts` : le français fait foi, l'anglais a les mêmes clés et `{valeurs}`.
+ */
+export const TEXTES_FR = {
+  titre: 'Toutes les conversations',
+  retour: '← Toutes les conversations',
+  periode: 'Période affichée',
+  'periode.1h': '1 h',
+  'periode.6h': '6 h',
+  'periode.24h': '24 h',
+  'periode.7j': '7 j',
+  precedente: 'Période précédente',
+  suivante: 'Période suivante',
+  maintenant: 'Maintenant',
+  recherche: 'Rechercher une conversation',
+  echecsSeulement: 'Échecs seulement',
+  legende: 'Couleurs des actions',
+  'famille.demande': 'Demande',
+  'famille.geste': 'Geste',
+  'famille.outil': 'Outil Autowin',
+  'famille.agent': 'Agent',
+  'famille.reponse': 'Réponse',
+  'famille.controle': 'Contrôle final',
+  'famille.incident': 'Arrêt ou reprise',
+  'etat.echec': 'Échec',
+  'etat.refus': 'Refusé',
+  resume: '{lignes} conversations · {actions} actions',
+  'resume.une': '1 conversation · {actions} actions',
+  'ligne.actions': '{n} actions',
+  'ligne.action': '1 action',
+  'ligne.echecs': '{n} échecs',
+  'ligne.echec': '1 échec',
+  'ligne.refus': '{n} refusés',
+  'ligne.unRefus': '1 refusé',
+  'ligne.enCours': 'en cours',
+  'ligne.ouvrir': 'Ouvrir le détail de « {titre} »',
+  'barre.groupe': '{n} actions',
+  'barre.outils': '{n} outils',
+  'barre.outilsNonTraces': 'outils non enregistrés',
+  'barre.enCours': 'en cours',
+  'barre.finNonTracee': 'fin non tracée',
+  lecture: 'Lecture des traces…',
+  vide: 'Aucune action sur cette période.',
+  'vide.filtre': 'Aucune conversation ne correspond à ces filtres.',
+  erreur: 'Certaines traces n’ont pas pu être lues : {raison}',
+  reessayer: 'Réessayer',
+  illisibles: '{n} lignes de trace illisibles ignorées.',
+  retention: 'Les traces d’une conversation inactive depuis plus de 7 jours sont effacées.'
+}
+
+export type CleToutesConversations = keyof typeof TEXTES_FR
+
+export const TEXTES_EN: Record<CleToutesConversations, string> = {
+  titre: 'All conversations',
+  retour: '← All conversations',
+  periode: 'Displayed period',
+  'periode.1h': '1 h',
+  'periode.6h': '6 h',
+  'periode.24h': '24 h',
+  'periode.7j': '7 d',
+  precedente: 'Previous period',
+  suivante: 'Next period',
+  maintenant: 'Now',
+  recherche: 'Search for a conversation',
+  echecsSeulement: 'Failures only',
+  legende: 'Action colors',
+  'famille.demande': 'Request',
+  'famille.geste': 'Step',
+  'famille.outil': 'Autowin tool',
+  'famille.agent': 'Agent',
+  'famille.reponse': 'Reply',
+  'famille.controle': 'Final check',
+  'famille.incident': 'Stop or retry',
+  'etat.echec': 'Failed',
+  'etat.refus': 'Rejected',
+  resume: '{lignes} conversations · {actions} actions',
+  'resume.une': '1 conversation · {actions} actions',
+  'ligne.actions': '{n} actions',
+  'ligne.action': '1 action',
+  'ligne.echecs': '{n} failures',
+  'ligne.echec': '1 failure',
+  'ligne.refus': '{n} rejected',
+  'ligne.unRefus': '1 rejected',
+  'ligne.enCours': 'running',
+  'ligne.ouvrir': 'Open the details of “{titre}”',
+  'barre.groupe': '{n} actions',
+  'barre.outils': '{n} tools',
+  'barre.outilsNonTraces': 'tools not recorded',
+  'barre.enCours': 'running',
+  'barre.finNonTracee': 'end not recorded',
+  lecture: 'Reading traces…',
+  vide: 'No action in this period.',
+  'vide.filtre': 'No conversation matches these filters.',
+  erreur: 'Some traces could not be read: {raison}',
+  reessayer: 'Try again',
+  illisibles: '{n} unreadable trace lines skipped.',
+  retention: 'Traces of a conversation inactive for more than 7 days are deleted.'
+}
+/** Clé → raison pour laquelle son anglais reste identique au français. */
+export const IDENTIQUES_AU_FRANCAIS: Readonly<Partial<Record<CleToutesConversations, string>>> = {
+  'periode.1h': 'même abréviation en anglais',
+  'periode.6h': 'même abréviation en anglais',
+  'periode.24h': 'même abréviation en anglais',
+  'famille.agent': 'même mot en anglais',
+  resume: 'mêmes mots en anglais',
+  'resume.une': 'mêmes mots en anglais',
+  'ligne.actions': 'même mot en anglais',
+  'ligne.action': 'même mot en anglais',
+  'barre.groupe': 'même mot en anglais'
+}
+
+export const { useTextes: useTextesToutesConversations, traduire: traduireToutesConversations } =
+  tableDeTextes(TEXTES_FR, TEXTES_EN)

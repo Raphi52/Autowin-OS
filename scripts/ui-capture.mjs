@@ -67,6 +67,10 @@
  *                                    chaque service, relu sur le disque apres les clics, sort sur la
  *                                    ligne « comptes actifs » : la preuve d'une bascule. Refuse dans la
  *                                    fenetre reelle (code 10).
+ *         [--fils-multiples]         POSE QUATORZE FILS D'ESSAI et leurs traces dans l'instance cachee
+ *                                    (semer-fils-multiples.mjs) : un en cours, un en echec, un refuse. Pour
+ *                                    un ecran qui en reunit plusieurs (Observatory, listes). Incompatible
+ *                                    avec --conversation ; refuse dans la fenetre reelle (code 10).
  *         [--stockage-local <fichier.json>] avec --conversation : SEME ces cles localStorage
  *                                    ({ cle: valeur }) dans l'instance cachee puis recharge — pour un
  *                                    affichage memorise cote interface (detail du contexte, jauge).
@@ -170,6 +174,7 @@ import { lireLargeurs, scriptMesure, verdictLargeurs } from './ui-capture-largeu
 import { cheminDevToolsPort, racineDepot } from './racine-depot.mjs'
 import { retirerCollegue, semerCollegue } from './semer-collegue.mjs'
 import { comptesActifs, retirerComptes, semerComptes } from './semer-comptes.mjs'
+import { retirerFilsMultiples, semerFilsMultiples } from './semer-fils-multiples.mjs'
 import {
   estIdDeConversation,
   racineDonneesInstance,
@@ -821,6 +826,10 @@ export const doitSemerUnCollegue = (argv) =>
 export const doitSemerDesComptes = (argv) =>
   argv.includes('--comptes') && doitPasserParInstanceCachee(argv)
 
+/** `--fils-multiples` non plus : la fenetre reelle montre les vrais fils. Pure. */
+export const doitSemerDesFils = (argv) =>
+  argv.includes('--fils-multiples') && doitPasserParInstanceCachee(argv)
+
 /**
  * L'IDENTIFIANT D'INSTANCE EST PROPRE A CHAQUE EXECUTION.
  *
@@ -1050,6 +1059,14 @@ const main = async () => {
     console.log(JSON.stringify({ ok: false, echecs: ['comptes-hors-instance-cachee'] }, null, 2))
     process.exit(10)
   }
+  if (
+    process.argv.includes('--fils-multiples') &&
+    !doitSemerDesFils(process.argv.slice(2)) &&
+    !process.env[ENV_BUREAU_CACHE]
+  ) {
+    console.log(JSON.stringify({ ok: false, echecs: ['fils-hors-instance-cachee'] }, null, 2))
+    process.exit(10)
+  }
   // `--instance-dediee` : on se relance a l'identique DERRIERE l'enrobage, qui ouvre une instance
   // cachee, nous passe son port, puis l'arrete quoi qu'il arrive. Le code de sortie est le notre.
   if (doitPasserParInstanceCachee(process.argv.slice(2))) {
@@ -1079,6 +1096,14 @@ const main = async () => {
         `[ui-capture] conversation ${demande.id} copiee dans l'instance ${instanceId} : ` +
           `${semence.ecrits.length} element(s), ${semence.runs} run(s) — turn-journals et run-state exclus`
       )
+    }
+    // Apres --conversation : l'instance deja peuplee par elle est refusee, jamais melangee.
+    const fils = doitSemerDesFils(process.argv.slice(2))
+      ? semerFilsMultiples(destination)
+      : undefined
+    if (fils && !fils.ok) {
+      retirerSemence(destination, semence)
+      refuser(fils.echec)
     }
     const collegue = doitSemerUnCollegue(process.argv.slice(2))
     if (collegue) {
@@ -1111,6 +1136,7 @@ const main = async () => {
         }
       }
     )
+    retirerFilsMultiples(destination, fils)
     if (collegue) retirerCollegue(destination)
     if (comptes) {
       console.error(

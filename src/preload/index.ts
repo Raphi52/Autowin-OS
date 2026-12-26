@@ -1,3 +1,4 @@
+import type { DemandeDeTimeline, PageDeTimeline } from '../shared/timeline-multi-fils'
 import type {
   ContenuDeLaCorbeille,
   IssueMiseEnCorbeille,
@@ -869,6 +870,8 @@ const api = {
     ipcRenderer.invoke('os:promptTracesGlobal', capability),
   causalTrace: (conversationId: string): Promise<TraceEventV1[]> =>
     ipcRenderer.invoke('os:causalTrace', conversationId),
+  timelineDesFils: (demande: DemandeDeTimeline): Promise<PageDeTimeline> =>
+    ipcRenderer.invoke('os:timelineDesFils', demande),
   causalTraceGraphe: (conversationId: string): Promise<TraceEventV1[]> =>
     ipcRenderer.invoke('os:causalTrace:graphe', conversationId),
   causalTraceCharges: (

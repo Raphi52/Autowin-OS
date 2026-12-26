@@ -47,6 +47,8 @@ import { buildAgentGantt, type AgentGantt } from './observatory-agent-gantt'
 import { DerouleRejouable } from './ObservatoryAgentGantt'
 import { useTourVivant } from './useTourVivant'
 import { Spinner } from './Spinner'
+import { ToutesConversations } from './ToutesConversations'
+import { useTextesToutesConversations } from '../textes-ecrans/toutes-conversations'
 
 const EMPTY: HarnessTimeline = { turns: [], anomalies: [], totalTokens: 0, totalCostUsd: 0 }
 // Libellés : des CLÉS de la table de textes, traduites au rendu pour suivre la langue.
@@ -110,6 +112,17 @@ function PayloadContent({ content }: { content: string }): React.JSX.Element {
   )
 }
 
+function amenerALEcran(eventId: string): void {
+  // Deux trames : la première monte le détail, la seconde le trouve à sa place définitive.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() =>
+      document
+        .querySelector(`[data-event-id="${eventId.replace(/"/g, '\\"')}"]`)
+        ?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+    )
+  )
+}
+
 /**
  * Un chargement = les entrées qui l'ont déclenché, dans un objet NEUF à chaque changement. Une
  * réponse porte le chargement qui l'a demandée : elle ne s'affiche que s'il est encore le courant.
@@ -149,6 +162,7 @@ export function ObservatoryView({
   onOpenCapabilities?: () => void
 }): React.JSX.Element {
   const { t, langue } = useTextesObservatory()
+  const { t: tFils } = useTextesToutesConversations()
   const [conversations, setConversations] = useState<ConversationItem[]>([])
   const [conversationId, setConversationId] = useState('')
   const [selectedCall, setSelectedCall] = useState<PromptCall | null>(null)
@@ -169,13 +183,25 @@ export function ObservatoryView({
   const [relecturesDirectes, setRelecturesDirectes] = useState(0)
   /** Un événement est arrivé écran masqué : une seule relecture, au retour. */
   const [directEnRetard, setDirectEnRetard] = useState(false)
-  if (active && directEnRetard) {
+  const [viewMode, setViewMode] = useState<'timeline' | 'causal' | 'fils'>('timeline')
+  /** Montée à la première ouverture, puis gardée : le retour retrouve période, filtres et défilement. */
+  const [filsMontes, setFilsMontes] = useState(false)
+  /** Le détail a été ouvert depuis « Toutes les conversations » : un retour est proposé. */
+  const [venuDesFils, setVenuDesFils] = useState(false)
+  /** Action cliquée, ouverte dès que la trace de sa conversation est lue. */
+  const [actionVisee, setActionVisee] = useState<{
+    conversationId: string
+    eventId: string
+  } | null>(null)
+  const [defilerVers, setDefilerVers] = useState<{ eventId: string } | null>(null)
+  /** Le détail d'un fil est à l'écran : lui seul suit le direct. */
+  const detailActif = active && viewMode !== 'fils'
+  if (detailActif && directEnRetard) {
     setDirectEnRetard(false)
     setRelecturesDirectes((value) => value + 1)
   }
   const cleDeLecture = refreshKey + relecturesDirectes
   const [semanticRetryKey, setSemanticRetryKey] = useState(0)
-  const [viewMode, setViewMode] = useState<'timeline' | 'causal'>('timeline')
   const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({})
   const [turnFocus, setTurnFocus] = useState<ObservatoryFocus | null>(null)
   const [focusUnavailable, setFocusUnavailable] = useState<
@@ -198,15 +224,15 @@ export function ObservatoryView({
     refreshingRef.current = refreshing
   }, [refreshing])
   const liveRefreshTimer = useRef<number | null>(null)
-  const activeRef = useRef(active)
+  const detailActifRef = useRef(detailActif)
   useLayoutEffect(() => {
-    activeRef.current = active
-  }, [active])
+    detailActifRef.current = detailActif
+  }, [detailActif])
   /** Trace en cours de lecture, et événement arrivé entre-temps : on finit avant de relire. */
   const lectureCausaleEnVol = useRef(false)
   const directPendantLecture = useRef(false)
   const relireEnDirect = useCallback((): void => {
-    if (!activeRef.current) setDirectEnRetard(true)
+    if (!detailActifRef.current) setDirectEnRetard(true)
     else if (lectureCausaleEnVol.current) directPendantLecture.current = true
     else setRelecturesDirectes((value) => value + 1)
   }, [])
@@ -268,6 +294,10 @@ export function ObservatoryView({
   ) {
     setEntreesFocus({ active, refreshKey, focus })
     if (active && focus) {
+      // Le tour demandé se lit dans le détail d'un fil, jamais dans la vue d'ensemble.
+      if (viewMode === 'fils') setViewMode('timeline')
+      setVenuDesFils(false)
+      setActionVisee(null)
       setTurnFocus(focus)
       resetConversationFilters()
       setFocusUnavailable('source')
@@ -664,6 +694,22 @@ export function ObservatoryView({
     () => buildObservatoryDecisionLedger(allEvents, langue),
     [allEvents, langue]
   )
+  if (
+    actionVisee &&
+    actionVisee.conversationId === chargementCausal.conversationId &&
+    !directEnRetard
+  ) {
+    const vise = traceAJour && allEvents.find((event) => event.id === actionVisee.eventId)
+    if (vise) {
+      setSelected(vise)
+      setDefilerVers({ eventId: vise.id })
+    }
+    // Trace relue sans elle (effacée entre-temps) : la conversation reste ouverte, sans action choisie.
+    if (vise || causalReglePour === chargementCausal) setActionVisee(null)
+  }
+  useEffect(() => {
+    if (defilerVers) amenerALEcran(defilerVers.eventId)
+  }, [defilerVers])
   const causalPath = useMemo(() => buildCausalPath(allEvents), [allEvents])
   const causalNodes = flattenCausalNodes(causalPath.roots)
   // Les traces/RAG ne concernent que les tours réellement capturés. On SCOPE à la conversation
@@ -734,15 +780,35 @@ export function ObservatoryView({
     return true
   })
 
-  function selectConversation(nextConversationId: string): void {
-    setTurnFocus(null)
-    setFocusUnavailable(null)
-    setCausalTracePartial(false)
-    resetConversationFilters()
-    setSelected(null)
-    setSelectedCall(null)
-    setCompare([])
-    setConversationId(nextConversationId)
+  const selectConversation = useCallback(
+    (nextConversationId: string): void => {
+      setTurnFocus(null)
+      setFocusUnavailable(null)
+      setCausalTracePartial(false)
+      resetConversationFilters()
+      setSelected(null)
+      setSelectedCall(null)
+      setCompare([])
+      setConversationId(nextConversationId)
+    },
+    [resetConversationFilters]
+  )
+
+  const ouvrirDepuisLesFils = useCallback(
+    (id: string, eventId?: string): void => {
+      selectConversation(id)
+      setViewMode('timeline')
+      setVenuDesFils(true)
+      setActionVisee(eventId ? { conversationId: id, eventId } : null)
+    },
+    [selectConversation]
+  )
+
+  function voirTousLesFils(): void {
+    setFilsMontes(true)
+    setVenuDesFils(false)
+    setActionVisee(null)
+    setViewMode('fils')
   }
 
   function openActivitySession(session: ActivitySessionMeta): void {
@@ -849,14 +915,7 @@ export function ObservatoryView({
     if (!shown) resetTimelineFilters()
     setSelectedCall(null)
     setSelected((current) => (current?.id === eventId ? null : event))
-    // Deux trames : la première monte le détail, la seconde le trouve à sa place définitive.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() =>
-        document
-          .querySelector(`[data-event-id="${eventId.replace(/"/g, '\\"')}"]`)
-          ?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
-      )
-    )
+    amenerALEcran(eventId)
   }
 
   async function exportTrace(scope: 'view' | 'full'): Promise<void> {
@@ -894,7 +953,7 @@ export function ObservatoryView({
           ? { query, type: typeFilter, provider: providerFilter }
           : { query: '', type: 'all', provider: 'all' },
       view: {
-        mode: scope === 'view' ? viewMode : 'timeline',
+        mode: scope === 'view' && viewMode === 'causal' ? 'causal' : 'timeline',
         quickFilter: scope === 'view' ? quickFilter : 'all',
         causalScope: scope === 'view' ? causalScope : 'all'
       },
@@ -1057,7 +1116,11 @@ export function ObservatoryView({
   )
 
   return (
-    <section className="view-page observatory-view" data-testid="observatory-view">
+    <section
+      className="view-page observatory-view"
+      data-testid="observatory-view"
+      data-vue={viewMode}
+    >
       <header className="observatory-head">
         <ModuleHeader
           eyebrow={t('vue.tracabiliteConversations')}
@@ -1189,6 +1252,14 @@ export function ObservatoryView({
               onClick={() => setViewMode('causal')}
             >
               {t('vue.cheminCritique')}
+            </button>
+            <button
+              className={viewMode === 'fils' ? 'is-active' : ''}
+              aria-pressed={viewMode === 'fils'}
+              data-testid="observatory-vue-fils"
+              onClick={voirTousLesFils}
+            >
+              {tFils('titre')}
             </button>
           </div>
           {/* La comparaison A/B n'existait que comme geste cache (Shift+clic) : rien ne l'annoncait
@@ -1338,6 +1409,23 @@ export function ObservatoryView({
           </details>
         </div>
       </div>
+      {filsMontes && (
+        <ToutesConversations
+          visible={active && viewMode === 'fils'}
+          cleDeLecture={refreshKey}
+          onOuvrir={ouvrirDepuisLesFils}
+        />
+      )}
+      {venuDesFils && (
+        <button
+          type="button"
+          className="deroule-rejouable__bouton toutes-conv__retour"
+          data-testid="observatory-retour-fils"
+          onClick={voirTousLesFils}
+        >
+          {tFils('retour')}
+        </button>
+      )}
       {turnFocus && (
         <aside className="observatory-turn-focus" role="status">
           <span>

@@ -1,3 +1,4 @@
+import type { DemandeDeTimeline, PageDeTimeline } from '../shared/timeline-multi-fils'
 import type {
   ContenuDeLaCorbeille,
   IssueMiseEnCorbeille,
@@ -590,6 +591,8 @@ interface ChatApi {
   authorizeDiagnostics: () => Promise<string | null>
   promptTracesGlobal: (capability: string) => Promise<NativePreflightTrace[]>
   causalTrace: (conversationId: string) => Promise<TraceEventV1[]>
+  /** Une page de la vue « Toutes les conversations » : rappeler avec `reste` tant qu'il n'est pas vide. */
+  timelineDesFils: (demande: DemandeDeTimeline) => Promise<PageDeTimeline>
   /** La trace SANS contenus, pour le graphe du chat (relue chaque seconde en direct). */
   causalTraceGraphe: (conversationId: string) => Promise<TraceEventV1[]>
   /** Les charges entières des événements nommés, aux seuls genres demandés (détail d'une étape). */

@@ -225,6 +225,7 @@ import { deletePromptCalls, flushAllPromptCalls } from './activity/prompt-observ
 import { appendObservedOrchestrationOutcome } from './activity/orchestration-outcome-trace'
 import { executionCostCoverageFields } from '../shared/orchestration-outcome'
 import { installTraceEventSink, TraceStore } from './activity/trace-store'
+import { TimelineHorsFil } from './activity/timeline-hors-fil'
 import { resolveOtelGenAiConfig } from './activity/otel-genai-config'
 import { MetadataOnlyOtlpExporter } from './activity/otel-genai-exporter'
 import { DiagnosticCapabilities } from './activity/diagnostic-capability'
@@ -1794,6 +1795,7 @@ async function menagesApresAffichage(): Promise<void> {
 }
 const ledger = new TraceLedger(join(app.getPath('userData'), 'trace'))
 const causalTrace = new TraceStore(join(app.getPath('userData'), 'causal-trace'))
+const timelineDesFils = new TimelineHorsFil(join(app.getPath('userData'), 'causal-trace'))
 const shadowRoutingObservationsPath = join(
   app.getPath('userData'),
   'model-routing-shadow',
@@ -2093,6 +2095,7 @@ function contexteIpcChat() {
     broadcast,
     bus,
     causalTrace,
+    timelineDesFils,
     claudeAccounts,
     curationRecoveryReady,
     debutInventaireAppelsChat,

@@ -22,6 +22,7 @@ import * as reglagesEtDecor from './reglages-et-decor'
 import * as settings from './settings'
 import * as taskManager from './task-manager'
 import * as tickets from './tickets'
+import * as toutesConversations from './toutes-conversations'
 import * as worktreesEtBureaux from './worktrees-et-bureaux'
 
 /**
@@ -52,6 +53,7 @@ const TABLES: Readonly<Record<string, TableDEcran>> = {
   'task-manager': taskManager,
   'worktrees-et-bureaux': worktreesEtBureaux,
   tickets,
+  'toutes-conversations': toutesConversations,
   'board-et-maintenance': boardEtMaintenance,
   'board-projets': boardProjets,
   ville,

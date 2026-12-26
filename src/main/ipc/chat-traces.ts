@@ -15,6 +15,7 @@ import { guardString, guardStringOrNull } from './ipc-guards'
 import { readNativePreflight, filterNativePreflight } from '../activity/native-preflight'
 import { nativeSpoolRoot } from '../activity/native-trace-spool'
 import type { ContexteIpcChat } from '../index'
+import { guardDemandeDeTimeline } from './garde-timeline'
 
 /**
  * CE QU’UN FIL A FAIT, RELU : runs du fil, fiches de demande, activité, appels de prompt, traces
@@ -27,8 +28,15 @@ import type { ContexteIpcChat } from '../index'
 
 /** IPC : runs, fiches, activité et traces d’un fil. */
 export function registerTracesIpc(ctx: ContexteIpcChat): void {
-  const { bus, causalTrace, diagnosticCapabilities, fichesDeDemande, headlessTestInstance, os } =
-    ctx
+  const {
+    bus,
+    causalTrace,
+    diagnosticCapabilities,
+    fichesDeDemande,
+    headlessTestInstance,
+    os,
+    timelineDesFils
+  } = ctx
   // --- Workflows PAR CONVERSATION : créés par ses orchestrations + RUN.md attachés ---
   ipcMain.handle('os:conversationRuns', (event, convId: string) => {
     assertTrustedRendererSender(event, 'Conversation runs')
@@ -138,6 +146,11 @@ export function registerTracesIpc(ctx: ContexteIpcChat): void {
     const conversationId = guardString(convId, 'convId')
     await causalTrace.lireDAvance(conversationId)
     return causalTrace.readConversation(conversationId)
+  })
+  // Vue « Toutes les conversations » : une page de barres, lue dans un fil séparé.
+  ipcMain.handle('os:timelineDesFils', (event, demande: unknown) => {
+    assertTrustedRendererSender(event, 'Timeline des fils')
+    return timelineDesFils.page(guardDemandeDeTimeline(demande))
   })
   // Le graphe du chat : la structure sans les contenus (relue chaque seconde en direct), puis les
   // charges de la seule étape ouverte. Voir `activity/trace-allegee.ts` pour la mesure.

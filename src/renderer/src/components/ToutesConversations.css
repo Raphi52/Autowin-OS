@@ -1,0 +1,326 @@
+/* TOUTES LES CONVERSATIONS (Observatory) : une ligne par fil sur un axe d'heures commun. Trois rails par
+   ligne — échanges et contrôles, agents, gestes et outils — pour que deux familles simultanées ne se
+   couvrent pas. La couleur distingue la famille ; un échec change la barre entière et passe au-dessus. */
+.toutes-conv {
+  --tc-nom: 230px;
+  --tc-demande: var(--text);
+  --tc-geste: color-mix(in srgb, var(--text-dim) 70%, transparent);
+  --tc-outil: var(--cyan);
+  --tc-agent: var(--gold);
+  --tc-reponse: var(--text-dim);
+  --tc-controle: var(--ok);
+  --tc-incident: var(--warn);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding-top: 8px;
+}
+.toutes-conv[hidden] {
+  display: none;
+}
+.toutes-conv__barre,
+.toutes-conv__groupe,
+.toutes-conv__legende {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.toutes-conv__barre {
+  gap: 8px 14px;
+}
+.toutes-conv button:not(.toutes-conv__nom, .toutes-conv__action),
+.toutes-conv input {
+  height: 31px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-inset);
+  color: var(--text);
+  font-size: 12px;
+}
+.toutes-conv button:not(:disabled) {
+  cursor: pointer;
+}
+.toutes-conv button:disabled {
+  opacity: 0.42;
+}
+.toutes-conv button[aria-pressed='true'] {
+  border-color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+}
+.toutes-conv input {
+  flex: 1 1 180px;
+  min-width: 140px;
+  max-width: 320px;
+}
+.toutes-conv__resume {
+  margin-left: auto;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.toutes-conv__legende {
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+  list-style: none;
+}
+.toutes-conv__legende li::before {
+  display: inline-block;
+  width: 12px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 2px;
+  background: var(--tc-couleur);
+  content: '';
+}
+.toutes-conv [data-famille='demande'] {
+  --tc-couleur: var(--tc-demande);
+}
+.toutes-conv [data-famille='geste'] {
+  --tc-couleur: var(--tc-geste);
+}
+.toutes-conv [data-famille='outil'] {
+  --tc-couleur: var(--tc-outil);
+}
+.toutes-conv [data-famille='agent'] {
+  --tc-couleur: var(--tc-agent);
+}
+.toutes-conv [data-famille='reponse'] {
+  --tc-couleur: var(--tc-reponse);
+}
+.toutes-conv [data-famille='controle'] {
+  --tc-couleur: var(--tc-controle);
+}
+.toutes-conv [data-famille='incident'] {
+  --tc-couleur: var(--tc-incident);
+}
+.toutes-conv [data-etat='echec'] {
+  --tc-couleur: var(--err);
+}
+/* Refusé par le juge : le travail a abouti, il n'a pas été accepté. Rayé, pour ne pas le lire « échec ». */
+.toutes-conv [data-etat='refus'].toutes-conv__action,
+.toutes-conv__legende [data-etat='refus']::before {
+  background: repeating-linear-gradient(135deg, var(--err) 0 3px, var(--bg-0) 3px 5px);
+}
+.toutes-conv__erreur {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--err) 55%, transparent);
+  border-radius: 6px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.toutes-conv__liste {
+  flex: 1;
+  min-height: 160px;
+  overflow: hidden auto;
+  border-top: 1px solid var(--line);
+  scrollbar-gutter: stable;
+}
+.toutes-conv__axe {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  height: 22px;
+  padding-left: var(--tc-nom);
+  /* --bg-0 : le seul fond opaque de tous les thèmes ; les lignes passent dessous. */
+  background: var(--bg-0);
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.toutes-conv__axe > div {
+  position: relative;
+  height: 100%;
+}
+.toutes-conv__axe small {
+  position: absolute;
+  top: 4px;
+  font-size: inherit;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.toutes-conv__axe small[data-bord='debut'] {
+  transform: none;
+}
+.toutes-conv__axe small[data-bord='fin'] {
+  transform: translateX(-100%);
+}
+.toutes-conv__ligne {
+  display: grid;
+  grid-template-columns: var(--tc-nom) minmax(0, 1fr);
+  border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  cursor: pointer;
+}
+.toutes-conv__ligne:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.toutes-conv__nom {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 12px 0 6px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+.toutes-conv__nom b,
+.toutes-conv__nom small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toutes-conv__nom b {
+  font-size: 12px;
+  font-weight: 600;
+}
+.toutes-conv__nom small {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.toutes-conv__nom small > * + *::before {
+  content: ' · ';
+}
+.toutes-conv__nom em {
+  font-style: normal;
+  font-weight: 650;
+}
+.toutes-conv__nom em[data-etat='echec'],
+.toutes-conv__nom em[data-etat='refus'] {
+  color: var(--err);
+}
+.toutes-conv__nom em[data-etat='en-cours'] {
+  color: var(--gold);
+}
+.toutes-conv__piste {
+  position: relative;
+  height: 42px;
+}
+.toutes-conv__piste > i {
+  position: absolute;
+  inset: 0 auto;
+  width: 1px;
+  background: color-mix(in srgb, var(--line) 45%, transparent);
+}
+.toutes-conv__tour {
+  position: absolute;
+  inset: 3px auto;
+  min-width: 2px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.toutes-conv__action {
+  position: absolute;
+  top: 5px;
+  box-sizing: border-box;
+  height: 9px;
+  min-width: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--tc-couleur);
+}
+.toutes-conv__action[data-famille='agent'] {
+  top: 17px;
+}
+.toutes-conv__action:is([data-famille='geste'], [data-famille='outil']) {
+  top: 29px;
+}
+/* Un liseré de fond détache ces deux-là des barres qu'ils touchent, même larges de quatre points. */
+.toutes-conv__action:is([data-etat='echec'], [data-etat='refus']) {
+  min-width: 6px;
+  box-shadow: 0 0 0 1px var(--bg-0);
+}
+/* Sans fin écrite : le bord droit reste ouvert. */
+.toutes-conv__action[data-sans-fin] {
+  border-right: 2px dashed var(--bg-0);
+}
+.toutes-conv__action:is(:hover, :focus-visible) {
+  z-index: 5;
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+.toutes-conv__nom:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+.toutes-conv__bulle {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  gap: 3px;
+  width: max-content;
+  max-width: 340px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg-0);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  text-align: left;
+}
+.toutes-conv__bulle[data-cote='fin'] {
+  right: 0;
+  left: auto;
+}
+.toutes-conv__bulle[data-haut] {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+.toutes-conv__bulle span {
+  color: var(--text-dim);
+}
+.toutes-conv__vide,
+.toutes-conv__note {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.toutes-conv__vide {
+  padding: 28px 6px;
+  font-size: 13px;
+  text-align: center;
+}
+.toutes-conv__retour {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+@media (max-width: 1100px) {
+  .toutes-conv {
+    --tc-nom: 170px;
+  }
+}
+/* La vue d'ensemble prend toute la page : les panneaux d'une seule conversation n'y ont pas de sens. Ils
+   restent montés, pour se retrouver tels quels au retour dans le détail. */
+.observatory-view[data-vue='fils'] > :not(.observatory-head, .observatory-toolbar, .toutes-conv),
+.observatory-view[data-vue='fils']
+  :is(
+    .observatory-metrics,
+    .observatory-toolbar__scope,
+    .observatory-compare-status,
+    .observatory-causal-controls,
+    .observatory-toolbar__actions details
+  ) {
+  display: none;
+}
+.observatory-view[data-vue='fils'] .observatory-toolbar {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.observatory-view[data-vue='fils'] .observatory-toolbar__analysis {
+  grid-column: 1;
+  grid-row: 1;
+}
