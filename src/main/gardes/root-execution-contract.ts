@@ -667,7 +667,12 @@ export function cibleNommeeTouchee(
   task: string,
   evidence: readonly ExecutionEvidence[],
   existe: (chemin: string) => boolean = existsSync,
-  racine?: string
+  racine?: string,
+  /**
+   * Fichiers des commits du run : le relevé ignore un fichier écrit par un script du terminal puis
+   * commité dans la même étape. Ils ne peuvent que LEVER un refus, jamais en créer un.
+   */
+  commites: readonly string[] = []
 ): 'sans-objet' | 'touchee' | 'manquee' {
   const cibles = ciblesNommees(task, existe, racine)
   if (cibles.length === 0) return 'sans-objet'
@@ -677,6 +682,7 @@ export function cibleNommeeTouchee(
     .filter(ressembleAUnChemin)
     .map((chemin) => normalized(chemin))
   if (touches.length === 0) return 'sans-objet'
+  touches.push(...commites.map(normalized))
   // Decision cadree : le gate ne bloque que le MISS TOTAL. Une couverture PARTIELLE part au juge,
   // non bloquante — un `every` en dur ici interdirait la relocalisation causale legitime.
   return cibles.some((cible) =>
@@ -728,7 +734,9 @@ export function etatDeCloture(
   evidenceOk: boolean,
   mutationDemandee: boolean,
   /** La copie où le run a écrit : un fichier cité qui n'y est pas n'est pas une cible. */
-  racine?: string
+  racine?: string,
+  /** Les fichiers des commits faits dans cette copie (`fichiersCommitesIci`). */
+  commites: readonly string[] = []
 ): { status: 'green' | 'red'; dod: Array<{ label: string; checked: boolean }> } {
   const lectureSeule = runEnLectureSeule(phases)
   const checks = rootRequirementChecks(task, { phases: [...phases] }).filter(
@@ -754,7 +762,8 @@ export function etatDeCloture(
       task,
       phases.flatMap((phase) => phase.executionEvidence ?? []),
       existsSync,
-      racine
+      racine,
+      commites
     ) === 'manquee'
   if (cibleManquee) {
     checks.push({

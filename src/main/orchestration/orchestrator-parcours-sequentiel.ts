@@ -36,6 +36,7 @@ import { nodeRanks, quorumForPhase, recoveriesFromGraph, type WorkflowGraph } fr
 import { sortieScoutAvecCible } from '../scout/scout-cible'
 import { sortieThinkAvecForme } from '../consignes/think-briefing'
 import { shaHeadSurDisque } from '../git/depot-git'
+import { fichiersCommitesIci } from '../git/fichiers-commites-ici'
 import { ajusterNotesSurChoix, lecteurAncrageDepuisDisque, marquerDejaFait, plafonnerNotesScout, type SujetDejaFait } from '../scout/scout-plafond'
 import { blocPistesDejaConnues, type FacteursChoix } from '../scout/scout-memoire'
 import { sortieFrameAvecCasLimites } from './frame-cas-limites'
@@ -2546,7 +2547,14 @@ async function controlerPreuves({
     editsByFile: fichiersEditesParLeRun(exec.executionEvidence, workCwd),
     fichiersTouchesAvantLeRun: orch.fichiersSalesAuDemarrage
   })
-  const cloture = etatDeCloture(task, phaseOutputs, evidenceOk, isMutationTask(task), workCwd)
+  const cloture = etatDeCloture(
+    task,
+    phaseOutputs,
+    evidenceOk,
+    isMutationTask(task),
+    workCwd,
+    await fichiersCommitesIci(workCwd)
+  )
   // Un profil limité au juge ne laisse rien à contrôler une fois la relecture reportée.
   if (jugementPlan === 'lot' && phaseOutputs.length === 0) {
     cloture.dod.push({ label: 'Travail du lot à contrôler', checked: false })
