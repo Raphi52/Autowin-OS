@@ -25,11 +25,17 @@ describe('index.ts — la reprise des fils coupés par le quota', () => {
     // Les APPELS : la fonction porte aussi ce nom là où elle est déclarée.
     const appels = source.match(/(?<!function )runPilotChat\(\s*[^,\s]+/gu) ?? []
     expect(appels.map((appel) => appel.replace(/runPilotChat\(\s*/u, '')).sort()).toEqual([
+      'depuisLEcran',
+      'event.sender',
       'event.sender',
       'event.sender',
       'undefined',
       'undefined'
     ])
+    // Un message retenu avant un redémarrage repart au nom de la personne, seulement s'il vient de
+    // l'écran : les deux canaux de la fenêtre sont les seuls à poser cette marque.
+    expect(source).toMatch(/runPilotChat\(\s*depuisLEcran \? 'message-retenu' : undefined,/u)
+    expect(source.match(/depuisLEcran: true/gu)).toHaveLength(2)
   })
 
   it('réactiver un fil relit les fils coupés, sauf dans une instance de test', () => {
@@ -40,7 +46,7 @@ describe('index.ts — la reprise des fils coupés par le quota', () => {
 
   it('il sort du devis du tour qui vient de finir, comme les autres tours de reprise', () => {
     expect(source).toMatch(
-      /lancerTour: \(id, messages\) =>\s+os\.executionSupervisor\.runOutsideCurrent\(/u
+      /lancerTour: async \(id, messages\) => \{[^}]*return os\.executionSupervisor\.runOutsideCurrent\(/u
     )
   })
 

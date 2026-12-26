@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { build } from 'vite'
@@ -15,7 +23,9 @@ const ecrire = (chemin, contenu) => {
 }
 
 beforeEach(() => {
-  racine = mkdtempSync(join(tmpdir(), 'aos-moteur-compile-'))
+  // Le dossier temporaire de Windows peut porter un nom court (format 8.3) que Vite rend en entier :
+  // les sources sembleraient alors hors de la racine.
+  racine = realpathSync.native(mkdtempSync(join(tmpdir(), 'aos-moteur-compile-')))
   ecrire('src/main/index.ts', "import { x } from '../../ailleurs/x'\nconsole.log(x)\n")
   ecrire('src/preload/index.ts', "console.log('liaison')\n")
   ecrire('ailleurs/x.ts', 'export const x = 1\n')
