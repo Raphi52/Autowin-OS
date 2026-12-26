@@ -7,6 +7,11 @@ import {
   type ControlerUnArbre
 } from './controle-de-la-fusion-du-run'
 import { cleDuProjet, entreesParProjet } from '../git/file-par-projet'
+import {
+  entrerLeTravailDeLaCopie,
+  ouvrirLaCopieDeTache,
+  type ControleDeFusion
+} from '../copies/copie-de-tache'
 import { CAUSES_REESSAYABLES } from './repechage-automatique'
 import { RunWorktreeCoordinator } from './run-worktree-coordinator'
 import type { WorktreeManager } from './worktree-manager'
@@ -17,7 +22,10 @@ import {
   tempRepo
 } from './worktree-manager.test-helpers'
 
-afterEach(nettoyerRacines)
+afterEach(() => {
+  entreesParProjet.brancherLeControle(undefined)
+  nettoyerRacines()
+})
 // Suites git RÉELLES : même plafond que les autres suites `worktree-manager.*`.
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 })
 
@@ -143,6 +151,85 @@ describe('fin de run : la fusion avec la base actuelle est contrôlée avant d�
     expect(b.controles).toHaveLength(2)
     expect(b.controles[1].arbre).not.toBe(b.controles[0].arbre)
     expect(git(b.repo, 'rev-parse', 'main^{tree}')).toBe(b.controles[1].arbre)
+  })
+
+  /*
+   * Une documentation que personne ne teste ne change le verdict d'aucun test : la recevoir pendant un contrôle
+   * le faisait pourtant repartir de zéro.
+   */
+  it.each<[string, number, Record<string, string>, string?]>([
+    ['un .md que personne ne teste', 1, { 'notes.md': '# notes\n' }],
+    ['un .md cité par un test de main', 2, { 'notes.md': '# notes\n' }, 'main'],
+    ['un .md cité par un test que le run apporte', 2, { 'notes.md': '# notes\n' }, 'run'],
+    ['une image', 2, { 'image.png': 'png\n' }],
+    ['un .md et du code', 2, { 'notes.md': '# notes\n', 'x.ts': 'export {}\n' }]
+  ])('main reçoit pendant le contrôle %s : %i contrôle(s)', async (_nom, attendus, recus, test) => {
+    const b = banc(async (n, repo) => {
+      if (n === 1)
+        for (const [fichier, contenu] of Object.entries(recus)) commit(repo, fichier, contenu)
+      return { statut: 'vert' }
+    })
+    const lecteur = "it('lit', () => readFileSync('notes.md'))\n"
+    if (test === 'main') commit(b.repo, 'lecteur.test.ts', lecteur)
+    if (test === 'run') writeFileSync(join(b.copie, 'lecteur.test.ts'), lecteur)
+
+    const issue = await b.co.endAsync('run-a')
+
+    expect(issue).toMatchObject({ outcome: 'merged' })
+    expect(b.controles).toHaveLength(attendus)
+    expect(existsSync(join(b.repo, 'run.txt'))).toBe(true)
+    for (const fichier of Object.keys(recus)) expect(existsSync(join(b.repo, fichier))).toBe(true)
+  })
+
+  it('deux runs et un fil de chat attendent : un seul contrôle, trois entrées et trois commits', async () => {
+    const b = banc(async () => ({ statut: 'vert' }))
+    const controlesDuGroupe: string[][] = []
+    entreesParProjet.brancherLeControle(async ({ fichiers }) => {
+      controlesDuGroupe.push(fichiers)
+      return { statut: 'vert' }
+    })
+    b.co.begin('run-b', 'Builder', true)
+    writeFileSync(join(b.gestionnaire.pathFor('run-b'), 'run-b.txt'), 'travail du second\n')
+    const duChat = {
+      dossierDeDonnees: join(b.copie, '..', 'donnees'),
+      depot: b.repo,
+      tache: 'conv-1',
+      sansDistant: true as const
+    }
+    const copieDuChat = await ouvrirLaCopieDeTache(duChat)
+    if (!copieDuChat.ok) throw new Error(copieDuChat.raison)
+    writeFileSync(join(copieDuChat.chemin, 'chat.txt'), 'travail du chat\n')
+    const controleDuChat = vi.fn<ControleDeFusion>(async () => undefined)
+    const avant = git(b.repo, 'rev-parse', 'HEAD')
+
+    let liberer = (): void => {}
+    const occupe = entreesParProjet.passer(
+      [cleDuProjet(b.repo)],
+      () => new Promise<void>((suite) => (liberer = suite))
+    )
+    const arrivees = vi.spyOn(entreesParProjet, 'entrer')
+    const issues = Promise.all([
+      b.co.endAsync('run-a'),
+      b.co.endAsync('run-b'),
+      entrerLeTravailDeLaCopie({ ...duChat, controler: controleDuChat })
+    ])
+    await vi.waitFor(() => expect(arrivees).toHaveBeenCalledTimes(3), { timeout: 60_000 })
+    arrivees.mockRestore()
+    liberer()
+    await occupe
+
+    expect(await issues).toMatchObject([
+      { outcome: 'merged' },
+      { outcome: 'merged' },
+      { ok: true, etat: 'entree', fichiers: ['chat.txt'] }
+    ])
+    expect(controlesDuGroupe).toEqual([['chat.txt', 'run-b.txt', 'run.txt']])
+    // Aucun contrôle propre : celui du chat n'est appelé que pour ses refus, tests acquis.
+    expect(b.controles).toHaveLength(0)
+    expect(controleDuChat.mock.calls.map((appel) => appel[3])).toEqual([true])
+    expect(git(b.repo, 'rev-list', '--first-parent', '--count', `${avant}..HEAD`)).toBe('3')
+    for (const fichier of ['run.txt', 'run-b.txt', 'chat.txt'])
+      expect(existsSync(join(b.repo, fichier))).toBe(true)
   })
 
   it('deux runs finissent ensemble : le second attend l’entrée du premier, un seul contrôle chacun', async () => {

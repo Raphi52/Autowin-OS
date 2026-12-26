@@ -1,6 +1,13 @@
 import { realpathSync } from 'node:fs'
 import { formeDuChemin } from '../fichiers/meme-chemin'
+import type { ControlerUnArbre } from '../store/controle-de-la-fusion-du-run'
 import { depotPrincipalSurDisque } from './depot-git'
+import {
+  faireEntrerEnsemble,
+  type EntreeAnonyme,
+  type EntreeEnGroupe,
+  type IssueEnGroupe
+} from './entree-groupee'
 
 /**
  * Des gestes qui passent un à un par clé, dans l'ordre des appels. Un geste à plusieurs clés attend que
@@ -23,12 +30,81 @@ export class FileParCle {
   }
 }
 
+export interface TravailAEntrer<T> {
+  /** Son contrôle puis son entrée, comme s'il n'y avait que lui. */
+  entrerSeul: () => Promise<T>
+  /** Absent : il n'entre jamais avec d'autres. */
+  groupe?: EntreeEnGroupe<T>
+}
+
+interface EnAttente {
+  entrerSeul: () => Promise<unknown>
+  groupe?: EntreeAnonyme
+  rendre: (issue: IssueEnGroupe) => void
+}
+
+/**
+ * La file des entrées, où ceux qui attendent entrent ensemble. À son tour, un travail prend avec lui tous ceux
+ * déjà arrivés ; il n'en attend aucun autre. Seul, il entre tout de suite. Un groupe rouge, non contrôlé ou
+ * interrompu repasse un par un : chacun a alors son propre verdict.
+ */
+export class EntreesDuProjet extends FileParCle {
+  private readonly enAttente = new Map<string, EnAttente[]>()
+  private controler: ControlerUnArbre | undefined
+
+  /** Le contrôle commun des runs et des fils de chat. Sans lui, aucun groupe : chacun passe seul. */
+  brancherLeControle(controler: ControlerUnArbre | undefined): void {
+    this.controler = controler
+  }
+
+  entrer<T>(cle: string, travail: TravailAEntrer<T>): Promise<T> {
+    return new Promise<T>((resoudre, rejeter) => {
+      const arrive: EnAttente = {
+        entrerSeul: travail.entrerSeul,
+        // `T` est effacé dans la file : l'issue d'un travail ne revient qu'à sa propre promesse.
+        groupe: travail.groupe as EntreeAnonyme | undefined,
+        rendre: (issue) =>
+          'erreur' in issue ? rejeter(issue.erreur) : resoudre(issue.resultat as T)
+      }
+      this.enAttente.set(cle, [...(this.enAttente.get(cle) ?? []), arrive])
+      void this.passer([cle], () => this.tour(cle, arrive))
+    })
+  }
+
+  private async tour(cle: string, arrive: EnAttente): Promise<void> {
+    const presents = this.enAttente.get(cle) ?? []
+    // Déjà passé avec un travail arrivé avant lui.
+    if (!presents.includes(arrive)) return
+    this.enAttente.delete(cle)
+    const faits = new Map<EntreeAnonyme, IssueEnGroupe>()
+    const groupables = presents.flatMap(({ groupe }) => (groupe ? [groupe] : []))
+    if (this.controler && groupables.length > 1) {
+      try {
+        await faireEntrerEnsemble(groupables, this.controler, faits)
+      } catch (erreur) {
+        console.warn('[publication] entrée groupée impossible, un par un :', erreur)
+      }
+      for (const { groupe, rendre } of presents) {
+        const issue = groupe && faits.get(groupe)
+        if (issue) rendre(issue)
+      }
+    }
+    for (const { groupe, entrerSeul, rendre } of presents) {
+      if (groupe && faits.has(groupe)) continue
+      await entrerSeul().then(
+        (resultat) => rendre({ resultat }),
+        (erreur: unknown) => rendre({ erreur })
+      )
+    }
+  }
+}
+
 /**
  * Les entrées dans la branche d'un projet, contrôles compris : celles des fils de chat et celles des runs.
  * Une seule file pour les deux, car chaque entrée fait avancer la branche et périmerait les contrôles en
  * cours de toutes les autres, qui se rejoueraient en entier.
  */
-export const entreesParProjet = new FileParCle()
+export const entreesParProjet = new EntreesDuProjet()
 
 /**
  * Ce qui désigne le projet d'un dossier : son dépôt git principal. Une copie de fil partage les branches de

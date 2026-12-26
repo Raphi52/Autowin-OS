@@ -990,7 +990,7 @@ export function controleDeLaFusion(
   readonly blocage?: AutoCloseReport
 } {
   let blocage: AutoCloseReport | undefined
-  const controler: ControleDeFusion = async (arbre, fichiers, source) => {
+  const controler: ControleDeFusion = async (arbre, fichiers, source, dejaVert) => {
     const ouvrir = async (): Promise<CopieDeBase> => {
       const temporaire = await (input.ouvrirCopie ?? ouvrirCopieDeBase)(depot)
       try {
@@ -1001,20 +1001,24 @@ export function controleDeLaFusion(
         throw e
       }
     }
-    const controle = await verifierLeTravail(
-      input,
-      depot,
-      fichiers,
-      // `source` est le contenu de la copie ; `arbre`, sa fusion, change dès qu'un autre fil entre.
-      JSON.stringify([copie, source]),
-      git,
-      [],
-      ouvrir,
-      () => undefined,
-      copie,
-      async () => arbre
-    )
-    blocage = controle.blocage
+    // `source` est le contenu de la copie ; `arbre`, sa fusion, change dès qu'un autre fil entre.
+    const empreinte = JSON.stringify([copie, source])
+    blocage = dejaVert
+      ? refusAvantControle(input, depot, empreinte)
+      : (
+          await verifierLeTravail(
+            input,
+            depot,
+            fichiers,
+            empreinte,
+            git,
+            [],
+            ouvrir,
+            () => undefined,
+            copie,
+            async () => arbre
+          )
+        ).blocage
     const refus = input.refusDePublication?.()
     if (refus) blocage = rapportDeRefus(input, refus)
     if (!blocage) return undefined
@@ -1034,6 +1038,19 @@ const TRAVAIL_MODIFIE = 'le contenu ou la base a changé depuis le contrôle'
 
 type TourAControler = ControlesDuTour & { conversationId: string; turnId: string }
 
+/** Ce qui refuse un travail avant tout contrôle : une interdiction, ou une reprise dont le contenu a changé. */
+function refusAvantControle(
+  input: TourAControler,
+  repo: string,
+  empreinte: string
+): AutoCloseReport | undefined {
+  const refus = input.refusDePublication?.()
+  if (refus) return rapportDeRefus(input, refus)
+  if (input.reprise && (input.reprise.repo !== repo || input.reprise.empreinte !== empreinte))
+    return rapportDeRefus(input, TRAVAIL_MODIFIE)
+  return undefined
+}
+
 async function verifierLeTravail(
   input: TourAControler,
   repo: string,
@@ -1047,10 +1064,8 @@ async function verifierLeTravail(
   /** Identifie exactement ce qui part ; défaut : les fichiers du tour tels qu'ils sont dans `repo`. */
   contenu?: () => Promise<string>
 ): Promise<Partial<PreuvesDePublication> & { blocage?: AutoCloseReport }> {
-  const refus = input.refusDePublication?.()
-  if (refus) return { blocage: rapportDeRefus(input, refus) }
-  if (input.reprise && (input.reprise.repo !== repo || input.reprise.empreinte !== empreinte))
-    return { blocage: rapportDeRefus(input, TRAVAIL_MODIFIE) }
+  const blocage = refusAvantControle(input, repo, empreinte)
+  if (blocage) return { blocage }
   const preuves = await controlerAvantPublication(
     repo,
     fichiers,

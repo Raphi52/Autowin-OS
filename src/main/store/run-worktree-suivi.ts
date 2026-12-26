@@ -39,6 +39,8 @@ export type CopiesDesRuns = Pick<
       WorktreeManager,
       // Le dépôt de base : la fusion y lève un `index.lock` orphelin avant d'entrer (`fusionner`).
       | 'baseRepo'
+      // La copie d'un run : son travail s'y lit pour l'entrée groupée.
+      | 'pathFor'
       | 'commitDejaReference'
       | 'commitsDejaReferences'
       | 'commitsDejaReferencesAsync'

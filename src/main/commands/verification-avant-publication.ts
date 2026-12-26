@@ -9,7 +9,6 @@ import { tmpdir } from 'node:os'
 import {
   decideRelatedVerify,
   decideVerifyCommand,
-  porteeAvantPublication,
   scriptVitestUnique,
   echecsDuRapport,
   lectureBruteDuRapport,
@@ -24,6 +23,7 @@ import type { VerificationAvantPublication } from '../runs/run-autoclose'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { comparerALaBase } from '../git/comparaison-a-la-base'
 import { chronometrer } from '../verify/passages-de-controle'
+import { testsQuiJugent } from '../verify/documentation-non-testee'
 import { declareVitest, dossierDeTests, parDossierDeTests } from '../verify/projet-de-tests'
 import { testsCiblesDuProjet } from '../verify/tests-cibles-du-projet'
 import { controleANoter, vientDeLotsOuverts } from '../orchestration/controle-d-un-lot'
@@ -123,10 +123,7 @@ async function testsDeCeQuiPart(
     return trouves
   }
   for (const fichier of fichiers) {
-    const trouves =
-      (await porteeAvantPublication([fichier], citant)) ??
-      // Hors du graphe d'imports et des familles connues : seuls le jugent les tests qui le nomment.
-      (await citant(fichier.slice(fichier.lastIndexOf('/') + 1)))
+    const trouves = await testsQuiJugent(fichier, citant)
     if (rechercheImpossible) return undefined
     const jouables = (trouves ?? []).filter((chemin) => dossierDeTests(repo, chemin) !== undefined)
     if (jouables.length) jouables.forEach((chemin) => portee.add(chemin))
