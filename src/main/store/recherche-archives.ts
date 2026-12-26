@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { rmSync } from 'node:fs'
-import { DatabaseSync, type StatementSync } from 'node:sqlite'
+// Types seuls, effacés à la compilation : le module se charge à l'ouverture de la base (`moduleSqlite`).
+import type { DatabaseSync, StatementSync } from 'node:sqlite'
 
 /**
  * LE TEXTE DES FILS ARCHIVÉS, hors de la mémoire.
@@ -59,8 +60,25 @@ function empreinteDuTexte(contenus: readonly (string | undefined)[]): string {
   return `${contenus.length}:${hache.digest('hex')}`
 }
 
+/** Ce Node n'a pas `node:sqlite` : la base n'y est pour rien, elle ne s'efface pas. */
+class SqliteAbsent extends Error {}
+
+/**
+ * `node:sqlite`, chargé à l'ouverture et jamais au chargement de ce fichier : le `node` du poste (v20) ne
+ * l'a pas, et un import en tête faisait tomber au chargement tout test qui mène ici (presque tout
+ * `src/main`), avant le moindre test. L'app (Electron, Node 24) l'a toujours.
+ */
+export function moduleSqlite(): typeof import('node:sqlite') {
+  // Les types de Node le disent toujours présent : sous Node 20, `getBuiltinModule` rend `undefined`.
+  const sqlite: typeof import('node:sqlite') | undefined = process.getBuiltinModule('node:sqlite')
+  if (sqlite) return sqlite
+  throw new SqliteAbsent(
+    `node:sqlite absent de Node ${process.version} : la base du texte des archives ne peut pas s'ouvrir`
+  )
+}
+
 function ouvrir(chemin: string, verifierSchema: boolean): DatabaseSync {
-  const base = new DatabaseSync(chemin)
+  const base = new (moduleSqlite().DatabaseSync)(chemin)
   try {
     // Donnée dérivée : aucune synchronisation forcée du disque, une base perdue se reconstruit.
     // Réglage propre à chaque connexion, donc reposé à chaque ouverture.
@@ -101,7 +119,8 @@ function effacer(chemin: string): void {
 
 /**
  * La base sur le disque. `verifierSchema` (première ouverture de la session) : illisible, abîmée ou d'un
- * autre schéma, elle est effacée puis recréée. Rend `undefined` si même la recréation échoue.
+ * autre schéma, elle est effacée puis recréée. Rend `undefined` si même la recréation échoue, ou si ce
+ * Node n'a pas SQLite : le fichier reste alors tel quel, l'app qui l'a le relira.
  */
 export function ouvrirTexteDesArchives(
   chemin: string,
@@ -113,6 +132,10 @@ export function ouvrirTexteDesArchives(
   try {
     base = ouvrir(chemin, verifierSchema)
   } catch (erreur) {
+    if (erreur instanceof SqliteAbsent) {
+      console.warn('[archives] base du texte impossible :', erreur.message)
+      return undefined
+    }
     console.warn('[archives] base du texte illisible, recréée :', erreur)
     try {
       effacer(chemin)

@@ -1,11 +1,15 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { ConversationStore } from './conversations'
 import { attendreEcrituresConversations, persistConversations } from './conversations-disk'
-import { cheminTexteDesArchives, ouvrirTexteDesArchives } from './recherche-archives'
+import {
+  cheminTexteDesArchives,
+  moduleSqlite,
+  ouvrirTexteDesArchives,
+  texteDesArchivesSurDisque
+} from './recherche-archives'
 
 /**
  * LE TEXTE DES FILS ARCHIVÉS VIT DANS UNE BASE DÉRIVÉE, PAS EN MÉMOIRE.
@@ -31,7 +35,8 @@ function lignesDuFil(
   snapshot: string,
   id: string
 ): Array<{ rang: number; contenu: string | null }> {
-  const base = new DatabaseSync(cheminTexteDesArchives(snapshot))
+  // Chargé à l'usage, comme la source : sous Node 20 (sans SQLite), ces cas échouent ici, sans rien sauter.
+  const base = new (moduleSqlite().DatabaseSync)(cheminTexteDesArchives(snapshot))
   try {
     return base
       .prepare('SELECT rang, contenu FROM texte WHERE fil = ? ORDER BY rang')
@@ -98,6 +103,50 @@ describe('ouvrirTexteDesArchives : la base elle-même', () => {
     expect(texte!.ranger('conv-1', ['relu'])).toBe(true)
     expect(texte!.lire('conv-1', 0)).toBe('relu')
     texte!.fermer()
+  })
+})
+
+/** Joue `faire` comme sous un Node sans SQLite (v20) : `getBuiltinModule('node:sqlite')` rend `undefined`. */
+function sansSqlite<T>(faire: () => T): { resultat: T; avertissements: string[] } {
+  const vrai = process.getBuiltinModule.bind(process) as (id: string) => object | undefined
+  const module = vi
+    .spyOn(process, 'getBuiltinModule')
+    .mockImplementation(((id: string) =>
+      id === 'node:sqlite' ? undefined : vrai(id)) as typeof process.getBuiltinModule)
+  const avertissements: string[] = []
+  const avertir = vi
+    .spyOn(console, 'warn')
+    .mockImplementation((...args: unknown[]) => void avertissements.push(args.join(' ')))
+  try {
+    return { resultat: faire(), avertissements }
+  } finally {
+    module.mockRestore()
+    avertir.mockRestore()
+  }
+}
+
+describe('un Node sans node:sqlite (le `node` v20 du poste)', () => {
+  it('la base ne s’ouvre pas, le dit, et laisse son fichier intact', () => {
+    const p = nouveauChemin()
+    const contenu = 'une base que seule l’app, sous Electron, sait lire'
+    writeFileSync(cheminTexteDesArchives(p), contenu)
+    const { resultat, avertissements } = sansSqlite(() =>
+      ouvrirTexteDesArchives(cheminTexteDesArchives(p))
+    )
+    expect(resultat).toBeUndefined()
+    expect(avertissements.join('\n')).toMatch(/node:sqlite absent de Node v\d/)
+    expect(readFileSync(cheminTexteDesArchives(p), 'utf8')).toBe(contenu)
+  })
+
+  it('le texte des archives reste en mémoire : rien ne se perd, aucune base n’est créée', () => {
+    const p = nouveauChemin()
+    const { resultat } = sansSqlite(() => {
+      const texte = texteDesArchivesSurDisque(p)
+      const range = texte.ranger('conv-1', ['gardé', undefined])
+      return { range, lu: [texte.lire('conv-1', 0), texte.lire('conv-1', 1)] }
+    })
+    expect(resultat).toEqual({ range: true, lu: ['gardé', undefined] })
+    expect(existsSync(cheminTexteDesArchives(p))).toBe(false)
   })
 })
 
@@ -169,7 +218,7 @@ describe('cycle de vie d’un fil archivé et sa base', () => {
     await laisserFermer()
 
     // En retard : la base porte un autre texte (et une autre empreinte) que l'archive.
-    const base = new DatabaseSync(cheminTexteDesArchives(p))
+    const base = new (moduleSqlite().DatabaseSync)(cheminTexteDesArchives(p))
     base.prepare("UPDATE texte SET contenu = 'périmé' WHERE fil = ?").run(vieux)
     base.prepare("UPDATE fils SET empreinte = 'ancienne' WHERE id = ?").run(vieux)
     base.close()
