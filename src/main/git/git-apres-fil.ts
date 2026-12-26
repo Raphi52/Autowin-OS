@@ -581,6 +581,8 @@ export function filDesCommitsLocaux(
 export function decisionGitApresFil(tour: TourFini): DecisionGitApresFil {
   const raison = motifDeRefus(tour)
   if (raison) return { lancer: false, raison }
+  // Le tour est refusé, mais la demande d'avant est entrée : son commit part, les fichiers refusés non.
+  if (tour.rapport?.demandeEntree) return { lancer: true, fichiers: [], commitsLocaux: true }
   const fichiers = tour.rapport?.exclus?.map((exclu) => exclu.path) ?? []
   // `committed` n'a qu'une source dans un tour de chat : la porte, qui ne pousse jamais.
   const commitsLocaux = tour.rapport?.project.status === 'committed'

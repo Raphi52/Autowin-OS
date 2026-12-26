@@ -45,6 +45,7 @@ import {
 import { defaultGitRunner, type AutoCloseReport } from '../runs/run-autoclose'
 import { creerNotifieurDeFinDeTour } from '../app/notification-fin-de-tour'
 import { photographierLeCode } from '../git/photo-du-code'
+import { noterLaDemandeFinie } from '../copies/demande-finie'
 import { cleDuProjet } from '../git/file-par-projet'
 import { inscrireCopieALaDemande } from '../copies/copie-a-la-demande-app'
 import { engagerLEnvoi, type DebutDuTour } from '../copies/copie-de-tache'
@@ -262,8 +263,18 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
        * Pas pour un tour REPRIS apres un redemarrage (`args[4]`) : il a commence avant, la photo
        * montrerait un etat a moitie ecrit sous le nom de son debut.
        */
+      const filAvant = os.conversations.get(conversationId)
+      // Lancé avant la photo et attendu après elle : la réponse n'attend pas deux fois.
+      const etatFini = noterLaDemandeFinie({
+        copie: filAvant?.copieDuFil?.chemin,
+        conversationId,
+        messages: filAvant?.messages ?? [],
+        demande: args[1].findLast((m) => m.role === 'user')?.content,
+        tourRepris: args[4] !== undefined
+      })
       if (args[4] === undefined)
         await photographierLeCode({ dossier: dossierDuTour(conversationId), conversationId })
+      const demandeFinie = await etatFini
       /*
        * LA COPIE À LA PREMIÈRE ÉCRITURE : le tour part dans le dossier partagé, et sa copie s'ouvre
        * quand le contrôle du CLI voit la première écriture dans le code. La photo de publication
@@ -472,6 +483,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
               lancePar: demandeDuTour,
               compteRendu: resultat.text,
               debut,
+              demandeFinie,
               // Un fil encore en cours n'a rien au journal des fichiers : ses gestes disent ce qu'il a écrit.
               ecritsParUnAutreFil: gestesDuTour?.ecritsParUnAutre,
               seraRepare: (rapport) =>

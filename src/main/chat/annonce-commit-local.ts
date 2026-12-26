@@ -156,6 +156,19 @@ function annonceAuFil(fil: FilDuRefus, conversationId: string, phrase: string): 
   return true
 }
 
+/** La demande finie avant celle-ci est entrée seule : le refus qui suit ne parle que de la dernière. */
+export function annonceDemandeEntree(
+  fil: FilDuRefus,
+  conversationId: string,
+  titre: string
+): boolean {
+  return annonceAuFil(
+    fil,
+    conversationId,
+    `✅ « ${titre} » est entré dans main sans attendre la demande suivante, encore à corriger.`
+  )
+}
+
 /** Le tour courant commence après le dernier message de l'utilisateur. */
 function dejaDitDansLeTourCourant(
   messages: ReadonlyArray<{ role: string; content: string }>,

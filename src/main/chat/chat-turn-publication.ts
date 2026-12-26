@@ -38,7 +38,7 @@ import {
 } from '../orchestration/garder-un-essai'
 import { entrerLeTravailDeLaCopie, type ControleDeFusion } from '../copies/copie-de-tache'
 import { dossierDeCopieDeTache, racineDesCopiesDeTaches } from '../copies/chemins-de-copies'
-import { lireLaBaseDuFil } from '../git/photo-du-code'
+import { lireLaBaseDuFil, refDeDemandeFinie } from '../git/photo-du-code'
 import { recalerLaBaseSurLaCopie, type RecalageDeLaBase } from '../git/copie-du-fil-a-jour'
 import { memeCheminSurDisque } from '../fichiers/meme-chemin'
 import { MOTIF_LAISSE_AU_SUIVANT } from './relais-entre-tours'
@@ -100,6 +100,8 @@ export interface ControlesDuTour {
   refusLocal?: () => string | undefined
   reprise?: TravailEnAttente
   attendre?: (travail: TravailEnAttente) => void
+  /** L'état laissé par la dernière demande finie avant ce tour (`noterLaDemandeFinie`), à faire entrer seul s'il est refusé. */
+  demandeFinie?: string
   /** Un tour plus récent du même fil va-t-il refaire cette entrée ? Relu quand la copie a changé ; absent = non. */
   tourPlusRecent?: () => boolean
   /**
@@ -362,7 +364,7 @@ async function importsAtteints(
  * profils d'entreprise du poste : un « ✅ Fait » qui cite un fichier d'`entreprise/` ne devient pas le titre,
  * sinon le contrôle de séparation refuse le commit et le travail du tour n'entre pas.
  */
-function messageDeCommit(
+export function messageDeCommit(
   conversationId: string,
   request: string,
   compteRendu: string | undefined,
@@ -1335,7 +1337,8 @@ async function passerLaPorteParLaPrimitive(
       error: error instanceof Error ? error.message : String(error)
     })
   }
-  if (controle.blocage) return controle.blocage
+  if (controle.blocage)
+    return avecLaDemandeFinie(input, controle.blocage, copie, depot, dossierDeDonnees, runGit)
   if (!issue.ok && issue.motif === 'copie-changee' && input.tourPlusRecent?.())
     return rapport(input, {
       status: 'skipped',
@@ -1357,6 +1360,84 @@ async function passerLaPorteParLaPrimitive(
     chemins: issue.fichiers,
     ...(issue.avertissement ? { detail: issue.avertissement } : {})
   })
+}
+
+const REFUS_ROUGES: ReadonlySet<string> = new Set(['tests-rouges', 'typage-rouge'])
+
+/**
+ * LA DEMANDE FINIE N'ATTEND PAS LA SUIVANTE. La porte juge toute la copie d'un bloc : une demande verte, retenue une
+ * fois, restait dehors tant que la suivante était rouge (conv-444, 25/12/2026). Au refus, l'état qu'elle avait laissé
+ * est rejugé seul, avec les mêmes contrôles, une seule fois. Le rapport reste le refus du tour, qui se répare.
+ */
+async function avecLaDemandeFinie(
+  input: Parameters<typeof passerLaPorteParLaPrimitive>[0],
+  refus: AutoCloseReport,
+  copie: string,
+  depot: string,
+  dossierDeDonnees: string,
+  runGit: GitRunner
+): Promise<AutoCloseReport> {
+  const { demandeFinie, conversationId } = input
+  if (
+    !demandeFinie ||
+    refus.project.status !== 'skipped' ||
+    !REFUS_ROUGES.has(refus.project.reason)
+  )
+    return refus
+  try {
+    const [base = '', arbre = '', ...message] = (
+      await runGit(['log', '-1', '--format=%P%n%T%n%B', demandeFinie], copie)
+    ).split(/\r?\n/u)
+    const entiere = await ecartDeLaCopieDuFil(copie, conversationId, runGit)
+    if (!entiere || entiere.arbre === arbre) return refus
+    // Un fichier que la suite a remis comme avant : la personne n'en veut plus.
+    const gardes = new Set(entiere.fichiers)
+    const siens = await fichiersDifferents(base, arbre, copie, runGit)
+    if (siens.some((fichier) => !gardes.has(fichier))) return refus
+    const titre = message.join('\n').trim()
+    const controle = controleDeLaFusion(
+      { ...input, reprise: undefined, attendre: undefined },
+      copie,
+      depot,
+      runGit
+    )
+    const issue = await entrerLeTravailDeLaCopie({
+      controler: controle.controler,
+      travail: { arbre, base },
+      dossierDeDonnees,
+      depot,
+      tache: conversationId,
+      sansDistant: true,
+      runGit,
+      messageDuCommit: `${titre}\n\n${ligneDePorte(conversationId)}`
+    })
+    const rouge =
+      controle.blocage?.project.status === 'skipped' &&
+      REFUS_ROUGES.has(controle.blocage.project.reason)
+    // Jugée rouge, elle ne sera pas rejugée à chaque réparation ; entrée, elle n'attend plus.
+    if (issue.ok || rouge) await oublierLaDemandeFinie(copie, conversationId, demandeFinie, runGit)
+    if (!issue.ok) {
+      console.warn('[enchainement chat] demande finie non entrée seule :', issue.raison)
+      return refus
+    }
+    return issue.etat === 'entree'
+      ? { ...refus, demandeEntree: { titre: titre.split('\n')[0]!, fichiers: issue.fichiers } }
+      : refus
+  } catch (erreur) {
+    console.warn('[enchainement chat] demande finie non entrée seule :', erreur)
+    return refus
+  }
+}
+
+/** Un tour plus récent a pu noter la sienne entre-temps : elle reste. */
+async function oublierLaDemandeFinie(
+  copie: string,
+  conversationId: string,
+  notee: string,
+  runGit: GitRunner
+): Promise<void> {
+  const ref = refDeDemandeFinie(conversationId)
+  if (ref) await runGit(['update-ref', '-d', ref, notee], copie).catch(() => undefined)
 }
 
 /**
