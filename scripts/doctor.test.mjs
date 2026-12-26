@@ -536,6 +536,15 @@ describe('doctor — un poste qu’on ne peut pas mesurer n’est pas un poste s
     expect(constat(diagnostic(), 'charge-permanente').statut).toBe('inconnu')
   })
 
+  it('consigne du chat : taille stable, sans lire le dernier envoi au modèle', () => {
+    const avant = constat(diagnostic(), 'consigne-du-chat')
+    expect(avant.statut).toBe('ok')
+    expect(avant.titre).toMatch(/Consigne du chat : \d+ o, \d+ o avec AGENTS\.md et le profil/u)
+    expect(avant.detail).toMatch(/les plus lourds : \d+ o /u)
+    poser('donnees/prompt-observability/systems/autre.txt', 'x'.repeat(90_000))
+    expect(constat(diagnostic(), 'consigne-du-chat').titre).toBe(avant.titre)
+  })
+
   it('dossier de profils absent : la sonde mesure quand même le reste', () => {
     rmSync(join(data, 'profils'), { recursive: true })
     expect(constat(diagnostic(), 'charge-permanente').statut).toBe('ok')

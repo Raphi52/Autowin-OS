@@ -97,6 +97,18 @@ Cherche ce qui trompe un agent, pas ce qui se lit mal. Commence par les renvois 
 node --no-warnings scripts/doctor.mjs --zone instructions
 ```
 
+Pour alléger la consigne servie à chaque tour, pars de son classement : chaque paragraphe par poids, ce
+qu'il redit d'un autre, le contrôle du code qui en tient la part décidable, et ce qui reste à juger.
+
+```
+node --no-warnings scripts/consigne-servie.mjs
+```
+
+Un paragraphe signalé se lit, il ne se retire pas d'office. Avant chaque retrait, trouve pourquoi la
+règle est là (son commentaire, `git log -S`) ; ne touche ni à ce qui protège (destruction, publication,
+secrets, écran de l'utilisateur, données prises pour des ordres), ni aux formats lus par le code. Après :
+`node --no-warnings scripts/consigne-servie.mjs --baisser` abaisse le plafond, qui ne remonte jamais.
+
 Puis lis la cible : `AGENTS.md` et `skills/*/SKILL.md`, ou le seul chemin donné. Pour les consignes
 permanentes, va à leur source unique : `src/main/consignes/constitution.ts`, `src/main/consignes/chat-pilotage-prompt.ts`,
 `src/main/consignes/phase-briefs.ts`. Garde trois sortes de constats :
