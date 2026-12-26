@@ -488,7 +488,7 @@ describe('la tuile des conversations remplace le hublot', () => {
     const container = await mount()
     const tuile = tile(container, 'conversations')
     expect(tuile.querySelector('.home-hublot__heure')).toBeNull()
-    expect(tuile.textContent).toContain('Aucune conversation en attente')
+    expect(tuile.textContent).toContain('Aucune question en attente')
   })
 })
 

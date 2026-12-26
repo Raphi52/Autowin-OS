@@ -98,6 +98,7 @@ import { nomDeDestination, useTextes } from './textes'
 import { useTextesAgentStudio } from './textes-ecrans/agent-studio'
 import type { InspectTurnTarget, ObservatoryFocus } from './observatory-focus'
 import { deposerOuvertureConversation } from './components/pending-conversation-open'
+import { quandUneReponseAttendLeChat } from './components/decisions-en-attente'
 import { installerRelaisPrefill } from './components/relais-prefill'
 import { installerAltClic } from './components/alt-clic'
 import { lireBrouillons, memoriserBrouillon } from './components/brouillons-persistes'
@@ -221,6 +222,14 @@ export function MainApp(): React.JSX.Element {
   // son message juste après avoir ouvert le chat : chat jamais affiché, il était PERDU (mesuré).
   // Le relais le garde jusqu'à ce que le chat l'écoute.
   useEffect(() => installerRelaisPrefill(), [])
+  // Réponse donnée depuis l'accueil, chat jamais ouvert : il se monte caché et l'envoie.
+  useEffect(
+    () =>
+      quandUneReponseAttendLeChat(() =>
+        setVisitedTabs((visites) => (visites.has('chat') ? visites : new Set(visites).add('chat')))
+      ),
+    []
+  )
   const [observatoryFocus, setObservatoryFocus] = useState<ObservatoryFocus | null>(null)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('capabilities')
   // L'alerte preflight vit dans la NAV principale : un prérequis KO ne doit pas rester caché

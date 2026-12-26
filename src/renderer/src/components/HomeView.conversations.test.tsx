@@ -3,22 +3,36 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HomeView } from './HomeView'
-import {
-  marquerConversationEnAttente,
-  retirerConversationEnAttente,
-  viderConversationsEnAttente
-} from './conversations-attention'
+import type { Conv } from './chat-view-types'
+import { oublierLesDecisions } from './decisions-en-attente'
 import { CLE_TUILES_SORTIES, oublierTuilesSorties } from '../quartier/quartier-tuiles'
 import { HOME_WIDGET_IDS } from './home-layout'
 
-/**
- * L'ACCUEIL montre les conversations en attente. Le hublot (une horloge posee sur le decor) ne
- * servait a rien : il est remplace par la liste CLICKABLE des conversations dont la fenetre est en
- * etat « cadre dore / pastille jaune ».
- */
+/** La tuile « Conversations » et le compteur « À décider » de l'accueil lisent la même liste. */
 ;(
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true
+
+const question = (id: string, title: string, depuis: number): Conv => ({
+  id,
+  title,
+  provider: 'claude',
+  updatedAt: depuis,
+  messageCount: 2,
+  lastMessageRole: 'assistant',
+  lastAssistantStatus: 'completed',
+  lastAssistantAsksUser: true,
+  questionOuverte: {
+    question: `Question de ${title} ?`,
+    depuis,
+    decision: {
+      question: `Question de ${title} ?`,
+      options: [{ libelle: 'Oui' }, { libelle: 'Non' }]
+    }
+  }
+})
+let fils: Conv[] = []
+let app: (e: Record<string, unknown>) => void = () => undefined
 
 const mounted: Array<{ root: ReturnType<typeof createRoot>; container: HTMLDivElement }> = []
 
@@ -30,9 +44,15 @@ beforeEach(() => {
   ;(window as unknown as { innerHeight: number }).innerHeight = 900
   ;(window as unknown as { api: unknown }).api = {
     taskManagerSnapshot: vi.fn(async () => ({ tasks: [], alerts: [] })),
-    outlookSnapshot: vi.fn(async () => ({ ok: true, mails: [], evenements: [] }))
+    outlookSnapshot: vi.fn(async () => ({ ok: true, mails: [], evenements: [] })),
+    conversations: vi.fn(async () => fils),
+    onAppEvent: (ecoute: typeof app) => {
+      app = ecoute
+      return () => undefined
+    }
   }
-  viderConversationsEnAttente()
+  fils = []
+  oublierLesDecisions()
 })
 
 afterEach(async () => {
@@ -41,7 +61,6 @@ afterEach(async () => {
     item.container.remove()
   }
   window.localStorage.clear()
-  viderConversationsEnAttente()
 })
 
 async function mount(onNavigate?: (d: string) => void): Promise<HTMLDivElement> {
@@ -65,26 +84,39 @@ describe('accueil — widget conversations', () => {
     expect(tuile(c)).not.toBeNull()
   })
 
-  it('incremente la liste quand une fenetre passe en attention, et la decremente au retour', async () => {
+  it('la tuile et le compteur annoncent le même nombre ; un tour fini n’y est pas', async () => {
+    fils = [
+      question('conv-9', 'Baseline', 2_000),
+      question('conv-1577', 'Widget', 1_000),
+      { ...question('conv-3', 'Fini', 500), lastAssistantAsksUser: undefined }
+    ]
     const c = await mount()
-    expect(tuile(c).textContent).toContain('Aucune conversation')
-    await act(async () => marquerConversationEnAttente('conv-1577', 'Widget conversations'))
-    await act(async () => marquerConversationEnAttente('conv-9', 'Baseline'))
-    const items = tuile(c).querySelectorAll('[data-testid="home-conversation"]')
-    expect(items).toHaveLength(2)
-    expect(tuile(c).textContent).toContain('Widget conversations')
-    /**
-     * L'entree qui ferait echouer ce test si le retrait etait faux : `conv-9`, NON retiree, doit
-     * rester affichee. Un widget qui viderait toute la liste au retour d'une seule conversation
-     * passerait un simple « conv-1577 absent » et echouerait ici.
-     */
-    await act(async () => retirerConversationEnAttente('conv-1577'))
-    const restants = tuile(c).querySelectorAll('[data-testid="home-conversation"]')
-    expect(restants).toHaveLength(1)
-    expect(restants[0].textContent).toContain('Baseline')
+    const lignes = [...tuile(c).querySelectorAll<HTMLElement>('[data-testid="home-conversation"]')]
+    expect(lignes.map((l) => l.dataset.convId)).toEqual(['conv-1577', 'conv-9'])
+    expect(tuile(c).querySelector('.home-tile__count')?.textContent).toBe('2')
+    expect(c.querySelector('[data-testid="decisions-compte"]')?.textContent).toBe('2')
   })
 
-  it('un clic ouvre LA conversation cliquee et bascule sur le chat', async () => {
+  it('sans question : tuile vide et aucun compteur', async () => {
+    const c = await mount()
+    expect(tuile(c).textContent).toContain('Aucune question en attente')
+    expect(c.querySelector('[data-testid="decisions-bouton"]')).toBeNull()
+  })
+
+  it('une question répondue ailleurs quitte la tuile', async () => {
+    fils = [question('conv-9', 'Baseline', 2_000), question('conv-1577', 'Widget', 1_000)]
+    const c = await mount()
+    fils = [fils[0]]
+    await act(async () => {
+      app({ type: 'refresh', scope: 'conversations' })
+      await new Promise((resolve) => setTimeout(resolve, 1_100))
+    })
+    expect(tuile(c).querySelector('.home-tile__count')?.textContent).toBe('1')
+    expect(tuile(c).textContent).toContain('Baseline')
+  })
+
+  it('un clic ouvre LA conversation cliquée et bascule sur le chat', async () => {
+    fils = [question('conv-9', 'Baseline', 2_000), question('conv-1577', 'Widget', 1_000)]
     const navigations: string[] = []
     const ouvertes: unknown[] = []
     const ecoute = (e: Event): void => {
@@ -92,24 +124,12 @@ describe('accueil — widget conversations', () => {
     }
     window.addEventListener('autowin:open-conversation', ecoute)
     const c = await mount((d) => navigations.push(d))
-    await act(async () => marquerConversationEnAttente('conv-1577', 'Widget conversations'))
-    await act(async () => marquerConversationEnAttente('conv-9', 'Baseline'))
-    const cible = tuile(c).querySelectorAll(
+    const cible = tuile(c).querySelectorAll<HTMLButtonElement>(
       '[data-testid="home-conversation"]'
-    )[1] as HTMLButtonElement
+    )[1]
     await act(async () => cible.click())
     window.removeEventListener('autowin:open-conversation', ecoute)
     expect(ouvertes).toEqual(['conv-9'])
     expect(navigations).toEqual(['chat'])
-    // Ouvrir = revenir dessus : elle sort de la liste, l'autre reste.
-    const restants = tuile(c).querySelectorAll('[data-testid="home-conversation"]')
-    expect(restants).toHaveLength(1)
-    expect(restants[0].textContent).toContain('Widget conversations')
-  })
-
-  it("affiche le compte en pastille sur l'etiquette de la tuile", async () => {
-    const c = await mount()
-    await act(async () => marquerConversationEnAttente('conv-1577', 'Widget conversations'))
-    expect(tuile(c).querySelector('.home-tile__count')?.textContent).toBe('1')
   })
 })

@@ -4,8 +4,8 @@ import { langueCourante } from '../langue'
 /**
  * TEXTES — CHAT — DÉCISIONS ET BLOCS DU FIL (traduction anglaise, 2026-10-27).
  *
- * Écrans couverts : ThinkingBlock, CadrageHypotheses, AskDecision, LancementBarre,
- * WorkflowsPanel, CandidatsPickPanel, ProdPassphraseGate.
+ * Écrans couverts : ThinkingBlock, CadrageHypotheses, AskDecision, DecisionsEnAttente,
+ * LancementBarre, WorkflowsPanel, CandidatsPickPanel, ProdPassphraseGate.
  *
  * Une table par groupe d'écrans pour que les lots de traduction, menés en même temps, n'écrivent
  * jamais dans le même fichier. Règles communes, vérifiées par `tables.test.ts` : le FRANÇAIS fait
@@ -35,6 +35,17 @@ export const TEXTES_FR = {
   'ask.surUneLigne': 'sur une ligne pour répondre',
   'ask.pourDeplier': 'pour déplier le détail',
   'ask.ouEcrivez': 'ou écrivez autre chose dans le composer',
+
+  // DecisionsEnAttente — la boîte « À décider » du chat et de l'accueil
+  'decisions.titre': 'À décider',
+  'decisions.compte.un': '{n} question attend votre réponse',
+  'decisions.compte.plusieurs': '{n} questions attendent votre réponse',
+  'decisions.fermer': 'Fermer la liste',
+  'decisions.ouvrirLeFil': 'Ouvrir le fil',
+  'decisions.plusieursQuestions': 'Plusieurs questions : répondez dans le fil',
+  'decisions.envoyee': 'Réponse envoyée dans « {titre} ».',
+  'decisions.dejaRepondue': 'Rien n’est parti : « {titre} » n’attend plus de réponse.',
+  'decisions.echec': 'La réponse n’est pas partie. Réessayez, ou ouvrez le fil.',
 
   // CadrageHypotheses — les suppositions du cadrage
   'cadrage.badge': 'cadrage',
@@ -260,6 +271,16 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'ask.surUneLigne': 'on a line to answer',
   'ask.pourDeplier': 'to expand the details',
   'ask.ouEcrivez': 'or write something else in the composer',
+
+  'decisions.titre': 'To decide',
+  'decisions.compte.un': '{n} question is waiting for your answer',
+  'decisions.compte.plusieurs': '{n} questions are waiting for your answer',
+  'decisions.fermer': 'Close the list',
+  'decisions.ouvrirLeFil': 'Open the thread',
+  'decisions.plusieursQuestions': 'Several questions: answer in the thread',
+  'decisions.envoyee': 'Answer sent to “{titre}”.',
+  'decisions.dejaRepondue': 'Nothing was sent: “{titre}” is no longer waiting for an answer.',
+  'decisions.echec': 'The answer was not sent. Try again, or open the thread.',
 
   'cadrage.badge': 'framing',
   'cadrage.question': 'I’m going on assuming this — click a line only if it’s wrong',

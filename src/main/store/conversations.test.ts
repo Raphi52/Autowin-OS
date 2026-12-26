@@ -654,6 +654,46 @@ describe('réconciliation au chargement des tours interrompus', () => {
     expect(store.listSummaries().find((s) => s.id === id)!.lastAssistantAsksUser).toBe(true)
   })
 
+  it('porte la question elle-même, et la garde après un redémarrage', () => {
+    const store = new ConversationStore(makeClock())
+    const id = store.create({ title: 'A', provider: 'claude' }).id
+    poserUneQuestion(store, id, ['A', 'B'])
+
+    const lue = store.listSummaries().find((s) => s.id === id)!.questionOuverte
+    expect(lue).toMatchObject({
+      question: 'On fait quoi ?',
+      decision: { options: [{ libelle: 'A' }, { libelle: 'B' }] }
+    })
+    expect(lue!.depuis).toBeGreaterThan(0)
+
+    const apres = new ConversationStore(makeClock())
+    apres.hydrate(JSON.parse(JSON.stringify(store.list())))
+    expect(apres.listSummaries().find((s) => s.id === id)!.questionOuverte).toEqual(lue)
+
+    apres.append(id, { role: 'user', content: 'A' })
+    expect(apres.listSummaries().find((s) => s.id === id)!.questionOuverte).toBe(undefined)
+  })
+
+  it('deux questions dans le même tour : la première nommée, sans réponse sur place', () => {
+    const store = new ConversationStore(makeClock())
+    const id = store.create({ title: 'A', provider: 'claude' }).id
+    store.beginTurn(id, { content: 'go' }, { turnId: 't' })
+    for (const n of ['1', '2']) {
+      store.applyTurnEvent(id, 't', { kind: 'command', actionId: n, name: 'ask', args: {} })
+      store.applyTurnEvent(id, 't', {
+        kind: 'result',
+        actionId: n,
+        name: 'ask',
+        ok: true,
+        data: { question: `Question ${n} ?`, options: ['A', 'B'] }
+      })
+    }
+    store.applyTurnEvent(id, 't', { kind: 'done' })
+    const lue = store.listSummaries().find((s) => s.id === id)!.questionOuverte!
+    expect(lue.question).toBe('Question 1 ?')
+    expect(lue.decision).toBe(undefined)
+  })
+
   it('ne signale PAS une question deja repondue ni un faux ask (une seule option)', () => {
     const store = new ConversationStore(makeClock())
     const repondue = store.create({ title: 'A', provider: 'claude' }).id

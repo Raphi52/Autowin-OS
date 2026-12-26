@@ -10,6 +10,7 @@ import type {
   PersistedReponseRemplacee,
   TestDuTerminal
 } from '../../../shared/chat-turn'
+import type { QuestionOuverte } from './ask-choices'
 import type { TurnRuntimeIdentity } from './subagent-thread-from-trace'
 import type { ChatArtifact } from '../../../shared/artifacts'
 import type { PilotEventKind } from '../../../shared/pilot-events'
@@ -309,6 +310,8 @@ export type Conv = {
    * pastille `asking` ne pouvait jamais s'allumer dans la liste.
    */
   lastAssistantAsksUser?: boolean
+  /** Cette question, servie avec elle : la boîte « À décider » la montre et y répond sur place. */
+  questionOuverte?: QuestionOuverte
   /**
    * Un tour est encore en cours quelque part dans le fil, pas forcément le dernier. Servi par la
    * projection IPC (`ConversationSummary.hasStreamingTurn`) : c'est lui qui garde le spinner d'un

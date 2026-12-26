@@ -92,7 +92,8 @@ export function AskDecisionBlock({
   dejaRepondu,
   reponseDuFil,
   onPick,
-  idDurable
+  idDurable,
+  horsDuFil
 }: {
   decision: AskDecision
   /**
@@ -113,6 +114,8 @@ export function AskDecisionBlock({
    * Absente : la croix ferme la carte jusqu'au prochain remontage seulement.
    */
   idDurable?: string
+  /** Montré ailleurs que dans son fil : ni saisie où « écrire autre chose », ni carte à fermer. */
+  horsDuFil?: boolean
 }): React.JSX.Element | null {
   const { t } = useTextesChatDecisions()
   const run = decision.provenance?.source === 'run' ? decision.provenance : undefined
@@ -295,16 +298,18 @@ export function AskDecisionBlock({
         <div className="askd-provenance" data-testid="ask-decision-provenance">
           <span className="askd-provenance-de">{t('ask.run.de')}</span>
           {run.run && <code className="askd-provenance-run">{run.run}</code>}
-          <button
-            type="button"
-            className="askd-fermer"
-            onClick={fermer}
-            aria-label={t('ask.run.fermerAria')}
-            title={t('ask.run.fermerTitre')}
-            data-testid="ask-decision-fermer"
-          >
-            ×
-          </button>
+          {!horsDuFil && (
+            <button
+              type="button"
+              className="askd-fermer"
+              onClick={fermer}
+              aria-label={t('ask.run.fermerAria')}
+              title={t('ask.run.fermerTitre')}
+              data-testid="ask-decision-fermer"
+            >
+              ×
+            </button>
+          )}
         </div>
       )}
       {run?.resume && (
@@ -435,7 +440,7 @@ export function AskDecisionBlock({
             <span className="askd-k">▸</span> {t('ask.pourDeplier')}
           </span>
         )}
-        <span>{t('ask.ouEcrivez')}</span>
+        {!horsDuFil && <span>{t('ask.ouEcrivez')}</span>}
       </div>
     </div>
   )

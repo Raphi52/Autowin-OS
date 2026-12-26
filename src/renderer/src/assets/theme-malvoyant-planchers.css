@@ -335,6 +335,12 @@
   font-size: 13px;
 }
 
+/* components/DecisionsEnAttente.css — tailles */
+:root[data-theme^='malvoyant-'] .home-view__masthead > .decisions-bouton,
+:root[data-theme^='malvoyant-'] .decisions-ligne time {
+  font-size: 13px;
+}
+
 /* components/DiffView.css — tailles */
 :root[data-theme^='malvoyant-'] .diff-view,
 :root[data-theme^='malvoyant-'] .diff-empty {
