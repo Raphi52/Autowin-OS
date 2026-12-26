@@ -429,3 +429,109 @@ describe('TestsView — le résultat qui arrive', () => {
     expect(second.querySelector('.tests-results')!.classList.contains('is-frais')).toBe(false)
   })
 })
+
+/**
+ * LE DÉCOUPAGE EN BLOCS : chaque bloc se voit, se déplie et se lance seul. ENTRÉES QUI DOIVENT FAIRE
+ * ÉCHOUER : un bouton qui lance toute la suite, un verdict posé sur un autre bloc, un verdict vert
+ * quand le harnais n'a rien joué, un verdict perdu à la réouverture.
+ */
+describe('TestsView — blocs de tests', () => {
+  const blocs = [
+    { id: 'src/a', dossier: 'src/a', fichiers: ['src/a/x.test.ts'], cibles: ['src/a/'] },
+    {
+      id: 'src/b#2',
+      dossier: 'src/b',
+      partie: { n: 2, total: 3 },
+      fichiers: ['src/b/y.test.ts', 'src/b/z.test.ts'],
+      cibles: ['src/b/y.test.ts', 'src/b/z.test.ts']
+    }
+  ]
+  const vert = {
+    ...resultatDeux,
+    exitCode: 0,
+    totals: { passed: 7, failed: 0, skipped: 0, total: 7 },
+    report: { cases: [] }
+  }
+  const ligne = (c: HTMLElement, id: string): HTMLElement =>
+    c.querySelector<HTMLElement>(`[data-bloc="${id}"]`)!
+  const cliquer = async (c: HTMLElement, id: string, bouton: string): Promise<void> => {
+    await act(async () => {
+      ligne(c, id).querySelector<HTMLButtonElement>(`[data-testid="${bouton}"]`)!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+  }
+  const poser = (runProjectTests: unknown, testBlocs: unknown = vi.fn(async () => blocs)): void => {
+    Object.defineProperty(window, 'api', {
+      configurable: true,
+      value: { testProjects: vi.fn(async () => projets), runProjectTests, testBlocs }
+    })
+  }
+  beforeAll(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  })
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
+
+  it('montre chaque bloc et ses fichiers', async () => {
+    poser(vi.fn())
+    const c = monter()
+    await rendre(c)
+    expect(c.querySelectorAll('[data-testid="tests-bloc"]')).toHaveLength(2)
+    expect(ligne(c, 'src/b#2').textContent).toContain('src/b (2/3)')
+    expect(c.textContent).not.toContain('z.test.ts')
+    await cliquer(c, 'src/b#2', 'tests-bloc-ouvrir')
+    expect(ligne(c, 'src/b#2').textContent).toContain('z.test.ts')
+  })
+
+  it('lance CE bloc seul, pose son verdict sur lui, et le garde à la réouverture', async () => {
+    const run = vi.fn(async () => vert)
+    poser(run)
+    const c = monter()
+    await rendre(c)
+    await cliquer(c, 'src/b#2', 'tests-bloc-lancer')
+    expect(run.mock.calls).toEqual([['C:/dev/autowin', blocs[1].cibles]])
+    expect(c.querySelector('[data-testid="tests-portee"]')?.textContent).toBe('src/b#2')
+
+    const rouvert = monter()
+    await rendre(rouvert)
+    for (const vue of [c, rouvert]) {
+      expect(
+        ligne(vue, 'src/b#2').querySelector('[data-testid="tests-bloc-verdict"]')?.textContent
+      ).toBe('✓ 7')
+      expect(ligne(vue, 'src/a').querySelector('[data-testid="tests-bloc-verdict"]')).toBeNull()
+    }
+  })
+
+  it('un bloc sans aucun test joué n’est jamais vert', async () => {
+    poser(vi.fn(async () => ({ ...vert, totals: { passed: 0, failed: 0, skipped: 0, total: 0 } })))
+    const c = monter()
+    await rendre(c)
+    await cliquer(c, 'src/a', 'tests-bloc-lancer')
+    expect(ligne(c, 'src/a').querySelector('.est-vert')).toBeNull()
+    expect(ligne(c, 'src/a').querySelector('.est-rouge')).not.toBeNull()
+  })
+
+  it('un seul lancement à la fois, et une lecture ratée se dit', async () => {
+    poser(vi.fn(() => new Promise(() => {})))
+    const c = monter()
+    await rendre(c)
+    await cliquer(c, 'src/a', 'tests-bloc-lancer')
+    const boutons = [...c.querySelectorAll<HTMLButtonElement>('[data-testid="tests-bloc-lancer"]')]
+    expect(boutons.map((b) => b.disabled)).toEqual([true, true])
+    expect(c.querySelector('[data-testid="tests-progress"]')?.textContent).toContain('src/a')
+
+    poser(
+      vi.fn(),
+      vi.fn(async () => {
+        throw new Error('liste illisible')
+      })
+    )
+    const rate = monter()
+    await rendre(rate)
+    expect(rate.querySelector('[data-testid="tests-blocs"]')?.textContent).toContain(
+      'liste illisible'
+    )
+  })
+})

@@ -37,3 +37,24 @@ describe('cloture identique au texte affiche, aux blancs pres', () => {
     expect(resteADire(neuf, AFFICHE)).toBe(neuf)
   })
 })
+
+/**
+ * Le moteur ajoute parfois une ligne sous la dernière réponse (« Mémoire NON déposée »). Dans un tour à
+ * plusieurs réponses, le déjà-dit porte aussi les premières : la clôture n'en reprend que la fin.
+ */
+describe('une ligne ajoutée sous la dernière de plusieurs réponses', () => {
+  const PREMIERE = 'Je lance le pipeline complet avec ce cadrage.'
+  const DERNIERE =
+    'Le lot 3 est publié : les deux pistes sont dans le commit, présent sur origin/main.'
+  const AJOUT = '⚠️ Mémoire NON déposée — rien n’a été retenu.'
+
+  it('seule la ligne ajoutée est livrée', () => {
+    expect(resteADire(`${DERNIERE}\n\n${AJOUT}`, `${PREMIERE}\n\n${DERNIERE}\n`)).toBe(AJOUT)
+  })
+
+  it('quelques lettres communes par hasard ne rognent pas un texte neuf', () => {
+    expect(resteADire('Fini : tout est vert.', 'Le travail est Fini')).toBe('Fini : tout est vert.')
+    const autre = `${DERNIERE.slice(0, 50)} dans un autre commit.`
+    expect(resteADire(autre, `${PREMIERE}\n\n${DERNIERE}`)).toBe(autre)
+  })
+})

@@ -91,6 +91,10 @@
   /* Remplit ce qui reste, sans descendre sous 320 px : plus bas, la vue défile. */
   flex: 1 0 320px;
 }
+.tests-body:has(.tests-blocs) {
+  grid-template-columns: minmax(150px, 200px) minmax(260px, 380px) 1fr;
+  flex-basis: 460px;
+}
 .tests-projects,
 .tests-results {
   overflow: auto;
@@ -340,6 +344,102 @@
   cursor: pointer;
   font-size: 11px;
   padding: 1px 6px;
+}
+
+/* Les blocs de tests : le découpage de la suite, chaque ligne se lance seule. Seule la liste défile :
+   un en-tête collé par-dessus demanderait un fond opaque, que les thèmes n'ont pas. */
+.tests-body .tests-blocs {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.tests-blocs > ul {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.tests-blocs ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tests-blocs-tete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px 6px 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.tests-bloc-ligne {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+}
+.tests-bloc-nom {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.tests-bloc-nom small {
+  display: flex;
+  gap: 8px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.tests-bloc-nom .est-vert {
+  color: var(--ok);
+}
+.tests-bloc-nom .est-rouge,
+.tests-blocs-erreur {
+  color: var(--err);
+}
+.tests-blocs-erreur {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.tests-blocs-tete button,
+.tests-bloc-lancer {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-card);
+  color: var(--text);
+  font-size: 11.5px;
+  padding: 2px 9px;
+  cursor: pointer;
+}
+.tests-blocs-tete button:hover:enabled,
+.tests-bloc-lancer:hover:enabled {
+  border-color: color-mix(in srgb, var(--rose) 60%, var(--line));
+}
+.tests-blocs button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+.tests-blocs button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.tests-blocs .tests-bloc-fichiers {
+  padding: 4px 0 6px 18px;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+.tests-portee {
+  font-weight: 600;
 }
 
 /* Onglets de la vue Tests : suites d'un cote, mesure des lenteurs de l'autre. */

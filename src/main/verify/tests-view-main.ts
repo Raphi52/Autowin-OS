@@ -12,6 +12,7 @@ import {
   type TestRunner,
   type TestTotals
 } from '../../shared/test-projects'
+import { decouperEnBlocs, lireListeDeFichiers, type BlocDeTests } from '../../shared/blocs-de-tests'
 
 /**
  * Côté processus principal de la vue Tests : registre des projets sur disque + exécution du harnais
@@ -117,13 +118,53 @@ const defaultRunner: CommandRunner = (command, args, cwd) =>
   })
 
 /**
+ * Un chemin passé à `npx` traverse `cmd.exe` : entre guillemets, seuls `"`, `%` et les sauts de ligne
+ * y gardent un sens. Un chemin qui en porte est refusé plutôt qu'interprété.
+ */
+function argumentDeChemin(chemin: string): string {
+  if (!chemin || chemin.startsWith('-') || /["%\r\n]/.test(chemin)) {
+    throw new Error(`chemin de test refusé : ${chemin}`)
+  }
+  if (process.platform !== 'win32' || /^[\w@./\\:-]+$/.test(chemin)) return chemin
+  return `"${chemin}"`
+}
+
+function harnaisDuProjet(project: TestProject): ReturnType<typeof detectTestRunner> {
+  return detectTestRunner(
+    JSON.parse(readFileSync(join(project.root, 'package.json'), 'utf8').replace(/^\uFEFF/, ''))
+  )
+}
+
+/** Les blocs de la suite, d'après la liste que rend le harnais lui-même (ses exclusions comprises). */
+export async function listerBlocsDeTests(
+  project: TestProject,
+  options: { run?: CommandRunner } = {}
+): Promise<BlocDeTests[]> {
+  const inspected = inspectProject(project)
+  if (!inspected.runnable) throw new Error(inspected.reason ?? 'projet non executable')
+  const harnais = harnaisDuProjet(project)
+  const sortie = await (options.run ?? defaultRunner)(
+    harnais.command,
+    harnais.listArgs,
+    project.root
+  )
+  const fichiers = lireListeDeFichiers(sortie.stdout, project.root)
+  if (!fichiers) {
+    throw new Error(
+      `liste des tests illisible (exit ${String(sortie.exitCode)}) : ${sortie.stderr.trim().slice(0, 300)}`
+    )
+  }
+  return decouperEnBlocs(fichiers)
+}
+
+/**
  * Lance la suite du projet et rend un rapport LU. Un exit different de 0 est normal quand des tests
  * echouent : le verdict vient du rapport, pas du code de sortie. Une sortie sans rapport rend
  * `invalid` — la vue affiche l'echec au lieu d'un vert invente.
  */
 export async function runProjectTests(
   project: TestProject,
-  options: { run?: CommandRunner; filter?: string } = {}
+  options: { run?: CommandRunner; filter?: string; cibles?: string[] } = {}
 ): Promise<ProjectRunResult> {
   const inspected = inspectProject(project)
   if (!inspected.runnable) {
@@ -137,12 +178,12 @@ export async function runProjectTests(
       durationMs: 0
     }
   }
-  const pkg = JSON.parse(
-    readFileSync(join(project.root, 'package.json'), 'utf8').replace(/^\uFEFF/, '')
-  ) as unknown
-  const detected = detectTestRunner(pkg)
+  const detected = harnaisDuProjet(project)
   const filter = options.filter?.trim()
-  const args = filter ? [...detected.args, filter] : detected.args
+  const args = [
+    ...detected.args,
+    ...(options.cibles ? options.cibles.map(argumentDeChemin) : filter ? [filter] : [])
+  ]
   const started = Date.now()
   const run = options.run ?? defaultRunner
   const result = await run(detected.command, args, project.root)

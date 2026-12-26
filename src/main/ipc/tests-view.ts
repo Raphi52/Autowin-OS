@@ -1,8 +1,8 @@
 /**
  * LES CANAUX DE LA VUE TESTS, sortis de `src/main/index.ts`.
  *
- * Quatre canaux : lister les projets du registre, l'enregistrer, choisir un dossier, lancer les
- * tests d'un projet.
+ * Cinq canaux : lister les projets du registre, l'enregistrer, choisir un dossier, découper la suite
+ * d'un projet en blocs, lancer ses tests (tous, un motif, ou un bloc).
  *
  * La vue est MULTI-PROJETS : le registre porte des racines quelconques, elle ne connaît pas « le »
  * dépôt de l'application mais une liste. Le workspace courant y est semé au premier appel pour que
@@ -17,12 +17,14 @@ import { ipcMain } from 'electron'
 import {
   ensureTestProjects,
   inspectProject,
+  listerBlocsDeTests,
   loadTestProjects,
   runProjectTests,
   saveTestProjects
 } from '../verify/tests-view-main'
 import { assertTrustedRendererSender } from './ipc-senders'
 import type { AutowinOS } from '../app/os'
+import type { TestProject } from '../../shared/test-projects'
 
 /** Ce que les canaux de la vue Tests prenaient dans `index.ts` — désormais passé explicitement. */
 export type TestsViewIpcDeps = {
@@ -47,11 +49,24 @@ export function registerTestsViewIpc({ os, pickDirectory }: TestsViewIpcDeps): v
     assertTrustedRendererSender(event, 'TestsPickProject')
     return pickDirectory(event.sender)
   })
-  ipcMain.handle('tests:run', (event, root: unknown, filter?: unknown) => {
-    assertTrustedRendererSender(event, 'TestsRun')
+  const projetDuRegistre = (root: unknown): TestProject => {
     const racine = String(root ?? '')
     const projet = loadTestProjects().find((p) => p.root === racine)
     if (!projet) throw new Error('projet inconnu du registre des tests')
+    return projet
+  }
+  ipcMain.handle('tests:blocs', (event, root: unknown) => {
+    assertTrustedRendererSender(event, 'TestsBlocs')
+    return listerBlocsDeTests(projetDuRegistre(root))
+  })
+  ipcMain.handle('tests:run', (event, root: unknown, filter?: unknown) => {
+    assertTrustedRendererSender(event, 'TestsRun')
+    const projet = projetDuRegistre(root)
+    if (Array.isArray(filter)) {
+      // Une liste vide jouerait TOUTE la suite à la place d'un bloc.
+      if (!filter.length) throw new Error('bloc de tests vide')
+      return runProjectTests(projet, { cibles: filter.map(String) })
+    }
     return runProjectTests(projet, {
       ...(typeof filter === 'string' && filter.trim() ? { filter: filter.trim() } : {})
     })

@@ -46,7 +46,15 @@ const LIGNE = 'Compréhension : « Agrandir le chiffre du médaillon »\n\n'
 const DEBUT = 'Je grossis le chiffre du médaillon. '
 const FIN = "C'est fait : le chiffre passe à 16 px.\n\n✅ Fait\n1. Taille changée, test vert."
 
-type Evenement = { kind: string; streamId?: string; text?: string; iteration?: number }
+type Evenement = {
+  kind: string
+  streamId?: string
+  text?: string
+  iteration?: number
+  actionId?: string
+  name?: string
+  conclusionSeule?: true
+}
 type PartTexte = { streamId?: string; text: string }
 
 /** Joue un tour dont le modèle émet `evenements`, et rend les parts texte du message enregistré. */
@@ -134,5 +142,43 @@ describe('ligne « Compréhension » arrivée au milieu de la réponse', () => {
     const parts = await partsApres([ligne, modele(DEBUT), modele(FIN), fin])
 
     expect(republiees(parts)).toEqual([])
+  })
+})
+
+/**
+ * Compléter un chemin court fait retirer la réponse affichée puis la réécrire (`corrigerSurPlace`).
+ * Tant que la version retirée comptait comme déjà dite, elle s'intercalait dans le déjà-dit et la fin
+ * du tour republiait tout : 49 tours en double sur les 82 retouchés, relus le 2026-12-26.
+ */
+describe('réponse retouchée sur place après un geste', () => {
+  const RECIT = 'Je regarde le médaillon.\n\n'
+  const COURTE = '✅ Fait\n1. `src/a.ts` corrigé.'
+  const ENTIERE = '✅ Fait\n1. `C:/projet/src/a.ts` corrigé.'
+  const geste: Evenement = { kind: 'command', actionId: 'natif:0:0', name: 'verify', iteration: 0 }
+  const retouche: Evenement[] = [
+    { kind: 'stream-reset', streamId: '0:0', iteration: 0, conclusionSeule: true },
+    { kind: 'delta', streamId: '0:0:corrigee', text: ENTIERE, iteration: 0 }
+  ]
+
+  it('la réponse retouchée n’est affichée qu’une fois, le récit d’avant reste', async () => {
+    const parts = await partsApres([
+      modele(RECIT),
+      geste,
+      modele(COURTE),
+      ...retouche,
+      { kind: 'done', text: RECIT + ENTIERE }
+    ])
+    expect(parts.map((p) => p.text)).toEqual([RECIT, ENTIERE])
+  })
+
+  it('un texte retiré et jamais réécrit est bien rendu à la fin', async () => {
+    const parts = await partsApres([
+      modele(RECIT),
+      geste,
+      modele(COURTE),
+      retouche[0],
+      { kind: 'done', text: RECIT + COURTE }
+    ])
+    expect(parts.map((p) => p.text)).toEqual([RECIT, COURTE])
   })
 })

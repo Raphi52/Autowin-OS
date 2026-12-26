@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ensureTestProjects,
   inspectProject,
+  listerBlocsDeTests,
   loadTestProjects,
   runProjectTests,
   saveTestProjects
@@ -138,5 +139,57 @@ describe('ensureTestProjects', () => {
     const path = join(mkdtempSync(join(tmpdir(), 'reg-none-')), 'test-projects.json')
     expect(ensureTestProjects('   ', path)).toEqual([])
     expect(existsSync(path)).toBe(false)
+  })
+})
+
+describe('blocs de tests', () => {
+  it('découpe la liste que rend le harnais, sans jouer aucun test', async () => {
+    const root = racine({ devDependencies: { vitest: '^3' } })
+    const vus: string[][] = []
+    const blocs = await listerBlocsDeTests(
+      { id: 'b', label: 'b', root },
+      {
+        run: async (_c, args) => {
+          vus.push(args)
+          const stdout = JSON.stringify([{ file: `${root}/src/a.test.ts` }])
+          return { stdout, stderr: '', exitCode: 0 }
+        }
+      }
+    )
+    expect(vus).toEqual([['vitest', 'list', '--filesOnly', '--json']])
+    expect(blocs.map((b) => b.cibles)).toEqual([['src/']])
+  })
+
+  it('une liste illisible est une erreur, pas un projet sans test', async () => {
+    const root = racine({ devDependencies: { vitest: '^3' } })
+    await expect(
+      listerBlocsDeTests(
+        { id: 'b', label: 'b', root },
+        { run: async () => ({ stdout: '', stderr: 'config cassée', exitCode: 1 }) }
+      )
+    ).rejects.toThrow(/config cassée/)
+  })
+
+  it('passe les chemins du bloc un par un, et refuse ce que le terminal interpréterait', async () => {
+    const root = racine({ devDependencies: { vitest: '^3' } })
+    const vus: string[][] = []
+    const lancer = (cibles: string[]): Promise<unknown> =>
+      runProjectTests(
+        { id: 'b', label: 'b', root },
+        {
+          cibles,
+          run: async (_c, args) => {
+            vus.push(args.slice(3))
+            return { stdout: '', stderr: '', exitCode: 0 }
+          }
+        }
+      )
+    await lancer(['src/a.test.ts', 'src/b & c.test.ts'])
+    const espace = process.platform === 'win32' ? '"src/b & c.test.ts"' : 'src/b & c.test.ts'
+    expect(vus).toEqual([['src/a.test.ts', espace]])
+    for (const mauvais of ['a" & calc "', '%PATH%', '--config=x', '']) {
+      await expect(lancer([mauvais])).rejects.toThrow(/refusé/)
+    }
+    expect(vus).toHaveLength(1)
   })
 })

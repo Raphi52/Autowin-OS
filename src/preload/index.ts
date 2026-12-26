@@ -462,7 +462,10 @@ const api = {
   saveTestProjects: (projects: Array<{ root: string; label?: string }>) =>
     ipcRenderer.invoke('tests:saveProjects', projects),
   pickTestProject: (): Promise<string | null> => ipcRenderer.invoke('tests:pickProject'),
-  runProjectTests: (root: string, filter?: string) => ipcRenderer.invoke('tests:run', root, filter),
+  testBlocs: (root: string) => ipcRenderer.invoke('tests:blocs', root),
+  /** `filter` : un motif de fichier, ou les chemins d'un bloc. */
+  runProjectTests: (root: string, filter?: string | string[]) =>
+    ipcRenderer.invoke('tests:run', root, filter),
   // Onglet Latence : rapport LU du journal de jalons de tour (lecture seule, cote main).
   perfTurnLatency: (derniers?: number) => ipcRenderer.invoke('perf:turnLatency', derniers),
   perfGels: (derniers?: number) => ipcRenderer.invoke('perf:gels', derniers),

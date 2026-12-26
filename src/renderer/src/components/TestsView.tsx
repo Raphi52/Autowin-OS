@@ -13,6 +13,9 @@ import './ViewPage.css'
 import './TestsView.css'
 import { Spinner } from './Spinner'
 import { largeursDeLaBarre } from './tests-barre'
+import type { BlocDeTests } from '../../../shared/blocs-de-tests'
+import { BlocsDeTests } from './BlocsDeTests'
+import { ecrireVerdicts, lireVerdicts, verdictDuBloc } from './verdicts-de-blocs'
 
 /**
  * Vue Maintenance (ex-« Tests », renommée le 2026-10-22) : en tête, les boutons qui
@@ -53,6 +56,8 @@ interface Resultat {
   durationMs: number
   totals: { passed: number; failed: number; skipped: number; total: number }
   report: { cases: Cas[]; invalid?: string }
+  /** Ce qui a été joué quand ce n'est pas la suite entière : un bloc, un fichier, un motif. */
+  portee?: string
 }
 
 type Api = {
@@ -60,7 +65,8 @@ type Api = {
   revealFile?: (path: string, line?: number) => Promise<{ ok: boolean; reason?: string }>
   saveTestProjects?: (projects: Array<{ root: string; label?: string }>) => Promise<Projet[]>
   pickTestProject?: () => Promise<string | null>
-  runProjectTests?: (root: string, filter?: string) => Promise<Resultat>
+  testBlocs?: (root: string) => Promise<BlocDeTests[]>
+  runProjectTests?: (root: string, filter?: string | string[]) => Promise<Resultat>
 }
 
 function api(): Api {
@@ -126,6 +132,9 @@ export function TestsView({ active }: { active: boolean }): React.JSX.Element {
     Object.fromEntries(Object.keys(lireMemoire()).map((id) => [id, true]))
   )
   const [chrono, setChrono] = useState(0)
+  const [blocs, setBlocs] = useState<Record<string, { liste?: BlocDeTests[]; erreur?: string }>>({})
+  const [verdicts, setVerdicts] = useState(lireVerdicts)
+  const [blocEnCours, setBlocEnCours] = useState('')
   // LE RESULTAT QUI ARRIVE (2026-10-16) : le projet dont le run VIENT de finir. Sa barre se
   // remplit, ses compteurs montent, ses echecs arrivent en cascade — une fois. La marque tombe a la
   // fin du remplissage : une animation CSS repart a chaque retour sur l'onglet (display:none -> flex),
@@ -171,17 +180,52 @@ export function TestsView({ active }: { active: boolean }): React.JSX.Element {
   )
   const resultat = projetActif ? resultats[projetActif.id] : undefined
 
+  const lireBlocs = useCallback(async (projet: Projet) => {
+    setBlocs((prev) => ({ ...prev, [projet.id]: {} }))
+    let lu: { liste?: BlocDeTests[]; erreur?: string }
+    try {
+      const liste = await api().testBlocs?.(projet.root)
+      lu = liste
+        ? { liste }
+        : { erreur: traduireBoardEtMaintenance('maint.blocs.canalAbsent', langueCourante()) }
+    } catch (e) {
+      lu = { erreur: e instanceof Error ? e.message : String(e) }
+    }
+    setBlocs((prev) => ({ ...prev, [projet.id]: lu }))
+  }, [])
+
+  // Une seule lecture par projet : le harnais met quelques secondes à lister ses fichiers.
+  const aLire = active && onglet === 'suites' && projetActif?.runnable && !blocs[projetActif.id]
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- chargement IPC du découpage à l'ouverture d'un projet, rien à dériver au rendu
+    if (aLire && projetActif) void lireBlocs(projetActif)
+  }, [aLire, projetActif, lireBlocs])
+
   const lancer = useCallback(
-    async (cible?: string) => {
+    async (cible?: string, bloc?: BlocDeTests) => {
       if (!projetActif) return
       setEncours(projetActif.id)
+      setBlocEnCours(bloc?.id ?? '')
       setChrono(0)
       setErreur('')
       try {
         // Relance CIBLEE : la cible passee prime ; le filtre global reste INTACT.
         const motif = cible ?? (filtre.trim() || undefined)
-        const r = await api().runProjectTests?.(projetActif.root, motif)
+        const recu = await api().runProjectTests?.(projetActif.root, bloc?.cibles ?? motif)
+        const portee = bloc?.id ?? motif
+        const r = recu && portee ? { ...recu, portee } : recu
         if (r) {
+          if (bloc) {
+            const verdict = verdictDuBloc(r, Date.now())
+            setVerdicts((prev) => {
+              const suite = {
+                ...prev,
+                [projetActif.id]: { ...prev[projetActif.id], [bloc.id]: verdict }
+              }
+              ecrireVerdicts(suite)
+              return suite
+            })
+          }
           setResultats((prev) => {
             const suite = { ...prev, [projetActif.id]: r }
             ecrireMemoire(suite)
@@ -194,6 +238,7 @@ export function TestsView({ active }: { active: boolean }): React.JSX.Element {
         setErreur(e instanceof Error ? e.message : String(e))
       } finally {
         setEncours('')
+        setBlocEnCours('')
       }
     },
     [projetActif, filtre]
@@ -334,7 +379,9 @@ export function TestsView({ active }: { active: boolean }): React.JSX.Element {
         <p className="tests-progress" data-testid="tests-progress">
           <Spinner />{' '}
           {t('maint.enCours', {
-            projet: projets.find((p) => p.id === encours)?.label ?? encours,
+            projet: [projets.find((p) => p.id === encours)?.label ?? encours, blocEnCours]
+              .filter(Boolean)
+              .join(' · '),
             secondes: (chrono / 1000).toFixed(1)
           })}
         </p>
@@ -381,6 +428,20 @@ export function TestsView({ active }: { active: boolean }): React.JSX.Element {
             })}
           </aside>
 
+          {projetActif?.runnable && (
+            <BlocsDeTests
+              key={projetActif.id}
+              blocs={blocs[projetActif.id]?.liste}
+              erreur={blocs[projetActif.id]?.erreur}
+              filtre={filtre}
+              verdicts={verdicts[projetActif.id] ?? {}}
+              enCours={encours === projetActif.id ? blocEnCours : ''}
+              occupe={Boolean(encours)}
+              onLancer={(bloc) => void lancer(undefined, bloc)}
+              onRelire={() => void lireBlocs(projetActif)}
+            />
+          )}
+
           <div
             className={`tests-results${frais && frais === projetActif?.id ? ' is-frais' : ''}`}
             onAnimationEnd={(e) => {
@@ -412,6 +473,11 @@ export function TestsView({ active }: { active: boolean }): React.JSX.Element {
                     {t('maint.echecsTotal')}
                   </span>
                   <span className="sk">{t('maint.ignores', { n: resultat.totals.skipped })}</span>
+                  {resultat.portee && (
+                    <span className="tests-portee" data-testid="tests-portee">
+                      {resultat.portee}
+                    </span>
+                  )}
                   <span className="meta">
                     {resultat.runner} · {resultat.durationMs} ms · exit {String(resultat.exitCode)}
                   </span>
@@ -480,7 +546,9 @@ export function TestsView({ active }: { active: boolean }): React.JSX.Element {
                                 </span>
                                 <span className="tests-case-name">{c.name}</span>
                                 {typeof c.durationMs === 'number' && (
-                                  <span className="tests-case-duration">{c.durationMs} ms</span>
+                                  <span className="tests-case-duration">
+                                    {Math.round(c.durationMs)} ms
+                                  </span>
                                 )}
                                 {c.error && (
                                   <>

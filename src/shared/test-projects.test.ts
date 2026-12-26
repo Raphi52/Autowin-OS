@@ -127,3 +127,23 @@ describe('normalizeProjects', () => {
     expect(p[1].root).toBe('C:/dev/contoso')
   })
 })
+
+describe('parseTestReport — fichier qui ne se charge pas', () => {
+  it('compte comme un échec, au lieu de disparaître du rapport', () => {
+    const rapport = parseTestReport(
+      JSON.stringify({
+        testResults: [
+          { name: 'a.test.ts', status: 'failed', message: 'import cassé', assertionResults: [] }
+        ]
+      })
+    )
+    expect(rapport.cases).toEqual([
+      {
+        file: 'a.test.ts',
+        name: 'chargement du fichier',
+        status: 'failed',
+        error: 'import cassé'
+      }
+    ])
+  })
+})

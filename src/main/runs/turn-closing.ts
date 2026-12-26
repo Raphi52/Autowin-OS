@@ -33,7 +33,21 @@ export function resteADire(closing: string, dejaDit: string): string {
   if (dejaSansBlancs.includes(closingSansBlancs)) return ''
   if (closingSansBlancs.startsWith(dejaSansBlancs))
     return closing.slice(apresNonBlancs(closing, dejaSansBlancs.length)).trim()
-  return closing
+  // Plusieurs reponses dans le tour : la cloture ne reprend que la derniere, puis y ajoute une ligne.
+  const repris = finDejaDite(dejaSansBlancs, closingSansBlancs)
+  return repris ? closing.slice(apresNonBlancs(closing, repris)).trim() : closing
+}
+
+/** En dessous, une fin et un debut identiques peuvent n'etre qu'un hasard : on ne rogne rien. */
+const REPRISE_MIN = 40
+
+/** Longueur de la plus longue fin de `deja` par laquelle `closing` commence, 0 sous le seuil. */
+function finDejaDite(deja: string, closing: string): number {
+  if (closing.length < REPRISE_MIN) return 0
+  const amorce = closing.slice(0, REPRISE_MIN)
+  for (let i = deja.indexOf(amorce); i >= 0; i = deja.indexOf(amorce, i + 1))
+    if (closing.startsWith(deja.slice(i))) return deja.length - i
+  return 0
 }
 
 function sansBlancs(texte: string): string {

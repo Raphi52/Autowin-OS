@@ -914,7 +914,10 @@ function preparerEvenements(
   const { os, turnJournalRoot, causalTrace, bus, scheduledTasks, watchdogEngine, broadcast } = deps
   const { turnId, conversationId, recovery, controller, turnRuntimeBinding } = contexte
   const journal = new JournalDuTour(turnJournalRoot, conversationId, turnId, recovery)
-  const parole = new ParoleDuPilote(recovery?.providerCall.streamedPrefix ?? '')
+  const parole = new ParoleDuPilote(
+    recovery?.providerCall.streamedPrefix ?? '',
+    recovery && `${recovery.providerCall.iteration}:${recovery.providerCall.attempt}`
+  )
   const depenses = new DepensesDuPilote({
     os,
     scheduledTasks,

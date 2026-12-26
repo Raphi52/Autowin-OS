@@ -1,5 +1,5 @@
 import type { PilotEvent } from '../agent-pilot/agent-pilot'
-import type { ChatTurnEvent } from '../../shared/chat-turn'
+import { rangsEffacesParLeReset, type ChatTurnEvent } from '../../shared/chat-turn'
 import type { TerminalDuTour } from './chat-turn-arret'
 import { closingTurnDelivery } from '../runs/turn-closing'
 import { ligneDePropositionGrow } from './proposition-grow'
@@ -138,33 +138,88 @@ export class JournalDuTour {
   }
 }
 
+/** Ce que le fil montre du tour, réduit à ce qu'il faut pour savoir quel texte un retrait efface. */
+type Passage =
+  | { kind: 'text'; streamId?: string; text: string; iteration?: number; horsReponse: boolean }
+  | { kind: 'geste'; actionId?: string }
+
 export class ParoleDuPilote {
+  private passages: Passage[] = []
   private readonly spoken: string[] = []
   private readonly etiquettesAction: string[] = []
-  private iterationDuDernierDelta: number | undefined = -1
   private completedText = ''
   usage?: PilotEvent['usage']
 
-  constructor(public streamedSpoken: string) {}
+  /** `repris` : le texte déjà affiché d'un appel repris, et le flux qui le porte dans le fil. */
+  constructor(repris: string, fluxRepris?: string) {
+    if (repris)
+      this.passages.push({
+        kind: 'text',
+        text: repris,
+        iteration: -1,
+        horsReponse: false,
+        ...(fluxRepris === undefined ? {} : { streamId: fluxRepris })
+      })
+  }
 
-  recevoir(pilotEvent: PilotEvent): void {
-    // Les pages et la ligne de compréhension n'appartiennent pas au texte de clôture.
-    if (
-      pilotEvent.kind === 'delta' &&
-      pilotEvent.text &&
-      !estUnFluxDeBloc(pilotEvent.streamId) &&
-      pilotEvent.streamId !== FLUX_LECTURE_RETENUE
-    ) {
+  /**
+   * Le texte ENCORE affiché, retraits compris : c'est à lui que la clôture se compare. Une version
+   * retirée qui y resterait ferait republier toute la réponse qui l'a remplacée.
+   */
+  get streamedSpoken(): string {
+    let texte = ''
+    let iteration: number | undefined = -1
+    for (const passage of this.passages) {
+      if (passage.kind !== 'text' || passage.horsReponse) continue
       // Deux itérations d'un même tour sont deux MESSAGES : les coller bout à bout soudait la
       // fin de l'un au début de l'autre (« …du balayage.```html-render »), ce qui sortait le
       // bloc mis en forme en texte brut. Cf. coller-texte-parle.ts pour le défaut mesuré.
-      this.streamedSpoken = collerTexteParle(
-        this.streamedSpoken,
-        pilotEvent.text,
-        this.iterationDuDernierDelta === pilotEvent.iteration
-      )
-      this.iterationDuDernierDelta = pilotEvent.iteration
+      texte = collerTexteParle(texte, passage.text, iteration === passage.iteration)
+      iteration = passage.iteration
     }
+    return texte
+  }
+
+  private ajouterTexte(event: PilotEvent, text: string): void {
+    const dernier = this.passages.at(-1)
+    if (
+      dernier?.kind === 'text' &&
+      dernier.streamId === event.streamId &&
+      dernier.iteration === event.iteration
+    ) {
+      dernier.text += text
+      return
+    }
+    this.passages.push({
+      kind: 'text',
+      text,
+      // Les pages et la ligne de compréhension n'appartiennent pas au texte de clôture.
+      horsReponse: estUnFluxDeBloc(event.streamId) || event.streamId === FLUX_LECTURE_RETENUE,
+      ...(event.streamId === undefined ? {} : { streamId: event.streamId }),
+      ...(event.iteration === undefined ? {} : { iteration: event.iteration })
+    })
+  }
+
+  /** Une commande réémise garde sa place dans le fil : elle n'y ouvre pas un second geste. */
+  private ajouterGeste(actionId: string | undefined): void {
+    if (actionId && this.passages.some((p) => p.kind === 'geste' && p.actionId === actionId)) return
+    this.passages.push({ kind: 'geste', ...(actionId === undefined ? {} : { actionId }) })
+  }
+
+  recevoir(pilotEvent: PilotEvent): void {
+    if (pilotEvent.kind === 'delta' && pilotEvent.text)
+      this.ajouterTexte(pilotEvent, pilotEvent.text)
+    if (pilotEvent.kind === 'stream-reset' && pilotEvent.streamId) {
+      const effaces = new Set(
+        rangsEffacesParLeReset(this.passages, {
+          streamId: pilotEvent.streamId,
+          ...(pilotEvent.conclusionSeule ? { conclusionSeule: true as const } : {})
+        })
+      )
+      this.passages = this.passages.filter((_passage, rang) => !effaces.has(rang))
+    }
+    if (pilotEvent.kind === 'command' || pilotEvent.kind === 'artifact')
+      this.ajouterGeste(pilotEvent.actionId)
     if (pilotEvent.kind === 'think' && pilotEvent.text) {
       this.spoken.push(pilotEvent.text)
     }

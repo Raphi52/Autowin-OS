@@ -13,6 +13,8 @@ export interface DetectedRunner {
   /** Commande à lancer (jamais un shell : argv séparé). */
   command: string
   args: string[]
+  /** Ce qui fait LISTER les fichiers de test au harnais, sans en jouer aucun. */
+  listArgs: string[]
 }
 
 export interface TestProject {
@@ -62,12 +64,22 @@ export function detectTestRunner(pkg: unknown): DetectedRunner {
     ...(record(manifest?.dependencies) ?? {})
   }
   if ('vitest' in deps) {
-    return { runner: 'vitest', command: 'npx', args: ['vitest', 'run', '--reporter=json'] }
+    return {
+      runner: 'vitest',
+      command: 'npx',
+      args: ['vitest', 'run', '--reporter=json'],
+      listArgs: ['vitest', 'list', '--filesOnly', '--json']
+    }
   }
   if ('jest' in deps) {
-    return { runner: 'jest', command: 'npx', args: ['jest', '--json'] }
+    return {
+      runner: 'jest',
+      command: 'npx',
+      args: ['jest', '--json'],
+      listArgs: ['jest', '--listTests', '--json']
+    }
   }
-  return { runner: 'none', command: '', args: [] }
+  return { runner: 'none', command: '', args: [], listArgs: [] }
 }
 
 /** Fin de l'objet ouvert en `start`, en ignorant les accolades qui vivent DANS une chaine. */
@@ -141,6 +153,16 @@ export function parseTestReport(raw: string): TestReport {
     const file = record(entry)
     const nom = typeof file?.name === 'string' ? file.name : ''
     const assertions = Array.isArray(file?.assertionResults) ? file.assertionResults : []
+    // Un fichier qui ne se charge pas (import cassé) n'a AUCUN test dans le rapport : sans ce cas, il
+    // disparaîtrait et la suite s'afficherait à zéro échec.
+    if (file?.status === 'failed' && !assertions.some((a) => record(a)?.status === 'failed')) {
+      cases.push({
+        file: nom,
+        name: 'chargement du fichier',
+        status: 'failed',
+        error: String(file.message || 'le fichier de test a échoué hors de ses tests')
+      })
+    }
     for (const item of assertions) {
       const a = record(item)
       if (!a) continue

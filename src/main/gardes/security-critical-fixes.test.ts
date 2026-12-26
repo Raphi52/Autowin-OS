@@ -1007,7 +1007,9 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   PREMIÈRE ligne. Lecture seule : l'écran donne un id de tour (`guardString`), il reçoit une fourchette.
     // 2026-12-26 — 342 → 343 : un ajout, `os:ville` (`ipc/carte-des-besoins.ts`), gardé dès sa PREMIÈRE
     //   ligne. Lecture seule et sans argument : la carte du Board, réduite à la ville de l'Accueil.
-    expect(handlers).toHaveLength(343)
+    // 2026-12-26 — 343 → 344 : un ajout, `tests:blocs` (`ipc/tests-view.ts`), gardé dès sa première
+    //   ligne. Il liste les fichiers de test sans en jouer ; la racine reçue doit être au registre.
+    expect(handlers).toHaveLength(344)
     expect(unguarded).toEqual([])
   })
 
