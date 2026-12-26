@@ -37,7 +37,8 @@ const SEVERITY_LABEL: Record<ObservatorySignalSeverity, string> = {
   info: 'volume'
 }
 
-function isFailedEvent(event: HarnessTimelineEvent): boolean {
+/** Un échec se lit au type OU au statut : la même règle sert le filtre « Erreurs ». */
+export function isFailedEvent(event: HarnessTimelineEvent): boolean {
   if (event.kind === 'error' || event.kind === 'cancellation') return true
   const status = (event.status ?? '').toLocaleLowerCase('fr')
   return status === 'error' || status === 'failed' || status === 'failure' || status === 'denied'

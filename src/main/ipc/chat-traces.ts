@@ -2,7 +2,7 @@ import { ipcMain } from 'electron'
 import { listConvRuns, deleteConvRun, loadConvRunTrace } from '../runs/conv-runs'
 import { lireActiviteSansBloquer } from '../activity/conv-activity'
 import {
-  loadPromptCalls,
+  lireAppelsCompletsSansBloquer,
   lireAppelsSansBloquer,
   summarizeCostSamples,
   applyRecoveredUsage,
@@ -78,7 +78,7 @@ export function registerTracesIpc(ctx: ContexteIpcChat): void {
   })
   ipcMain.handle('os:promptCalls', (event, convId: unknown) => {
     assertTrustedRendererSender(event, 'Prompt calls')
-    return loadPromptCalls(guardString(convId, 'convId'))
+    return lireAppelsCompletsSansBloquer(guardString(convId, 'convId'))
   })
   /**
    * « Ou est passe l'argent ? » sans ecrire de script. Repartition du cout par role, modele ou

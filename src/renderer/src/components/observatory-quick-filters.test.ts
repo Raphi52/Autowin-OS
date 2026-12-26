@@ -31,6 +31,16 @@ describe('matchesQuickFilter — comportements deja acquis (non-regression)', ()
     expect(matchesQuickFilter(ev('message'), 'errors')).toBe(false)
   })
 
+  it('`errors` retient tout événement dont le STATUT est un échec, quel que soit son type', () => {
+    const avecStatut = (kind: HarnessTimelineEvent['kind'], status: string): HarnessTimelineEvent =>
+      ({ kind, status }) as HarnessTimelineEvent
+    for (const kind of ['tool-call', 'tool-result', 'gate', 'boundary'] as const) {
+      expect(matchesQuickFilter(avecStatut(kind, 'failed'), 'errors')).toBe(true)
+      expect(matchesQuickFilter(avecStatut(kind, 'completed'), 'errors')).toBe(false)
+    }
+    expect(matchesQuickFilter(avecStatut('boundary', 'cancelled'), 'errors')).toBe(true)
+  })
+
   it('`tools` couvre appel et résultat d’outil', () => {
     expect(matchesQuickFilter(ev('tool-call'), 'tools')).toBe(true)
     expect(matchesQuickFilter(ev('tool-result'), 'tools')).toBe(true)

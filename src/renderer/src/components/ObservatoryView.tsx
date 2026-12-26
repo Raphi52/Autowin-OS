@@ -115,7 +115,9 @@ function PayloadContent({ content }: { content: string }): React.JSX.Element {
  */
 type ChargementCausal = {
   conversationId: string
-  refreshKey: number
+  cleDeLecture: number
+  /** Change avec la conversation ou le tour ciblé : au sein d'une portée, la trace lue reste affichée. */
+  portee: number
   turnFocus: ObservatoryFocus | null
 }
 /**
@@ -126,7 +128,7 @@ type ChargementCausal = {
 type ChargementConversation = {
   active: boolean
   conversationId: string
-  refreshKey: number
+  cleDeLecture: number
   porteeBrain: number
   porteeAppels: number
 }
@@ -162,6 +164,15 @@ export function ObservatoryView({
   const [refreshing, setRefreshing] = useState(false)
   const [lastRefreshedAt, setLastRefreshedAt] = useState<number>()
   const [refreshKey, setRefreshKey] = useState(0)
+  /** Relectures EN DIRECT : elles rafraîchissent les données sans remettre la vue à zéro. */
+  const [relecturesDirectes, setRelecturesDirectes] = useState(0)
+  /** Un événement est arrivé écran masqué : une seule relecture, au retour. */
+  const [directEnRetard, setDirectEnRetard] = useState(false)
+  if (active && directEnRetard) {
+    setDirectEnRetard(false)
+    setRelecturesDirectes((value) => value + 1)
+  }
+  const cleDeLecture = refreshKey + relecturesDirectes
   const [semanticRetryKey, setSemanticRetryKey] = useState(0)
   const [viewMode, setViewMode] = useState<'timeline' | 'causal'>('timeline')
   const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({})
@@ -186,6 +197,18 @@ export function ObservatoryView({
     refreshingRef.current = refreshing
   }, [refreshing])
   const liveRefreshTimer = useRef<number | null>(null)
+  const activeRef = useRef(active)
+  useLayoutEffect(() => {
+    activeRef.current = active
+  }, [active])
+  /** Trace en cours de lecture, et événement arrivé entre-temps : on finit avant de relire. */
+  const lectureCausaleEnVol = useRef(false)
+  const directPendantLecture = useRef(false)
+  const relireEnDirect = useCallback((): void => {
+    if (!activeRef.current) setDirectEnRetard(true)
+    else if (lectureCausaleEnVol.current) directPendantLecture.current = true
+    else setRelecturesDirectes((value) => value + 1)
+  }, [])
 
   const updateSourceError = useCallback((source: string, message?: string): void => {
     setSourceErrors((current) => {
@@ -208,7 +231,7 @@ export function ObservatoryView({
   } = useObservatorySources<NativeRawTrace>({
     active,
     conversationId,
-    refreshKey,
+    refreshKey: cleDeLecture,
     semanticRetryKey,
     onSourceError: updateSourceError
   })
@@ -258,7 +281,8 @@ export function ObservatoryView({
   // Trace causale : la trace affichée et le « en cours » se DÉDUISENT du chargement courant.
   const [chargementCausal, setChargementCausal] = useState<ChargementCausal>(() => ({
     conversationId,
-    refreshKey,
+    cleDeLecture,
+    portee: 0,
     turnFocus
   }))
   const [traceChargee, setTraceChargee] = useState<{
@@ -268,23 +292,35 @@ export function ObservatoryView({
   const [causalReglePour, setCausalReglePour] = useState<ChargementCausal | null>(null)
   if (
     chargementCausal.conversationId !== conversationId ||
-    chargementCausal.refreshKey !== refreshKey ||
+    chargementCausal.cleDeLecture !== cleDeLecture ||
     chargementCausal.turnFocus !== turnFocus
   ) {
-    setChargementCausal({ conversationId, refreshKey, turnFocus })
-    setSelected(null)
-    setSelectedCall(null)
-    setCompare([])
+    const autrePortee =
+      chargementCausal.conversationId !== conversationId || chargementCausal.turnFocus !== turnFocus
+    setChargementCausal({
+      conversationId,
+      cleDeLecture,
+      portee: chargementCausal.portee + (autrePortee ? 1 : 0),
+      turnFocus
+    })
+    // Une simple relecture ne ferme pas ce que l'utilisateur est en train de lire.
+    if (autrePortee) {
+      setSelected(null)
+      setSelectedCall(null)
+      setCompare([])
+    }
     if (!conversationId) setRefreshing(false)
   }
-  const timeline = traceChargee.pour === chargementCausal ? traceChargee.timeline : EMPTY
-  const loading = Boolean(chargementCausal.conversationId) && causalReglePour !== chargementCausal
+  const traceAJour = traceChargee.pour?.portee === chargementCausal.portee
+  const timeline = traceAJour ? traceChargee.timeline : EMPTY
+  const loading =
+    Boolean(chargementCausal.conversationId) && causalReglePour !== chargementCausal && !traceAJour
 
   // Sources propres à la conversation, toutes DÉDUITES de leur dernière réponse : les appels de
-  // leur seul chargement (vides pendant la relecture), Brain et les erreurs de leur portée (gardés
+  // leur conversation (gardés pendant une relecture), Brain et les erreurs de leur portée (gardés
   // pendant une relecture, effacés dès que la portée se ferme).
   const [chargementConversation, setChargementConversation] = useState<ChargementConversation>(
-    () => ({ active, conversationId, refreshKey, porteeBrain: 0, porteeAppels: 0 })
+    () => ({ active, conversationId, cleDeLecture, porteeBrain: 0, porteeAppels: 0 })
   )
   const [appelsRecus, setAppelsRecus] = useState<ReponseDeConversation<PromptCall[]> | null>(null)
   const [appelsReglesPour, setAppelsReglesPour] = useState<ChargementConversation | null>(null)
@@ -296,18 +332,21 @@ export function ObservatoryView({
   if (
     chargementConversation.active !== active ||
     chargementConversation.conversationId !== conversationId ||
-    chargementConversation.refreshKey !== refreshKey
+    chargementConversation.cleDeLecture !== cleDeLecture
   ) {
     setChargementConversation({
       active,
       conversationId,
-      refreshKey,
+      cleDeLecture,
       porteeBrain: chargementConversation.porteeBrain + (active && conversationId ? 0 : 1),
       porteeAppels: chargementConversation.porteeAppels + (conversationId ? 0 : 1)
     })
   }
   const promptCalls =
-    appelsRecus?.pour === chargementConversation ? appelsRecus.valeur : AUCUN_APPEL
+    appelsRecus?.pour.porteeAppels === chargementConversation.porteeAppels &&
+    appelsRecus.pour.conversationId === chargementConversation.conversationId
+      ? appelsRecus.valeur
+      : AUCUN_APPEL
   const callsLoading =
     Boolean(chargementConversation.conversationId) && appelsReglesPour !== chargementConversation
   const tracesBrainAJour =
@@ -453,8 +492,9 @@ export function ObservatoryView({
   useEffect(() => {
     const chargement = chargementConversation
     const requestId = promptRequestGate.current.begin()
-    // Sans conversation, la liste vide et l'erreur effacée viennent du rendu.
-    if (!chargement.conversationId) return
+    // Sans conversation, la liste vide et l'erreur effacée viennent du rendu ; écran masqué, on
+    // attend le retour, qui ouvre un nouveau chargement.
+    if (!chargement.active || !chargement.conversationId) return
     // Chargement PROPRE a cette section du rail : `loading` ne couvre que la trace causale.
     void window.api
       .promptCalls(chargement.conversationId)
@@ -478,6 +518,8 @@ export function ObservatoryView({
   useEffect(() => {
     const chargement = chargementCausal
     const requestId = causalRequestGate.current.begin()
+    lectureCausaleEnVol.current = Boolean(chargement.conversationId)
+    directPendantLecture.current = false
     // Sans conversation, la trace vide et la fin du « en cours » viennent du rendu : la réponse en
     // vol est seulement invalidée, pour ne pas afficher la conversation précédente hors contexte.
     if (!chargement.conversationId) return
@@ -494,7 +536,7 @@ export function ObservatoryView({
       })
       .catch((error: unknown) => {
         if (!causalRequestGate.current.isCurrent(requestId)) return
-        setTraceChargee({ pour: chargement, timeline: EMPTY })
+        setTraceChargee({ pour: null, timeline: EMPTY })
         updateSourceError('causalTrace', error instanceof Error ? error.message : String(error))
       })
       .finally(async () => {
@@ -504,13 +546,15 @@ export function ObservatoryView({
         if (remainingBusyTime)
           await new Promise((resolve) => setTimeout(resolve, remainingBusyTime))
         if (causalRequestGate.current.isCurrent(requestId)) {
+          lectureCausaleEnVol.current = false
+          if (directPendantLecture.current) relireEnDirect()
           setCausalReglePour(chargement)
           setRefreshing(false)
           if (requestSucceeded) setLastRefreshedAt(Date.now())
         }
       })
     // A tab change must not reload or clear Observatory's local state : `active` n'est donc pas une dépendance.
-  }, [chargementCausal, updateSourceError])
+  }, [chargementCausal, relireEnDirect, updateSourceError])
 
   useEffect(() => {
     if (!conversationId || !window.api.onAppEvent) return
@@ -519,7 +563,7 @@ export function ObservatoryView({
       if (liveRefreshTimer.current !== null) return
       liveRefreshTimer.current = window.setTimeout(() => {
         liveRefreshTimer.current = null
-        setRefreshKey((value) => value + 1)
+        relireEnDirect()
       }, 40)
     })
     return () => {
@@ -527,7 +571,28 @@ export function ObservatoryView({
       if (liveRefreshTimer.current !== null) window.clearTimeout(liveRefreshTimer.current)
       liveRefreshTimer.current = null
     }
-  }, [conversationId])
+  }, [conversationId, relireEnDirect])
+
+  // Le résumé des requêtes natives suit le direct ; la liste des conversations, elle, attend une
+  // actualisation : la relire rejouerait la remise à zéro du tour ciblé.
+  useEffect(() => {
+    if (relecturesDirectes === 0) return
+    let disposed = false
+    void window.api
+      .promptTraceSummary()
+      .then((traces) => {
+        if (disposed) return
+        setNativeMetadata(traces as NativeTraceSummaryInput[])
+        updateSourceError('native')
+      })
+      .catch((error: unknown) => {
+        if (!disposed)
+          updateSourceError('native', error instanceof Error ? error.message : String(error))
+      })
+    return () => {
+      disposed = true
+    }
+  }, [relecturesDirectes, updateSourceError])
 
   const conversationCalls = useMemo(
     () => promptCalls.filter((call) => call.conversationId === conversationId),
@@ -555,6 +620,11 @@ export function ObservatoryView({
             turn.id === turnFocus.turnId)
       ),
     [conversationId, focusUnavailable, timeline.turns, turnFocus]
+  )
+  /** Le numéro d'un tour vient de la conversation ENTIÈRE : un filtre ne renumérote pas. */
+  const numeroDuTour = useMemo(
+    () => new Map(timeline.turns.map((turn, index) => [turn.id, timeline.turns.length - index])),
+    [timeline.turns]
   )
   const allEvents = useMemo(() => scopedTurns.flatMap((turn) => turn.events), [scopedTurns])
   /**
@@ -1764,11 +1834,11 @@ export function ObservatoryView({
             </details>
           )}
           {viewMode === 'timeline' &&
-            visibleTurns.map((turn, turnIndex) => (
+            visibleTurns.map((turn) => (
               <section className="observatory-turn" key={turn.id}>
                 <header>
                   <div>
-                    <span>{t('vue.tourNumero', { n: timeline.turns.length - turnIndex })}</span>
+                    <span>{t('vue.tourNumero', { n: numeroDuTour.get(turn.id) ?? 0 })}</span>
                     <time>{formaterDate(turn.ts)}</time>
                     {turnSpan(turn.events) && (
                       <small

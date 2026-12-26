@@ -1,4 +1,5 @@
 import type { HarnessTimelineEvent } from './harness-timeline-model'
+import { isFailedEvent } from './observatory-priority-signals'
 import { langueCourante } from '../langue'
 import { traduireObservatory, type CleObservatory } from '../textes-ecrans/observatory'
 
@@ -42,10 +43,9 @@ export const QUICK_FILTERS: Array<{ value: QuickFilter; label: string }> = [
 ]
 
 const GENRES_PAR_FILTRE: Record<
-  Exclude<QuickFilter, 'all'>,
+  Exclude<QuickFilter, 'all' | 'errors'>,
   ReadonlyArray<HarnessTimelineEvent['kind']>
 > = {
-  errors: ['error', 'retry', 'cancellation'],
   tools: ['tool-call', 'tool-result'],
   prompt: ['injection', 'boundary'],
   agents: ['handoff', 'verdict'],
@@ -63,5 +63,8 @@ const GENRES_PAR_FILTRE: Record<
  */
 export function matchesQuickFilter(event: HarnessTimelineEvent, filter: QuickFilter): boolean {
   if (filter === 'all') return true
-  return GENRES_PAR_FILTRE[filter as Exclude<QuickFilter, 'all'>]?.includes(event.kind) ?? false
+  // Un outil ou un contrôle raté garde son type (`tool-call`, `gate`) : seul son STATUT dit l'échec.
+  if (filter === 'errors')
+    return isFailedEvent(event) || event.kind === 'retry' || event.status === 'cancelled'
+  return GENRES_PAR_FILTRE[filter]?.includes(event.kind) ?? false
 }
