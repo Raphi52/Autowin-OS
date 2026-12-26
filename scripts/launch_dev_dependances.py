@@ -140,9 +140,10 @@ DELAI_FERMETURE_ANCIENNE_APP_S = 120.0
 
 
 def _port_reservable(port: int) -> bool:
-    """Vrai si on peut reserver `port` a soi seul sur les deux adresses locales : personne n'y ecoute."""
+    """Vrai si on peut reserver `port` a soi seul : personne n'y ecoute, ni en local ni sur toutes les
+    adresses (« 0.0.0.0 » et « :: » : une reservation locale seule ne les verrait pas)."""
     try:
-        for hote in ("127.0.0.1", "::1"):
+        for hote in ("127.0.0.1", "::1", "0.0.0.0", "::"):
             famille = socket.AF_INET6 if ":" in hote else socket.AF_INET
             with socket.socket(famille, socket.SOCK_STREAM) as s:
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)

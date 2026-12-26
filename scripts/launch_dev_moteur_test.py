@@ -86,6 +86,14 @@ class Moteur(unittest.TestCase):
             os.utime(self.racine / nom, (1, 1))
         self.verifie("en-place")
 
+    def test_moteur_repris_dans_out_plus_recent_que_ses_sources(self) -> None:
+        """Sinon le controle « bundle perime » (src/main/gates/bundle-perime.ts) bloquerait a tort."""
+        self.compiler("out")
+        os.utime(self.racine / "out/main/index.js", (1, 1))
+        self.verifie("en-place")
+        source = self.racine / "src/main/index.ts"
+        self.assertGreaterEqual((self.racine / "out/main/index.js").stat().st_mtime, source.stat().st_mtime)
+
     def test_chaque_source_modifiee_fait_compiler(self) -> None:
         for nom, texte in SOURCES.items():
             with self.subTest(nom):

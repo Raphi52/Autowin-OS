@@ -103,6 +103,9 @@ def preparer_moteur(racine: Path) -> tuple[str, str]:
             return "a-compiler", "un fichier .env est present"
         motif = refus(racine, sortie)
         if motif is None:
+            # Prouve a jour a l'instant : son heure le dit aussi a src/main/gates/bundle-perime.ts, qui le
+            # croirait perime apres une source reecrite a l'identique.
+            os.utime(sortie / "main" / "index.js")
             return "en-place", "out/ correspond aux sources"
         motif_garde = refus(racine, racine / GARDE)
         if motif_garde is None:
