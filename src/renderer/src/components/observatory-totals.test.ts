@@ -32,4 +32,11 @@ describe('computeObservatoryTotals', () => {
     expect(formatObservatoryDuration(1234)).toBe('1,2 s')
     expect(formatObservatoryDuration(184000)).toBe('3 min 04 s')
   })
+
+  it('passe aux heures, et un arrondi ne donne jamais 60', () => {
+    expect(formatObservatoryDuration(25_391_000)).toBe('7 h 03 min')
+    expect(formatObservatoryDuration(59_960)).toBe('1 min 00 s')
+    expect(formatObservatoryDuration(119_600)).toBe('2 min 00 s')
+    expect(formatObservatoryDuration(3_599_900)).toBe('1 h 00 min')
+  })
 })

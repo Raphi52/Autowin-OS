@@ -26,6 +26,9 @@
 import { ipcMain } from 'electron'
 import { assertTrustedRendererSender } from './ipc-senders'
 import { creerCalculateurDeCarte, type ConversationPourLaCarte } from '../board/carte-des-besoins'
+import { creerLecteurDesEcritures, creerTriDesPresents } from '../board/fichiers-des-demandes'
+import { villeDuPoste } from '../board/ville'
+import type { VilleDuPoste } from '../../shared/ville'
 import { arriveesDuPoste } from '../board/arrivees-du-poste'
 import { creerIdentitesEnCache, type EntreeDuJournal } from '../board/journal-des-besoins'
 import {
@@ -189,6 +192,9 @@ export function registerCarteDesBesoinsIpc({
       : {}),
     lireLiens,
     ...(lireFiches ? { lireFiches } : {}),
+    ...(racineDuPoste
+      ? { lireEcritures: creerLecteurDesEcritures({ racine: racineDuPoste }).lire }
+      : {}),
     identiteDuDossier
   })
   // Le Board ne montre que les dossiers du Chat, plus ceux que le Chat propose toujours
@@ -196,8 +202,10 @@ export function registerCarteDesBesoinsIpc({
   // ne se retire jamais. Même réduction pour l'affichage et pour la copie vers le
   // dossier du Board : ce qui part est ce que la vue montre.
   const dossiersDuChat = creerDossiersDuChat(racineDuPoste ? { racine: racineDuPoste } : {})
+  const trierLesPresents = racineDuPoste ? creerTriDesPresents({ racine: racineDuPoste }) : null
   const calculerLeBoard = async (): Promise<CarteDesBesoins> => {
-    const carte = await calculateur.calculer()
+    const calculee = await calculateur.calculer()
+    const carte = trierLesPresents ? await trierLesPresents(calculee) : calculee
     const liste = dossiersDuChat.lire()
     const reduite = carteDesDossiersDuChat(
       carte,
@@ -316,6 +324,17 @@ export function registerCarteDesBesoinsIpc({
   ipcMain.handle('os:board-collegues', (event): Promise<BoardsDesCollegues> => {
     assertTrustedRendererSender(event, 'Dossier du Board')
     return collegues ? collegues.lire() : Promise.resolve({ collegues: [] })
+  })
+
+  // La ville de l'Accueil : la même carte que le Board, réduite aux demandes qui ont écrit des
+  // fichiers, avec celles des collègues. Un partage injoignable ne prive pas de sa propre ville.
+  ipcMain.handle('os:ville', async (event): Promise<VilleDuPoste> => {
+    assertTrustedRendererSender(event, 'Ville de l’Accueil')
+    const [carte, autres] = await Promise.all([
+      calculerLeBoard(),
+      collegues ? collegues.lire().catch(() => ({ collegues: [] })) : { collegues: [] }
+    ])
+    return villeDuPoste(carte, autres.collegues)
   })
 
   // Le RUN.md d'un post-it de collègue, lu dans le dossier réglé sur CE poste.

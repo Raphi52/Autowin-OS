@@ -54,6 +54,14 @@ describe('Observatory visual contracts', () => {
     expect(metricsRule).toMatch(/grid-template-columns:\s*repeat\(6,\s*minmax\(82px,\s*1fr\)\)/)
   })
 
+  it('étale les chiffres sous le titre en fenêtre étroite, sans cacher la chronologie', () => {
+    const css = readFileSync(new URL('./ObservatoryView.css', import.meta.url), 'utf8')
+    const etroit = css.match(/@media \(max-width: 1050px\) {[\s\S]*?\n}/)?.[0]
+
+    expect(etroit).toMatch(/\.observatory-head\s*{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/)
+    expect(etroit).toMatch(/\.observatory-metrics\s*{[^}]*repeat\(auto-fit,/)
+  })
+
   it('uses the same serious-theme surface and selection palette as Models', () => {
     const css = readFileSync(new URL('./ObservatoryView.css', import.meta.url), 'utf8')
     const viewRule = css.match(/\.theme-serious \.observatory-view\s*{[^}]*}/s)?.[0]

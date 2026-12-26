@@ -357,6 +357,11 @@
   background: color-mix(in srgb, var(--gold) 14%, transparent);
 }
 
+/* « Village / Ville » précède « Mes agents / Toute l'équipe » : ce que l'Accueil montre, puis de qui. */
+.home-view__mode {
+  margin-right: 8px;
+}
+
 /* Seul le bouton prend les clics : la plaque, elle, laisse passer (l'en-tete est inerte). */
 .home-view__rouage {
   flex: none;

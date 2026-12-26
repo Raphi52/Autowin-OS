@@ -74,6 +74,8 @@ export interface DemandeDeLaCarte {
    * question, tour pas encore fini, ou demande plus ancienne que les fiches (01/11).
    */
   fiche?: string
+  /** Les fichiers du projet que cette demande a écrits, relatifs au projet : ses briques dans la ville. */
+  fichiers?: string[]
   /**
    * Le collègue dont vient cette demande (2026-10-28) : posé par la VUE seulement, depuis
    * le Board qu'un autre poste a recopié dans le dossier du Board — jamais par le calcul de la

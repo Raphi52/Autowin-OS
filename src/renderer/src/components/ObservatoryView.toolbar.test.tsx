@@ -195,7 +195,7 @@ describe('Observatory contextual toolbar', () => {
 
     expect(mockApi.semanticTimeline).toHaveBeenCalledWith('conv-1')
     expect(view.querySelector('[data-testid="semantic-timeline-summary"]')?.textContent).toContain(
-      '2 noeuds · 1 lien'
+      '2 nœuds · 1 lien'
     )
   })
 
@@ -443,7 +443,7 @@ describe('Observatory contextual toolbar', () => {
     expect(mockApi.causalTrace.mock.calls.length).toBeGreaterThan(1)
   })
 
-  it('garde la trace causale a jour pendant que la vue visitee est masquee', async () => {
+  it('remet la trace causale a jour au retour sur la vue, sans la relire tant qu’elle est masquee', async () => {
     let emitAppEvent: ((event: { type: string; convId?: string }) => void) | undefined
     const mockApi = {
       ...api(),
@@ -463,7 +463,12 @@ describe('Observatory contextual toolbar', () => {
         emitAppEvent?.({ type: 'causal-trace-updated', convId: 'conv-1' })
         await vi.advanceTimersByTimeAsync(50)
       })
+      expect(mockApi.causalTrace).toHaveBeenCalledTimes(1)
 
+      await act(async () => {
+        root?.render(createElement(ObservatoryView, { active: true }))
+        await vi.advanceTimersByTimeAsync(50)
+      })
       expect(mockApi.causalTrace).toHaveBeenCalledTimes(2)
     } finally {
       vi.useRealTimers()
@@ -736,7 +741,7 @@ describe('Observatory contextual toolbar', () => {
 
     expect(mockApi.semanticTimeline).toHaveBeenCalledTimes(2)
     expect(view.querySelector('[data-testid="semantic-timeline-summary"]')?.textContent).toContain(
-      '1 noeud'
+      '1 nœud'
     )
   })
 })

@@ -1005,7 +1005,9 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   (`ID_ARCHIVABLE`, `store/corbeille-conversations.ts`) : rien ne sort du dossier de la corbeille.
     // 2026-12-25 (3) — 341 → 342 : un ajout, `perf:dureeHabituelle` (`ipc/perf.ts`), gardé dès sa
     //   PREMIÈRE ligne. Lecture seule : l'écran donne un id de tour (`guardString`), il reçoit une fourchette.
-    expect(handlers).toHaveLength(342)
+    // 2026-12-26 — 342 → 343 : un ajout, `os:ville` (`ipc/carte-des-besoins.ts`), gardé dès sa PREMIÈRE
+    //   ligne. Lecture seule et sans argument : la carte du Board, réduite à la ville de l'Accueil.
+    expect(handlers).toHaveLength(343)
     expect(unguarded).toEqual([])
   })
 

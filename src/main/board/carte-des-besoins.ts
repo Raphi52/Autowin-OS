@@ -47,6 +47,7 @@ import {
   referencesDuPrompt,
   type EtatDesLiens
 } from '../tickets/liens-work-items'
+import { fichiersDeLaDemande, type EcrituresParTour } from './fichiers-des-demandes'
 import { phraseDuRefusDans } from '../../shared/echec-publication'
 import { redigerTexte } from '../../shared/trace-redact'
 
@@ -291,6 +292,8 @@ export function assemblerLaCarte(entree: {
   liens?: EtatDesLiens
   /** La fiche de chaque demande rangée (`cleDuJournal` → RUN.md relatif). */
   fiches?: ReadonlyMap<string, string>
+  /** Le journal des écritures par tour ; absent = aucune demande ne dit ses fichiers. */
+  ecritures?: EcrituresParTour
   calculeeA: number
   dureeMs: number
 }): CarteDesBesoins {
@@ -339,6 +342,7 @@ export function assemblerLaCarte(entree: {
     projet.conversations += 1
     const dossierGit = dossierGitDuFil(conversation, entree.dossierParDefaut)
     const identiteDeduite = dossierGit ? entree.identitesParDossier?.get(dossierGit) : undefined
+    const dossierDuProjet = projet.nature === 'dossier' ? projet.cle : conversation.projectPath
     const enrichies = demandes.map((brute) => {
       const cle = brute.messageId ? cleDuJournal(conversation.id, brute.messageId) : undefined
       const journalisee = cle ? entree.journal?.get(cle) : undefined
@@ -351,7 +355,13 @@ export function assemblerLaCarte(entree: {
       const enrichie = enrichirDemande(brute, journalisee, identiteDeduite, aModification)
       const fiche = cle ? entree.fiches?.get(cle) : undefined
       // Copie : la demande brute vit dans la mémoire du calculateur, la fiche change sans le fil.
-      return fiche ? { ...enrichie, fiche } : enrichie
+      const fichiers =
+        entree.ecritures && dossierDuProjet
+          ? fichiersDeLaDemande(conversation, brute.rang, entree.ecritures, dossierDuProjet)
+          : []
+      return fiche || fichiers.length
+        ? { ...enrichie, ...(fiche ? { fiche } : {}), ...(fichiers.length ? { fichiers } : {}) }
+        : enrichie
     })
     // Les work items APRÈS la ligne de besoin : une demande `suite` hérite du lien de la précédente.
     for (const demande of lierLesDemandesDuFil(conversation.id, enrichies, liens)) {
@@ -460,6 +470,8 @@ export function creerCalculateurDeCarte(deps: {
    * prive le Board que de ses fiches : chaque demande retombe alors sur le post-it de son fil.
    */
   lireFiches?: () => Promise<ReadonlyMap<string, string>>
+  /** Le journal des écritures par tour. Son échec ne prive les demandes que de leurs fichiers. */
+  lireEcritures?: () => Promise<EcrituresParTour>
   calculerDemandes?: (conversation: ConversationPourLaCarte) => DemandeDeLaCarte[]
   /** Lit, au moment du calcul, si le travail d'un tour est arrivé sur main (`arrivee-sur-main.ts`). */
   arrivee?: () => ArriveeDuTour
@@ -521,6 +533,12 @@ export function creerCalculateurDeCarte(deps: {
           return undefined
         })
       : Promise.resolve(undefined)
+    const ecrituresEnCours = deps.lireEcritures
+      ? deps.lireEcritures().catch((erreur: unknown) => {
+          console.warn('[besoins] journal des écritures illisible :', erreur)
+          return undefined
+        })
+      : Promise.resolve(undefined)
     const conversations = deps.lireConversations()
     const vivantes = new Set<string>()
     const demandesParConversation = new Map<string, DemandeDeLaCarte[]>()
@@ -553,10 +571,11 @@ export function creerCalculateurDeCarte(deps: {
       demandesParConversation,
       dossierParDefaut
     ).then((identites) => ({ identites, ms: maintenant() - avantIdentites }))
-    const [lus, identitesLues, fiches] = await Promise.all([
+    const [lus, identitesLues, fiches, ecritures] = await Promise.all([
       runsEnCours,
       identitesEnCours,
-      fichesEnCours
+      fichesEnCours,
+      ecrituresEnCours
     ])
     if ('erreur' in lus) throw lus.erreur
     const { runs } = lus
@@ -571,6 +590,7 @@ export function creerCalculateurDeCarte(deps: {
       ...(journal ? { journal } : {}),
       ...(liens ? { liens } : {}),
       ...(fiches ? { fiches } : {}),
+      ...(ecritures ? { ecritures } : {}),
       identitesParDossier: identitesLues.identites,
       calculeeA: avantAssemblage,
       dureeMs: 0

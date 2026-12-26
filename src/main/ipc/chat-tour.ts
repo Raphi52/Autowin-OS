@@ -19,6 +19,7 @@ import {
 import { TOUR_SUIVANT_ARRETE } from '../../shared/echec-publication'
 import { relireLeGrosTour, type DependancesDeRelecture } from '../chat/relecture-gros-tour'
 import { lireLesCommitsDuLot } from '../chat/commits-du-lot'
+import { rendementEnFinDeTache } from '../chat/rendement-fin-de-tache'
 import { controlerRetourDuLot } from '../chat/controle-lot-direct'
 import { jugementDuTour } from '../commands/jugement-plan'
 import type { SuiviDuPlan } from '../runs/relaunch-resumable-run'
@@ -49,7 +50,10 @@ import { suivreLesGestes } from '../activity/gestes-en-direct'
 import { join } from 'node:path'
 import { ensureAutowinAppData } from '../app/app-data'
 import { JOURNAL_DES_PASSAGES } from '../verify/passages-de-controle'
+import { lireActiviteSansBloquer } from '../activity/conv-activity'
 import { readConversationTurnFilePaths } from '../activity/conversation-file-trace-spool'
+import { nativeSkills } from '../app/native-registry'
+import { racineDeLApplication } from '../profil/identite-entreprise'
 import { branchesARattacher } from '../store/conversations'
 import type { DossierDuTourDuChat } from './chat-dossier-du-tour'
 import type {
@@ -374,6 +378,31 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
             )
           )
           .catch((error) => console.warn('[relecture du gros tour] non faite :', error))
+        // Jamais attendu non plus : la mesure est locale, et un éventuel passage a son propre fil.
+        void rendementEnFinDeTache(
+          {
+            donnees: ensureAutowinAppData(),
+            actif: () => nativeSkills().find((s) => s.id === 'rendement')?.enabled !== false,
+            activite: (fil) => lireActiviteSansBloquer(fil),
+            ouvrirUnFil: (titre) => {
+              const depot = racineDeLApplication()
+              if (!depot) return undefined
+              const { provider } = os.roles.getBinding('orchestrator')
+              const { id } = os.conversations.create({ title: titre, provider })
+              os.conversations.rangerDansDossier(id, depot)
+              broadcast({ type: 'refresh', scope: 'conversations' })
+              return id
+            },
+            envoyerTour: reparationDuRefus.envoyerTour
+          },
+          {
+            conversationId,
+            turnId: resultat.turnId,
+            ok: resultat.ok,
+            annule: resultat.cancelled === true,
+            demande: demandeDuTour
+          }
+        ).catch((error) => console.warn('[rendement] tâche non mesurée :', error))
         const autoriser = (): ReturnType<typeof autorisationDuFil> =>
           autorisationDuFil(os, conversationId, { demande: demandeDuTour, deFond })
         // La porte d'une copie n'envoie rien : un « sans push » ne retient que le dossier partagé.

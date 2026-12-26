@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { SemanticTemporalProjectionV1 } from '../../../main/knowledge/semantic-temporal-projection'
 
 /**
@@ -87,6 +87,8 @@ export function useObservatorySources<TNativeTrace>({
   )
   const [sessionsSettledKey, setSessionsSettledKey] = useState<number | null>(null)
   const [activitySettledKey, setActivitySettledKey] = useState<string | null>(null)
+  /** Conversation dont l'activité est affichée : la relire ne vide pas la liste, en changer si. */
+  const activiteAffichee = useRef('')
   const loadingActivitySessions = active && sessionsSettledKey !== refreshKey
   const loadingRuns = active && runsSettledKey !== refreshKey
   const loadingConversationActivity =
@@ -147,9 +149,12 @@ export function useObservatorySources<TNativeTrace>({
   useEffect(() => {
     if (!active) return
     let disposed = false
-    queueMicrotask(() => {
-      if (!disposed) setConversationActivity([])
-    })
+    if (activiteAffichee.current !== conversationId) {
+      activiteAffichee.current = conversationId
+      queueMicrotask(() => {
+        if (!disposed) setConversationActivity([])
+      })
+    }
     if (!conversationId) {
       queueMicrotask(() => {
         if (disposed) return

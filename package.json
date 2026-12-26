@@ -135,6 +135,7 @@
     "scout:residus": "node scripts/scout-residus.mjs src",
     "scout:pilote": "tsx scripts/pilote-prompts.cli.mjs",
     "scout:rendement": "tsx scripts/scout-rendement.mjs",
+    "rendement": "tsx scripts/rendement-leviers.mjs",
     "arena:protocole": "node scripts/arena-protocole-check.mjs",
     "arena:preuve-fictive": "node scripts/arena-critere-preuve-fictive.mjs",
     "arena:duel": "node scripts/arena-duel.mjs",

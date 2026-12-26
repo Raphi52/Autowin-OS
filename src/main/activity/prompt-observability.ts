@@ -379,14 +379,77 @@ export async function lireAppelsSansBloquer(
     // La memoire se lit AVANT le disque : une ligne qui atterrit pendant la lecture serait sinon
     // perdue. Elle peut alors sortir des deux, d'ou le tri par identifiant.
     const memoire = (enVol.get(path) ?? []).join('')
-    const surDisque = await readFile(path, 'utf8').catch(() => '')
     const vus = new Set<string>()
-    return appelsDuJournal(`${surDisque}${memoire}`).filter(
+    return [...(await lireLeJournal(path)), ...appelsDuJournal(memoire)].filter(
       ({ id }) => !vus.has(id) && Boolean(vus.add(id))
     )
   } catch {
     return []
   }
+}
+
+/** Au-delà, l'analyse d'un journal rend la main à la fenêtre avant la ligne suivante. */
+const TRANCHE_ANALYSE_MS = 12
+const SAUT_DE_LIGNE = 0x0a
+
+/**
+ * Le journal sur le disque, ligne par ligne, en rendant la main. Les journaux d'avant
+ * `remplacerContenuJoint` portent encore les images recopiées (150 Mo pour un fil, dont 99 % de
+ * base64) : elles sont remplacées ici par leur mention, sinon l'envoi à l'écran figerait à son tour.
+ */
+async function lireLeJournal(path: string): Promise<PromptCallRecord[]> {
+  const octets = await readFile(path).catch(() => null)
+  if (!octets) return []
+  const appels: PromptCallRecord[] = []
+  let reprise = performance.now()
+  for (let debut = 0; debut < octets.length;) {
+    const saut = octets.indexOf(SAUT_DE_LIGNE, debut)
+    const fin = saut === -1 ? octets.length : saut
+    for (const appel of appelsDuJournal(octets.toString('utf8', debut, fin)))
+      appels.push(sansContenuJoint(appel))
+    debut = fin + 1
+    if (performance.now() - reprise > TRANCHE_ANALYSE_MS) {
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      reprise = performance.now()
+    }
+  }
+  return appels
+}
+
+function sansContenuJoint(appel: PromptCallRecord): PromptCallRecord {
+  for (const message of appel.messages ?? [])
+    for (const piece of message.attachments ?? [])
+      piece.content = remplacerContenuJoint.call(piece, 'content', piece.content) as string
+  return appel
+}
+
+/** Les appels d'un fil AVEC leur prompt système, pour l'écran : ni lecture ni analyse bloquante. */
+export async function lireAppelsCompletsSansBloquer(
+  conversationId: string,
+  root = promptObservabilityRoot()
+): Promise<PromptCallRecord[]> {
+  const appels = await lireAppelsSansBloquer(conversationId, root)
+  const manquants = new Set(
+    appels.flatMap(({ system, systemRef }) =>
+      system === undefined && systemRef && !systemesRelus.has(cleDeSysteme(root, systemRef))
+        ? [systemRef]
+        : []
+    )
+  )
+  await Promise.all(
+    [...manquants].map(async (ref) => {
+      const texte = await readFile(join(dossierDesSystemes(root), `${ref}.txt`), 'utf8').catch(
+        () => undefined
+      )
+      if (texte !== undefined) systemesRelus.set(cleDeSysteme(root, ref), texte)
+    })
+  )
+  return appels.map((appel) => {
+    if (appel.system !== undefined || !appel.systemRef) return appel
+    const system = systemesRelus.get(cleDeSysteme(root, appel.systemRef))
+    // Prompt introuvable : la référence reste visible, comme dans `rehydraterLeSysteme`.
+    return system === undefined ? appel : { ...appel, system }
+  })
 }
 
 async function lireTousLesAppels(root: string): Promise<PromptCallRecord[]> {

@@ -102,6 +102,7 @@ import { installerRelaisPrefill } from './components/relais-prefill'
 import { installerAltClic } from './components/alt-clic'
 import { lireBrouillons, memoriserBrouillon } from './components/brouillons-persistes'
 import { ajouterAuBrouillon } from './components/passage-selectionne'
+import { useModeAccueil } from './ville/mode-accueil'
 import { useAffichageSession } from './affichage-session'
 
 const NAV = APP_DESTINATIONS
@@ -184,6 +185,7 @@ export function MainApp(): React.JSX.Element {
   // d'oeil. Le repli d'une destination INCONNUE reste `chat` (voir `normalizeDestination`) : un agent
   // qui se trompe de nom doit atterrir la ou il peut parler, pas sur un tableau de bord.
   const [tab, setTab] = useState<Tab>('accueil')
+  const modeAccueil = useModeAccueil()
   // La barre de navigation suit la langue de Settings · Interface, sans redémarrage.
   const { langue, t } = useTextes()
   const { t: tWorkflows } = useTextesAgentStudio()
@@ -634,7 +636,7 @@ export function MainApp(): React.JSX.Element {
       )}
       {decorMonte && (
         <BarriereErreur zone="decor">
-          <DecorDeFond actif={tab === 'accueil'} />
+          <DecorDeFond actif={tab === 'accueil' && modeAccueil === 'village'} />
         </BarriereErreur>
       )}
       {/*

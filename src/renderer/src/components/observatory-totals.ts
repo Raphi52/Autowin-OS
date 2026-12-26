@@ -46,12 +46,15 @@ export function computeObservatoryTotals(
   )
 }
 
-/** Durée lisible : « 1,2 s », « 3 min 04 s ». Rien à afficher si aucune durée n'est mesurée. */
+/** Durée lisible : « 1,2 s », « 3 min 04 s », « 7 h 03 min ». Rien à afficher si aucune durée n'est mesurée. */
 export function formatObservatoryDuration(durationMs: number): string {
   if (durationMs <= 0) return ''
   if (durationMs < 1000) return `${Math.round(durationMs)} ms`
-  const seconds = durationMs / 1000
-  if (seconds < 60) return `${seconds.toFixed(1).replace('.', ',')} s`
-  const minutes = Math.floor(seconds / 60)
-  return `${minutes} min ${String(Math.round(seconds - minutes * 60)).padStart(2, '0')} s`
+  const dixiemes = Math.round(durationMs / 100)
+  if (dixiemes < 600) return `${(dixiemes / 10).toFixed(1).replace('.', ',')} s`
+  // Arrondi AVANT le découpage : sinon 119,6 s donnait « 1 min 60 s ».
+  const secondes = Math.round(durationMs / 1000)
+  const minutes = Math.floor(secondes / 60)
+  if (minutes < 60) return `${minutes} min ${String(secondes % 60).padStart(2, '0')} s`
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`
 }

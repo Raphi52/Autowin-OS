@@ -61,6 +61,18 @@
   letter-spacing: normal;
   text-transform: uppercase;
 }
+/* Bandeau « Mémoire temporelle » : sans règle, son titre et son compte se touchaient. */
+.observatory-semantic-timeline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.observatory-semantic-timeline small {
+  color: var(--text-dim);
+}
 .observatory-toolbar {
   position: relative;
   z-index: 12;
@@ -1520,11 +1532,25 @@
 @media (max-width: 1050px) {
   /* `.observatory-view { padding: 18px }` retire : il recopiait le retrait du cadre `.view-page` sur
      le meme element. Le cadre le pose, a toutes les largeurs (gabarit des vues). */
+  /* Les chiffres passent SOUS le titre, sur toute la largeur et en petit : en deux colonnes à côté
+     de lui, ils prenaient plus de la moitié de la hauteur et cachaient la chronologie. */
   .observatory-head {
-    align-items: flex-start;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin-bottom: 6px;
   }
   .observatory-metrics {
-    grid-template-columns: repeat(2, 1fr);
+    margin-left: 0;
+    grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+    gap: 5px;
+  }
+  .observatory-metrics > strong {
+    padding: 5px 8px;
+    font-size: 15px;
+  }
+  .observatory-metrics small {
+    margin-top: 1px;
   }
   .observatory-flightdeck {
     grid-template-columns: 190px minmax(0, 1fr);
@@ -1546,9 +1572,6 @@
   }
 }
 @media (max-width: 820px) {
-  .observatory-head {
-    display: grid;
-  }
   .observatory-toolbar {
     grid-template-columns: 1fr;
   }

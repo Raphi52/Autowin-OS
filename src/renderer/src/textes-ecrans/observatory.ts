@@ -135,8 +135,8 @@ export const TEXTES_FR = {
   'vue.touteConversation': 'Toute la conversation',
   'vue.certainesSourcesTelemetrieSont': 'Certaines sources de télémétrie sont indisponibles',
   'vue.reessayer': 'Réessayer',
-  'vue.memoireTemporelleReconstruite': 'Memoire temporelle reconstruite',
-  'vue.memoire.compte': '{noeuds} noeud{sNoeuds} · {liens} lien{sLiens}',
+  'vue.memoireTemporelleReconstruite': 'Mémoire temporelle reconstruite',
+  'vue.memoire.compte': '{noeuds} nœud{sNoeuds} · {liens} lien{sLiens}',
   'vue.inventaire.resume':
     'Injections & appels Brain · {appeles}/{total} points déclarés ont déjà été appelés',
   'vue.registre.avant': 'Liste tenue par le registre',

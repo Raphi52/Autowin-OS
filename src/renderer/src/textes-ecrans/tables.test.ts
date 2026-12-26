@@ -7,6 +7,7 @@ import * as apparence from './apparence'
 import * as artefactsEtBandeaux from './artefacts-et-bandeaux'
 import * as boardEtMaintenance from './board-et-maintenance'
 import * as boardProjets from './board-projets'
+import * as ville from './ville'
 import * as chatDecisions from './chat-decisions'
 import * as chatExecution from './chat-execution'
 import * as chatFil from './chat-fil'
@@ -53,6 +54,7 @@ const TABLES: Readonly<Record<string, TableDEcran>> = {
   tickets,
   'board-et-maintenance': boardEtMaintenance,
   'board-projets': boardProjets,
+  ville,
   equipe,
   settings,
   'chat-fils-et-lots': chatFilsEtLots,
