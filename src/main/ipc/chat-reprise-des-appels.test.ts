@@ -593,9 +593,15 @@ describe('reprise d’un tour de chat dont le compte s’est vidé pendant le re
     expect(appels[0].contenu).toContain('remember : fait')
     expect(app.exec).toHaveBeenCalledTimes(1)
     const textes = message.parts?.flatMap((part) => (part.kind === 'text' ? [part.text] : []))
-    // L'app ajoute elle-même le coût et la durée du tour à « ✅ Fait ».
-    const sansLigneDeLApp = textes?.map((t) => t.replace(/^\d+\. Rendement — .*\n/mu, '').trim())
-    expect(sansLigneDeLApp).toEqual([finir('Voilà la réponse.').trim()])
+    // Un tour repris se ferme comme un autre : l'app ajoute à « ✅ Fait » la ligne de rendement de
+    // l'appel qui a fini le tour (`lignes-de-fin-de-tache.ts`), ici les 0,42 $ du relais.
+    const fait = '1. Module rangé, fichier a.ts modifié.'
+    expect(textes).toEqual([
+      finir('Voilà la réponse.').replace(
+        fait,
+        `${fait}\n2. Rendement — 0,42 $ · moins d’une minute`
+      )
+    ])
   })
 
   it('une consigne ajoutée pendant le tour coupé suit sur le relais', async () => {

@@ -63,6 +63,9 @@ export function emetteurDuTour(onEvent: (e: PilotEvent) => void): EmetteurDuTour
    */
   let tourClos = false
   const emit = (e: PilotEventVariant): void => {
+    // Le collage juge un delta sur ce que le fil affiche encore : il suit ses gestes et ses effacements.
+    if (e.kind === 'command' || e.kind === 'artifact') collage.geste()
+    if (e.kind === 'stream-reset') collage.effacer(e)
     if (e.kind === 'done' || e.kind === 'error') {
       tourClos = true
       const dire = emettreEchecsAbandonnes

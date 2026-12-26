@@ -2,6 +2,7 @@
 // retrait d’une conclusion bloquante prématurée, sortis tels quels de agent-pilot.ts (
 // lot 1).
 import { suivreBlocsDeCode } from '../../shared/bloc-de-code'
+import { rangsEffacesParLeReset } from '../../shared/chat-turn'
 
 /**
  * T1b — reconstruction du texte déjà streamé, FACTORISÉE. `chat()` doit émettre en `delta` le texte
@@ -103,22 +104,33 @@ export function soudureDePhrases(precedent: string, suivant: string): boolean {
  * (2) un delta qui REPREND un streamId après qu'un autre flux ait parlé — la reprise est recollée
  *     dans la même part alors que le lecteur attend un nouveau paragraphe.
  * À l'intérieur d'une fence déjà ouverte, aucune séparation n'est insérée : ``` y est du contenu.
+ *
+ * Le texte retenu est celui que le fil AFFICHE encore : un `stream-reset` en retire ce qu'il retire du
+ * fil (`effacer`, même définition que le réducteur). Sans cela, une réponse réparée sur place
+ * (`corrigerSurPlace`), retirée puis réécrite sous un flux neuf, était jugée collée à elle-même et
+ * prenait « \n\n » en tête dans le fil.
  */
 export class DeltaCollageTracker {
-  private readonly emis = new Map<string, string>()
-  private dernierStreamId: string | undefined
+  /** Les passages encore affichés, dans l'ordre du fil ; sans `streamId`, un geste (commande, image). */
+  private passages: Array<{ streamId?: string; texte: string }> = []
+
+  private texteDuFlux(streamId: string): string {
+    return this.passages
+      .filter((passage) => passage.streamId === streamId)
+      .map((passage) => passage.texte)
+      .join('')
+  }
 
   separation(streamId: string, texte: string): string {
-    const dejaEmis = this.emis.get(streamId) ?? ''
-    const changementDeFlux = this.dernierStreamId !== undefined && this.dernierStreamId !== streamId
+    const dejaEmis = this.texteDuFlux(streamId)
+    const dernierStreamId = this.passages.findLast((passage) => passage.streamId)?.streamId
+    const changementDeFlux = dernierStreamId !== undefined && dernierStreamId !== streamId
     /**
      * Le texte qui PRECEDE reellement ce delta dans la part rendue. Au premier delta d'un flux
      * NEUF, `dejaEmis` est vide par definition : lire ce flux-la ne pouvait donc rien separer,
      * et la fence arrivait collee a la phrase du flux precedent.
      */
-    const precedent = changementDeFlux
-      ? (this.emis.get(this.dernierStreamId as string) ?? '')
-      : dejaEmis
+    const precedent = changementDeFlux ? this.texteDuFlux(dernierStreamId) : dejaEmis
     let separation = ''
     if (precedent && !this.fenceOuverte(precedent)) {
       separation = changementDeFlux
@@ -134,9 +146,25 @@ export class DeltaCollageTracker {
             (soudureDePhrases(precedent, texte) ? '\n\n' : '')
         : separationDeltaCollee(dejaEmis, texte)
     }
-    this.emis.set(streamId, dejaEmis + separation + texte)
-    this.dernierStreamId = streamId
+    const dernier = this.passages.at(-1)
+    if (dernier?.streamId === streamId) dernier.texte += separation + texte
+    else this.passages.push({ streamId, texte: separation + texte })
     return separation
+  }
+
+  /** Un geste s'intercale : la suite d'un flux ouvre un nouveau passage, comme une part du fil. */
+  geste(): void {
+    if (this.passages.at(-1)?.streamId) this.passages.push({ texte: '' })
+  }
+
+  /** Le fil retire ce flux, ou son dernier passage (`conclusionSeule`) : ce texte ne précède plus rien. */
+  effacer(reset: { streamId: string; conclusionSeule?: true }): void {
+    const parts = this.passages.map(({ streamId }) => ({
+      kind: streamId ? 'text' : 'geste',
+      streamId
+    }))
+    const effaces = new Set(rangsEffacesParLeReset(parts, reset))
+    this.passages = this.passages.filter((_passage, rang) => !effaces.has(rang))
   }
 
   private fenceOuverte(texte: string): boolean {

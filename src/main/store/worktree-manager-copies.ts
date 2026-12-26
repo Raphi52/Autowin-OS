@@ -1184,7 +1184,7 @@ export function markProcess(
     )
     return
   }
-  rmSync(leasePath, { force: true })
+  retirerBail(leasePath)
   if (existsSync(leaseDir) && readdirSync(leaseDir).length === 0) {
     supprimerArbre(leaseDir)
   }
@@ -1209,8 +1209,34 @@ export function markSpawnIntent(
   rmSync(intentPath, { force: true })
 }
 
-/** Les compléments de bail partis en fond : `attendreBauxEnCours` les attend. */
-const complementsDeBail = new Set<Promise<void>>()
+/** Un complément de bail parti en fond ; `retire` : où attend son bail, rendu pendant qu'il le tenait. */
+interface ComplementDeBail {
+  fin?: Promise<void>
+  retire?: string
+}
+
+/** Les compléments en route, par chemin de bail : `attendreBauxEnCours` les attend. */
+const complementsDeBail = new Map<string, ComplementDeBail>()
+
+/**
+ * Retire un bail, même tenu ouvert par son complément.
+ *
+ * Effacé ouvert, un fichier reste listé sous Windows jusqu'à sa fermeture (et Node 20 y lit EPERM) :
+ * le bail d'un CLI fini juste après son lancement comptait encore actif, et son dossier ne se vidait
+ * pas. Renommé à côté du dossier des baux (le renommage d'un fichier ouvert est immédiat), il n'y est
+ * plus listé ; son complément l'efface une fois refermé.
+ */
+function retirerBail(leasePath: string): void {
+  const complement = complementsDeBail.get(leasePath)
+  if (!complement || complement.retire || !existsSync(leasePath)) {
+    rmSync(leasePath, { force: true })
+    return
+  }
+  // `.leases/<agent>.<pid>.retire` : hors de `.leases/<agent>/`, que lit `hasActiveProcesses`.
+  const retire = `${dirname(leasePath)}.${basename(leasePath)}.retire`
+  renameSync(leasePath, retire)
+  complement.retire = retire
+}
 
 /**
  * Complète un bail EXISTANT hors du fil principal, et ne le recrée jamais.
@@ -1264,17 +1290,28 @@ export function confirmSpawn(
     identity: this.processIdentity(pid) ?? null,
     recordedAt: Date.now()
   })
-  const complement = completerBail(leasePath, contenu)
+  const complement: ComplementDeBail = {}
+  complement.fin = completerBail(leasePath, contenu)
     .catch((erreur: unknown) => {
       console.warn(`[worktree] bail ${leasePath} non complété :`, erreur)
     })
-    .finally(() => complementsDeBail.delete(complement))
-  complementsDeBail.add(complement)
+    .then(() => {
+      // Rendu pendant le complément (`retirerBail`) : refermé, il s'efface pour de bon.
+      if (complement.retire) rmSync(complement.retire, { force: true })
+    })
+    .catch((erreur: unknown) => {
+      console.warn(`[worktree] bail rendu ${complement.retire} non effacé :`, erreur)
+    })
+    .finally(() => {
+      if (complementsDeBail.get(leasePath) === complement) complementsDeBail.delete(leasePath)
+    })
+  complementsDeBail.set(leasePath, complement)
 }
 
 /** Attend les compléments de bail encore en route, sans tenir le fil. */
 export async function attendreBauxEnCours(this: WorktreeManager): Promise<void> {
-  while (complementsDeBail.size > 0) await Promise.all(complementsDeBail)
+  while (complementsDeBail.size > 0)
+    await Promise.all([...complementsDeBail.values()].map(({ fin }) => fin))
 }
 
 /** Nettoie les leases de PID morts et indique si un CLI vivant possède encore la copie. */
@@ -1327,7 +1364,7 @@ export function hasActiveProcesses(this: WorktreeManager, agentId: string): bool
       currentIdentity &&
       !isSameProcessIdentity(lease.identity, currentIdentity)
     ) {
-      rmSync(leasePath, { force: true })
+      retirerBail(leasePath)
       continue
     }
     try {
@@ -1337,7 +1374,7 @@ export function hasActiveProcesses(this: WorktreeManager, agentId: string): bool
       if ((error as NodeJS.ErrnoException).code === 'EPERM') {
         active = true
       } else {
-        rmSync(leasePath, { force: true })
+        retirerBail(leasePath)
       }
     }
   }

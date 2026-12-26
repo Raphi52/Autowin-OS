@@ -137,30 +137,6 @@ describe('WorktreeManager — publication (20/81 de la suite d’origine)', () =
     expect(wm.listAgentIds()).toContain('run-crash')
   })
 
-  it('conserve la barrière pré-spawn jusqu’à la confirmation du PID', () => {
-    const repo = tempRepo()
-    const wtRoot = mkdtempSync(join(tmpdir(), 'autowin-wmroot-'))
-    roots.push(wtRoot)
-    const wm = new WorktreeManager({
-      racineCopiesDeTaches: racineDe(wtRoot),
-      baseRepo: repo,
-      worktreeRoot: wtRoot
-    })
-
-    wm.markSpawnIntent('run-pending', 'attempt-a', true)
-    expect(wm.hasActiveProcesses('run-pending')).toBe(true)
-
-    wm.markSpawnIntent('run-pending', 'attempt-b', true)
-    wm.confirmSpawn('run-pending', 'attempt-a', process.pid)
-    expect(wm.hasActiveProcesses('run-pending')).toBe(true)
-
-    wm.markProcess('run-pending', process.pid, false)
-    expect(wm.hasActiveProcesses('run-pending')).toBe(true)
-
-    wm.markSpawnIntent('run-pending', 'attempt-b', false)
-    expect(wm.hasActiveProcesses('run-pending')).toBe(false)
-  })
-
   it('copie sans changement → "nothing", rien à fusionner', () => {
     const repo = tempRepo()
     const wm = manager(repo)

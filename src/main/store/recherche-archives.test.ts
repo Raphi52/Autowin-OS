@@ -30,12 +30,19 @@ const nouveauChemin = (): string => {
 const JOUR = 24 * 60 * 60 * 1000
 const MAINTENANT = Date.parse('2026-11-13T12:00:00.000Z')
 
+/**
+ * Les blocs qui ouvrent une vraie base ne tournent que sur un moteur qui a `node:sqlite` : l'app (Electron,
+ * Node 24) l'a, le `node` v20 du poste non, et sous lui la base ne peut pas s'ouvrir. Ce qu'il advient
+ * alors y reste joué par le bloc « un Node sans node:sqlite ».
+ */
+const sansModuleSqlite = !process.getBuiltinModule('node:sqlite')
+
 /** Les lignes de la base pour un fil, lues par une connexion à part, refermée aussitôt. */
 function lignesDuFil(
   snapshot: string,
   id: string
 ): Array<{ rang: number; contenu: string | null }> {
-  // Chargé à l'usage, comme la source : sous Node 20 (sans SQLite), ces cas échouent ici, sans rien sauter.
+  // Chargé à l'usage, comme la source : seuls les blocs réservés à un moteur qui a SQLite l'appellent.
   const base = new (moduleSqlite().DatabaseSync)(cheminTexteDesArchives(snapshot))
   try {
     return base
@@ -72,7 +79,7 @@ const textesDe = (store: ConversationStore, id: string): string[] | undefined =>
     .find((fil) => fil.id === id)
     ?.messages.map((message) => message.content)
 
-describe('ouvrirTexteDesArchives : la base elle-même', () => {
+describe.skipIf(sansModuleSqlite)('ouvrirTexteDesArchives : la base elle-même', () => {
   it('range, relit, retire, élague ; un message sans texte reste sans texte', () => {
     const p = nouveauChemin()
     const texte = ouvrirTexteDesArchives(cheminTexteDesArchives(p))!
@@ -150,7 +157,7 @@ describe('un Node sans node:sqlite (le `node` v20 du poste)', () => {
   })
 })
 
-describe('cycle de vie d’un fil archivé et sa base', () => {
+describe.skipIf(sansModuleSqlite)('cycle de vie d’un fil archivé et sa base', () => {
   it('ranger : le texte quitte la mémoire pour la base, et se lit à l’identique', async () => {
     const p = nouveauChemin()
     const { store, persistance, vieux } = monter(p)
