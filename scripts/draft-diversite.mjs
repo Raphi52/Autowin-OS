@@ -18,6 +18,14 @@ const normaliser = (texte) =>
 function releverDispositions(etatsParCarte) {
   const cartes = [...document.querySelectorAll('.dkc-sl > .dkc-mq')]
   const mesurer = (carte) => {
+    // Une collection (draft-collections.mjs) est rangée par NOTRE grille : la comparer ferait passer
+    // deux jeux d'icônes pour la même maquette. On compare ses éléments, chacun dans son cadre.
+    const pieces = [...carte.querySelectorAll('.dk-pv')]
+    return pieces.length
+      ? pieces.flatMap((p, i) => mesurerDans(p, true).map(([x, ...z]) => [x + 10 * i, ...z]))
+      : mesurerDans(carte, false)
+  }
+  const mesurerDans = (carte, piece) => {
     const cadre = carte.getBoundingClientRect()
     if (!cadre.width || !cadre.height) return []
     const zones = []
@@ -40,8 +48,7 @@ function releverDispositions(etatsParCarte) {
       // ne dit rien de la composition dessinée à l'intérieur.
       if (
         el.matches('svg,img,canvas') &&
-        r.width >= cadre.width * 0.9 &&
-        r.height >= cadre.height * 0.9
+        (piece || (r.width >= cadre.width * 0.9 && r.height >= cadre.height * 0.9))
       )
         continue
       zones.push([

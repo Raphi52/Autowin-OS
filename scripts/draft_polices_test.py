@@ -106,6 +106,16 @@ class Embarquer(unittest.TestCase):
             {chr(c) for c in TTFont(io.BytesIO(donnees)).getBestCmap()}, {" ", "C", "D", "c", "d"}
         )
 
+    def test_lit_aussi_les_elements_d_une_collection(self):
+        import base64
+        import re
+
+        spec = self.spec(propositions=[1])
+        spec["propositions"][0] = {"nom": "A", "collection": [{"nom": "x", "html": "<p>cd</p>"}]}
+        sortie, _ = dp.embarquer(spec, lambda url: police_fabriquee())
+        donnees = base64.b64decode(re.search(r"base64,([^)]+)\)", sortie["css"])[1])
+        self.assertLessEqual({"c", "d"}, {chr(c) for c in TTFont(io.BytesIO(donnees)).getBestCmap()})
+
     def test_refuse_une_proposition_qui_n_existe_pas(self):
         with self.assertRaisesRegex(dp.PoliceInvalide, "proposition inconnue"):
             dp.embarquer(self.spec(propositions=[3]), lambda url: police_fabriquee())

@@ -43,6 +43,22 @@ describe('/draft — diversité avant écriture du carrousel', () => {
     expect(r.paires).toHaveLength(15)
   })
 
+  it('ne confond pas deux séries parce qu’elles partagent la grille, mais repère leurs copies', () => {
+    const spec = six()
+    const noms = ['Accueil', 'Profil', 'Alertes', 'Réglages']
+    const icones = (forme) =>
+      noms.map((nom) => ({ nom, html: `<svg width="40" height="40"><${forme}/></svg>` }))
+    spec.propositions.forEach((p, i) => {
+      delete p.html
+      p.collection = icones(`circle cx="20" cy="20" r="${i + 5}"`)
+    })
+    expect(generer(spec)).toMatchObject({ code: 0, ecrit: true })
+    spec.propositions[4].collection = spec.propositions[1].collection
+    delete spec.propositions[4].css
+    delete spec.propositions[1].css
+    expect(generer(spec).erreurs).toEqual(['Propositions 2 et 5 : maquettes identiques.'])
+  })
+
   it('repère aussi un doublon isolé loin de la première proposition', () => {
     const spec = six()
     spec.propositions[5].css = '.vue5{grid-template-columns:repeat(3,1fr)}'

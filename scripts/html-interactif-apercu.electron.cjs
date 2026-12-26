@@ -32,7 +32,10 @@ app.setPath('userData', join(config.out, 'profil-electron'))
 // La page isolee choisie comme le fil la choisirait (`pageIsoleePour`, conv-1304).
 const urlScene = pathToFileURL(join(config.pages, config.page)).href
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-const HAUTEUR_FENETRE = 900
+// Assez haute dès l'ouverture pour la plus haute des pages (HAUTEUR_MAX_PAGE, 4 000 px) : agrandir la
+// fenêtre hors écran efface les canvas déjà dessinés, et la capture montrait des cases vides à tort.
+// `ajusterFenetre` reste pour un poste où Windows ouvrirait la fenêtre plus petite que demandé.
+const HAUTEUR_FENETRE = 4200
 const GESTES_MAX = 16
 
 /**

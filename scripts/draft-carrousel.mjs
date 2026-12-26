@@ -80,6 +80,10 @@
  *     proposition affichée liste ses calques et bascule ses états (draft-calques.mjs) ; page aussi.
  *     « etatsTitre » et « etatRepos » nomment ce panneau et l'état de départ, pour des états qui
  *     sont des THÈMES (« Thèmes · clair · sombre ») plutôt que des états d'interaction.
+ *   - « collection » à la place de « html » : la proposition est une SÉRIE d'éléments nommés, à
+ *     regarder un par un et à garder à l'unité, même entre propositions (draft-collections.mjs) ; page aussi.
+ *     Un élément est un dessin (« html »), un fichier image (« image ») ou un objet 3D (« scene3d »),
+ *     qui tourne alors dans SA case : « outils3d », en tête, porte le code commun à ces objets.
  *   Sortie : le fichier .md avec la clôture ```html-render — ou ```html-interactif avec une scène,
  *   des réglages ou des axes —, à contrôler par scripts/html-render-apercu.mjs (code 0) — html-interactif-apercu.mjs
  *   pour une page, plus scene-3d-apercu.mjs pour une scène — puis à poser dans le fil par `montrer_bloc`
@@ -111,6 +115,19 @@ import {
   styleCalques,
   verifierEtats
 } from './draft-calques.mjs'
+
+import { defautDeCode3d } from './draft-collections-3d.mjs'
+import { chargerImages } from './draft-collections-images.mjs'
+import {
+  collectionsEnVolume,
+  deplierCollections,
+  panneauCollections,
+  propositionsAvecCollection,
+  SCRIPT_COLLECTIONS,
+  scriptVolume,
+  styleCollections,
+  verifierCollections
+} from './draft-collections.mjs'
 
 /** La transition C « Pile de cartes », réglée pendant le /draft (tour 3, conv-302). */
 export const TRANSITION = { duree: 0.45, courbe: 'cubic-bezier(.2,.8,.2,1)' }
@@ -156,6 +173,10 @@ export function verifierPropositions(spec) {
         erreurs.push(
           '« scene3d » : la scène doit suivre la proposition affichée — autowin.surChoix((n) => …)'
         )
+      if (propositionsAvecCollection(spec.propositions))
+        erreurs.push(
+          '« scene3d » en tête et « collection » : une scène commune ne montrerait qu’un élément à la fois — pose « scene3d » sur chaque élément, le code partagé dans « outils3d »'
+        )
       if (/^\s*(`{3,}|~{3,})/m.test(spec.scene3d))
         erreurs.push('« scene3d » : une ligne en ``` fermerait la clôture de la scène')
       if (/<\/script/i.test(spec.scene3d))
@@ -168,7 +189,14 @@ export function verifierPropositions(spec) {
    * « redessinées d'après les rendus » — « j'avais clairement demandé du 3d ». Le texte du
    * carrousel qui dit lui-même que le sujet est en 3D exige la scène.
    */
-  if (spec.scene3d === undefined) {
+  const enVolume = collectionsEnVolume(spec.propositions)
+  if (spec.outils3d !== undefined) {
+    const defaut = enVolume
+      ? defautDeCode3d(spec.outils3d)
+      : 'aucun élément de collection ne porte « scene3d »'
+    if (defaut) erreurs.push(`« outils3d » : ${defaut}`)
+  }
+  if (spec.scene3d === undefined && !enVolume) {
     const texte = [
       spec.intro,
       ...(Array.isArray(spec.propositions) ? spec.propositions : []).map((p) =>
@@ -195,11 +223,13 @@ export function verifierPropositions(spec) {
     'visuel',
     'fonctionnement',
     'resume',
-    'html'
+    'html',
+    'collection',
+    'colonnes'
   ])
     if (spec[cle] !== undefined)
       erreurs.push(`« ${cle} » en tête du JSON est ignoré : il se pose sur chaque proposition`)
-  const propositions = spec.propositions
+  let propositions = spec.propositions
   if (
     !Array.isArray(propositions) ||
     propositions.length < 2 ||
@@ -212,6 +242,10 @@ export function verifierPropositions(spec) {
     erreurs.push(
       `« mixer » : ${MIXER_MAX} propositions au plus — il en faudrait ${2 ** propositions.length - propositions.length - 1} boutons précalculés`
     )
+  // Une collection saine devient le « html » de sa proposition, tenu aux mêmes règles que les autres.
+  const erreursCollections = verifierCollections(propositions)
+  if (erreursCollections.length) return [...erreurs, ...erreursCollections]
+  propositions = deplierCollections(spec).propositions
   propositions.forEach((p, i) => {
     const rang = `proposition ${i + 1}`
     if (!p?.nom) erreurs.push(`${rang} : « nom » manquant`)
@@ -240,12 +274,13 @@ export function verifierPropositions(spec) {
   return erreurs
 }
 
-/** Un curseur, une scène ou un mélange par axe exigent du code : page ```html-interactif. */
+/** Un curseur, une scène, une collection ou un mélange par axe exigent du code : page ```html-interactif. */
 export const carrouselEnPage = (spec) =>
   Boolean(
     spec.scene3d ||
     spec.reglages ||
     carrouselAvecAxes(spec) ||
+    propositionsAvecCollection(spec.propositions) ||
     propositionsAvecCalques(spec.propositions)
   )
 
@@ -396,9 +431,11 @@ ${cssPropositions}
 }
 
 /** Le contenu du bloc ```html-render (sans la clôture). Lève une erreur si les propositions sont invalides. */
-export function carrouselDraft(spec) {
-  const erreurs = verifierPropositions(spec)
+export function carrouselDraft(brut) {
+  const erreurs = verifierPropositions(brut)
   if (erreurs.length) throw new Error(erreurs.join(' ; '))
+  const spec = deplierCollections(brut)
+  const avecCollection = propositionsAvecCollection(spec.propositions)
   const P = spec.propositions.map((p, i) => ({ ...p, n: i + 1 }))
   const n = P.length
   const avecAxes = carrouselAvecAxes(spec)
@@ -406,6 +443,7 @@ export function carrouselDraft(spec) {
     spec.reglages && styleReglages(spec.reglages),
     propositionsAvecAxes(spec.propositions) && styleAxes(),
     propositionsAvecCalques(spec.propositions) && styleCalques(n),
+    avecCollection && styleCollections(),
     spec.css,
     ...P.map((p) => p.css)
   ]
@@ -516,13 +554,13 @@ ${feuilleDeStyle(n, cssPropositions, Boolean(spec.scene3d), avecMixer)}
 </style>
 <div class="dkc-w">
 <div class="dkc-hd">${echapper(spec.titre)}</div>
-${spec.intro ? `<div class="dkc-intro">${spec.intro}</div>\n` : ''}<div class="dkc-aide"><b>Clique une vignette</b> ou les <b>flèches</b> de chaque côté pour passer d’une proposition à l’autre · <b>Tout voir</b> les étale côte à côte · ${spec.reglages ? '<b>les curseurs</b> règlent la proposition affichée (chacune garde ses valeurs) · ' : ''}<b>choisis</b> avec les boutons du bas${carrouselEnPage(spec) ? ' (ils remplissent ta saisie : <b>Entrée</b> pour envoyer)' : ''}, ${avecAxes ? 'ou <b>Mixer par axe</b> pour combiner le visuel de l’une et le fonctionnement d’une autre.' : avecMixer ? 'ou <b>Mixer</b> pour en cocher plusieurs à mélanger.' : 'ou écris un mélange dans la saisie.'}</div>
+${spec.intro ? `<div class="dkc-intro">${spec.intro}</div>\n` : ''}<div class="dkc-aide"><b>Clique une vignette</b> ou les <b>flèches</b> de chaque côté pour passer d’une proposition à l’autre · <b>Tout voir</b> les étale côte à côte · ${avecCollection ? `<b>clique un élément</b> d’une série pour le garder (⤢ en grand), même dans plusieurs propositions · ${collectionsEnVolume(spec.propositions) ? '<b>glisse</b> sur un objet pour le tourner · ' : ''}` : ''}${spec.reglages ? '<b>les curseurs</b> règlent la proposition affichée (chacune garde ses valeurs) · ' : ''}<b>choisis</b> avec les boutons du bas${carrouselEnPage(spec) ? ' (ils remplissent ta saisie : <b>Entrée</b> pour envoyer)' : ''}, ${avecAxes ? 'ou <b>Mixer par axe</b> pour combiner le visuel de l’une et le fonctionnement d’une autre.' : avecMixer ? 'ou <b>Mixer</b> pour en cocher plusieurs à mélanger.' : 'ou écris un mélange dans la saisie.'}</div>
 <div class="dkc-car">${champs}
 ${navigation}
 ${scene}
 ${spec.reglages ? `${panneauReglages(spec.reglages)}\n` : ''}${vignettes}
 ${propositionsAvecCalques(spec.propositions) ? `${panneauCalques(P)}\n` : ''}${n > VIGNETTES_PAR_LIGNE ? '' : '<div class="dkc-ibar"><span class="dkc-ind"></span></div>'}
-${casesMixer}${avecAxes ? `${panneauAxes(P)}\n` : ''}${actions}
+${casesMixer}${avecCollection ? `${panneauCollections()}\n` : ''}${avecAxes ? `${panneauAxes(P)}\n` : ''}${actions}
 ${interrupteur}
 </div>
 </div>`
@@ -573,12 +611,17 @@ export const SCRIPT_PLACE_SCENE = `;(() => {
 export const ATTRIBUT_SCRIPT_SCENE = 'data-dkc-scene'
 
 /** La page ```html-interactif d'un carrousel : ses réglages, puis sa scène, chacun dans son script. */
-export function pageDuCarrousel(spec) {
+export function pageDuCarrousel(brut) {
+  const spec = deplierCollections(brut)
   return (
-    carrouselDraft(spec) +
+    carrouselDraft(brut) +
     (spec.reglages ? `\n<script>\n${SCRIPT_REGLAGES}\n</script>` : '') +
     (carrouselAvecAxes(spec) ? `\n<script>\n${SCRIPT_AXES}\n</script>` : '') +
     (propositionsAvecCalques(spec.propositions) ? `\n<script>\n${SCRIPT_CALQUES}\n</script>` : '') +
+    (propositionsAvecCollection(spec.propositions)
+      ? `\n<script>\n${SCRIPT_COLLECTIONS}\n</script>`
+      : '') +
+    (collectionsEnVolume(spec.propositions) ? `\n<script>\n${scriptVolume(spec)}\n</script>` : '') +
     (spec.scene3d
       ? `\n<script>\n${SCRIPT_PLACE_SCENE}\n</script>\n<script ${ATTRIBUT_SCRIPT_SCENE}>\n` +
         spec.scene3d.trim() +
@@ -618,12 +661,16 @@ if (lanceEnCli) {
       erreur: 'usage : node scripts/draft-carrousel.mjs <propositions.json> [--out <tour.md>]'
     })
   try {
-    const spec = JSON.parse(readFileSync(fichier, 'utf8'))
-    const erreurs = verifierPropositions(spec)
+    const charge = await chargerImages(
+      JSON.parse(readFileSync(fichier, 'utf8')),
+      dirname(resolve(fichier))
+    )
+    const { spec, images } = charge
+    const erreurs = charge.erreurs.length ? charge.erreurs : verifierPropositions(spec)
     if (erreurs.length) sortir(2, { ok: false, erreurs })
     const { verifierDiversite } = await import('./draft-diversite.mjs')
     const { html, bloc } = renduDuCarrousel(spec)
-    const diversite = await verifierDiversite(spec, html)
+    const diversite = await verifierDiversite(deplierCollections(spec), html)
     if (diversite.erreurs.length) sortir(2, { ok: false, ...diversite })
     const i = process.argv.indexOf('--out')
     const sortie = resolve(
@@ -636,6 +683,7 @@ if (lanceEnCli) {
       fichier: sortie,
       propositions: spec.propositions.length,
       octets: Buffer.byteLength(bloc),
+      ...(images ? { images } : {}),
       suite:
         (spec.scene3d
           ? `node scripts/html-interactif-apercu.mjs "${sortie}" et ` +

@@ -151,6 +151,7 @@ def embarquer(spec, charger):
         choisies = [propositions[r - 1] for r in rangs]
         texte = caracteres(
             [p.get("html", "") for p in choisies]
+            + [e.get("html", "") for p in choisies for e in p.get("collection") or []]
             + [c for p in choisies for c in contenus_css(p.get("css"))]
             + contenus_css(spec.get("css"))
         )

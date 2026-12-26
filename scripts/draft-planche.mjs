@@ -36,6 +36,8 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { chargerImages } from './draft-collections-images.mjs'
+import { deplierCollections, propositionsAvecCollection, styleSerie } from './draft-collections.mjs'
 import { relireVivant } from './draft-planche-vivante.mjs'
 
 const echapper = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -60,14 +62,15 @@ export function lireInstants(brut, option = '--instants') {
 }
 
 /** La page de relecture : une rangée par (état, proposition), libellée. `instantMs` fige les animations CSS. */
-export function planche(spec, etats, instantMs) {
+export function planche(brut, etats, instantMs) {
+  const spec = deplierCollections(brut)
   const vars = (spec.reglages ?? [])
     // Un réglage de couleur ne porte que `couleur`, sans `valeur` (draft-reglages.mjs).
     .filter((r) => r.variable && (r.couleur !== undefined || r.valeur !== undefined))
     .map((r) => `${r.variable}:${r.couleur ? r.couleur : r.valeur + (r.unite ?? '')}`)
     .join(';')
   let html = `<style>body{margin:0;padding:10px;box-sizing:border-box;color:var(--text-dim);font:12px system-ui,sans-serif}
-.dkp-l{margin:14px 0 4px}.dkp-l b{color:var(--text)}.dkp{${vars}}${spec.css ?? ''}</style>`
+.dkp-l{margin:14px 0 4px}.dkp-l b{color:var(--text)}.dkp{${vars}}${propositionsAvecCollection(spec.propositions) ? styleSerie() : ''}${spec.css ?? ''}</style>`
   const declare = (p, etat) => Array.isArray(p.etats) && p.etats.includes(etat)
   const marqueInstant = instantMs === undefined ? '' : ` · ${instantMs} ms`
   for (const etat of etats)
@@ -166,6 +169,12 @@ async function principal(args) {
     console.log('« propositions » absent ou vide')
     return 2
   }
+  const charge = await chargerImages(spec, dirname(resolve(fichier)))
+  if (charge.erreurs.length) {
+    console.log(charge.erreurs.join('\n'))
+    return 2
+  }
+  spec = charge.spec
   const etats = option('--etats')?.split(',').filter(Boolean) ?? etatsParDefaut(spec)
   const instantsLu = lireInstants(option('--instants'))
   if (!instantsLu.ok) {

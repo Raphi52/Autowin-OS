@@ -24,8 +24,12 @@ interface MessageDuFil {
   content: unknown
 }
 
-/** Libellés envoyés par les boutons du carrousel (BOUTONS_PAR_DEFAUT et boutonsFixes du script). */
-const LIBELLE_DU_CARROUSEL = /^\s*(?:affiner la \d+\s*·|aucune?\s*:\s*propose \d+ autres)/i
+/**
+ * Libellés envoyés par les boutons du carrousel : BOUTONS_PAR_DEFAUT, boutonsFixes, et les éléments
+ * gardés dans une série (scripts/draft-collections.mjs).
+ */
+const LIBELLE_DU_CARROUSEL =
+  /^\s*(?:affiner la \d+\s*·|affiner avec les éléments\s*:|aucune?\s*:\s*propose \d+ autres)/i
 /**
  * « Implémenter la N · nom », « implémente la 2 », « go implémente » : la sortie de la boucle /draft.
  * « go implémente en fonction du theme » est relevé : sans le mot de tête, la

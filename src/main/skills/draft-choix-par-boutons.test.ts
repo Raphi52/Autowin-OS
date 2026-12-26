@@ -91,6 +91,7 @@ describe('boucleDraftEnCours : le mode tient jusqu’à la sortie de la boucle',
     expect(enBoucle('/draft x', ...libres(11))).toBe(false)
     // Le repère le plus récent compte : un clic remet le compte à zéro.
     expect(enBoucle('/draft x', ...libres(9), 'Affiner la 1 · Y', ...libres(9))).toBe(true)
+    expect(enBoucle('Affiner avec les éléments : Lune de la 2 · Trait')).toBe(true)
   })
 
   it('« Implémenter » ferme la boucle, même précédé d’un mot (conv-1002)', () => {
