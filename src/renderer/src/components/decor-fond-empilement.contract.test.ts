@@ -56,9 +56,10 @@ describe('empilement du decor de fond', () => {
     // `useDecorEnVeille` ne le monte pas avant la premiere visite (decor-veille.test.tsx).
     const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
     expect(app).toMatch(/const decorMonte = useDecorEnVeille\(tab === 'accueil'\)/)
-    // Aucun thème ni fond choisi ne le remplace : l'Accueil garde ses tanukis.
+    // Aucun thème ni fond choisi ne le remplace : l'Accueil garde ses tanukis. Seul le mode Ville,
+    // choisi par l'utilisateur, le met au repos : deux scènes 3D ne se dessinent jamais ensemble.
     expect(app).toMatch(
-      /\{decorMonte && \(\s*<BarriereErreur zone="decor">\s*<DecorDeFond actif=\{tab === 'accueil'\} \/>/
+      /\{decorMonte && \(\s*<BarriereErreur zone="decor">\s*<DecorDeFond actif=\{tab === 'accueil' && modeAccueil === 'village'\} \/>/
     )
   })
 

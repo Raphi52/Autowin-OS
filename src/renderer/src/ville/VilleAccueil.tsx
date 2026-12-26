@@ -385,6 +385,10 @@ export default function VilleAccueil({
 
   const nomDe = (d: DemandeDeVille): string => d.personne.nom || t('ville.moi')
   const enTete = moment === null ? null : demandes[bati - 1]
+  const fichiersBatis = useMemo(
+    () => plan.immeubles.filter((i) => i.etages.some((rang) => rang < bati)).length,
+    [plan, bati]
+  )
   const survolee = survol && 'rang' in survol ? demandes[survol.rang] : null
   const lignes = visibles.slice(0, LIGNES_MAX)
   if (rangChoisi >= 0 && !lignes.some((l) => l.rang === rangChoisi) && rangChoisi < bati)
@@ -494,7 +498,7 @@ export default function VilleAccueil({
         ) : (
           <>
             <p className="ville__bilan">
-              {t('ville.bilan', { demandes: total, fichiers: plan.immeubles.length })}
+              {t('ville.bilan', { demandes: bati, fichiers: fichiersBatis })}
               {agents.length ? <b>{t('ville.auTravail', { n: agents.length })}</b> : null}
             </p>
             {avis ? (
@@ -587,7 +591,7 @@ export default function VilleAccueil({
             }}
           />
           <span className="ville__moment">
-            {enTete ? enTete.titre : t('ville.maintenant')}
+            {enTete ? enTete.titre : t(moment === null ? 'ville.maintenant' : 'ville.debut')}
             {enTete?.debut ? (
               <small>{formaterDate(enTete.debut, { dateStyle: 'medium' })}</small>
             ) : null}

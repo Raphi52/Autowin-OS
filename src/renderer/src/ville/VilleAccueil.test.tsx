@@ -144,6 +144,23 @@ describe('le mode Ville', () => {
     expect(scene.montrer).toHaveBeenLastCalledWith(4, true)
   })
 
+  it('revenir en arrière : le bilan compte ce qui est bâti à ce moment, et le début se nomme', async () => {
+    await monter()
+    const bilan = (): string => hote.querySelector('.ville__bilan')?.textContent ?? ''
+    const moment = (): string => hote.querySelector('.ville__moment')?.textContent ?? ''
+    const reculer = (n: string): Promise<void> =>
+      act(async () => {
+        const barre = trouver<HTMLInputElement>('ville-temps')
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(barre, n)
+        barre.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    expect([bilan(), moment()]).toEqual(['3 demandes · 1 fichiers', 'Maintenant'])
+    await reculer('1')
+    expect([bilan(), moment()]).toEqual(['1 demandes · 1 fichiers', 'Demande c1'])
+    await reculer('0')
+    expect([bilan(), moment()]).toEqual(['0 demandes · 0 fichiers', 'Avant la première demande'])
+  })
+
   it('un pont d’avant redémarrage le dit au lieu de charger sans fin', async () => {
     Object.assign(window, { api: {} })
     await monter()

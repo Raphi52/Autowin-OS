@@ -217,7 +217,8 @@ describe('identite Autowin OS', () => {
     // Depuis 1b6b42c4 (2026-10-19, perf) le decor reste MONTE quelques minutes hors de l'Accueil
     // pour un retour en 106 ms, mais CACHE et sa boucle arretee : il n'est VISIBLE que sur
     // l'Accueil. On verifie ce choix-la (test aligne le 2026-10-22).
-    expect(appShell).toContain("<DecorDeFond actif={tab === 'accueil'} />")
+    // En mode Ville, la scene de la ville prend sa place : le village se repose aussi.
+    expect(appShell).toContain("<DecorDeFond actif={tab === 'accueil' && modeAccueil === 'village'} />")
     expect(
       readFileSync(join(ROOT, 'src/renderer/src/components/DecorDeFond.tsx'), 'utf8')
     ).toContain("style={actif ? undefined : { display: 'none' }}")
