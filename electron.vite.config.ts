@@ -1,12 +1,13 @@
 import { resolve } from 'path'
 import { execSync } from 'node:child_process'
-import { defineConfig } from 'electron-vite'
+import { defineConfig, type UserConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
 import { pluginScene3d } from './src/renderer/scene-3d/page-scene-3d.mjs'
 import { pluginArchiveCartesGels } from './scripts/gels-cartes-archive.mjs'
 import { tailleDesTextes } from './scripts/taille-des-textes.mjs'
 import { pluginInterfaceCompilee } from './scripts/interface-compilee.mjs'
+import { moteurDejaCompile, pluginManifesteMoteur } from './scripts/moteur-compile.mjs'
 
 /**
  * IDENTITE DE BUILD, injectee au build et affichee en bas a gauche de l'app.
@@ -34,6 +35,8 @@ function identiteBuild(): { nombre: string; sha: string } {
 }
 
 const build = identiteBuild()
+// UNE instance pour les deux cibles : le manifeste ne s'écrit que lorsque les deux sont compilées.
+const manifesteMoteur = pluginManifesteMoteur({ racine: resolve('.') })
 
 /**
  * Un hook peut en appeler un autre sans que son module exporte de composant. Dans ce cas
@@ -73,8 +76,9 @@ const signaturesDesHooks: Plugin = {
   }
 }
 
-export default defineConfig({
+export const configuration: UserConfig = {
   main: {
+    plugins: [manifesteMoteur],
     build: {
       /*
        * LES CARTES DE SOURCES, POUR QUE LE JOURNAL DES GELS NOMME UN FICHIER QUI EXISTE.
@@ -104,8 +108,12 @@ export default defineConfig({
       }
     }
   },
-  preload: {},
+  preload: { plugins: [manifesteMoteur] },
   renderer: {
+    // Un cache par copie de travail : elles partagent toutes `node_modules` (un lien), et le cache par
+    // défaut y vit. Une copie remplaçait celui de l'app ouverte. Le chemin garde `node_modules` : le
+    // greffon React y reconnaît les dépendances.
+    cacheDir: resolve('.autowin-data/vite/node_modules/.vite'),
     // Remplacement litteral au build : le renderer ne peut pas lire git, on lui grave l'identite ici.
     define: {
       __BUILD_NUMBER__: JSON.stringify(build.nombre),
@@ -128,4 +136,12 @@ export default defineConfig({
       pluginInterfaceCompilee({ racine: resolve('.'), identite: build })
     ]
   }
-})
+}
+
+// electron-vite ne compile que les cibles présentes : un moteur prouvé à jour n'est pas recompilé, même
+// par un `npm run dev` tapé à la main. Une vraie compilation (`build`) les garde toujours.
+export default defineConfig(({ command }) =>
+  command === 'serve' && moteurDejaCompile({ racine: resolve('.') })
+    ? { renderer: configuration.renderer }
+    : configuration
+)

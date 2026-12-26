@@ -265,8 +265,8 @@ function extraitsQuiCreentDesDossiers(racine: string): Map<string, string> {
  *
  * MESURÉ le 2026-11-12 : « Le moteur modifié ne compile pas … empreinte illisible : ENOENT ». Le
  * moteur compilait ; la fin d'une suite vitest jouée par un autre fil avait supprimé, entre la liste
- * de ses fichiers et leur lecture, le dossier où l'app compile son moteur (`autowin-moteur-`, créé
- * par `src/main/providers/relance-auto-moteur.ts`). Le socle écrit à la main en épargnait 7 ; le code
+ * de ses fichiers et leur lecture, le dossier temporaire où l'app compilait alors son moteur (il est
+ * depuis sous la racine : `src/main/providers/relance-auto-moteur.ts`). Le socle écrit à la main en épargnait 7 ; le code
  * de l'app en créait une vingtaine d'autres, nés eux aussi pendant le run et tous à la merci du
  * nettoyage : copie de travail à la demande, photo du code, vérification avant publication, Outlook…
  *

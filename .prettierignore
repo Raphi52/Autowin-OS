@@ -1,6 +1,7 @@
 out
 dist
 .autowin-data
+.autowin-moteur*
 pnpm-lock.yaml
 LICENSE.md
 tsconfig.json
