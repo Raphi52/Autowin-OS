@@ -14,6 +14,8 @@ import { masquerValeurs } from '../app/coffre-cles'
 export interface JournalRecap {
   /** Texte produit par l'agent pendant l'absence, dans l'ordre. */
   text: string
+  /** Les mêmes textes, un par message : une longue absence n'en montre que les derniers. */
+  messages?: string[]
   /**
    * Actions outillées relues dans l'ordre (« Bash · npx vitest », « Edit · src/x.ts »).
    *
@@ -95,7 +97,7 @@ function diagnosticOf(line: string, index: number): JournalDiagnostic | undefine
 }
 
 /** Texte porté par une ligne de journal, quel que soit le provider. `undefined` = rien d'exploitable. */
-function textOf(line: string): string | undefined {
+export function textOf(line: string): string | undefined {
   let parsed: unknown
   try {
     parsed = JSON.parse(line)
@@ -126,7 +128,7 @@ function textOf(line: string): string | undefined {
 }
 
 /** Actions outillées portées par une ligne de journal. Liste vide = rien d'exploitable. */
-function actionsOf(line: string): string[] {
+export function actionsOf(line: string): string[] {
   let parsed: unknown
   try {
     parsed = JSON.parse(line)
@@ -149,7 +151,11 @@ function actionsOf(line: string): string[] {
   // Codex CLI : { type: 'item.completed', item: { type: 'command_execution', command } }
   if (event.type === 'item.completed') {
     const item = event.item as { type?: string; command?: string } | undefined
-    if (item?.type === 'command_execution' && typeof item.command === 'string' && item.command.trim()) {
+    if (
+      item?.type === 'command_execution' &&
+      typeof item.command === 'string' &&
+      item.command.trim()
+    ) {
       return [libelleAction('Bash', { command: item.command })]
     }
   }
@@ -209,6 +215,7 @@ export function summarizeJournal(lines: readonly string[]): JournalRecap {
   }
   return {
     text: textes.join('\n\n'),
+    messages: textes,
     actions,
     events,
     unreadable,
@@ -229,6 +236,16 @@ const ENTETE_TRAVAILLE_ENCORE =
   "Reprise du fil — l'agent a continué de travailler pendant que l'application était fermée, et il travaille encore."
 const ENTETE_A_PRODUIT =
   "Reprise du fil — voici ce que l'agent a produit pendant que l'application était fermée."
+
+/** Messages de l'agent montrés au plus : une nuit de travail en écrit des dizaines. */
+const MESSAGES_MONTRES = 5
+
+function textesMontres(recap: JournalRecap): string {
+  const caches = (recap.messages?.length ?? 0) - MESSAGES_MONTRES
+  if (!recap.messages || caches <= 0) return recap.text
+  const reserve = `(${caches} message${caches > 1 ? 's plus anciens' : ' plus ancien'} de l'agent non repris ici)`
+  return [reserve, ...recap.messages.slice(-MESSAGES_MONTRES)].join('\n\n')
+}
 
 /** Le corps d'un message de reprise, sans son en-tête d'état (qui change d'un redémarrage à l'autre). */
 function corpsDeReprise(message: string): string {
@@ -291,7 +308,7 @@ export function recapMessage(recap: JournalRecap, stillWorking: boolean): string
         .join('\n')
     : ''
   const corps = recap.text
-    ? `${recap.text}${journalDesActions}`
+    ? `${textesMontres(recap)}${journalDesActions}`
     : actionsRelues.length
       ? `Aucun message final à cet instant, mais le détail des actions est intact.${journalDesActions}`
       : `${recap.events} étape(s) enregistrée(s), aucun message final à cet instant.`

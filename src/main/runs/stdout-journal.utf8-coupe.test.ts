@@ -66,15 +66,15 @@ describe('lecture par morceaux : jamais de caractère coupé', () => {
     expect(lignes).toEqual(['{"t":"réponse"}'])
   })
 
-  it('tailJournalOnce laisse la position au DÉBUT de la ligne partielle, au bon octet', () => {
+  it('tailJournalOnce laisse la position au DÉBUT de la ligne partielle, au bon octet', async () => {
     ecrireDebutCoupe('{"a":1}\n')
     const lignes: string[] = []
-    const { offset } = tailJournalOnce(chemin, 0, (ligne) => lignes.push(ligne))
+    const { offset } = await tailJournalOnce(chemin, 0, (ligne) => lignes.push(ligne))
     expect(lignes).toEqual(['{"a":1}'])
     expect(offset).toBe(Buffer.byteLength('{"a":1}\n'))
     ecrireFin()
     const suite: string[] = []
-    tailJournalOnce(chemin, offset, (ligne) => suite.push(ligne))
+    await tailJournalOnce(chemin, offset, (ligne) => suite.push(ligne))
     expect(suite).toEqual(['{"t":"réponse"}'])
   })
 

@@ -34,7 +34,7 @@ import { lireLigneAgy, SuiviEtapesAgy } from '../providers/agy'
 import { masquerSortie } from '../providers/sortie-masquee'
 import { masquerValeurs } from '../app/coffre-cles'
 import type { RecoverableChatProviderCall } from './chat-provider-recovery'
-import { tailJsonLines } from './stdout-journal'
+import { estFragmentDeFlux, tailJsonLines } from './stdout-journal'
 import { appendTurnEvent, readTurnJournal, type TurnJournalEvent } from './turn-journal'
 import { dureeLisible } from '../../shared/duree-lisible'
 
@@ -52,14 +52,6 @@ const LONGUEUR_CIBLE = 120
 /** Même préfixe retiré que `resumerCommandeDeFond` de `claude.ts`. */
 function resumerCommandeDeFond(brut: string): string {
   return brut.replace(/^cd\s+"?\$\(pwd\)"?\s*&&\s*/i, '').trim()
-}
-
-/** L'immense majorité des lignes (fragments du flux, compte de pensée) : écartées sans les lire. */
-function estDuBruit(ligne: string): boolean {
-  return (
-    ligne.startsWith('{"type":"stream_event"') ||
-    ligne.startsWith('{"type":"system","subtype":"thinking_tokens"')
-  )
 }
 
 type Objet = Record<string, unknown>
@@ -94,7 +86,7 @@ export class LignesDuFluxClaude {
   }
 
   recevoir(ligne: string, enDirect: boolean): LigneDAction[] {
-    if (estDuBruit(ligne)) return []
+    if (estFragmentDeFlux(ligne)) return []
     let o: Objet | undefined
     try {
       o = objet(JSON.parse(ligne))

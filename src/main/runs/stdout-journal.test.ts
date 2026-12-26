@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendFileSync, closeSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -194,33 +194,51 @@ describe('tailJsonLines — suit un fichier qui grossit', () => {
  * L'enjeu est de ne rien remontrer deux fois — un récapitulatif qui répète est pire qu'aucun.
  */
 describe('tailJournalOnce — rattraper sans attendre', () => {
-  it('rend les lignes complètes et l’offset atteint', () => {
+  it('rend les lignes complètes et l’offset atteint', async () => {
     const path = join(root, 'j.jsonl')
     writeFileSync(path, '{"a":1}\n{"a":2}\n')
 
     const lues: string[] = []
-    const { offset, lines } = tailJournalOnce(path, 0, (l) => lues.push(l))
+    const { offset, lines } = await tailJournalOnce(path, 0, (l) => lues.push(l))
     expect(lues).toEqual(['{"a":1}', '{"a":2}'])
     expect(lines).toBe(2)
 
     // Relire depuis cet offset ne redonne RIEN : c'est ce qui empêche le doublon.
     const encore: string[] = []
-    tailJournalOnce(path, offset, (l) => encore.push(l))
+    await tailJournalOnce(path, offset, (l) => encore.push(l))
     expect(encore).toEqual([])
   })
 
-  it('une ligne PARTIELLE n’est pas consommée — elle sera relue entière', () => {
+  it('une ligne PARTIELLE n’est pas consommée — elle sera relue entière', async () => {
     const path = join(root, 'j.jsonl')
     writeFileSync(path, '{"a":1}\n{"inco')
 
     const lues: string[] = []
-    const { offset } = tailJournalOnce(path, 0, (l) => lues.push(l))
+    const { offset } = await tailJournalOnce(path, 0, (l) => lues.push(l))
     expect(lues).toEqual(['{"a":1}'])
 
     // L'agent finit sa ligne : la relecture la rend ENTIÈRE, pas coupée en deux.
     appendFileSync(path, 'mplet":2}\n')
     const suite: string[] = []
-    tailJournalOnce(path, offset, (l) => suite.push(l))
+    await tailJournalOnce(path, offset, (l) => suite.push(l))
     expect(suite).toEqual(['{"incomplet":2}'])
+  })
+
+  /*
+   * Lot 19, 2026-12-25 : 24 Mo de journal non lus au redémarrage de 21:06, un seul morceau de 1 Mo
+   * relu. Le récapitulatif montrait les gestes de 14:42 en disant « il travaille encore ».
+   */
+  it('lit jusqu’au BOUT un journal plus long qu’un morceau de lecture', async () => {
+    const path = join(root, 'long.jsonl')
+    const contenu = Array.from({ length: 30 }, (_, n) =>
+      JSON.stringify({ n, x: 'é'.repeat(50_000) })
+    )
+    writeFileSync(path, `${contenu.join('\n')}\n`)
+
+    const lues: number[] = []
+    const { offset, lines } = await tailJournalOnce(path, 0, (l) => lues.push(JSON.parse(l).n))
+    expect(lues).toEqual(contenu.map((_, n) => n))
+    expect(lines).toBe(30)
+    expect(offset).toBe(statSync(path).size)
   })
 })

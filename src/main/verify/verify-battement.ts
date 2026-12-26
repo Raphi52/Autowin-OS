@@ -17,11 +17,16 @@ import { sansSequencesAnsi } from '../../shared/ansi'
 /** Au-dela, la ligne deformerait le fil ; elle doit rester une ligne, pas un paragraphe. */
 const LARGEUR_MAX = 140
 
-/** Temps ecoulé en francais court : « 45 s », « 1 min », « 3 min 20 s ». */
+/** Temps ecoulé en francais court : « 45 s », « 1 min », « 3 min 20 s », « 19 h 5 min ». */
 function dureeCourte(ms: number): string {
   const secondes = Math.max(0, Math.round(ms / 1000))
   if (secondes < 60) return `${secondes} s`
   const minutes = Math.floor(secondes / 60)
+  if (minutes >= 60) {
+    const minutesRestantes = minutes % 60
+    const heures = `${Math.floor(minutes / 60)} h`
+    return minutesRestantes === 0 ? heures : `${heures} ${minutesRestantes} min`
+  }
   const reste = secondes % 60
   return reste === 0 ? `${minutes} min` : `${minutes} min ${reste} s`
 }

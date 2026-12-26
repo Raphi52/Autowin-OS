@@ -74,6 +74,27 @@ describe('récapitulatif d’un journal', () => {
   })
 })
 
+describe('récapitulatif d’une longue absence', () => {
+  // Lot 19, 2026-12-25 : 83 messages écrits par l'agent. Relu en entier, le journal les donnerait tous.
+  it('montre les 5 DERNIERS messages de l’agent et dit combien il en laisse', () => {
+    const recap = summarizeJournal(
+      Array.from({ length: 83 }, (_, n) => claude(`message ${n + 1}.`))
+    )
+    const message = recapMessage(recap, true) ?? ''
+    expect(message).toContain('78 messages plus anciens')
+    expect(message).toContain('message 79.')
+    expect(message).toContain('message 83.')
+    expect(message).not.toContain('message 78.')
+  })
+
+  it('jusqu’à 5 messages, tout est montré sans réserve', () => {
+    const recap = summarizeJournal(Array.from({ length: 5 }, (_, n) => claude(`message ${n + 1}.`)))
+    const message = recapMessage(recap, false) ?? ''
+    expect(message).toContain('message 1.')
+    expect(message).not.toContain('plus ancien')
+  })
+})
+
 describe('diagnostics Auto-Kaizen du journal mixte', () => {
   it('conserve un test rouge structuré dans un événement Codex JSONL', () => {
     const recap = summarizeJournal([
@@ -170,19 +191,21 @@ describe('actions relues (reprise conv-152)', () => {
     }),
     JSON.stringify({
       type: 'assistant',
-      message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: 'src/main/a.ts' } }] }
+      message: {
+        content: [{ type: 'tool_use', name: 'Edit', input: { file_path: 'src/main/a.ts' } }]
+      }
     })
   ]
 
-  it('extrait les actions quand aucun texte final n\'existe', () => {
+  it("extrait les actions quand aucun texte final n'existe", () => {
     const recap = summarizeJournal(journal)
     expect(recap.text).toBe('')
     expect(recap.actions).toEqual(['Bash · npx vitest run src/x.test.ts', 'Edit · src/main/a.ts'])
   })
 
-  it('les montre dans le message de reprise au lieu du seul compte d\'etapes', () => {
+  it("les montre dans le message de reprise au lieu du seul compte d'etapes", () => {
     const message = recapMessage(summarizeJournal(journal), true) ?? ''
-    expect(message).toContain('Ce qu\'il a fait (2 action(s) relues)')
+    expect(message).toContain("Ce qu'il a fait (2 action(s) relues)")
     expect(message).toContain('- Edit · src/main/a.ts')
     expect(message).not.toContain('aucun message final à cet instant.\n')
   })

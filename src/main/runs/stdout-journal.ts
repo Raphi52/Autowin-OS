@@ -377,27 +377,52 @@ export async function tailJsonLines(
   }
 }
 
+/** Fragments du flux et comptes de pensée : l'immense majorité des lignes, sans rien à en lire. */
+export function estFragmentDeFlux(ligne: string): boolean {
+  return (
+    ligne.startsWith('{"type":"stream_event"') ||
+    ligne.startsWith('{"type":"system","subtype":"thinking_tokens"')
+  )
+}
+
 /**
- * Lit d'un seul coup ce qui est DÉJÀ écrit depuis `from`, sans attendre la suite.
+ * Lit ce qui est DÉJÀ écrit depuis `from`, JUSQU'AU BOUT, sans attendre la suite.
  *
  * `tailJsonLines` suit un fichier vivant ; au redémarrage on veut l'inverse : rattraper l'existant
  * puis rendre la main. Sépare le rattrapage du suivi, qui n'ont pas la même fin.
+ *
+ * Il ne lisait qu'UN morceau de 1 Mo : après une nuit de travail (25 Mo), le récapitulatif montrait
+ * des gestes vieux de six heures (2026-12-25). Asynchrone, morceau par morceau : lire ces dizaines de
+ * Mo d'une traite figerait le démarrage.
  */
-export function tailJournalOnce(
+export async function tailJournalOnce(
   path: string,
   from: number,
   onLine: (line: string) => void
-): { offset: number; lines: number } {
-  const { text, next } = readChunkFrom(path, from)
-  if (!text) return { offset: next, lines: 0 }
-  const { lines, rest } = splitCompleteLines(text)
-  for (const line of lines) onLine(line)
-  // Même correction que le suivi (`tailJsonLines`), sans faire attendre ce rattrapage synchrone :
-  // ces lignes ont été écrites pendant que l'app était fermée, personne ne les a encore nettoyées.
-  const motifs = lines.length > 0 ? motifsDuCoffre() : undefined
-  if (motifs && lines.some((line) => contientUneValeur(line, motifs)))
-    void masquerFichierSansEchec(path, motifs, from)
+): Promise<{ offset: number; lines: number }> {
+  let offset = from
+  let reste = ''
+  let total = 0
+  let motifs: MotifsDeMasquage | undefined
+  let aMasquer = false
+  for (;;) {
+    const { text, next } = await readChunkFromAsync(path, offset)
+    if (next === offset) break
+    offset = next
+    const { lines, rest } = splitCompleteLines(reste + text)
+    reste = rest
+    total += lines.length
+    for (const line of lines) {
+      onLine(line)
+      if (aMasquer) continue
+      motifs ??= motifsDuCoffre()
+      aMasquer = contientUneValeur(line, motifs)
+    }
+  }
+  // Même correction que le suivi (`tailJsonLines`), sans faire attendre ce rattrapage : ces lignes
+  // ont été écrites pendant que l'app était fermée, personne ne les a encore nettoyées.
+  if (aMasquer && motifs) void masquerFichierSansEchec(path, motifs, from)
   // La ligne partielle n'est PAS consommée : son offset reste devant elle, pour que la prochaine
   // lecture la reprenne entière plutôt que coupée en deux.
-  return { offset: next - Buffer.byteLength(rest, 'utf8'), lines: lines.length }
+  return { offset: offset - Buffer.byteLength(reste, 'utf8'), lines: total }
 }

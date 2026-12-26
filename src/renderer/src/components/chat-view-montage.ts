@@ -518,14 +518,18 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
        * UN RUN REPRIS N'A PAS DE TOUR DE CHAT (2026-10-30). Un tour de chat pose cette
        * note dans la bulle par son battement (`action-progress`) ; une orchestration reprise par le
        * main après un redémarrage n'en envoie pas, et sa bulle restait muette 35 min (
-       * spinner allumé). Fil non occupé = aucun tour de chat ne pilote cette ligne : l'écran la
-       * pose lui-même sur l'orchestration encore ouverte. Fil occupé : le battement du tour suffit.
+       * spinner allumé). L'écran la pose donc lui-même sur l'orchestration encore ouverte, sauf si
+       * le tour de chat en cours la porte lui-même : son battement suffit. Un message écrit À CÔTÉ
+       * du travail (« tu bosses ? », 2026-12-26) ouvre un tour qui ne la porte pas.
        */
       const fil = liveMessagesRef.current.get(convId) ?? []
-      if (
-        !busyConversationsRef.current.has(convId) &&
-        fil.some((m) => m.role === 'assistant' && porteUneOrchestrationOuverte(m as AsstMsg))
-      )
+      const reponses = fil.filter((m) => m.role === 'assistant') as AsstMsg[]
+      const derniere = reponses.at(-1)
+      const portePilotee =
+        busyConversationsRef.current.has(convId) &&
+        derniere !== undefined &&
+        porteUneOrchestrationOuverte(derniere)
+      if (!portePilotee && reponses.some(porteUneOrchestrationOuverte))
         patchLast(
           convId,
           (message) => {

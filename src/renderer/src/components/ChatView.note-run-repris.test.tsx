@@ -34,7 +34,10 @@ describe('ChatView — note d’activité d’un run repris sans tour de chat', 
     vi.restoreAllMocks()
   })
 
-  it('pose la note dans la bulle de l’orchestration ouverte, sans passer le fil en occupé', async () => {
+  const monter = async (
+    suite: Array<Record<string, unknown>> = [],
+    tourDeChatActif = false
+  ): Promise<(event: Record<string, unknown>) => void> => {
     const abonnes = new Set<(event: Record<string, unknown>) => void>()
     const appEvent = (event: Record<string, unknown>): void => {
       for (const abonne of [...abonnes]) abonne(event)
@@ -72,11 +75,11 @@ describe('ChatView — note d’activité d’un run repris sans tour de chat', 
               content: 'Reprise du fil — l’agent a continué de travailler.',
               messageId: 'm3',
               repriseDuChantier: 'run-7b7d533c318e-1'
-            }
+            },
+            ...suite
           ]
         })),
-        // Aucun tour de CHAT ne tourne : c'est une orchestration reprise par le main.
-        pilotChatActive: vi.fn(async () => ({ active: false })),
+        pilotChatActive: vi.fn(async () => ({ active: tourDeChatActif })),
         onAppEvent: vi.fn((listener) => {
           abonnes.add(listener as (event: Record<string, unknown>) => void)
           return () => abonnes.delete(listener as (event: Record<string, unknown>) => void)
@@ -87,6 +90,12 @@ describe('ChatView — note d’activité d’un run repris sans tour de chat', 
     await act(async () => {
       await new Promise((r) => setTimeout(r, 10))
     })
+    return appEvent
+  }
+
+  it('pose la note dans la bulle de l’orchestration ouverte, sans passer le fil en occupé', async () => {
+    // Aucun tour de CHAT ne tourne : c'est une orchestration reprise par le main.
+    const appEvent = await monter()
     await act(async () => {
       appEvent({ type: 'orchestrate-start', convId: 'A', task: 'lot 3' })
       appEvent({
@@ -101,17 +110,55 @@ describe('ChatView — note d’activité d’un run repris sans tour de chat', 
       await new Promise((r) => setTimeout(r, 20))
     })
 
-    const bulles = [...h.container.querySelectorAll('.msg.assistant')]
+    const bulles = [...h!.container.querySelectorAll('.msg.assistant')]
     expect(bulles).toHaveLength(2)
     // La note est dans la bulle du travail en cours…
-    expect(bulles[0].textContent).toContain('npx vitest run src/main/bureau/navigateur-integre.test.ts')
+    expect(bulles[0].textContent).toContain(
+      'npx vitest run src/main/bureau/navigateur-integre.test.ts'
+    )
     // … pas dans le récapitulatif du dessous.
     expect(bulles[1].textContent).not.toContain('npx vitest run')
     // Et le fil n'est pas pris pour un tour de chat en cours.
     expect(
-      h.container
+      h!.container
         .querySelector('.chat-runtime-etat [data-conversation-state]')
         ?.getAttribute('data-conversation-state')
     ).not.toBe('running')
+  })
+
+  /*
+   * Lot 19, 2026-12-26 : l'utilisateur écrit dans le fil d'un travail repris (« je sais même pas si
+   * elle bosse »). Son message ouvre un tour de chat, qui ne porte pas ce travail : la ligne du travail
+   * se figeait tant qu'on lui répondait.
+   */
+  it('la ligne du travail repris avance encore pendant qu’on répond à un message du fil', async () => {
+    const appEvent = await monter(
+      [
+        { role: 'user', content: 'tu bosses ?', messageId: 'm4' },
+        {
+          role: 'assistant',
+          content: '',
+          messageId: 'm5',
+          turnId: 'b7f0c0de-0000-4000-8000-000000000001',
+          status: 'streaming',
+          parts: [{ kind: 'text', text: 'Je regarde.' }]
+        }
+      ],
+      true
+    )
+    expect(h!.container.querySelector('[data-testid="composer-stop"]')).not.toBeNull()
+    await act(async () => {
+      appEvent({
+        type: 'orchestrate-delta',
+        convId: 'A',
+        deltaStep: 'exec',
+        delta: '',
+        note: '19 h 5 min · build · Docker est revenu.'
+      })
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    const bulles = [...h!.container.querySelectorAll('.msg.assistant')]
+    expect(bulles[0].textContent).toContain('Docker est revenu.')
+    expect(bulles.at(-1)?.textContent).not.toContain('Docker est revenu.')
   })
 })

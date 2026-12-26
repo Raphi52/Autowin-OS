@@ -383,7 +383,8 @@ import {
 } from './preflight/preflight-announce'
 import { fusionnerRepriseDuFil, recapMessage, summarizeJournal } from './runs/journal-replay'
 import type { FinishedRunOutcome } from './runs/run-interruption'
-import { tailJournalOnce } from './runs/stdout-journal'
+import { estFragmentDeFlux, tailJournalOnce } from './runs/stdout-journal'
+import { relayerRunRepris } from './runs/relais-run-repris'
 import { summarizeInterruptedWorktrees } from './store/interrupted-worktree-summary'
 import { retenirMenageDemarrage } from './store/inventaire-disque'
 import { defaultProcessIdentity } from './store/worktree-manager'
@@ -2921,13 +2922,18 @@ app.whenReady().then(async () => {
       try {
         const conversationId = resumableRun.conversationId
         const lignes: string[] = []
-        const agentsApres = (resumableRun.agents ?? []).map((agent) => {
-          if (!agent.journalPath) return agent
-          const { offset } = tailJournalOnce(agent.journalPath, agent.offset ?? 0, (ligne) =>
-            lignes.push(ligne)
-          )
-          return { ...agent, offset }
-        })
+        const garder = (ligne: string): void => {
+          if (!estFragmentDeFlux(ligne)) lignes.push(ligne)
+        }
+        const agentsApres: NonNullable<OrchestrationRunState['agents']> = []
+        for (const agent of resumableRun.agents ?? []) {
+          if (!agent.journalPath) {
+            agentsApres.push(agent)
+            continue
+          }
+          const { offset } = await tailJournalOnce(agent.journalPath, agent.offset ?? 0, garder)
+          agentsApres.push({ ...agent, offset })
+        }
         const recap = summarizeJournal(lignes)
         // `true` était écrit EN DUR ici : l'app affirmait « l'agent travaille encore » sans l'avoir
         // vérifié une seule fois, et la branche `false` de `recapMessage` — pourtant écrite — n'était
@@ -2992,6 +2998,23 @@ app.whenReady().then(async () => {
       continue
     }
     if (reprise === 'rattacher') {
+      // Pendant toute l'attente, le fil voit ce que fait l'agent : sans ce relais il restait muet
+      // jusqu'à sa fin, une nuit entière le 2026-12-25 (voir `relais-run-repris.ts`).
+      const filDuRun = resumableRun.conversationId
+      const relais = filDuRun
+        ? relayerRunRepris({
+            agents: resumableRun.agents ?? [],
+            debutRun: resumableRun.startedAt,
+            diffuser: (nouvelle) =>
+              broadcast({
+                type: 'orchestrate-delta',
+                convId: filDuRun,
+                deltaStep: 'exec',
+                delta: '',
+                ...nouvelle
+              })
+          })
+        : undefined
       void waitUntilRunCanResume(
         // Sondée CHAQUE SECONDE : le disque est relevé sans bloquer. Les `statSync` du journal et
         // `readFileSync` du reçu `.exit.json` faits ici ont figé la fenêtre jusqu'à 6,6 s
@@ -3021,6 +3044,7 @@ app.whenReady().then(async () => {
           return runJournalProgressMark(latest, await releverDatesDesJournaux(latest))
         }
       ).then(async (action) => {
+        await relais?.arreter()
         const latest = os
           .resumableOrchestrations()
           .find((candidate) => candidate.runId === resumableRun.runId)
