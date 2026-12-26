@@ -102,6 +102,12 @@ export interface ControlesDuTour {
   attendre?: (travail: TravailEnAttente) => void
   /** Un tour plus récent du même fil va-t-il refaire cette entrée ? Relu quand la copie a changé ; absent = non. */
   tourPlusRecent?: () => boolean
+  /**
+   * Parmi ces fichiers, ceux qu'un autre fil a écrits pendant ce tour, lus dans les gestes en direct
+   * (`SuiviDesGestes.ecritsParUnAutre`). Le journal des fichiers ne le dit pas encore : un fil n'y écrit qu'à la
+   * FIN de son appel au modèle. Chemins relatifs au dépôt ; absent = le journal seul décide.
+   */
+  ecritsParUnAutreFil?: (depot: string, chemins: readonly string[]) => Promise<readonly string[]>
   /** Où noter la durée des contrôles et retrouver un vert déjà obtenu ; absent = ni l'un ni l'autre. */
   journalDesPassages?: string
   /**
@@ -651,6 +657,8 @@ export async function publierTourDeChat(
   const ecritsParUnAutreFil = new Set<string>()
   /** Écrits par CE tour : commande nommée, lignes réclamées, ou source autre que la comparaison. */
   const ecritsParLeTour = new Set<string>()
+  /** Tracés par ce fil à un AUTRE tour : son travail peut y attendre encore, sous l'écriture d'un voisin. */
+  const vusHorsDuTour = new Set<string>()
   /** Passages (empreinte avant → après) que CE tour a seulement VUS, par sa comparaison avant/après. */
   const vusParLeTour = new Map<string, Array<[string | null | undefined, string | undefined]>>()
   /** Passages (empreinte avant → après) tracés par les AUTRES fils pendant le tour, avec leur fil. */
@@ -714,7 +722,7 @@ export async function publierTourDeChat(
         if (trace.nommeParCommande) nommesParLeTour.add(key)
         if (ecrit) ecritsParLeTour.add(key)
         else vusParLeTour.set(key, [...(vusParLeTour.get(key) ?? []), [avant, apres]])
-      }
+      } else vusHorsDuTour.add(key)
       if (lignes?.length) {
         const set = revendiquees.get(key) ?? new Set<string>()
         for (const line of lignes) set.add(line)
@@ -755,6 +763,11 @@ export async function publierTourDeChat(
     return false
   }
   /*
+   * L'AUTEUR EST ENCORE EN COURS (25/12/2026) : il n'a rien au journal. Cinq fichiers écrits par un fil, vus
+   * changer par un autre, ont mis en échec le lot de ce dernier, pourtant déjà publié.
+   */
+  const ecritsEnDirect = new Set<string>()
+  /*
    * SEULEMENT VU CHANGER, ET L'AUTEUR EST CONNU (2026-11-05). Le fil n'avait fait que
    * lire ; pendant son appel, un fil a publié sa part de `git-apres-fil.ts` (commande nommée,
    * empreinte du diff 83a7a601 → bcb7dcce). La comparaison avant/après a vu ce même
@@ -765,7 +778,9 @@ export async function publierTourDeChat(
    * une comparaison sans empreinte, garde la règle d'avant (en attente, l'auteur reste à trouver).
    */
   const seulementVuChangerParUnAutreFil = (key: string): boolean => {
-    if (ecritsParLeTour.has(key) || !ecritsParUnAutreFil.has(key)) return false
+    if (ecritsParLeTour.has(key)) return false
+    if (ecritsEnDirect.has(key)) return true
+    if (!ecritsParUnAutreFil.has(key)) return false
     const vus = vusParLeTour.get(key) ?? []
     return vus.length > 0 && vus.every(([avant, apres]) => expliqueParLesAutres(key, avant, apres))
   }
@@ -776,6 +791,13 @@ export async function publierTourDeChat(
     changesDuDepot = parsePorcelainPaths(
       await runGit(['status', '--porcelain=v1', '-z', '-uall'], repo)
     )
+    const seulementVus = changesDuDepot.filter((gitPath) => {
+      const key = cle(resolve(repo, gitPath))
+      return duTour.has(key) && !ecritsParLeTour.has(key) && !vusHorsDuTour.has(key)
+    })
+    if (seulementVus.length)
+      for (const chemin of (await input.ecritsParUnAutreFil?.(repo, seulementVus)) ?? [])
+        ecritsEnDirect.add(cle(resolve(repo, chemin)))
     enAttente = changesDuDepot.filter((gitPath) => {
       const key = cle(resolve(repo, gitPath))
       return duTour.has(key) && !seulementVuChangerParUnAutreFil(key)

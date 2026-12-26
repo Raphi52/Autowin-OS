@@ -191,6 +191,44 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     expect(subject).toBe('feat(mine): ajoute la constante a au module (conv-A)')
   })
 
+  describe('un autre fil, encore en cours, a écrit le fichier que ce tour a seulement vu changer (conv-3209)', () => {
+    const publier = async (
+      vu: Partial<ConversationFileTrace>,
+      enPlus: ConversationFileTrace[] = []
+    ): ReturnType<typeof publierTourDeChat> => {
+      const { repo } = await depot()
+      const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+      writeFileSync(join(repo, 'partage.ts'), 'export const partage = 1\n')
+      return publierTourDeChat({
+        ...controlesReussis,
+        conversationId: 'conv-A',
+        turnId: 'tour-A-0001',
+        request: 'modifie autre chose',
+        debut,
+        runGit: realGit,
+        autresToursEnCours: [repo],
+        ecritsParUnAutreFil: async (_depot, chemins) => chemins,
+        traces: [
+          trace(repo, { paths: ['partage.ts'], ...vu }),
+          ...enPlus.map((t) => ({ ...t, workspaceRoot: repo }))
+        ]
+      })
+    }
+
+    it('le fichier n’est ni publié ni laissé en attente au nom de ce tour', async () => {
+      expect(await publier({})).toBeUndefined()
+    })
+
+    it('le fichier que ce tour a lui-même écrit reste le sien', async () => {
+      expect(await publier({ nommeParCommande: true })).toBeDefined()
+    })
+
+    it('le fichier que ce fil avait écrit à un tour précédent reste le sien', async () => {
+      const dAvant = trace('', { paths: ['partage.ts'], turnId: 'tour-A-0000', timestamp: AVANT })
+      expect((await publier({}, [dAvant]))?.project).toMatchObject({ reason: 'unattributed' })
+    })
+  })
+
   it('laisse en attente un fichier sans preuve par lignes quand un autre fil y a touché pendant le tour', async () => {
     const { repo, remote } = await depot()
     const debut = await photographierDebutDeTour(repo, realGit, DEBUT)

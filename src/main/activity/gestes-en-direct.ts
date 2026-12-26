@@ -1,9 +1,10 @@
 import { lstat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { cibleEntiereDe } from '../../shared/chat-turn'
 import { gesteDeLaLigne } from '../../shared/gestes-agent'
 import type { PilotEvent } from '../agent-pilot/evenements'
 import { statusPeutEcrire, statutComplet } from '../chat/chat-turn-messages'
+import { cheminsEcritsParCommande } from './chemins-ecrits-par-commande'
 
 /**
  * QUI ÉCRIT DANS LE DOSSIER PARTAGÉ, PENDANT QUE LES TOURS TOURNENT.
@@ -23,6 +24,8 @@ interface Geste {
   outil: string
   /** L'appel entier (commande et script qu'elle porte, ou fichier visé), sous la forme de `normaliser`. */
   texte: string
+  /** Le même appel, tel qu'il est arrivé : ses chemins gardent leurs majuscules. */
+  brut?: string
   /** Où le fil travaillait alors : son projet, ou sa copie. */
   dossier?: string
   debut: number
@@ -40,8 +43,21 @@ export interface AttributionDesBrouillons {
   douteux: string[]
 }
 
+/** Une commande du tour, et le dossier où elle est partie. */
+export interface CommandeDuTour {
+  texte: string
+  dossier?: string
+}
+
 export interface SuiviDesGestes {
   attribuer: (depot: string, chemins: readonly string[]) => Promise<AttributionDesBrouillons>
+  /**
+   * Ceux de ces fichiers qu'un AUTRE fil a écrits, preuve à l'appui : un geste de lui qui ÉCRIT en nommant le
+   * fichier tournait à l'heure où il l'a été, et ce fil-ci ne l'a jamais nommé. Tout doute est tu.
+   */
+  ecritsParUnAutre: (depot: string, chemins: readonly string[]) => Promise<string[]>
+  /** Les gestes de ce fil depuis le début du suivi qui ont pu écrire, tels qu'il les a lancés. */
+  commandes: () => CommandeDuTour[]
   /** À appeler quand la copie est ouverte ou le tour fini : les gestes finis ne sont gardés que pour un suivi. */
   fermer: () => void
 }
@@ -70,6 +86,7 @@ const normaliser = (texte: string): string =>
 
 function commencer(conversationId: string, geste: Geste): void {
   if (!statusPeutEcrire(geste.texte)) return
+  geste.brut = geste.texte
   geste.texte = normaliser(geste.texte)
   const siens = gestes.get(conversationId)
   if (siens) siens.push(geste)
@@ -180,6 +197,19 @@ function nommeLeFichier(texte: string, chemin: string): boolean {
   return parent !== undefined && porteLeNom(texte, nom) && porteLeNom(texte, parent)
 }
 
+/** Un script porté par la commande (here-document, `-c`, `-e`) : ce qu'il nomme, il peut l'écrire. */
+const PORTE_UN_SCRIPT = /<<|\s-(?:c|e|-eval|-command)\s/i
+const OUTIL_D_EDITION = /^(?:write|edit|multiedit|notebookedit|apply_patch|edit_file)\b/
+
+/** Nommer un fichier pour le tester ou l'ajouter à git n'est pas l'écrire. */
+function ecritEnNommant(geste: Geste, { chemin, racine }: Ecriture): boolean {
+  if (OUTIL_D_EDITION.test(geste.texte) || PORTE_UN_SCRIPT.test(geste.texte)) return true
+  const commande = geste.texte.replace(/^[\w-]+ ?[·:] /, '')
+  return cheminsEcritsParCommande(commande, geste.dossier ?? racine).some(
+    (ecrit) => normaliser(resolve(racine, ecrit)) === `${racine}/${chemin}`
+  )
+}
+
 /** Les données de l'app, dont les copies des fils, vivent ici : jamais dans le code du dépôt. */
 const DONNEES_DE_L_APP = '/.autowin-data/'
 
@@ -274,6 +304,36 @@ export function suivreLesGestes(conversationId: string): SuiviDesGestes {
           attribution.douteux.push(chemin)
       }
       return attribution
-    }
+    },
+    ecritsParUnAutre: async (depot, chemins) => {
+      const ecrits: string[] = []
+      const racine = normaliser(depot).replace(/\/$/, '')
+      for (const chemin of chemins) {
+        const quand = await dateDEcriture(join(depot, chemin), suivi.depuis)
+        // Un fichier supprimé n'a plus d'heure : rien ne dit pendant quel geste il l'a été.
+        if (quand === undefined) continue
+        const ecriture: Ecriture = {
+          chemin: normaliser(chemin),
+          racine,
+          quand,
+          depuis: suivi.depuis
+        }
+        if (preuveDuFil(gestes.get(conversationId) ?? [], ecriture) >= NOMME_AVANT) continue
+        const parUnAutre = [...gestes].some(
+          ([fil, siens]) =>
+            fil !== conversationId &&
+            siens.some(
+              (geste) =>
+                preuveDuGeste(geste, ecriture) === NOMME_PENDANT && ecritEnNommant(geste, ecriture)
+            )
+        )
+        if (parUnAutre) ecrits.push(chemin)
+      }
+      return ecrits
+    },
+    commandes: () =>
+      (gestes.get(conversationId) ?? [])
+        .filter((geste) => geste.fin === undefined || geste.fin >= suivi.depuis)
+        .map(({ brut, texte, dossier }) => ({ texte: brut ?? texte, dossier }))
   }
 }

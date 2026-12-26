@@ -66,4 +66,97 @@ describe('fin du lot modifié directement dans le chat', () => {
     expect(r.echecOrchestration).toContain('échec du test A')
     expect(r.orchestrationReussie).toBeFalsy()
   })
+
+  const publies = {
+    publies: ['abc'],
+    nonPublies: [],
+    fichiers: ['commite.ts'],
+    controlables: true
+  }
+
+  it('un fichier du lot resté non commité est un échec, même si ses commits sont publiés', async () => {
+    const r = await controlerRetourDuLot(
+      retour,
+      Promise.resolve({
+        ...rapport,
+        project: { status: 'skipped', reason: 'unattributed' },
+        exclus: [{ path: 'oublie.ts', motif: 'autre-fil-en-cours' }]
+      }),
+      async () => vert,
+      async () => publies
+    )
+    expect(r.echecOrchestration).toContain('oublie.ts')
+    expect(r.orchestrationReussie).toBe(false)
+  })
+
+  it('commits publiés mais non contrôlables ici : au chef, sans échec ni preuve', async () => {
+    const verifier = vi.fn(async () => vert)
+    const r = await controlerRetourDuLot(
+      retour,
+      Promise.resolve(undefined),
+      verifier,
+      async () => ({ ...publies, controlables: false })
+    )
+    expect(r).toEqual({ ...retour, orchestrationReussie: false })
+    expect(verifier).not.toHaveBeenCalled()
+  })
+
+  it('les tests rouges des commits publiés sont un échec', async () => {
+    const r = await controlerRetourDuLot(
+      retour,
+      Promise.resolve(undefined),
+      async () => ({ statut: 'echec', commande: 'vitest', detail: 'rouge B', testsEnEchec: ['B'] }),
+      async () => publies
+    )
+    expect(r.echecOrchestration).toContain('rouge B')
+  })
+
+  it('git illisible est un échec, jamais un silence', async () => {
+    const r = await controlerRetourDuLot(
+      retour,
+      Promise.resolve(undefined),
+      async () => vert,
+      async () => Promise.reject(new Error('git muet'))
+    )
+    expect(r.echecOrchestration).toContain('git muet')
+  })
+
+  it.each([
+    { project: { status: 'pushed', files: 1, branch: 'main', mode: 'direct' } as const },
+    { project: { status: 'pushed', files: 1, branch: 'main' } as const }
+  ])(
+    'l’app a envoyé le reste : les commits de l’agent gardent leurs propres contrôles',
+    async (envoi) => {
+      const envoye = { ...rapport, ...envoi, verification: vert }
+      const verifier = vi.fn(async () => ({ statut: 'non-verifie' as const, raison: 'aucun test' }))
+      // Un seul commit : celui que l'app vient d'envoyer, déjà testé.
+      const seul = await controlerRetourDuLot(
+        retour,
+        Promise.resolve(envoye),
+        verifier,
+        async () => publies
+      )
+      expect(seul.orchestrationReussie).toBe(true)
+      expect(verifier).not.toHaveBeenCalled()
+      const deux = await controlerRetourDuLot(
+        retour,
+        Promise.resolve(envoye),
+        verifier,
+        async () => ({ ...publies, publies: ['abc', 'def'] })
+      )
+      expect(deux.orchestrationReussie).toBe(false)
+    }
+  )
+
+  it('un run déjà validé, ou un tour sans commit, garde son issue', async () => {
+    const valide = { ...retour, orchestrationReussie: true }
+    const lire = vi.fn(async () => ({ ...publies, publies: [], fichiers: [] }))
+    expect(await controlerRetourDuLot(valide, Promise.resolve(undefined), vi.fn(), lire)).toBe(
+      valide
+    )
+    expect(lire).not.toHaveBeenCalled()
+    expect(await controlerRetourDuLot(retour, Promise.resolve(undefined), vi.fn(), lire)).toBe(
+      retour
+    )
+  })
 })
