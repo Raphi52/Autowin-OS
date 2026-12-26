@@ -7,8 +7,10 @@ import { creerPlan, lirePlanDeLots, promptDeReveil, promptDuLot } from '../../sh
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { reprisesDePublication } from '../verify/controles-de-publication'
 import type { publierLaCopieQuitteeDuFil, publierTourDeChat } from '../chat/chat-turn-publication'
+import type { lireLesCommitsDuLot } from '../chat/commits-du-lot'
 import type { relireLeGrosTour } from '../chat/relecture-gros-tour'
 import { creerLeTourDuChat } from './chat-tour'
+import { noterGesteEnDirect } from '../activity/gestes-en-direct'
 import { AutowinOS } from '../app/os'
 import { REPARATIONS_MAX, composerPromptDeReparation } from '../chat/reparation-du-refus'
 import { promptDOrdre } from '../conversations/messages-entre-fils-app'
@@ -26,7 +28,8 @@ const doubles = vi.hoisted(() => ({
   direct: vi.fn<typeof publierTourDeChat>(),
   envoi: vi.fn(async () => ({ status: 'pushed', files: 1, branch: 'main', mode: 'direct' })),
   relecture: vi.fn<typeof relireLeGrosTour>(async () => false),
-  quittee: vi.fn<typeof publierLaCopieQuitteeDuFil>(async () => undefined)
+  quittee: vi.fn<typeof publierLaCopieQuitteeDuFil>(async () => undefined),
+  commits: vi.fn<typeof lireLesCommitsDuLot>()
 }))
 vi.mock('electron', () => ({
   app: { getPath: () => process.cwd(), isPackaged: false, getVersion: () => '0.0.0', on: vi.fn() },
@@ -70,6 +73,7 @@ vi.mock('../chat/chat-turn-publication', async (importer) => ({
   publierTourDeChat: doubles.direct,
   publierLaCopieQuitteeDuFil: doubles.quittee
 }))
+vi.mock('../chat/commits-du-lot', () => ({ lireLesCommitsDuLot: doubles.commits }))
 vi.mock('../chat/relecture-gros-tour', async (importer) => ({
   ...(await importer<typeof import('../chat/relecture-gros-tour')>()),
   relireLeGrosTour: doubles.relecture
@@ -149,6 +153,7 @@ async function fin(
   const os = Object.assign(Object.create(AutowinOS.prototype), {
     autoClose: options.auto ?? true,
     gitApresFil: options.apres ?? true,
+    executionWorkspace: process.cwd(),
     worktrees: {},
     executionSupervisor: { runOutsideCurrent: (f: () => unknown) => f() },
     chatTurnPublications: new FileParCle(),
@@ -226,6 +231,9 @@ describe('fin de tour réelle, Git simulé', () => {
     doubles.direct.mockReset().mockResolvedValue(undefined)
     doubles.quittee.mockReset().mockResolvedValue(undefined)
     doubles.saisies.mockReturnValue([])
+    doubles.commits
+      .mockReset()
+      .mockResolvedValue({ publies: [], nonPublies: [], fichiers: [], controlables: true })
   })
   afterEach(() => reprisesDePublication.annuler('fil'))
 
@@ -244,6 +252,39 @@ describe('fin de tour réelle, Git simulé', () => {
     doubles.relecture.mockClear()
     await fin({ chef: 'Corrige la facture' })
     expect(doubles.relecture.mock.calls[0]?.[1]).toMatchObject({ lotDePlan: true, deFond: false })
+  })
+
+  it('un lot dont un commit n’est pas publié finit en échec, commandes du tour à l’appui', async () => {
+    doubles.commits.mockResolvedValue({
+      publies: [],
+      nonPublies: ['abc12345 « fix: a »'],
+      fichiers: [],
+      controlables: true
+    })
+    const pendant = (): void =>
+      noterGesteEnDirect('fil', { kind: 'provider-status', text: 'Bash · git commit -m a' })
+    const { retour } = await fin({ chef: 'Corrige la facture', pendant })
+    expect(retour).toMatchObject({ echecOrchestration: expect.stringContaining('abc12345') })
+    expect(doubles.commits).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        conversationId: 'fil',
+        depot: process.cwd(),
+        commandes: [{ texte: 'Bash · git commit -m a', dossier: undefined }]
+      })
+    )
+  })
+
+  it('un lot sans droit d’envoi garde son commit local : le chef examine, sans échec', async () => {
+    const { retour } = await fin({ chef: 'Corrige la facture sans commit ni push' })
+    expect(doubles.commits).not.toHaveBeenCalled()
+    expect(retour.orchestrationReussie).toBeFalsy()
+  })
+
+  it('l’envoi sait demander quel autre fil a écrit un fichier', async () => {
+    const { publier } = await fin()
+    expect(publier).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ecritsParUnAutreFil: expect.any(Function) })
+    )
   })
 
   it('une relecture en échec ne touche ni la réponse ni l’envoi', async () => {

@@ -13,6 +13,7 @@ import { modeleDuTour } from '../chat/modele-de-conversation'
 import { RelaisEntreTours, estLaisseAuSuivant } from '../chat/relais-entre-tours'
 import { decisionDeReparation, lancerLaReparationDuRefus } from '../chat/reparation-du-refus'
 import { relireLeGrosTour, type DependancesDeRelecture } from '../chat/relecture-gros-tour'
+import { lireLesCommitsDuLot } from '../chat/commits-du-lot'
 import { controlerRetourDuLot } from '../chat/controle-lot-direct'
 import { jugementDuTour } from '../commands/jugement-plan'
 import type { SuiviDuPlan } from '../runs/relaunch-resumable-run'
@@ -233,9 +234,14 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
       const amontAuDebut = defaultGitRunner()
         .then((git) => lireAmont(git, dossierDuTour(conversationId)))
         .catch(() => undefined)
+      const departDuTour = Date.now()
+      let finDesEnvois: Promise<unknown> = Promise.resolve()
       // Avant le relevé des fichiers déjà modifiés : ce qui changerait entre les deux n'aurait pas d'auteur.
-      const suiviDesGestes =
-        passage === 'a-la-demande' ? suivreLesGestes(conversationId) : undefined
+      const gestesDuTour =
+        passage === 'a-la-demande' || os.autoCloseEnabled()
+          ? suivreLesGestes(conversationId)
+          : undefined
+      const suiviDesGestes = passage === 'a-la-demande' ? gestesDuTour : undefined
       let debutPublication = os.autoCloseEnabled()
         ? await photographierDebutDeTour(dossierDuTour(conversationId))
         : undefined
@@ -280,7 +286,6 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
                   depotDuPassage,
                   enPleinTour
                 )
-                suiviDesGestes?.fermer()
                 if (ouverte.ok && debutPublication)
                   debutPublication = await photographierDebutDeTour(ouverte.chemin)
                 return ouverte
@@ -290,6 +295,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
       if (args[5]?.background) enArrierePlan.add(conversationId)
       try {
         const resultat = await lancerTour(...args)
+        const commandesDuTour = gestesDuTour?.commandes() ?? []
         // Avant toute décision d'envoi : elle dépend de la copie que porte le fil.
         await noterLaCopieDejaOuverte(conversationId)
         // Carte des besoins : jamais attendu, un échec n'atteint jamais la réponse.
@@ -418,6 +424,8 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
               lancePar: demandeDuTour,
               compteRendu: resultat.text,
               debut,
+              // Un fil encore en cours n'a rien au journal des fichiers : ses gestes disent ce qu'il a écrit.
+              ecritsParUnAutreFil: gestesDuTour?.ecritsParUnAutre,
               seraRepare: (rapport) =>
                 Boolean(reparationDuRefus.envoyerTour) &&
                 decisionDeReparation(tourRefuse(rapport)).lancer,
@@ -520,6 +528,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
             })
           }
         }
+        finDesEnvois = publicationDuTour.catch(() => undefined)
         // Le bloc git des commits que CE tour a publiés, par lui-même ou par l'enchaînement auto,
         // une fois l'enchaînement fini (Ces publications ne posaient aucun bloc).
         void Promise.all([amontAuDebut, publicationDuTour])
@@ -546,15 +555,33 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
           // Après le bloc : c'est lui qui pose la dernière mise à jour du fil, donc le départ du calme.
           .finally(planifierLeMenageDesCopies)
         if (!lot) return resultat
-        return await controlerRetourDuLot(resultat, publicationDuTour, (chemins) => {
-          const depot = dossierDuFilOuvertPar(os.conversations.get(conversationId))
-          return bus.verifierAvantPublication(depot ?? os.executionWorkspace, chemins)
-        })
+        return await controlerRetourDuLot(
+          resultat,
+          publicationDuTour,
+          (chemins) => {
+            const depot = dossierDuFilOuvertPar(os.conversations.get(conversationId))
+            return bus.verifierAvantPublication(depot ?? os.executionWorkspace, chemins)
+          },
+          // Envoi éteint ou interdit : un commit resté local est alors ce qui était demandé, le chef examine.
+          debutPublication?.repo && !refus
+            ? async () =>
+                lireLesCommitsDuLot({
+                  conversationId,
+                  depuis: departDuTour,
+                  depot:
+                    dossierDuFilOuvertPar(os.conversations.get(conversationId)) ??
+                    os.executionWorkspace,
+                  commandes: commandesDuTour,
+                  runGit: await defaultGitRunner()
+                })
+            : undefined
+        )
       } finally {
         enArrierePlan.delete(conversationId)
         retirerCopieALaDemande()
         finirTour()
-        suiviDesGestes?.fermer()
+        // Les gestes des autres fils sont relus à l'envoi, qui peut attendre son tour après la réponse.
+        void finDesEnvois.finally(() => gestesDuTour?.fermer())
         // Un tour qui n'a pas commencé garde ses avis retenus : ils s'écrivent ici.
         avisAvantTour.liberer(conversationId)
       }
