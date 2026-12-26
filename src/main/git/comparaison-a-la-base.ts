@@ -263,6 +263,9 @@ export function appliquerLeTour(repo: string, copie: string, fichiers: readonly 
   }
 }
 
+/** Le test d'une identité d'échec, sans l'empreinte de sa raison : elle peut varier d'un passage à l'autre. */
+const testDe = (identite: string): string => identite.slice(0, identite.lastIndexOf(' :: '))
+
 /** Les suites (relatives à la copie) qui portent ces identités d'échec `<fichier> > <nom> :: …`. */
 function suitesDe(identites: readonly string[], copie: string): string[] {
   const suites = identites.map((id) => {
@@ -324,11 +327,28 @@ export async function comparerALaBase(entree: {
       if (!avant.lancee || avant.exitCode === null) return indeterminee(avant)
       const apres = await entree.mesurer(copie.chemin, communes)
       if (!apres.lancee || apres.exitCode === null) return indeterminee(apres)
-      const verdict = verdictDifferentiel(
-        apres.ok,
-        echecsDuRapport(apres.rapport),
-        echecsDuRapport(avant.rapport)
-      )
+      const comparer = (mesure: MesureDeBase): ReturnType<typeof verdictDifferentiel> =>
+        verdictDifferentiel(
+          mesure.ok,
+          echecsDuRapport(mesure.rapport),
+          echecsDuRapport(avant.rapport)
+        )
+      let verdict = comparer(apres)
+      if (verdict.concluant && verdict.nouvelles.length) {
+        // Un test qui frôle son délai peut échouer dans cette seule mesure : le fil serait accusé, et un
+        // tour de réparation lancé, pour rien. Seul un échec revu au second passage est le sien.
+        const vus = new Set(verdict.nouvelles.map(testDe))
+        const confirmation = await entree.mesurer(copie.chemin, communes)
+        if (!confirmation.lancee || confirmation.exitCode === null)
+          return indeterminee(confirmation)
+        const second = comparer(confirmation)
+        const nouvelles = second.nouvelles.filter((id) => vus.has(testDe(id)))
+        verdict = {
+          ...second,
+          nouvelles,
+          publiable: second.publiable || (second.nouvelles.length > 0 && nouvelles.length === 0)
+        }
+      }
       if (!verdict.concluant || (!verdict.publiable && verdict.nouvelles.length === 0)) {
         return { issue: 'indeterminee', raison: verdict.raison ?? 'différentiel non concluant' }
       }

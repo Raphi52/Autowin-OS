@@ -636,7 +636,6 @@ export function ObservatoryView({
         : conversationCalls,
     [conversationCalls, focusUnavailable, turnFocus]
   )
-  const observed = useMemo(() => computeObservatoryTotals(currentCalls), [currentCalls])
   const semanticComparison = useMemo(
     () => (compare.length === 2 ? compareObservatoryEvents(compare[0], compare[1], langue) : null),
     [compare, langue]
@@ -668,6 +667,10 @@ export function ObservatoryView({
       ? undefined
       : dernier?.id
   }, [timeline.turns])
+  const observed = useMemo(
+    () => computeObservatoryTotals(currentCalls, allEvents),
+    [currentCalls, allEvents]
+  )
   /**
    * Déroulé par agent de chaque tour. Calculé sur TOUS les événements du tour, pas sur la
    * vue filtrée : un filtre « Outils » ne doit pas faire disparaître la barre de l'agent qui les a
@@ -967,6 +970,7 @@ export function ObservatoryView({
       timeline: exportedTimeline,
       causalNodes: exportedCausalNodes,
       promptCalls: currentCalls,
+      evenements: allEvents,
       // SCOPE : `nativeTraces` est la liste GLOBALE. L'exporter contredisait la limitation affichee
       // juste au-dessus et faisait fuiter les requetes d'AUTRES conversations dans un fichier
       // presente comme celui de la conversation courante.
@@ -1172,7 +1176,7 @@ export function ObservatoryView({
               </>
             )}
           </strong>
-          <strong data-metric="errors" title={t('vue.appelsModeleTerminesEchec')}>
+          <strong data-metric="errors" title={t('vue.memesEchecsQueLeFiltre')}>
             {formaterNombre(observed.errors)}
             <small>{t('vue.erreurs')}</small>
           </strong>

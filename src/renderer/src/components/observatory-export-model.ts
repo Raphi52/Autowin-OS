@@ -1,3 +1,4 @@
+import type { HarnessTimelineEvent } from './harness-timeline-model'
 import { redactTrace } from '../../../shared/trace-redact'
 import { summarizeRagTrace, type RagTraceSummary } from './rag-trace-model'
 import {
@@ -39,6 +40,8 @@ export interface ObservatoryExportInput {
   timeline: unknown
   causalNodes: unknown[]
   promptCalls: unknown[]
+  /** Les événements que compte le bandeau, avant tout filtre de vue. */
+  evenements: readonly HarnessTimelineEvent[]
   nativeTraces: ObservatoryExportNativeTrace[]
 }
 
@@ -60,7 +63,7 @@ export interface ObservatoryExportV1 {
   promptCalls: unknown[]
   nativeRag: ObservatoryExportNativeRag[]
   /**
-   * Agrégats de la MÊME liste d'appels que `promptCalls`, calculés par le réducteur du bandeau
+   * Agrégats des MÊMES appels et événements que le bandeau, calculés par le réducteur du bandeau
    * (`observatory-totals`). Sans eux, relire un export hors de l'app obligeait à re-dériver à la
    * main ce que la vue affichait déjà.
    */
@@ -90,6 +93,6 @@ export function buildObservatoryExport(input: ObservatoryExportInput): Observato
     causalNodes: redactTrace(input.causalNodes) as unknown[],
     promptCalls: redactTrace(input.promptCalls) as unknown[],
     nativeRag,
-    totaux: computeObservatoryTotals(input.promptCalls as ObservatoryTotalsCall[])
+    totaux: computeObservatoryTotals(input.promptCalls as ObservatoryTotalsCall[], input.evenements)
   }
 }

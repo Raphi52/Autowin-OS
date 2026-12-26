@@ -92,7 +92,8 @@ export const TEXTES_FR = {
   'vue.sommeDureesMesureesAppels': 'Somme des durées mesurées des appels',
   'vue.dureeCumulee': 'durée cumulée',
   'vue.dureeInconnue': 'durée inconnue',
-  'vue.appelsModeleTerminesEchec': 'Appels modèle terminés en échec',
+  'vue.memesEchecsQueLeFiltre':
+    'Événements en échec, annulés ou relancés : ceux que montre le filtre « Erreurs »',
   'vue.erreurs': 'erreurs',
   'vue.actionsReellesExecuteesSous':
     'Actions réelles exécutées par les sous-agents (commandes shell, patchs fichiers)',
@@ -459,7 +460,8 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'vue.sommeDureesMesureesAppels': 'Sum of the measured call durations',
   'vue.dureeCumulee': 'total duration',
   'vue.dureeInconnue': 'unknown duration',
-  'vue.appelsModeleTerminesEchec': 'Model calls that ended in failure',
+  'vue.memesEchecsQueLeFiltre':
+    'Failed, cancelled or retried events: the ones the “Errors” filter shows',
   'vue.erreurs': 'errors',
   'vue.actionsReellesExecuteesSous':
     'Real actions run by the sub-agents (shell commands, file patches)',
