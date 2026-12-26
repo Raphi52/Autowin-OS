@@ -626,7 +626,7 @@ def main() -> int:
         pendant des jours qu'on lançait la derniere version.
         """
         # Seulement ce qui est DEJA telecharge : l'app interroge GitHub toutes les 3 minutes, et
-        # `telecharger_pour_la_prochaine_fois` le fait apres chaque lancement (conv-315). Un commit
+        # `telecharger_pour_la_prochaine_fois` le fait apres chaque lancement. Un commit
         # tres recent arrive donc au lancement suivant.
         _, brut = git(["rev-list", "--count", "HEAD..origin/main"])
         retard = int(brut) if brut.isdigit() else None
@@ -792,6 +792,8 @@ def main() -> int:
             etat_dev["moteur_prouve"] = issue != "a-compiler"
             # `scripts.dev` reste nu (dev-sans-watch.test.ts) : l'option passe par ici.
             options = ["--", "--rendererOnly"] if etat_dev["moteur_prouve"] else []
+            # Decide ici : `electron.vite.config.ts` ne refait pas le controle.
+            env_dev = {**env_dev, "AUTOWIN_MOTEUR": issue}
             JOURNAL.parent.mkdir(parents=True, exist_ok=True)
             with JOURNAL.open("a", encoding="utf-8") as sortie:
                 # L'app ecrit dans SON fichier, pas dans un tube qui mourrait avec nous : c'est la

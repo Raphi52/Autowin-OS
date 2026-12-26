@@ -1,6 +1,6 @@
 """Telecharge les commits de GitHub PENDANT que l'app tourne ; le lancement suivant les applique.
 
-POURQUOI (conv-315, 2026-12-25). Le lanceur attendait `git fetch` avant tout le reste : 2 a 3 s a chaque
+POURQUOI (2026-12-25). Le lanceur attendait `git fetch` avant tout le reste : 2 a 3 s a chaque
 lancement de decembre, jusqu'a 40 s quand le reseau est muet. Ce processus est DETACHE du lanceur, qui
 quitte des que la fenetre apparait. L'app interroge aussi GitHub (src/main/git/git-update.ts), mais une
 version qui ne demarre plus ne le ferait jamais, donc ne recevrait jamais son correctif : d'ou ce

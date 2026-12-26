@@ -3,16 +3,19 @@
  * lancement puisse les reprendre au lieu de recompiler (12,9 à 15,3 s à chaque fois en décembre 2026).
  *
  * Usage : un MÊME greffon posé sur les cibles `main` et `preload` de `electron.vite.config.ts`. Il écrit
- *         `moteur-compile.json` à côté d'elles. Lu par `scripts/launch_dev_moteur.py`, qui décide.
+ *         `moteur-compile.json` à côté d'elles. Lu par `scripts/launch_dev_moteur.py`, qui décide ;
+ *         `moteurDejaCompile` lui pose la question pour un `npm run dev` tapé à la main.
  *
  * JAMAIS DE MOTEUR PÉRIMÉ. La liste des sources vient de la compilation elle-même : le moteur embarque
  * aussi des fichiers de `src/renderer`, de `scripts/` et de `resources/`, qu'une liste écrite à la main
  * oublierait. Le manifeste est effacé au début et écrit en dernier : une compilation interrompue, en
  * échec, ou pendant laquelle une source a changé n'en laisse aucun, et le lancement suivant compile.
  */
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { archiverCartes, DOSSIER_ARCHIVE_PAR_DEFAUT } from './gels-cartes-archive.mjs'
 
 export const MANIFESTE_MOTEUR = 'moteur-compile.json'
 /** À changer quand le format change : un manifeste d'un autre format est ignoré. */
@@ -34,7 +37,9 @@ const FICHIERS_DE_CONFIGURATION = [
   'scripts/moteur-compile.mjs',
   'node_modules/electron/package.json',
   'node_modules/electron-vite/package.json',
+  'node_modules/rolldown/package.json',
   'node_modules/rollup/package.json',
+  'node_modules/vite/node_modules/rolldown/package.json',
   'node_modules/vite/package.json'
 ]
 
@@ -118,5 +123,65 @@ export function pluginManifesteMoteur({ racine, depuisMs = Date.now() - process.
       }
       await writeFile(manifeste, JSON.stringify(contenu))
     }
+  }
+}
+
+/** Au-delà, compiler coûte moins cher que d'attendre la réponse. */
+const CONTROLE_MAX_MS = 20_000
+
+/**
+ * Ce lancement peut-il sauter la compilation du moteur ET de la liaison ? Vrai seulement si
+ * `launch_dev_moteur.py` le prouve ; toute panne fait compiler. Le lanceur a déjà posé la question : il
+ * passe `--rendererOnly`, ou `AUTOWIN_MOTEUR` quand il faut compiler.
+ *
+ * @param {{ racine: string, argv?: string[], env?: Record<string, string | undefined>,
+ *   executer?: typeof spawnSync, dire?: (message: string) => void }} options
+ */
+export function moteurDejaCompile({
+  racine,
+  argv = process.argv.slice(2),
+  env = process.env,
+  executer = spawnSync,
+  dire = console.log
+}) {
+  const decide = env.AUTOWIN_MOTEUR
+  // Lue une fois : l'app en hériterait, puis chaque `npm run dev` lancé depuis elle.
+  delete env.AUTOWIN_MOTEUR
+  // Une option (`--watch`, `--outDir`, `--mode`…) peut changer ce qui est compilé, ou où.
+  const fin = argv.indexOf('--')
+  const demande = (fin < 0 ? argv : argv.slice(0, fin)).join(' ')
+  if (decide || !['', 'dev', 'serve'].includes(demande)) return false
+  let raison
+  try {
+    const { status, stdout, error } = executer(
+      'py',
+      ['-3', join(racine, 'scripts', 'launch_dev_moteur.py'), racine],
+      { encoding: 'utf8', timeout: CONTROLE_MAX_MS, windowsHide: true }
+    )
+    if (error) throw error
+    if (status !== 0) throw new Error(`contrôle arrêté (code ${status})`)
+    const [issue, detail] = JSON.parse(stdout)
+    if (issue === 'en-place' || issue === 'repris') {
+      dire(`moteur : ${issue} (${detail}), rien à compiler`)
+      if (issue === 'repris') archiverLesCartes(racine, dire)
+      return true
+    }
+    raison = detail
+  } catch (erreur) {
+    raison = erreur.message
+  }
+  dire(`moteur : à compiler (${raison})`)
+  return false
+}
+
+/** Ce qu'une compilation fait d'elle-même : sans carte archivée, le journal des gels ne nomme rien. */
+function archiverLesCartes(racine, dire) {
+  try {
+    archiverCartes({
+      dossierMain: join(racine, 'out', 'main'),
+      dossierArchive: resolve(racine, DOSSIER_ARCHIVE_PAR_DEFAUT)
+    })
+  } catch (erreur) {
+    dire(`cartes du moteur non archivées : ${erreur.message}`)
   }
 }

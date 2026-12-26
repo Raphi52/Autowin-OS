@@ -158,7 +158,7 @@ def port_occupe(port: int, delai_s: float = 0.3) -> bool:
     « localhost », qui peut etre l'un ou l'autre). Une simple connexion, refermee aussitot.
 
     La reservation d'abord : Windows ne refuse pas tout de suite une connexion a un port libre, et ce
-    cas courant coutait deux fois `delai_s` a chaque lancement (conv-315)."""
+    cas courant coutait deux fois `delai_s` a chaque lancement."""
     if _port_reservable(port):
         return False
     for hote in ("127.0.0.1", "::1"):

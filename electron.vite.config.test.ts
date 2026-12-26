@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'vite'
 import { afterAll, expect, it, vi } from 'vitest'
-import config from './electron.vite.config'
+import { configuration as config } from './electron.vite.config'
 
 // Sans dossier à lui, ce serveur écrivait son cache dans `node_modules/.vite`, que les copies de travail
 // partagent avec l'app ouverte : ses diagrammes ne se chargeaient plus (2026-12-25).
@@ -40,7 +40,7 @@ it('range le cache de Vite dans la copie qui sert la page, jamais dans le node_m
     vi.resetModules()
     const dossier = vi.spyOn(process, 'cwd').mockReturnValue(racine)
     try {
-      const { default: configuration } = await import('./electron.vite.config')
+      const { configuration } = await import('./electron.vite.config')
       return String(configuration.renderer?.cacheDir).replaceAll('\\', '/')
     } finally {
       dossier.mockRestore()

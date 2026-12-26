@@ -1,6 +1,6 @@
 """Le moteur deja compile peut-il servir a CE lancement ? Sinon, on compile comme d'habitude.
 
-POURQUOI (conv-315, 2026-12-25). `npm run dev` recompilait le moteur a chaque lancement, 12,9 a 15,3 s en
+POURQUOI (2026-12-25). `npm run dev` recompilait le moteur a chaque lancement, 12,9 a 15,3 s en
 decembre, alors que l'app l'avait souvent deja compile en coulisse (`compilerLeMoteur`,
 src/main/providers/relance-auto-moteur.ts). `electron-vite dev --rendererOnly` saute cette etape, mais
 reprend `out/` SANS verifier qu'il est a jour : c'est ce module qui le prouve.
@@ -9,6 +9,9 @@ JAMAIS DE CODE PERIME. La preuve est le manifeste ecrit par la compilation elle-
 (`scripts/moteur-compile.mjs`) : chaque source qu'elle a lue, chaque fichier qu'elle a produit. Le
 moteur (`main/`) et le code de liaison (`preload/`) sont juges ensemble : depareilles, ils ne sont
 jamais lances. Au moindre doute, la reponse est non, avec sa raison.
+
+Usage : importe par `launch_dev.py`. Un `npm run dev` tape a la main le lance par `moteurDejaCompile`
+(scripts/moteur-compile.mjs) : `py -3 scripts/launch_dev_moteur.py <racine>` ecrit ["issue", "detail"].
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 
 MANIFESTE = "moteur-compile.json"
@@ -66,7 +70,10 @@ def refus(racine: Path, base: Path) -> str | None:
         fichiers = manifeste["fichiers"]
         if any(f"{cible}/index.js" not in fichiers for cible in CIBLES):
             return "manifeste incomplet"
-        for nom, attendu in manifeste["sources"].items():
+        sources = manifeste["sources"]
+        if not sources:
+            return "manifeste sans source"
+        for nom, attendu in sources.items():
             if not _source_inchangee(f"{racine}/{nom}", attendu):
                 return f"{nom} a change"
         abime = _fichier_abime(base, fichiers)
@@ -114,3 +121,7 @@ def preparer_moteur(racine: Path) -> tuple[str, str]:
         return "a-compiler", f"out/ : {motif} ; coulisse : {motif_garde}"
     except OSError as erreur:
         return "a-compiler", f"controle impossible ({erreur})"
+
+
+if __name__ == "__main__":
+    print(json.dumps(preparer_moteur(Path(sys.argv[1]))))

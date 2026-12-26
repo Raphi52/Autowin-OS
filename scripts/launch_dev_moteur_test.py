@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -169,6 +170,7 @@ class Moteur(unittest.TestCase):
             '{"format": 1}',
             '{"format": 1, "sources": {}, "fichiers": {}}',
             json.dumps({**entier, "format": 99}),
+            json.dumps({**entier, "sources": {}}),
         ):
             with self.subTest(texte[:40]):
                 self.ecrire(nom, texte)
@@ -198,6 +200,16 @@ class Moteur(unittest.TestCase):
         avant = time.time() - 5
         self.verifie("repris")
         self.assertGreater((self.racine / "out/main/index.js").stat().st_mtime, avant)
+
+    def test_en_ligne_de_commande_pour_un_mode_dev_lance_a_la_main(self) -> None:
+        def demander() -> list[str]:
+            script = str(DEPOT / "scripts/launch_dev_moteur.py")
+            fin = subprocess.run([sys.executable, script, str(self.racine)], capture_output=True, check=True)
+            return json.loads(fin.stdout)
+
+        self.assertEqual(demander()[0], "a-compiler")
+        self.compiler("out")
+        self.assertEqual(demander()[0], "en-place")
 
     def test_memes_noms_que_le_cote_node(self) -> None:
         greffon = (DEPOT / "scripts/moteur-compile.mjs").read_text(encoding="utf-8")

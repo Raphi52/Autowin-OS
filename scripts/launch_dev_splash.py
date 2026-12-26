@@ -642,7 +642,7 @@ class Splash:
         texte(_LARGEUR // 2, _Y_SOUS_TITRE, text="mode développement", fill=_TEXTE_DIM, font=corps)
         # QUELLE version : commit + branche + fichiers non committes. En dev, le lanceur build l'arbre
         # vivant — cette ligne rend visible ce qu'on execute reellement.
-        # Lue dans un thread : ses quatre appels git (1 a 2 s) retardaient l'ecran lui-meme (conv-315).
+        # Lue dans un thread : ses quatre appels git (1 a 2 s) retardaient l'ecran lui-meme.
         self._version_item = texte(_LARGEUR // 2, _Y_VERSION, text="", fill=_TEXTE_PALE, font=mono)
         self._version: str | None = None
         threading.Thread(target=self._lire_version, daemon=True).start()

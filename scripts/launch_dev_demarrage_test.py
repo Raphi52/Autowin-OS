@@ -67,7 +67,7 @@ class Demarrage(unittest.TestCase):
         outils.mkdir()
         # Le faux mode dev : note ses arguments, « compile », annonce son etape.
         (outils / "npm.cmd").write_bytes(
-            b"@echo off\r\necho %* >> .autowin-data\\npm.txt\r\nif not exist out\\main mkdir out\\main\r\n"
+            b"@echo off\r\necho %* [%AUTOWIN_MOTEUR%] >> .autowin-data\\npm.txt\r\nif not exist out\\main mkdir out\\main\r\n"
             b"if \"%4\"==\"\" echo compile > out\\main\\index.js\r\necho starting electron app...\r\n"
             # Une vraie app continue d'ecrire : c'est en lisant ces lignes que le lanceur conclut.
             b"for /l %%i in (1,1,6) do (ping -n 2 127.0.0.1 >nul & echo [essai] %%i)\r\n"
@@ -176,6 +176,8 @@ class Demarrage(unittest.TestCase):
     def test_moteur_a_compiler_l_option_disparait(self) -> None:
         self.assertEqual(lanceur.main(), 0, self.journal())
         self.assertNotIn("--rendererOnly", self.npm_lance.read_text())
+        # Sinon la configuration rejouerait le controle, et le verdict du lanceur ne dirait plus vrai.
+        self.assertIn("[a-compiler]", self.npm_lance.read_text())
         self.assertIn("sources", EVENEMENTS)
 
     def test_un_moteur_vraiment_perime_alerte_toujours(self) -> None:

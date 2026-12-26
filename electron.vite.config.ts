@@ -1,13 +1,13 @@
 import { resolve } from 'path'
 import { execSync } from 'node:child_process'
-import { defineConfig } from 'electron-vite'
+import { defineConfig, type UserConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
 import { pluginScene3d } from './src/renderer/scene-3d/page-scene-3d.mjs'
 import { pluginArchiveCartesGels } from './scripts/gels-cartes-archive.mjs'
 import { tailleDesTextes } from './scripts/taille-des-textes.mjs'
 import { pluginInterfaceCompilee } from './scripts/interface-compilee.mjs'
-import { pluginManifesteMoteur } from './scripts/moteur-compile.mjs'
+import { moteurDejaCompile, pluginManifesteMoteur } from './scripts/moteur-compile.mjs'
 
 /**
  * IDENTITE DE BUILD, injectee au build et affichee en bas a gauche de l'app.
@@ -76,7 +76,7 @@ const signaturesDesHooks: Plugin = {
   }
 }
 
-export default defineConfig({
+export const configuration: UserConfig = {
   main: {
     plugins: [manifesteMoteur],
     build: {
@@ -136,4 +136,12 @@ export default defineConfig({
       pluginInterfaceCompilee({ racine: resolve('.'), identite: build })
     ]
   }
-})
+}
+
+// electron-vite ne compile que les cibles présentes : un moteur prouvé à jour n'est pas recompilé, même
+// par un `npm run dev` tapé à la main. Une vraie compilation (`build`) les garde toujours.
+export default defineConfig(({ command }) =>
+  command === 'serve' && moteurDejaCompile({ racine: resolve('.') })
+    ? { renderer: configuration.renderer }
+    : configuration
+)

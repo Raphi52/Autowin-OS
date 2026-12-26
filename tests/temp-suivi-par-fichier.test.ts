@@ -72,10 +72,10 @@ describe('prefixes temporaires derives du code de la suite', () => {
  * à la main : 7 préfixes, quand son code en créait une vingtaine d'autres.
  */
 describe('dossiers temporaires de l application, derives de son code', () => {
-  it('epargne le dossier de compilation du moteur ne pendant le run', () => {
+  it('epargne un dossier de l app ne pendant le run', () => {
     const bac = mkdtempSync(join(tmpdir(), 'autowin-nettoyage-bac-'))
     const noms = [
-      'autowin-moteur-2CveHT',
+      'autowin-whisper-2CveHT',
       'autowin-copie-a-la-demande-AbCd12',
       'autowin-photo-AbCd12',
       'image-chatgpt-AbCd12'
@@ -95,11 +95,11 @@ describe('dossiers temporaires de l application, derives de son code', () => {
 
   it('les epargne aussi a la purge des residus anciens', () => {
     const bac = mkdtempSync(join(tmpdir(), 'autowin-nettoyage-bac-'))
-    mkdirSync(join(bac, 'autowin-moteur-AbCd12'))
+    mkdirSync(join(bac, 'autowin-whisper-AbCd12'))
 
     purgerDossiersTemporairesAnciens(bac, Date.now() + 30 * 24 * 60 * 60 * 1000, 1)
 
-    expect(existsSync(join(bac, 'autowin-moteur-AbCd12'))).toBe(true)
+    expect(existsSync(join(bac, 'autowin-whisper-AbCd12'))).toBe(true)
   })
 
   it('lit les prefixes du code qui n est pas un test, toutes formes de mkdtemp', () => {
