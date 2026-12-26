@@ -326,6 +326,33 @@ describe('plans de lots — le plan suit l’agent qui a survécu au redémarrag
     expect(b.lancements).toEqual([])
   })
 
+  it('un message de l’utilisateur dans le fil du lot repris ne clôt pas le lot : seule la fin de l’agent le fait', async () => {
+    const b = bancReel({
+      contenu: await disqueDuPlanEnChaine(),
+      fils: ['conv-100'],
+      premierFil: 101
+    })
+    b.coord.agentRepris('conv-100', 'tour-du-lot')
+    b.tourUtilisateur('conv-100')
+    await laisserFiler()
+    await b.finir('conv-100')
+    expect(etats(b)).toEqual(['en-cours', 'a-faire', 'a-faire'])
+    expect(reveilsDuChef(b)).toEqual([])
+    // La vraie fin compte toujours, et une relance rend ses droits à un tour ordinaire.
+    await b.reprise('conv-100')({ ok: true, texte: 'Étape 1 finie.' })
+    expect(etats(b)[0]).toBe('a-recevoir')
+    expect(reveilsDuChef(b)).toHaveLength(1)
+    const refus = await b.coord.outil('conv-1', {
+      action: 'refuser',
+      lot: 1,
+      motif: 'la capture demandée manque : refais-la et rends-la'
+    })
+    expect(refus.ok).toBe(true)
+    await laisserFiler()
+    await b.finir('conv-100')
+    expect(etats(b)[0]).toBe('a-recevoir')
+  })
+
   it('sa fin note le lot, enchaîne le lot suivant et réveille le chef, sans aucun clic', async () => {
     const b = bancReel({
       contenu: await disqueDuPlanEnChaine(),

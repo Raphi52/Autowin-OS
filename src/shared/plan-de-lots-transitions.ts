@@ -144,6 +144,7 @@ export function marquerLance(
     etat: 'en-cours',
     fil,
     tour: undefined,
+    agentAdopte: undefined,
     raison: undefined,
     debut: premierDebut ?? maintenant,
     fin: undefined
@@ -354,6 +355,8 @@ export function noterFinDeTour(
     (!issue.tour || issue.tour !== lot.tour)
   if (lot.etat !== 'en-cours' && !reprisApresRedemarrage && !rattrapage)
     return { plan, effet: 'deja-note', lot }
+  if (lot.etat === 'en-cours' && lot.agentAdopte && !issue.repris)
+    return { plan, effet: 'autre-tour', lot }
   // Le tour du rattrapage n'est jamais celui du premier essai : ce contrôle ne vaut que pour l'essai.
   if (!rattrapage && issue.tour && lot.tour && issue.tour !== lot.tour)
     return { plan, effet: 'autre-tour', lot }
@@ -364,6 +367,7 @@ export function noterFinDeTour(
     ...resultat,
     fin: maintenant,
     repriseEnFile: undefined,
+    agentAdopte: undefined,
     runsAPublier: undefined
   })
   if (rattrapage && suivant.statut === 'bloque')
@@ -592,7 +596,11 @@ export function adopterLotRepris(plan: PlanDeLots, fil: string, tour?: string): 
   }
   const lot = plan.lots.find((l) => l.fil === fil && l.etat === 'interrompu')
   if (!lot || (tour && lot.tour && tour !== lot.tour)) return plan
-  const adopte = avecLot(plan, lot.rang, { etat: 'en-cours', raison: undefined })
+  const adopte = avecLot(plan, lot.rang, {
+    etat: 'en-cours',
+    raison: undefined,
+    agentAdopte: true
+  })
   return adopte.statut === 'interrompu' && !adopte.lots.some((l) => l.etat === 'interrompu')
     ? { ...adopte, statut: 'en-cours', raison: undefined }
     : adopte
@@ -663,7 +671,7 @@ export function reprendrePlan(
     raison: undefined,
     lots: plan.lots.map((l): LotDuPlan => {
       if (l.etat === 'interrompu' && l.fil && filOccupe?.(l.fil))
-        return { ...l, etat: 'en-cours', raison: undefined }
+        return { ...l, etat: 'en-cours', raison: undefined, agentAdopte: true }
       // Un lot coupé par le compte n'a pas échoué sur son contenu : il repart avec le plan.
       return l.etat === 'interrompu' ||
         (l.etat === 'echec' && !l.relanceManuelle && refusDuCompte(l.raison))

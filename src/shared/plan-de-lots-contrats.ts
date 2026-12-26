@@ -183,6 +183,12 @@ export interface LotDuPlan {
    */
   repriseEnFile?: { depuis: number; tour?: string }
   /**
+   * Le lot est tenu par un agent qui a survécu à un redémarrage : seule une fin annoncée `repris` le
+   * clôt. Sans cette marque, le premier message de l'utilisateur dans ce fil passait pour la fin du
+   * lot, et la vraie fin, plus tard, était ignorée.
+   */
+  agentAdopte?: true
+  /**
    * Tours dont la reprise en file a été remplacée par une relance : quand leur tour de file arrive,
    * ils ne repartent pas (`repriseAbandonnee`), sinon deux agents travailleraient dans le même fil.
    */
