@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FICHIER_DES_CLES, depotDeLAdresse, distantDuPush, envDeLaCleDEnvoi } from './cle-d-envoi'
+import { defaultGitRunner } from '../runs/run-autoclose'
 
 let racine: string
 beforeEach(() => {
@@ -70,22 +71,27 @@ describe('la clé d’envoi propre à un dépôt', () => {
     execFileSync('git', ['init', '--quiet', '-b', 'main', racine])
     const git = (...args: string[]): unknown => execFileSync('git', args, { cwd: racine })
     git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x')
-    git('remote', 'add', 'origin', 'git@github.com:moi/depot.git')
+    // Port local fermé : la connexion est refusée sur place, rien ne sort du poste.
+    git('remote', 'add', 'origin', 'ssh://git@127.0.0.1:1/moi/depot.git')
     vi.stubEnv('APPDATA', racine)
     execFileSync('node', ['-e', `require('fs').mkdirSync(${JSON.stringify(donnees)})`])
-    regler({ 'github.com/moi/depot': cle() }, donnees)
-    // Un faux ssh en tête du PATH note ses arguments : aucun réseau.
-    const note = join(racine, 'ssh.txt').replace(/\\/gu, '/')
-    writeFileSync(join(racine, 'ssh'), `#!/bin/sh\necho "$@" > "${note}"\nexit 1\n`, {
-      mode: 0o755
-    })
-    vi.stubEnv('PATH', `${racine}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH}`)
-    const { defaultGitRunner } = await import('../runs/run-autoclose')
+    regler({ '127.0.0.1/moi/depot': cle() }, donnees)
+    // La trace de git dit la commande ssh lancée. Un faux ssh en tête du PATH ne la verrait pas : hors
+    // d'un terminal Git Bash, donc dans l'app, `cmd/git.exe` remet ses propres outils devant.
+    const trace = join(racine, 'trace.txt')
+    vi.stubEnv('GIT_TRACE', trace.replace(/\\/gu, '/'))
+    vi.stubEnv('GIT_SSH', undefined)
+    vi.stubEnv('GIT_SSH_COMMAND', undefined)
+    const sshLance = (): string => {
+      const lignes = readFileSync(trace, 'utf8').split('\n')
+      return lignes.filter((l) => /run_command:.*ssh.*127\.0\.0\.1/u.test(l)).join('\n')
+    }
     const runGit = await defaultGitRunner()
     await expect(runGit(['push', 'origin', 'HEAD:refs/heads/main'], racine)).rejects.toThrow()
-    expect(readFileSync(note, 'utf8')).toContain('ma_cle')
-    rmSync(note)
+    expect(sshLance()).toContain('ma_cle')
+    rmSync(trace)
     await expect(runGit(['ls-remote', 'origin'], racine)).rejects.toThrow()
-    expect(readFileSync(note, 'utf8')).not.toContain('ma_cle')
+    expect(sshLance()).not.toBe('')
+    expect(sshLance()).not.toContain('ma_cle')
   })
 })

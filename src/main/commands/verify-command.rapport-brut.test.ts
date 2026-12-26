@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lectureBruteDuRapport } from './verify-command'
+import { echecsDuRapport, lectureBruteDuRapport } from './verify-command'
 
 /**
  * Les SUITES en échec d'un rapport vitest, même quand `echecsDuRapport` le déclare non concluant.
@@ -17,7 +17,10 @@ describe('lectureBruteDuRapport — quelles suites rejouer seules', () => {
       rapport({
         numTotalTests: 1555,
         testResults: [
-          { name: 'D:/AutoWinOS/src/main/providers/moteur-perime-cablage.test.ts', status: 'failed' },
+          {
+            name: 'D:/AutoWinOS/src/main/providers/moteur-perime-cablage.test.ts',
+            status: 'failed'
+          },
           { name: 'D:/AutoWinOS/src/main/a.test.ts', status: 'passed' },
           { name: 'D:/AutoWinOS/src/main/b.test.ts', status: 'failed' }
         ]
@@ -40,5 +43,47 @@ describe('lectureBruteDuRapport — quelles suites rejouer seules', () => {
     expect(
       lectureBruteDuRapport(rapport({ numTotalTests: 3, testResults: [{ status: 'failed' }] }))
     ).toBeUndefined()
+  })
+})
+
+describe('un échec qui cite un dossier temporaire', () => {
+  const echec = (message: string): string[] => [
+    ...echecsDuRapport(
+      JSON.stringify({
+        success: false,
+        numTotalTests: 1,
+        numFailedTests: 1,
+        numPassedTests: 0,
+        numFailedTestSuites: 1,
+        numTotalTestSuites: 1,
+        testResults: [
+          {
+            name: 'a.test.ts',
+            status: 'failed',
+            assertionResults: [
+              { status: 'failed', title: 't', fullName: 't', failureMessages: [message] }
+            ]
+          }
+        ]
+      })
+    ).echecs
+  ]
+  const absent = (chemin: string): string[] =>
+    echec(`Error: ENOENT: no such file or directory, open '${chemin}'`)
+
+  it.each([
+    ['C:\\Users\\u\\AppData\\Local\\Temp\\cle-envoi-', '\\ssh.txt'],
+    ['/tmp/cle-envoi-', '/ssh.txt'],
+    ['/tmp/cle-envoi-', '']
+  ])('garde la même identité d’une exécution à l’autre (%s…%s)', (avant, apres) => {
+    expect(absent(`${avant}Q3eGe5${apres}`)).toHaveLength(1)
+    expect(absent(`${avant}Q3eGe5${apres}`)).toEqual(absent(`${avant}x7KpZ1${apres}`))
+  })
+
+  it('reste un autre échec si le fichier, le préfixe ou le dossier changent vraiment', () => {
+    const reference = absent('/tmp/cle-envoi-Q3eGe5/ssh.txt')
+    expect(absent('/tmp/cle-envoi-Q3eGe5/autre.txt')).not.toEqual(reference)
+    expect(absent('/tmp/autre-Q3eGe5/ssh.txt')).not.toEqual(reference)
+    expect(absent('/depot/mon-projet/a')).not.toEqual(absent('/depot/mon-dossie/a'))
   })
 })

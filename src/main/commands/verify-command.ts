@@ -830,6 +830,13 @@ const RAPPORT_VIDE = (raison: string): RapportDeTests => ({
 })
 
 /**
+ * Un dossier de `mkdtemp` sous le dossier temporaire : six caracteres tires au sort apres un tiret.
+ * Laisses dans l'empreinte, ils changent a chaque execution : un test deja rouge passait pour un rouge
+ * nouveau, et l'envoi d'un travail sans rapport etait refuse a chaque essai.
+ */
+const DOSSIER_TIRE_AU_SORT = /([\\/]te?mp[\\/][^\\/\s'"]*-)[A-Za-z0-9]{6}(?=[\\/'"\s]|$)/giu
+
+/**
  * L'EMPREINTE D'UNE RAISON D'ECHEC — sa premiere ligne ET l'endroit ou elle s'est produite.
  *
  * C'est ce qui distingue « ce test etait deja rouge » de « ce test est rouge POUR UNE AUTRE RAISON ».
@@ -852,7 +859,7 @@ function empreinteDeRaison(messages: unknown): string {
     const ligne = brute.trim()
     if (!ligne) continue
     if (!tete) {
-      tete = ligne.slice(0, 200)
+      tete = ligne.replace(DOSSIER_TIRE_AU_SORT, '$1*').slice(0, 200)
       continue
     }
     if (lieu) continue
