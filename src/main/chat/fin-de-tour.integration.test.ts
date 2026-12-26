@@ -9,6 +9,10 @@ import { lireSuites } from '../../shared/prompt-suivant'
 import { ConversationStore } from '../store/conversations'
 import { reprisesDePublication } from '../verify/controles-de-publication'
 
+/** L'app ajoute elle-même le coût et la durée du tour à « ✅ Fait ». */
+const sansLigneDeLApp = (texte?: string): string | undefined =>
+  texte?.replace(/^\d+\. Rendement — .*\n/mu, '')
+
 describe('une lecture', () => {
   it.each([false, true])(
     'un outil direct, un seul appel au modèle, rien à publier (en arrière-plan : %s)',
@@ -62,7 +66,7 @@ describe('une modification autorisée', () => {
     ])
     expect(appels).toHaveLength(2)
     expect(appels[1]).toContain('<relance_automatique>')
-    expect(text).toBe(CLOTURE)
+    expect(sansLigneDeLApp(text)).toBe(CLOTURE)
     expect(publier).toHaveBeenCalledOnce()
     // Sans copie, la publication du tour va jusqu'au distant.
     expect(app.etat()).toEqual({ dossier: true, branche: true, distant: true })
@@ -113,7 +117,10 @@ describe('une interdiction de la personne tient dès le premier passage et jusqu
     const app = await ouvrirApp()
     const { text, appels } = await app.tour(DEMANDE, [corrige()], { fond: true })
     // La même réponse qu'à l'écran, au même prix. Seul l'envoi attend une personne.
-    expect({ text, appels: appels.length }).toEqual({ text: CLOTURE, appels: 1 })
+    expect({ text: sansLigneDeLApp(text), appels: appels.length }).toEqual({
+      text: CLOTURE,
+      appels: 1
+    })
     expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
     await vi.waitFor(() => expect(app.avis()).toContain('Tu veux le publier ?'), {
       timeout: 20_000

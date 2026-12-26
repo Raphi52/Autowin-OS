@@ -274,15 +274,21 @@ export function demarrerLesPlansEtLesTaches(
       os.executionSupervisor.runOutsideCurrent(() =>
         jugerPlan(bus, plan.chef, tacheDeJugementDuPlan(plan))
       ),
-    jouerSuiteComplete: (plan, dossier) =>
-      os.executionSupervisor.runOutsideCurrent(() =>
+    jouerSuiteComplete: (plan, dossier) => {
+      const filDuRun = new Map(
+        os.getWorktreeActivity().map((agent) => [agent.agentId, agent.conversationId])
+      )
+      return os.executionSupervisor.runOutsideCurrent(() =>
         jouerLaSuiteComplete(
           bus,
           dossier,
           plan.creeLe,
-          plan.lots.flatMap((lot) => (lot.fil ? [lot.fil] : []))
+          plan.lots.flatMap((lot) => (lot.fil ? [lot.fil] : [])),
+          undefined,
+          (run) => filDuRun.get(run)
         )
-      ),
+      )
+    },
     ...filsDuPlan(os, bus),
     annoncer: annoncerDansLeFil,
     // Lot à branche : sa copie git, dans le dépôt du plan, rangée dans les données de l'app.

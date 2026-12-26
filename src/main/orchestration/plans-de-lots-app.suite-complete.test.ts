@@ -154,6 +154,21 @@ describe('la suite complète de fin de plan', () => {
     rendus[0](verte)
   })
 
+  it('dit quel fil un redémarrage couperait, et depuis quand la suite tourne', async () => {
+    const b = banc({ maintenant: () => new Date(2026, 11, 26, 21, 8).getTime() })
+    const rendus = enAttente(b.suite)
+    await b.lancer()
+    await b.fin(1)
+    expect(b.coord.filsEnControleFinal()).toEqual([])
+    const fin = b.fin(2)
+    await vi.waitFor(() => expect(rendus).toHaveLength(1))
+    expect(b.coord.filsEnControleFinal()).toEqual(['chef'])
+    expect(b.plan().raison).toMatch(/depuis 21:08/)
+    rendus[0](verte)
+    await fin
+    expect(b.coord.filsEnControleFinal()).toEqual([])
+  })
+
   it('une fermeture de l’app pendant la suite n’écrit aucun faux rouge', async () => {
     let fermeture = false
     const b = banc({ fermetureEngagee: () => fermeture })

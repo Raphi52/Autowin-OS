@@ -1199,6 +1199,11 @@ export class CoordinateurDesPlans {
     )
   }
 
+  /** Les chefs dont le plan joue sa suite finale : un redémarrage la ferait repartir de zéro. */
+  filsEnControleFinal(): string[] {
+    return this.#plans.filter((p) => this.#suitesEnCours.has(p.id)).map((p) => p.chef)
+  }
+
   /**
    * La suite complète sur le travail réuni, avant le juge. Rend le plan à juger, ou `undefined` : verdict
    * écrit (rouge ou indisponible), plan changé entre-temps, ou suite déjà en cours pour ce plan.
@@ -1218,7 +1223,11 @@ export class CoordinateurDesPlans {
               detail: 'Chaque lot a déjà joué la suite entière du projet à son entrée.'
             }
           }
-        this.#poser({ ...vise, raison: 'Suite complète en cours sur le travail réuni.' })
+        const depuis = new Date(this.#maintenant()).toTimeString().slice(0, 5)
+        this.#poser({
+          ...vise,
+          raison: `Tous les lots sont faits. Suite complète sur le travail réuni en cours depuis ${depuis}, puis le juge final.`
+        })
         const issue = await jouer(vise, this.#dossierDuPlan(vise)).catch(
           (e: unknown): IssueDeSuiteComplete => ({
             etat: 'indisponible',
@@ -1226,7 +1235,9 @@ export class CoordinateurDesPlans {
           })
         )
         // L'app se ferme : ses processus sont tués, ce rouge ne dit rien du travail. La suite se rejoue.
-        if (this.#deps.fermetureEngagee?.()) return undefined
+        // Un vert, lui, est acquis : le jeter ferait rejouer une suite que le redémarrage a attendue.
+        const vert = issue.etat === 'verte' || issue.etat === 'sans-objet'
+        if (!vert && this.#deps.fermetureEngagee?.()) return undefined
         const actuel = this.#plan(plan.id)
         if (!actuel || !jugementFinalAttendu(actuel)) return undefined
         // Des lots ajoutés et finis pendant la suite : elle n'a pas vu leur travail.
@@ -1234,8 +1245,7 @@ export class CoordinateurDesPlans {
           vise = actuel
           continue
         }
-        if (issue.etat === 'verte' || issue.etat === 'sans-objet')
-          return { ...actuel, suiteFinale: issue }
+        if (vert) return { ...actuel, suiteFinale: issue }
         this.#poser(
           statutApresLancements({
             ...actuel,

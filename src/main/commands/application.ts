@@ -174,9 +174,14 @@ export async function executerApplication(
       // file, l'agent a pose un `ask` au lieu de redemarrer). Le tour courant, lui, se termine.
       const autresConversations = (bus.conversationsEnVol?.() ?? []).filter((c) => c !== cible)
       const orchestrations = bus.orchestrationsEnVol()
-      if (autresConversations.length > 0 || orchestrations > 0) {
+      // Celui du fil courant compte aussi : ce tour se termine, pas la suite de tests de son plan.
+      const controlesFinaux = (bus.plansDeLots?.filsEnControleFinal?.() ?? []).map(
+        (chef) => `le contrôle final du plan de ${chef}`
+      )
+      if (autresConversations.length > 0 || orchestrations > 0 || controlesFinaux.length > 0) {
         const attend = [
           ...autresConversations,
+          ...controlesFinaux,
           ...(orchestrations > 0 ? [`${orchestrations} orchestration(s)`] : [])
         ]
         // Horodatage frais a la relance : l'attente peut depasser la peremption de la reprise.

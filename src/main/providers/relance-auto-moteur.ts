@@ -70,6 +70,8 @@ export interface DependancesRelanceMoteur {
   compiler(): Promise<ResultatCompilation>
   /** Vrai quand aucun agent ne tourne : ni tour de chat, ni orchestration. */
   auRepos(): boolean
+  /** La suite finale d'un plan tourne (jusqu'à 2 h) : on l'attend sans retenir les messages. */
+  controleFinalEnCours?(): boolean
   /** Message visible dans l'app (toast). */
   annoncer(texte: string): void
   /** Relance réelle de l'application. Appelée au plus une fois. */
@@ -312,6 +314,7 @@ export function armerRelanceAutoMoteur(
       if (
         deps.retenirDeparts &&
         !departsRetenus &&
+        !deps.controleFinalEnCours?.() &&
         attenteDepuis !== null &&
         Date.now() - attenteDepuis >= reglages.attenteMaximaleMs
       ) {

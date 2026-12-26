@@ -279,7 +279,8 @@ describe('la suite de fin de plan ne joue que les tests liés aux fichiers du pl
     return {
       passages,
       sousCharge,
-      jouer: (fils: string[]) => jouerLaSuiteComplete(b, repo, CREE_LE, fils)
+      jouer: (fils: string[], filDuRun?: (run: string) => string | undefined) =>
+        jouerLaSuiteComplete(b, repo, CREE_LE, fils, undefined, filDuRun)
     }
   }
 
@@ -311,6 +312,31 @@ describe('la suite de fin de plan ne joue que les tests liés aux fichiers du pl
       detail: expect.stringMatching(/pas la suite entière/)
     })
     expect(issue.detail).toMatch(/4 fichiers de test liés aux 4 fichiers du plan/)
+  })
+
+  /*
+   * L'app commite elle-même un lot sous `agent <run>: …`, sans le numéro du fil. Sur trois lots, seul
+   * celui commité à la main était reconnu : la suite aurait été dite verte pour les trois.
+   */
+  it('reconnaît les commits que l’app pose pour un run, et garde ceux qu’elle ne sait pas attribuer', async () => {
+    const m = planVitest([
+      { message: 'fix: à la main (conv-1)', fichiers: { 'src/x.test.ts': '\n' } },
+      {
+        message: 'agent run-lot-1: /build Le lot 2',
+        fichiers: { 'src/a.ts': 'export const a = 2\n' }
+      },
+      { message: 'agent run-autre-1: ailleurs', fichiers: { 'src/style.css': '.y {}\n' } },
+      {
+        message: 'agent run-oublie-1: fiche disparue',
+        fichiers: { 'src/b.ts': 'export const b = 2\n' }
+      }
+    ])
+    const fils: Record<string, string> = { 'run-lot-1': 'conv-2', 'run-autre-1': 'conv-99' }
+    const issue = await m.jouer(['conv-1', 'conv-2', 'conv-3'], (run) => fils[run])
+    expect(m.passages[0].cible).toEqual(['src/a.test.ts', 'src/b.test.ts', 'src/x.test.ts'])
+    // Un lot sans commit n'a pas été regardé : le juge doit le savoir.
+    expect(issue.detail).toMatch(/aucun commit retrouvé pour conv-3/i)
+    expect(issue.detail).not.toMatch(/retrouvé pour conv-[12]/i)
   })
 
   it.each([

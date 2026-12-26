@@ -12,6 +12,7 @@ import {
 } from '../commands/verify-command'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
 import { ouvrirCopieDeBase, type CopieDeBase } from '../git/comparaison-a-la-base'
+import { runDuCommit } from '../git/git-apres-fil'
 import type { VerificationAvantPublication } from '../runs/run-autoclose'
 import { declareVitest, projetsImbriques } from '../verify/projet-de-tests'
 import { testsCiblesDuProjet } from '../verify/tests-cibles-du-projet'
@@ -122,7 +123,9 @@ export async function jouerLaSuiteComplete(
   /** Les fils des lots : leurs commits disent quels fichiers le plan a changés. Aucun : suite entière. */
   fils: readonly string[] = [],
   /** Hors de tout plan : tout jouer. */
-  entiere?: SuiteEntiereDemandee
+  entiere?: SuiteEntiereDemandee,
+  /** Le fil d'un run : l'app commite un lot sous `agent <run>`, sans nommer son fil. */
+  filDuRun: (run: string) => string | undefined = () => undefined
 ): Promise<IssueDeSuiteComplete> {
   if (!repo) return { etat: 'sans-objet', detail: 'Le plan n’est rangé dans aucun projet.' }
   if (projetsAJouer(repo).length === 0)
@@ -140,7 +143,7 @@ export async function jouerLaSuiteComplete(
     if (projets.length === 0) return indisponible('la branche réunie ne déclare plus aucune suite')
     const portee: Portee = entiere
       ? { suiteEntiere: entiere.motif }
-      : await porteeDuPlan(copie.chemin, commit, creeLe, fils)
+      : await porteeDuPlan(copie.chemin, commit, creeLe, fils, filDuRun)
     const details: string[] = 'fichiers' in portee ? [portee.resume] : []
     let joues = 0
     for (const projet of projets) {
@@ -169,15 +172,17 @@ export async function jouerLaSuiteComplete(
 type Portee = { fichiers: string[]; resume: string } | { suiteEntiere: string }
 
 /**
- * Les fichiers des commits dont le sujet finit par le fil d'un lot, `(conv-NNN)`, entre le commit d'avant
- * le plan et celui jugé, supprimés compris. Pas tout le diff depuis le départ : main reçoit pendant ce
+ * Les fichiers des commits des lots, entre le commit d'avant le plan et celui jugé, supprimés compris :
+ * sujet qui finit par le fil d'un lot, `(conv-NNN)`, ou commit posé par l'app pour un run de ce fil. Un
+ * run que plus rien n'attribue est gardé : trop couvrir coûte des minutes, l'oublier rend un faux vert. Pas tout le diff depuis le départ : main reçoit pendant ce
  * temps le travail d'autres fils, que le plan n'a pas à rejouer.
  */
 async function porteeDuPlan(
   copie: string,
   commit: string,
   creeLe: number,
-  fils: readonly string[]
+  fils: readonly string[],
+  filDuRun: (run: string) => string | undefined
 ): Promise<Portee> {
   if (!fils.length) return { suiteEntiere: 'aucun lot du plan n’a de fil' }
   const avant = await commitDAvantLePlan(copie, creeLe, commit)
@@ -190,25 +195,40 @@ async function porteeDuPlan(
     '--name-only',
     '--format=%x00%s',
     '-F',
-    ...fils.map((fil) => `--grep=${fil}`),
+    ...[...fils, 'agent '].map((motif) => `--grep=${motif}`),
     avant ? `${avant}..${commit}` : commit
   )
   const fichiers = new Set<string>()
+  const retrouves = new Set<string>()
   let commits = 0
+  let sansFil = 0
   for (const bloc of journal.split('\0').slice(1)) {
     const [sujet = '', ...noms] = bloc.split(/\r?\n/)
-    const marque = /\(([^()]*)\)\s*$/.exec(sujet)?.[1].split(/[\s,;]+/) ?? []
-    if (!marque.some((m) => fils.includes(m))) continue
-    commits++
+    const run = runDuCommit(sujet)
+    const filDuCommit = run && filDuRun(run)
+    const marque = run
+      ? filDuCommit
+        ? [filDuCommit]
+        : []
+      : (/\(([^()]*)\)\s*$/.exec(sujet)?.[1].split(/[\s,;]+/) ?? [])
+    const siens = marque.filter((m) => fils.includes(m))
+    if (run && !filDuCommit) sansFil++
+    else if (siens.length) commits++
+    else continue
+    for (const fil of siens) retrouves.add(fil)
     for (const nom of noms) if (nom.trim()) fichiers.add(nom.trim())
   }
-  if (!fichiers.size)
+  if (!commits || !fichiers.size)
     return {
       suiteEntiere: `aucun commit des lots (${nommer([...fils])}) retrouvé depuis le départ du plan`
     }
+  const absents = fils.filter((fil) => !retrouves.has(fil))
   return {
     fichiers: [...fichiers].sort(),
-    resume: `Fichiers du plan : ${fichiers.size}, changés par ${commits} commits de ses lots.`
+    resume:
+      `Fichiers du plan : ${fichiers.size}, changés par ${commits} commits de ses lots.` +
+      (sansFil ? ` Compris ${sansFil} commits d’agents dont le fil est inconnu.` : '') +
+      (absents.length ? ` Aucun commit retrouvé pour ${nommer(absents)}.` : '')
   }
 }
 
