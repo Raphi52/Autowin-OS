@@ -151,6 +151,15 @@ describe('analyserGel — la fonction qui tenait la fenêtre', () => {
 })
 
 describe('classement — un gel « inconnu » prend le nom de sa fonction', () => {
+  it('nomme aussi un gel de 6 s : le profileur en garde le profil dès 5 s', () => {
+    const debut = '2026-11-06T09:44:55.000Z'
+    const { dossier } = dossierDeProfils([
+      { ligne: { ...LIGNE, debut }, profil: profilDuGelReel() }
+    ])
+    const [nomme] = nommerGelsParProfil([{ ...GEL, blocageMs: 6_000 }], lireProfils(dossier))
+    expect(nomme?.analyse.fonction).toBe('readCurrentPathGenerations')
+  })
+
   it('le journal à côté de gels-profils/ rend la section et renomme l opération', () => {
     const { dir } = dossierDeProfils([{ ligne: LIGNE, profil: profilDuGelReel() }])
     writeFileSync(

@@ -6,6 +6,7 @@ import {
   type ResumeSondeRenderer
 } from '../../../shared/perf-lag'
 import { SEUIL_GEL_MS, type ResumeGels } from '../../../shared/gel-detector'
+import { NOM_CHANGEMENT_DE_SESSION, type EtatDesBascules } from '../../../shared/gels-sessions'
 import type { InventaireDisque } from '../../../main/store/inventaire-disque'
 import type { EtatReleveMemoire } from '../../../main/brain/releve-memoire'
 import { formaterDate, langueCourante } from '../langue'
@@ -46,6 +47,7 @@ interface RapportTours extends RapportLatence {
 interface RapportGels extends ResumeGels {
   disponible: boolean
   source: string
+  bascules?: EtatDesBascules
   // fix-ok: cause mesurée 2026-10-22 — section absente (PerfLagPanel.memoire.test.tsx rouge) ; joint à perf:gels car un canal de plus portait à 236 le compte de security-critical-fixes.test.ts.
   /** Memoire et CPU par processus, joint a la reponse de `perf:gels`. */
   memoire?: EtatReleveMemoire
@@ -192,6 +194,12 @@ export function PerfLagPanel(): React.JSX.Element {
                   })}
                 </p>
               )}
+              {/* Sans ce mot, un « inconnu » passerait pour vérifié alors que Windows n'a pas répondu. */}
+              {gels.bascules === 'illisibles' && (
+                <p className="perf-suspects" data-testid="perf-gels-sessions-illisibles">
+                  {t('perf.gels.sessionsIllisibles')}
+                </p>
+              )}
               <table className="perf-table">
                 <thead>
                   <tr>
@@ -204,7 +212,11 @@ export function PerfLagPanel(): React.JSX.Element {
                 <tbody>
                   {gels.parOperation.map((o) => (
                     <tr key={o.operation}>
-                      <td>{o.operation}</td>
+                      <td>
+                        {o.operation === NOM_CHANGEMENT_DE_SESSION
+                          ? t('perf.gels.bureauADistance')
+                          : o.operation}
+                      </td>
                       <td>{o.gels}</td>
                       <td>{o.cumulMs} ms</td>
                       <td>{o.pireMs} ms</td>

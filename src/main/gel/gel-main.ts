@@ -529,13 +529,23 @@ export interface RapportGels extends ResumeGels {
   source: string
 }
 
-/** Lecture SEULE du journal, bornee aux derniers gels : un gel d'il y a trois semaines ne decrit rien. */
-export function lireGels(dir: string, derniers = 200): RapportGels {
+/**
+ * Lecture SEULE du journal, bornee aux derniers gels : un gel d'il y a trois semaines ne decrit rien.
+ * `lignes` absent = aucun journal, a ne pas confondre avec un journal vide.
+ */
+export function lireDerniersGels(
+  dir: string,
+  derniers = 200
+): { source: string; lignes?: string[] } {
   const source = join(dir, 'gels.jsonl')
-  if (!existsSync(source)) return { ...resumerGels([]), disponible: false, source }
+  if (!existsSync(source)) return { source }
   const lignes = readFileSync(source, 'utf8').split(/\r?\n/).filter(Boolean)
-  const fenetre = derniers > 0 ? lignes.slice(-derniers) : lignes
-  return { ...resumerGels(fenetre), disponible: true, source }
+  return { source, lignes: derniers > 0 ? lignes.slice(-derniers) : lignes }
+}
+
+export function lireGels(dir: string, derniers = 200): RapportGels {
+  const { source, lignes } = lireDerniersGels(dir, derniers)
+  return { ...resumerGels(lignes ?? []), disponible: lignes !== undefined, source }
 }
 
 /**

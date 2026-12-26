@@ -2,6 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it } from 'vitest'
+import { NOM_CHANGEMENT_DE_SESSION } from '../../../shared/gels-sessions'
 import { PerfLagPanel } from './PerfLagPanel'
 
 /**
@@ -112,5 +113,34 @@ describe('PerfLagPanel — les gels non imputables restent VISIBLES', () => {
       source: 'C:/data/gels.jsonl'
     })
     expect(c.querySelector('[data-testid="perf-gels-non-imputables"]')).toBeNull()
+  })
+})
+
+describe('PerfLagPanel — gels dus au Bureau à distance', () => {
+  const rapport = (operation: string, bascules: string): object => ({
+    gels: 2,
+    pireMs: 7501,
+    cumulMs: 9000,
+    parOperation: [{ operation, gels: 2, cumulMs: 9000, pireMs: 7501 }],
+    lignesIllisibles: 0,
+    gelsNonImputables: 0,
+    msNonImputables: 0,
+    disponible: true,
+    source: 'C:/data/gels.jsonl',
+    bascules
+  })
+  const premiereCellule = (c: HTMLElement): string | null | undefined =>
+    c.querySelector('[data-testid="perf-gels"] tbody td')?.textContent
+
+  it('les affiche « changement de session Bureau à distance »', async () => {
+    const c = await rendreAvec(rapport(NOM_CHANGEMENT_DE_SESSION, 'lues'))
+    expect(premiereCellule(c)).toBe('changement de session Bureau à distance')
+    expect(c.querySelector('[data-testid="perf-gels-sessions-illisibles"]')).toBeNull()
+  })
+
+  it('dit que le journal de Windows est illisible quand un gel reste « inconnu » pour cela', async () => {
+    const c = await rendreAvec(rapport('inconnu', 'illisibles'))
+    expect(premiereCellule(c)).toBe('inconnu')
+    expect(c.querySelector('[data-testid="perf-gels-sessions-illisibles"]')).toBeTruthy()
   })
 })

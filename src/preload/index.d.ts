@@ -327,6 +327,8 @@ interface ChatApi {
     import('../shared/gel-detector').ResumeGels & {
       disponible: boolean
       source: string
+      /** Le journal des sessions de Windows a-t-il pu nommer les gels du Bureau à distance ? */
+      bascules?: import('../shared/gels-sessions').EtatDesBascules
       /** Memoire et CPU de chaque processus : dernier releve, total et pic. */
       memoire?: import('../main/brain/releve-memoire').EtatReleveMemoire
     }

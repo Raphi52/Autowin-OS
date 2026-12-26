@@ -27,7 +27,7 @@
  * par src/main/gel/profil-pendant-gel.ts). Un gel `inconnu` couvert par un profil prend le nom de la
  * fonction qui tenait la fenêtre (scripts/gels-profils.mjs).
  * Un gel sans opération mesurée qui tombe sur une bascule du Bureau à distance prend ce nom, d'après le
- * journal de Windows (scripts/gels-sessions.mjs) ; `bascules` du `--json` dit s'il a pu être lu.
+ * journal de Windows (src/shared/gels-sessions.ts) ; `bascules` du `--json` dit s'il a pu être lu.
  * `--cartes` : l'archive des cartes de chaque construction (défaut : `gels-cartes/` à côté du
  * journal, remplie par le build — scripts/gels-cartes-archive.mjs).
  * `--json` : le classement pour une machine (scout, contrôle). Les `--top` premiers appelants et tous
@@ -44,10 +44,9 @@ import { pathToFileURL } from 'node:url'
 import { carteArchivee, lireArchive, lireCarteArchivee } from './gels-cartes-archive.mjs'
 import { lireProfils, nommerGelsParProfil } from './gels-profils.mjs'
 import {
-  basculePendant,
+  gelsEnAttenteDeNom,
   lireBascules as lireBasculesDeWindows,
-  NOM_CHANGEMENT_DE_SESSION,
-  nommableParUneBascule
+  nommerParBascule
 } from './gels-sessions.mjs'
 
 /** Une frame qui retombe dans l'instrument lui-même ne nomme pas le coupable : on la saute. */
@@ -515,18 +514,16 @@ function argument(argv, nom) {
  * Nomme les gels dus à un changement de session Windows, hors gels couverts par un vrai profil.
  * Rend l'état de la lecture : `sans-objet`, `lues` ou `illisibles`.
  */
-function nommerParBascule(gels, nommes, depuisMs, lireBascules) {
-  const parProfil = new Set(nommes.map(({ gel }) => gel))
-  const candidats = gels.filter(
-    (gel) => Date.parse(gel.ts) >= depuisMs && !parProfil.has(gel) && nommableParUneBascule(gel)
+function nommerLesBascules(gels, profils, depuisMs, lireBascules) {
+  const enAttente = gelsEnAttenteDeNom(
+    gels.filter((gel) => Date.parse(gel.ts) >= depuisMs),
+    profils
   )
-  if (!candidats.length) return 'sans-objet'
+  if (!enAttente.length) return 'sans-objet'
   // Une minute avant la période : la bascule précède le gel.
   const bascules = lireBascules(depuisMs - 60_000)
   if (!bascules) return 'illisibles'
-  for (const gel of candidats) {
-    if (basculePendant(gel, bascules)) gel.operation = NOM_CHANGEMENT_DE_SESSION
-  }
+  nommerParBascule(enAttente, bascules)
   return 'lues'
 }
 
@@ -564,7 +561,7 @@ export function principal(
       gel.operation = `profil: ${analyse.fonction}`
     }
   }
-  const bascules = nommerParBascule(gels, nommes, depuisMs, lireBascules)
+  const bascules = nommerLesBascules(gels, profils, depuisMs, lireBascules)
   const classement = classerGels(gels, { depuisMs, trancheMin: argument(argv, '--tranches') })
   const periode = `depuis ${new Date(depuisMs).toISOString().slice(0, 16).replace('T', ' ')} (UTC)`
   const archive = { dossier: dossierArchive, entrees: lireArchive(dossierArchive) }

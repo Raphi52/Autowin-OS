@@ -16,7 +16,8 @@
 import { app, ipcMain } from 'electron'
 import { ensureAutowinAppData } from '../app/app-data'
 import { lireLatenceTours } from '../gel/perf-lag-main'
-import { journaliserGel, lireGels } from '../gel/gel-main'
+import { journaliserGel } from '../gel/gel-main'
+import { lireGelsNommes } from '../gel/gels-nommes'
 import { demarrerReleveMemoire, releveMemoireFrais } from '../brain/releve-memoire'
 import { lireListeDeGel, lireMessagesDeGel } from '../../shared/gel-detector'
 import { lireDuelsParWorkflow } from '../orchestration/arena-duels'
@@ -49,13 +50,14 @@ export function registerPerfIpc({ appDataRoot, conversations }: PerfIpcDeps): vo
     return lireLatenceTours(ensureAutowinAppData(appDataRoot), n)
   })
   // Onglet Latence : gels REELS du process main, dates et attribues a une operation.
-  ipcMain.handle('perf:gels', (event, derniers?: unknown) => {
+  ipcMain.handle('perf:gels', async (event, derniers?: unknown) => {
     assertTrustedRendererSender(event, 'PerfGels')
     const n = typeof derniers === 'number' && derniers > 0 ? Math.floor(derniers) : 200
     // fix-ok: cause mesurée 2026-10-22 — un canal à part portait le compte des ipcMain.handle à 236 (security-critical-fixes.test.ts rouge).
     // Memoire et CPU par processus : dernier releve en memoire, joint SANS nouveau canal
     // (le compte de `security-critical-fixes.test.ts` est un fil-piege des canaux exposes).
-    return { ...lireGels(ensureAutowinAppData(appDataRoot), n), memoire: releveMemoireFrais() }
+    const rapport = await lireGelsNommes(ensureAutowinAppData(appDataRoot), n)
+    return { ...rapport, memoire: releveMemoireFrais() }
   })
   /*
    * MEMOIRE ET CPU DE CHAQUE PROCESSUS (2026-10-22). Trois `electron.exe` pesaient ~872,

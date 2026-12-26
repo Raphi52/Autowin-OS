@@ -31,7 +31,7 @@ import { Worker } from 'node:worker_threads'
  * Un appel disque ou processus est nommé par l'instrumentation des entrées-sorties. Un blocage de
  * Windows ou d'Electron ne l'est par rien ici : mesuré du 18 au 25/12/2026, c'étaient presque tous
  * les gels « inconnu », chacun sur un changement de session Bureau à distance. C'est
- * `scripts/gels-sessions.mjs` qui les nomme, d'après le journal de Windows.
+ * `src/shared/gels-sessions.ts` qui les nomme, d'après le journal de Windows.
  *
  * Aucun port réseau : la session est interne au processus. Le profileur ne tourne QUE pendant un
  * silence du battement, puis il est désactivé.

@@ -18,6 +18,9 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { profilDuGel } from '../src/shared/gels-sessions.ts'
+
+export { profilDuGel }
 
 /** Frames de NOTRE code, sous la forme condensée du journal (`main/index.js:L:C`). */
 const NOTRE_CODE = /^(main|chunks)\/[^/:]+\.js:\d+:\d+$/
@@ -44,27 +47,6 @@ export function lireProfils(dossier) {
     }
   }
   return profils
-}
-
-/**
- * Le profil qui couvre le mieux un gel (fenêtre `[ts - blocageMs, ts]`). Il doit en couvrir au moins
- * un tiers : un profil qui n'en voit que la queue nommerait ce qui a suivi le gel.
- */
-export function profilDuGel(gel, profils) {
-  const finMs = Date.parse(gel?.ts ?? '')
-  const dureeMs = Number(gel?.blocageMs)
-  if (!Number.isFinite(finMs) || !(dureeMs > 0)) return undefined
-  const debutMs = finMs - dureeMs
-  let meilleur
-  let meilleurRecouvrement = 0
-  for (const profil of profils) {
-    const recouvrement = Math.min(profil.finMs, finMs) - Math.max(profil.debutMs, debutMs)
-    if (recouvrement > meilleurRecouvrement) {
-      meilleur = profil
-      meilleurRecouvrement = recouvrement
-    }
-  }
-  return meilleur && meilleurRecouvrement >= dureeMs / 3 ? meilleur : undefined
 }
 
 /**
@@ -245,7 +227,7 @@ export function analyserGel(
 }
 
 /** Les gels de fenêtre d'au moins `seuilMs` nommés par un profil, dans l'ordre du journal. */
-export function nommerGelsParProfil(gels, profils, { depuisMs, seuilMs = 10_000, lire } = {}) {
+export function nommerGelsParProfil(gels, profils, { depuisMs, seuilMs = 5_000, lire } = {}) {
   if (!profils.length) return []
   const nommes = []
   for (const gel of gels) {

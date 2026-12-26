@@ -263,6 +263,9 @@ export const TEXTES_FR = {
   'perf.gels.resume': '{gels} gel(s) · pire {pire} ms · {cumul} ms figés au total',
   'perf.gels.nonImputables':
     '+ {n} gel(s) hors de notre boucle ({ms} ms) : le process n’a pas consommé de CPU pendant le blocage — machine saturée ou mise en veille, non imputable à une opération.',
+  'perf.gels.bureauADistance': 'changement de session Bureau à distance',
+  'perf.gels.sessionsIllisibles':
+    'Journal des sessions Windows illisible : un gel dû au Bureau à distance reste « inconnu ».',
   'perf.col.operation': 'Opération',
   'perf.col.gels': 'gels',
   'perf.col.cumul': 'cumul',
@@ -519,6 +522,9 @@ export const TEXTES_EN: Record<CleBoardEtMaintenance, string> = {
   'perf.gels.resume': '{gels} freeze(s) · worst {pire} ms · {cumul} ms frozen in total',
   'perf.gels.nonImputables':
     '+ {n} freeze(s) outside our loop ({ms} ms): the process used no CPU during the block — machine saturated or asleep, not attributable to an operation.',
+  'perf.gels.bureauADistance': 'Remote Desktop session change',
+  'perf.gels.sessionsIllisibles':
+    'Windows session log unreadable: a freeze caused by Remote Desktop stays “inconnu” (unknown).',
   'perf.col.operation': 'Operation',
   'perf.col.gels': 'freezes',
   'perf.col.cumul': 'total',
