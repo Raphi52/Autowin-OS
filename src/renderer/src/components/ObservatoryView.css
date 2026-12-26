@@ -1889,6 +1889,7 @@
    dont la copie prefixee (0,3,0) battait scout, build et judge (0,2,0) sous Ninja. */
 .observatory-gantt {
   --gantt-defaut: #8c96a8;
+  --gantt-reflexion: var(--text-dim);
   --gantt-who: 132px;
   --gantt-lane: 26px;
   margin: 2px 0 14px;
@@ -1913,6 +1914,17 @@
 .observatory-gantt__head small {
   color: var(--text-faint);
   font-size: 11px;
+}
+/* Légende de la barre pâle : sans son nom à l'écran, elle ne se comprendrait qu'au survol. */
+.observatory-gantt__legende::before {
+  display: inline-block;
+  width: 16px;
+  height: 8px;
+  margin-right: 6px;
+  border: 1px solid color-mix(in srgb, var(--gantt-reflexion) 65%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--gantt-reflexion) 30%, transparent);
+  content: '';
 }
 .observatory-gantt__head em {
   font-style: normal;
@@ -2020,6 +2032,7 @@
   background: rgba(var(--voile-rgb), 0.06);
 }
 .observatory-gantt__bar,
+.observatory-gantt__reflexion,
 .observatory-gantt__envelope {
   position: absolute;
   top: 50%;
@@ -2043,7 +2056,8 @@
    existant est rejoue, sans second modele. Fichier modifie UNE seule fois a la main dans
    run-52d36e67e4de-1 (puis mis en forme par prettier) ; le controle des causes en comptait 3 (meme
    modification sous son chemin complet et son chemin court, plus le releve de fin d'etape). */
-.observatory-gantt[data-rejeu] :is(.observatory-gantt__bar, .observatory-gantt__envelope) {
+.observatory-gantt[data-rejeu]
+  :is(.observatory-gantt__bar, .observatory-gantt__reflexion, .observatory-gantt__envelope) {
   transform-origin: left center;
   animation: observatory-gantt-rejeu var(--rejeu-duree, 0ms) ease-out var(--rejeu-delai, 0ms) both;
 }
@@ -2107,6 +2121,22 @@
     opacity: 0;
   }
 }
+/* Quand les réflexions sont dessinées, la réponse du modèle devient le trait fin qui les relie :
+   pleine, elle couvrirait tout le tour et cacherait la différence entre réfléchir et attendre. */
+.observatory-gantt__bar.is-porteuse {
+  height: 4px;
+  border-radius: 2px;
+}
+.observatory-gantt__reflexion {
+  height: 12px;
+  border: 1px solid color-mix(in srgb, var(--gantt-reflexion) 65%, transparent);
+  /* Opaque : le trait fin de l'orchestrateur passe dessous et la rayerait. */
+  background: color-mix(in srgb, var(--gantt-reflexion) 35%, var(--bg-0));
+}
+/* Fin encore inconnue : le bord droit reste ouvert, en pointillés. */
+.observatory-gantt__reflexion.is-en-cours {
+  border-style: dashed;
+}
 /* L'orchestrateur ATTEND ses agents : trait fin plein, sous ses réponses en trait épais. */
 .observatory-gantt__envelope {
   height: 4px;
@@ -2133,6 +2163,8 @@
 }
 .observatory-gantt__bar:hover,
 .observatory-gantt__bar:focus-visible,
+.observatory-gantt__reflexion:hover,
+.observatory-gantt__reflexion:focus-visible,
 .observatory-gantt__envelope:hover,
 .observatory-gantt__envelope:focus-visible {
   z-index: 5;
@@ -2172,6 +2204,8 @@
 }
 .observatory-gantt__bar:hover > .observatory-gantt__tip,
 .observatory-gantt__bar:focus-visible > .observatory-gantt__tip,
+.observatory-gantt__reflexion:hover > .observatory-gantt__tip,
+.observatory-gantt__reflexion:focus-visible > .observatory-gantt__tip,
 .observatory-gantt__envelope:hover > .observatory-gantt__tip,
 .observatory-gantt__envelope:focus-visible > .observatory-gantt__tip {
   display: grid;

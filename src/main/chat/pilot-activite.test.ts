@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PilotEvent } from '../agent-pilot/agent-pilot'
-import { DepensesDuPilote } from './pilot-activite'
+import type { TraceEventV1 } from '../activity/trace-event'
+import { DepensesDuPilote, TraceDuPilote } from './pilot-activite'
 
 /**
  * QUI A JOUÉ LE TOUR. Un compte vide passe la main à un autre fournisseur en plein tour : l'activité et les
@@ -48,5 +49,67 @@ describe('DepensesDuPilote — le fournisseur compté est celui qui a répondu',
     tour.surAppel(appel('claude', 'completed', 'claude-opus-5-5'))
     tour.surAppel(appel('codex', 'failed'))
     expect(tour.identite).toMatchObject({ provider: 'claude', model: 'claude-opus-5-5' })
+  })
+})
+
+/** Une commande d'Autowin n'avait aucune durée dans la trace : l'Observatory la réduisait à un trait. */
+describe('TraceDuPilote — la durée des outils d’Autowin', () => {
+  afterEach(() => vi.useRealTimers())
+
+  const tracer = (
+    dejaEcrits: TraceEventV1[] = []
+  ): { trace: TraceDuPilote; ecrits: TraceEventV1[] } => {
+    const ecrits = [...dejaEcrits]
+    const trace = new TraceDuPilote({
+      conversationId: 'conv-1',
+      turnId: 'tour',
+      bus: { catalog: () => [] },
+      causalTrace: {
+        append: (event: TraceEventV1) => ecrits.push(event),
+        nextSequence: () => ecrits.length,
+        preparerEcriture: async () => undefined,
+        readConversationBestEffort: () => ecrits
+      }
+    } as unknown as ConstructorParameters<typeof TraceDuPilote>[0])
+    return { trace, ecrits }
+  }
+  const commande = (actionId: string): PilotEvent => ({
+    kind: 'command',
+    name: 'brain_query',
+    actionId,
+    args: {}
+  })
+  const retour = (actionId: string, ok = true): PilotEvent => ({
+    kind: 'result',
+    name: 'brain_query',
+    actionId,
+    ok,
+    data: {}
+  })
+  const durees = (ecrits: TraceEventV1[]): Array<number | undefined> =>
+    ecrits.filter(({ type }) => type === 'tool-result').map(({ metrics }) => metrics?.durationMs)
+
+  it('écrit sur chaque retour le temps depuis SA commande, même entrecroisées', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-26T12:00:00.000Z') })
+    const { trace, ecrits } = tracer()
+    trace.recevoir(commande('a'))
+    vi.advanceTimersByTime(1_000)
+    trace.recevoir(commande('b'))
+    vi.advanceTimersByTime(2_500)
+    trace.recevoir(retour('a'))
+    vi.advanceTimersByTime(500)
+    trace.recevoir(retour('b', false))
+    expect(durees(ecrits)).toEqual([3_500, 3_000])
+  })
+
+  it('garde la durée quand le tour est repris entre la commande et son retour', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-26T12:00:00.000Z') })
+    const avant = tracer()
+    avant.trace.recevoir(commande('a'))
+    vi.advanceTimersByTime(7_000)
+    const apres = tracer(avant.ecrits)
+    apres.trace.commencer(true)
+    apres.trace.recevoir(retour('a'))
+    expect(durees(apres.ecrits)).toEqual([7_000])
   })
 })

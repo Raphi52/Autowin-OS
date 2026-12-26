@@ -57,6 +57,24 @@ export interface AgentEnvelope {
   status: 'ok' | 'failed' | 'cancelled' | 'open'
 }
 
+/**
+ * Temps du modèle SANS outil ni agent au travail : il réfléchit ou rédige. Sans ces morceaux, tout ce
+ * temps (44 % d'un tour, mesuré) se lisait comme un trou entre deux barres d'outil.
+ */
+export interface AgentReflexion {
+  id: string
+  /** Événement à ouvrir au clic : la réponse du modèle, ou la demande tant qu'elle n'est pas écrite. */
+  eventId: string
+  start: number
+  end: number
+  durationMs: number
+  /**
+   * Dernier morceau d'un tour en cours. Un geste du modèle n'est tracé qu'à sa fin : ce morceau peut
+   * donc cacher un outil qui n'a pas encore rendu, et l'écran le dit.
+   */
+  enCours: boolean
+}
+
 export interface AgentLane {
   key: string
   /** Phase du pipeline (`scout`, `judge`…) ou `orchestrator` : elle donne la couleur. */
@@ -72,6 +90,8 @@ export interface AgentLane {
   detail?: string
   /** Seulement sur la ligne de l'orchestrateur : le tour entier, sous ses propres réponses. */
   envelope?: AgentEnvelope
+  /** Seulement sur la ligne de l'orchestrateur, quand les outils ont leur ligne. */
+  reflexions?: AgentReflexion[]
   spans: AgentSpan[]
 }
 
@@ -321,25 +341,87 @@ function resumeDAppel(event: HarnessTimelineEvent): string {
   return firstLine(brut)
 }
 
+/** Appel passé par le bus de commandes d'Autowin : son retour est un événement à part. */
+function estCommande(appel: HarnessTimelineEvent): boolean {
+  return appel.id.includes(':action:')
+}
+
+/** Durée portée par le retour ; pour une trace plus ancienne, l'écart entre les deux événements. */
+function dureeDuRetour(
+  depart: number,
+  retour: HarnessTimelineEvent | undefined
+): number | undefined {
+  if (!retour) return undefined
+  if (retour.durationMs != null) return retour.durationMs
+  const fin = time(retour)
+  return fin == null ? undefined : Math.max(0, fin - depart)
+}
+
+/** Sous une seconde, un écart n'est que l'arrondi des durées d'outil, écrites à la seconde. */
+const REFLEXION_MIN_MS = 1_000
+
+/** Ce qui reste des `fenetres` une fois retirées les `occupations`. */
+function buildReflexions(
+  fenetres: Array<{ eventId: string; start: number; end: number; enCours: boolean }>,
+  occupations: ReadonlyArray<{ start: number; end: number }>
+): AgentReflexion[] {
+  const triees = [...occupations].sort((a, b) => a.start - b.start)
+  const reflexions: AgentReflexion[] = []
+  for (const fenetre of fenetres) {
+    const ajouter = (start: number, end: number): void => {
+      if (end - start < REFLEXION_MIN_MS) return
+      reflexions.push({
+        id: `reflexion:${fenetre.eventId}:${start}`,
+        eventId: fenetre.eventId,
+        start,
+        end,
+        durationMs: end - start,
+        enCours: fenetre.enCours && end === fenetre.end
+      })
+    }
+    let curseur = fenetre.start
+    for (const occupation of triees) {
+      if (occupation.start >= fenetre.end) break
+      ajouter(curseur, occupation.start)
+      curseur = Math.max(curseur, occupation.end)
+    }
+    ajouter(curseur, fenetre.end)
+  }
+  return reflexions
+}
+
 /**
  * Une barre par appel. La trace horodate un geste à son DÉBUT (`chat-turn-trace.ts`,
  * `evenementGesteAgent`) : la barre va donc de l'horodatage à horodatage + durée — l'inverse d'un
  * agent, écrit à sa fin.
  */
-function buildToolSpans(appels: HarnessTimelineEvent[], turnEnd: number): AgentSpan[] {
+function buildToolSpans(
+  appels: HarnessTimelineEvent[],
+  turnEnd: number,
+  retours: Map<string, HarnessTimelineEvent>,
+  vivant: boolean
+): AgentSpan[] {
   const spans: AgentSpan[] = []
   for (const appel of appels) {
     const start = time(appel)
     if (start == null) continue
-    const enCours = appel.status === 'running' && appel.durationMs == null
-    const end = enCours ? Math.max(start, turnEnd) : start + Math.max(0, appel.durationMs ?? 0)
+    const retour = retours.get(appel.id)
+    const duree = appel.durationMs ?? dureeDuRetour(start, retour)
+    // Une commande d'Autowin est écrite « completed » dès son départ : dans un tour vivant, c'est
+    // l'absence de retour qui dit qu'elle tourne encore.
+    const enCours = duree == null && (appel.status === 'running' || (vivant && estCommande(appel)))
+    const end = enCours ? Math.max(start, turnEnd) : start + Math.max(0, duree ?? 0)
     spans.push({
       id: appel.id,
       eventId: appel.id,
       start,
       end,
       durationMs: end - start,
-      status: enCours ? 'open' : appel.status === 'failed' ? 'failed' : 'ok',
+      status: enCours
+        ? 'open'
+        : appel.status === 'failed' || retour?.status === 'failed'
+          ? 'failed'
+          : 'ok',
       actions: 0,
       summary: resumeDAppel(appel)
     })
@@ -388,14 +470,21 @@ export function buildAgentGantt(
   {
     minLanes = 1,
     outils = false,
-    langue = langueCourante()
-  }: { minLanes?: number; outils?: boolean; langue?: Langue } = {}
+    langue = langueCourante(),
+    maintenant
+  }: {
+    minLanes?: number
+    outils?: boolean
+    langue?: Langue
+    /** Heure présente, SEULEMENT si l'app confirme que ce tour tourne : l'axe va jusqu'à elle. */
+    maintenant?: number
+  } = {}
 ): AgentGantt | null {
   const gatesByParent = new Map<string, HarnessTimelineEvent>()
   for (const event of events)
     if (event.kind === 'gate' && event.parentId) gatesByParent.set(event.parentId, event)
   const times = events.map(time).filter((at): at is number => at != null)
-  const turnEnd = times.length ? Math.max(...times) : 0
+  const turnEnd = times.length ? Math.max(...times, maintenant ?? 0) : 0
 
   const byLane = new Map<string, HarnessTimelineEvent[]>()
   for (const event of events) {
@@ -438,13 +527,17 @@ export function buildAgentGantt(
   }
 
   if (outils) {
+    const retours = new Map<string, HarnessTimelineEvent>()
+    for (const event of events)
+      if ((event.kind === 'tool-result' || event.kind === 'error') && event.parentId)
+        retours.set(event.parentId, event)
     const parOutil = new Map<string, HarnessTimelineEvent[]>()
     for (const event of events) {
       const nom = nomDOutil(event)
       if (nom) parOutil.set(nom, [...(parOutil.get(nom) ?? []), event])
     }
     for (const [nom, appels] of parOutil) {
-      const spans = buildToolSpans(appels, turnEnd)
+      const spans = buildToolSpans(appels, turnEnd, retours, maintenant != null)
       if (!spans.length) continue
       lanes.push({
         key: `${OUTIL_PREFIXE}${nom}`,
@@ -458,11 +551,15 @@ export function buildAgentGantt(
         spans
       })
     }
+    ajouterReflexions(lanes, events, turnEnd, maintenant != null, langue)
   }
   if (lanes.length < Math.max(1, minLanes)) return null
 
   const firstStart = (lane: AgentLane): number =>
-    Math.min(lane.envelope?.start ?? Infinity, ...lane.spans.map((span) => span.start))
+    Math.min(
+      lane.envelope?.start ?? Infinity,
+      ...[...lane.spans, ...(lane.reflexions ?? [])].map((span) => span.start)
+    )
   // L'orchestrateur en tête, puis ses agents, puis ses outils : chacun par ordre de départ.
   const rang = (lane: AgentLane): number =>
     lane.key === ORCHESTRATOR ? 0 : lane.phase === OUTIL ? 2 : 1
@@ -470,12 +567,59 @@ export function buildAgentGantt(
     (a, b) => rang(a) - rang(b) || firstStart(a) - firstStart(b) || a.key.localeCompare(b.key)
   )
   const bounds = lanes.flatMap((lane) => [
-    ...lane.spans.flatMap((span) => [span.start, span.end]),
+    ...[...lane.spans, ...(lane.reflexions ?? [])].flatMap((span) => [span.start, span.end]),
     ...(lane.envelope ? [lane.envelope.start, lane.envelope.end] : [])
   ])
   const start = Math.min(...bounds)
   const end = Math.max(...bounds)
   return { start, end, lanes, ticks: buildGanttTicks(start, end) }
+}
+
+/**
+ * Pose les réflexions sur la ligne de l'orchestrateur : ses appels au modèle, moins ses outils et ses
+ * agents. Tant que l'appel en cours n'est pas écrit (il l'est à sa fin), sa fenêtre va de la dernière
+ * réponse, ou de la demande, au dernier instant connu — la ligne est créée au besoin.
+ */
+function ajouterReflexions(
+  lanes: AgentLane[],
+  events: ReadonlyArray<HarnessTimelineEvent>,
+  turnEnd: number,
+  vivant: boolean,
+  langue: Langue
+): void {
+  const occupations = lanes
+    .filter((lane) => lane.key !== ORCHESTRATOR)
+    .flatMap((lane) => lane.spans)
+  if (!occupations.length) return
+  const orchestrateur = lanes.find((lane) => lane.key === ORCHESTRATOR)
+  const reponses = orchestrateur?.spans ?? []
+  const fenetres = reponses
+    .filter((span) => span.status === 'ok')
+    .map(({ eventId, start, end }) => ({ eventId, start, end, enCours: false }))
+  if (vivant || (!reponses.length && !orchestrateur?.envelope)) {
+    // Sans demande de chat (un run seul), personne ne réfléchit entre deux agents : aucune fenêtre.
+    const demande = events.find((event) => event.kind === 'message' && time(event) != null)
+    const derniere = reponses.at(-1)
+    const start = derniere?.end ?? (demande ? time(demande) : null)
+    if (demande && start != null)
+      fenetres.push({
+        eventId: derniere?.eventId ?? demande.id,
+        start,
+        end: turnEnd,
+        enCours: vivant
+      })
+  }
+  const reflexions = buildReflexions(fenetres, occupations)
+  if (!reflexions.length) return
+  if (orchestrateur) orchestrateur.reflexions = reflexions
+  else
+    lanes.push({
+      key: ORCHESTRATOR,
+      phase: ORCHESTRATOR,
+      label: traduireObservatory('ganttModele.orchestrateur', langue),
+      reflexions,
+      spans: []
+    })
 }
 
 function isSupervisor(event: HarnessTimelineEvent): boolean {

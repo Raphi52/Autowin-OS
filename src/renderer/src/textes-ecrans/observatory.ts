@@ -282,6 +282,12 @@ export const TEXTES_FR = {
   'gantt.tourComplet': 'Tour complet · {duree} · {statut}',
   'gantt.traitFinIlAttend': 'Trait fin : il attend ses agents. Trait épais : il répond.',
   'gantt.barreAria': '{agent} : {duree}',
+  'gantt.reflexion': 'Réflexion / rédaction',
+  'gantt.reflexionTotal': 'Réflexion / rédaction · {duree}',
+  'gantt.reflexionAria': '{agent} : réflexion / rédaction, {duree}',
+  'gantt.reflexionExplication': 'Aucun outil ne tourne : le modèle réfléchit ou rédige.',
+  'gantt.reflexionEnCours':
+    'En cours : le modèle réfléchit, rédige, ou attend un outil qui n’a pas encore rendu.',
 
   // — Déroulé par agent, textes posés par le modèle (observatory-agent-gantt) —
   'ganttModele.autresObjections': ' (+ {n} autres objections)',
@@ -642,6 +648,12 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'gantt.tourComplet': 'Full turn · {duree} · {statut}',
   'gantt.traitFinIlAttend': 'Thin line: it is waiting for its agents. Thick line: it is answering.',
   'gantt.barreAria': '{agent}: {duree}',
+  'gantt.reflexion': 'Thinking / writing',
+  'gantt.reflexionTotal': 'Thinking / writing · {duree}',
+  'gantt.reflexionAria': '{agent}: thinking / writing, {duree}',
+  'gantt.reflexionExplication': 'No tool is running: the model is thinking or writing.',
+  'gantt.reflexionEnCours':
+    'In progress: the model is thinking, writing, or waiting for a tool that has not returned yet.',
 
   // — Déroulé par agent, textes posés par le modèle (observatory-agent-gantt) —
   'ganttModele.autresObjections': ' (+ {n} other objections)',

@@ -136,6 +136,9 @@ export function ObservatoryAgentGantt({
   const spans = gantt.lanes.flatMap((lane) => lane.spans)
   const refused = spans.filter((span) => span.status === 'refused').length
   const failed = spans.filter((span) => span.status === 'failed').length
+  const reflexionMs = gantt.lanes
+    .flatMap((lane) => lane.reflexions ?? [])
+    .reduce((total, reflexion) => total + reflexion.durationMs, 0)
   const startClock = formatClock(new Date(gantt.start).toISOString())
 
   return (
@@ -162,6 +165,11 @@ export function ObservatoryAgentGantt({
             </em>
           )}
         </small>
+        {reflexionMs > 0 && (
+          <small className="observatory-gantt__legende" data-testid="observatory-gantt-legende">
+            {t('gantt.reflexionTotal', { duree: formatDuration(reflexionMs) })}
+          </small>
+        )}
       </header>
       <div className="observatory-gantt__grid">
         <div className="observatory-gantt__axis" aria-hidden="true">
@@ -237,7 +245,7 @@ export function ObservatoryAgentGantt({
                   <button
                     type="button"
                     key={span.id}
-                    className={`observatory-gantt__bar is-${span.status}${selectedId === span.eventId ? ' is-selected' : ''}`}
+                    className={`observatory-gantt__bar is-${span.status}${lane.reflexions && span.status === 'ok' ? ' is-porteuse' : ''}${selectedId === span.eventId ? ' is-selected' : ''}`}
                     style={styleDeBarre({ left, width }, rejeu)}
                     data-testid="observatory-gantt-bar"
                     data-status={span.status}
@@ -254,6 +262,35 @@ export function ObservatoryAgentGantt({
                       </span>
                       <small>{facts.join(' · ')}</small>
                       {span.summary && <q>{span.summary}</q>}
+                    </span>
+                  </button>
+                )
+              })}
+              {lane.reflexions?.map((reflexion) => {
+                const { left, width } = spanGeometry(gantt, reflexion)
+                const duree = formatDuration(reflexion.durationMs)
+                return (
+                  <button
+                    type="button"
+                    key={reflexion.id}
+                    className={`observatory-gantt__reflexion${reflexion.enCours ? ' is-en-cours' : ''}`}
+                    style={styleDeBarre({ left, width }, rejeu)}
+                    data-testid="observatory-gantt-reflexion"
+                    aria-label={t('gantt.reflexionAria', { agent: laneName(lane), duree })}
+                    onClick={() => onSelect(reflexion.eventId)}
+                  >
+                    <span className="observatory-gantt__tip" data-anchor={anchor(left)}>
+                      <span className="observatory-gantt__tip-head">
+                        <b>{t('gantt.reflexion')}</b>
+                      </span>
+                      <small>{duree}</small>
+                      <q>
+                        {t(
+                          reflexion.enCours
+                            ? 'gantt.reflexionEnCours'
+                            : 'gantt.reflexionExplication'
+                        )}
+                      </q>
                     </span>
                   </button>
                 )

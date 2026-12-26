@@ -275,7 +275,8 @@ interface CibleTrace {
 export class TraceDuPilote {
   private traceSequence = 0
   private traceParentId?: string
-  private readonly commandes = new Set<string>()
+  /** Commandes déjà tracées et leur instant de départ : leur retour en tire sa durée. */
+  private readonly commandes = new Map<string, number>()
   private traceActionOrdinal = 0
   private traceArtifactOrdinal = 0
   traceActionIndex = 0
@@ -289,8 +290,9 @@ export class TraceDuPilote {
     if (reprise && conversationId) {
       const traces = causalTrace.readConversationBestEffort(conversationId)
       this.traceActionOrdinal = seedTraceActionOrdinal(traces, turnId)
-      for (const { id, type } of traces) {
-        if (type === 'tool-call' && id.startsWith(`${turnId}:action:`)) this.commandes.add(id)
+      for (const { id, type, timestamp } of traces) {
+        if (type === 'tool-call' && id.startsWith(`${turnId}:action:`))
+          this.commandes.set(id, Date.parse(timestamp))
         if (id.startsWith(`${turnId}:artifact:`)) this.traceArtifactOrdinal++
       }
     }
@@ -440,6 +442,12 @@ export class TraceDuPilote {
     )
       return
     this.traceActionIndex++
+    const maintenant = Date.now()
+    const parentId = this.parentAction(pilotEvent)
+    const depart =
+      (pilotEvent.kind === 'result' || pilotEvent.kind === 'error') && parentId
+        ? this.commandes.get(parentId)
+        : undefined
     const action = pilotActionToTraceEvent({
       id: traceActionEventId({
         turnId,
@@ -450,17 +458,18 @@ export class TraceDuPilote {
       }),
       conversationId,
       turnId,
-      parentId: this.parentAction(pilotEvent),
-      timestamp: new Date().toISOString(),
+      parentId,
+      timestamp: new Date(maintenant).toISOString(),
       sequence: this.prochaineSequence(),
       kind: pilotEvent.kind,
       name: pilotEvent.name,
       data: pilotEvent.kind === 'command' ? pilotEvent.args : (pilotEvent.data ?? pilotEvent.text),
-      ok: pilotEvent.ok
+      ok: pilotEvent.ok,
+      ...(depart == null ? {} : { durationMs: Math.max(0, maintenant - depart) })
     })
     causalTrace.append(action)
     this.traceParentId = action.id
-    if (pilotEvent.kind === 'command' && pilotEvent.actionId) this.commandes.add(action.id)
+    if (pilotEvent.kind === 'command') this.commandes.set(action.id, maintenant)
     if (pilotEvent.kind === 'command' && pilotEvent.name)
       this.recu(action.id, pilotEvent.name, conversationId)
   }

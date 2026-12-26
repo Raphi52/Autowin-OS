@@ -45,6 +45,7 @@ import { isReasoningEvent, layoutTurnEvents } from './observatory-turn-layout'
 import { buildTimelineMarks, turnSpan, type TimelineMark } from './observatory-timeline-axis'
 import { buildAgentGantt, type AgentGantt } from './observatory-agent-gantt'
 import { DerouleRejouable } from './ObservatoryAgentGantt'
+import { useTourVivant } from './useTourVivant'
 import { Spinner } from './Spinner'
 
 const EMPTY: HarnessTimeline = { turns: [], anomalies: [], totalTokens: 0, totalCostUsd: 0 }
@@ -627,6 +628,16 @@ export function ObservatoryView({
     [timeline.turns]
   )
   const allEvents = useMemo(() => scopedTurns.flatMap((turn) => turn.events), [scopedTurns])
+  const maintenant = useTourVivant(active, conversationId, cleDeLecture)
+  /** Seul le tour le plus récent peut tourner, et une réponse affichée ou un arrêt le clôt. */
+  const tourVivantId = useMemo(() => {
+    const dernier = timeline.turns[0]
+    return dernier?.events.some(
+      ({ kind }) => kind === 'response-displayed' || kind === 'cancellation'
+    )
+      ? undefined
+      : dernier?.id
+  }, [timeline.turns])
   /**
    * Déroulé par agent de chaque tour. Calculé sur TOUS les événements du tour, pas sur la
    * vue filtrée : un filtre « Outils » ne doit pas faire disparaître la barre de l'agent qui les a
@@ -638,11 +649,16 @@ export function ObservatoryView({
   const ganttByTurn = useMemo(() => {
     const byTurn = new Map<string, AgentGantt>()
     for (const turn of scopedTurns) {
-      const gantt = buildAgentGantt(turn.events, { minLanes: 2, outils: true, langue })
+      const gantt = buildAgentGantt(turn.events, {
+        minLanes: 2,
+        outils: true,
+        langue,
+        ...(turn.id === tourVivantId && maintenant != null ? { maintenant } : {})
+      })
       if (gantt) byTurn.set(turn.id, gantt)
     }
     return byTurn
-  }, [scopedTurns, langue])
+  }, [scopedTurns, langue, maintenant, tourVivantId])
   const authorityEvents = useMemo(() => allEvents.filter((event) => event.authority), [allEvents])
   const decisionLedger = useMemo(
     () => buildObservatoryDecisionLedger(allEvents, langue),

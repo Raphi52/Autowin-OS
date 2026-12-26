@@ -472,3 +472,134 @@ describe('couloirs d’outils d’un tour de chat', () => {
     ])
   })
 })
+
+/** Tour de chat : le temps du modèle sans outil, et la durée des commandes d'Autowin. */
+describe('réflexion / rédaction de l’orchestrateur', () => {
+  const demande = (): HarnessTimelineEvent =>
+    ev({ kind: 'message', actor: 'Utilisateur', timestamp: at(0), status: 'completed' })
+  const outil = (
+    nom: string,
+    startS: number,
+    durationS: number | undefined,
+    extra: Partial<HarnessTimelineEvent> = {}
+  ): HarnessTimelineEvent =>
+    ev({
+      kind: 'tool-call',
+      actor: 'Orchestrateur',
+      recipient: nom,
+      timestamp: at(startS),
+      status: 'completed',
+      durationMs: durationS == null ? undefined : durationS * 1000,
+      ...extra
+    })
+  const reponse = (endS: number, durationS: number): HarnessTimelineEvent =>
+    ev({
+      kind: 'model-response',
+      actor: 'claude',
+      timestamp: at(endS),
+      durationMs: durationS * 1000,
+      status: 'completed'
+    })
+  const morceaux = (
+    events: HarnessTimelineEvent[],
+    maintenant?: number
+  ): Array<[number, number, boolean]> =>
+    (
+      buildAgentGantt(events, { outils: true, maintenant })!.lanes.find(
+        (lane) => lane.key === 'orchestrator'
+      )?.reflexions ?? []
+    ).map(({ start, end, enCours }) => [(start - T0) / 1000, (end - T0) / 1000, enCours])
+
+  it('remplit la réponse du modèle là où aucun outil ne tourne, chevauchements compris', () => {
+    const events = [
+      demande(),
+      outil('Read', 5, 5),
+      outil('Bash', 8, 12),
+      outil('Read', 30, 10),
+      reponse(60, 58)
+    ]
+    expect(morceaux(events)).toEqual([
+      [2, 5, false],
+      [20, 30, false],
+      [40, 60, false]
+    ])
+  })
+
+  it('ne prend pas l’attente d’un agent pour de la réflexion', () => {
+    const events = [...execution('scout:dette', 10, 20), outil('Read', 2, 2), reponse(40, 40)]
+    expect(morceaux(events)).toEqual([
+      [0, 2, false],
+      [4, 10, false],
+      [30, 40, false]
+    ])
+  })
+
+  it('va jusqu’à maintenant pendant un tour en cours, sans réponse encore écrite', () => {
+    const gantt = buildAgentGantt([demande(), outil('Read', 5, 5)], {
+      outils: true,
+      minLanes: 2,
+      maintenant: T0 + 25_000
+    })!
+    expect(gantt.lanes.map((lane) => lane.key)).toEqual(['orchestrator', 'outil:Read'])
+    expect(gantt.end).toBe(T0 + 25_000)
+    expect(morceaux([demande(), outil('Read', 5, 5)], T0 + 25_000)).toEqual([
+      [0, 5, false],
+      [10, 25, true]
+    ])
+  })
+
+  it('reprend après la réponse précédente quand le tour enchaîne un second appel', () => {
+    const events = [demande(), outil('Read', 5, 5), reponse(20, 20)]
+    expect(morceaux(events, T0 + 50_000).at(-1)).toEqual([20, 50, true])
+    // Le même tour, fini : rien au-delà de la dernière réponse.
+    expect(morceaux(events).at(-1)).toEqual([10, 20, false])
+  })
+
+  it('s’arrête au dernier fait connu quand le tour a été coupé', () => {
+    expect(morceaux([demande(), outil('Read', 5, 5), outil('Read', 30, 0)])).toEqual([
+      [0, 5, false],
+      [10, 30, false]
+    ])
+  })
+
+  it('n’invente aucune réflexion entre les agents d’un run sans demande de chat', () => {
+    const events = [...execution('scout:dette', 0, 10), ...execution('judge:single', 30, 10)]
+    expect(morceaux(events)).toEqual([])
+  })
+
+  it('n’ajoute rien au bilan d’un run, qui ne montre que ses agents', () => {
+    const gantt = buildAgentGantt([outil('Read', 5, 5), reponse(20, 20)])!
+    expect(gantt.lanes[0].reflexions).toBeUndefined()
+  })
+
+  it('donne à une commande d’Autowin la durée de son retour, anciennes traces comprises', () => {
+    const commande = (id: string, startS: number): HarnessTimelineEvent =>
+      outil('brain_query', startS, undefined, { id: `t:action:${id}:command` })
+    const retour = (id: string, endS: number, durationMs?: number): HarnessTimelineEvent =>
+      ev({
+        kind: 'tool-result',
+        parentId: `t:action:${id}:command`,
+        timestamp: at(endS),
+        status: 'completed',
+        durationMs
+      })
+    const events = [
+      commande('a', 1),
+      retour('a', 5, 3_900),
+      commande('b', 10),
+      retour('b', 12),
+      commande('c', 20)
+    ]
+    const durees = (maintenant?: number): Array<[number, string]> =>
+      buildAgentGantt(events, { outils: true, maintenant })!
+        .lanes.find((lane) => lane.key === 'outil:brain_query')!
+        .spans.map((span) => [span.durationMs, span.status])
+    expect(durees()).toEqual([
+      [3_900, 'ok'],
+      [2_000, 'ok'],
+      [0, 'ok']
+    ])
+    // Tour vivant : une commande sans retour tourne encore.
+    expect(durees(T0 + 30_000)[2]).toEqual([10_000, 'open'])
+  })
+})

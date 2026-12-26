@@ -107,7 +107,7 @@ describe('Observatory · déroulé par agent', () => {
     vi.restoreAllMocks()
   })
 
-  async function mount(trace: HarnessTraceEvent[]): Promise<HTMLDivElement> {
+  async function mount(trace: HarnessTraceEvent[], vivant = false): Promise<HTMLDivElement> {
     Object.defineProperty(window, 'api', {
       configurable: true,
       value: {
@@ -119,6 +119,7 @@ describe('Observatory · déroulé par agent', () => {
         authorizeDiagnostics: vi.fn(async () => null),
         promptTracesGlobal: vi.fn(async () => []),
         causalTrace: vi.fn(async () => trace),
+        pilotChatActive: vi.fn(async () => ({ active: vivant })),
         brainTraces: vi.fn(async () => []),
         conversationActivity: vi.fn(async () => []),
         activitySessions: vi.fn(async () => [])
@@ -258,6 +259,35 @@ describe('Observatory · déroulé par agent', () => {
     expect(bash.querySelector('q')?.textContent).toBe('Typage')
     expect(view.querySelector('[data-testid="run-rejeu-bouton"]')?.textContent).toBe(
       'Rejouer ce tour'
+    )
+  })
+
+  it('comble le tour en cours : réflexion / rédaction jusqu’à maintenant, avec sa légende', async () => {
+    const depart = Date.now() - 60_000
+    const enCours = [
+      traceEvent({
+        id: 'demande',
+        type: 'message',
+        actor: { id: 'user', kind: 'human', label: 'Utilisateur' },
+        timestamp: new Date(depart).toISOString()
+      }),
+      traceEvent({
+        id: 'grep',
+        type: 'tool-call',
+        actor: { id: 'orchestrator', kind: 'agent', label: 'Orchestrateur' },
+        recipient: { id: 'Grep', kind: 'tool', label: 'Grep' },
+        channel: 'tool',
+        timestamp: new Date(depart + 10_000).toISOString(),
+        metrics: { durationMs: 5_000 }
+      })
+    ]
+    const view = await mount(enCours, true)
+    const barres = [...view.querySelectorAll('[data-testid="observatory-gantt-reflexion"]')]
+    expect(barres).toHaveLength(2)
+    expect(barres[1].classList.contains('is-en-cours')).toBe(true)
+    expect(barres[1].querySelector('q')?.textContent).toContain('pas encore rendu')
+    expect(view.querySelector('[data-testid="observatory-gantt-legende"]')?.textContent).toContain(
+      'Réflexion / rédaction'
     )
   })
 

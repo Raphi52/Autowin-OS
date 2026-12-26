@@ -11,6 +11,8 @@ interface PilotActionTraceInput {
   name?: string
   data?: unknown
   ok?: boolean
+  /** Temps mesuré entre l'appel et son retour ; porté par le retour, seul à le connaître. */
+  durationMs?: number
 }
 
 export function pilotActionToTraceEvent(input: PilotActionTraceInput): TraceEventV1 {
@@ -50,6 +52,7 @@ export function pilotActionToTraceEvent(input: PilotActionTraceInput): TraceEven
           typeof input.data === 'string' ? input.data : JSON.stringify(input.data ?? null, null, 2)
       }
     ],
-    observation: { boundary: 'Autowin OS command bus', fidelity: 'exact' }
+    observation: { boundary: 'Autowin OS command bus', fidelity: 'exact' },
+    ...(input.durationMs == null ? {} : { metrics: { durationMs: input.durationMs } })
   })
 }
