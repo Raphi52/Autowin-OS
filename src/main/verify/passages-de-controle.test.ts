@@ -106,7 +106,8 @@ describe('passages de contrôle d’un envoi', () => {
     ['rouge', { statut: 'echec', commande: 'v', detail: 'd', testsEnEchec: ['a.test.ts'] }],
     ['indisponible', { statut: 'non-verifie', raison: 'coupé' }],
     ['vert instable', { ...VERT, instablesSousCharge: ['a.test.ts'] }],
-    ['vert sur base rouge', { ...VERT, dejaRouges: ['a.test.ts'] }]
+    ['vert sur base rouge', { ...VERT, dejaRouges: ['a.test.ts'] }],
+    ['vert des tests ciblés d’un lot', { ...VERT, testsCibles: true }]
   ])('%s : les tests sont rejoués, le typage vert reste acquis', async (_nom, verdict) => {
     const arbre = commiter('un')
     await controle(verdict).passer(arbre)

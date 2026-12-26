@@ -339,7 +339,13 @@ export function promptDeReveil(
 ): string {
   const bilan = bilanDuPlan(plan)
   const entete = enteteDuReveil(plan, rangs, bilan, cout)
-  if (plan.jugementFinal?.etat === 'refuse' || plan.jugementFinal?.etat === 'indisponible')
+  const avis = plan.jugementFinal
+  if ((avis?.etat === 'refuse' || avis?.etat === 'indisponible') && avis.avantLeJuge)
+    return [
+      ...entete,
+      'Les lots sont faits, mais la suite complète jouée sur le travail réuni ne passe pas : le plan n’est pas terminé et le juge n’a pas été appelé. Cherche la cause du rouge ou de l’indisponibilité ci-dessus, puis ajoute un lot ciblé qui la corrige. La suite complète se rejoue d’elle-même quand ce lot est fait. Si la correction dépasse les limites du plan, dis à l’utilisateur ce qui reste rouge.'
+    ].join('\n')
+  if (avis?.etat === 'refuse' || avis?.etat === 'indisponible')
     return [
       ...entete,
       'Les lots sont faits, mais le plan reste bloqué. Explique à l’utilisateur ce qui empêche la clôture. Vérifie le problème signalé. Ajoute un lot ciblé seulement si la correction est réalisable dans les limites du plan. Si le délai est passé ou si les essais sont épuisés, rends le résultat vérifié avec ses limites. Aucun second jugement ne part automatiquement sur le même travail.'

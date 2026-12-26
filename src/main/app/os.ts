@@ -829,6 +829,7 @@ export class AutowinOS {
                 copie: manager.pathFor(runId),
                 runId,
                 conflictStrategy,
+                fils: this.filsDuRun(runId),
                 controler: this.controleurDeFusion
               })
             : { etat: 'sans-controle' },
@@ -1380,6 +1381,12 @@ export class AutowinOS {
    * Le contrôle commun (typage, tests) a besoin du bus de commandes, construit APRÈS ce module :
    * branché tard, il est relu à chaque fin de run, coordinateurs déjà créés compris.
    */
+  /** Le fil d'un run, pour choisir ses tests ; inconnu, la suite entière reste due. */
+  private filsDuRun(runId: string): string[] | undefined {
+    const fil = this.getWorktreeActivity().find((a) => a.agentId === runId)?.conversationId
+    return fil ? [fil] : undefined
+  }
+
   private controleurDeFusion: ControlerUnArbre | undefined
   brancherLeControleDeFusion(controleur: ControlerUnArbre): void {
     this.controleurDeFusion = controleur

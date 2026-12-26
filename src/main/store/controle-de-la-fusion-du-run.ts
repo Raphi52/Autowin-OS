@@ -34,6 +34,8 @@ export type ControlerUnArbre = (entree: {
   base: string
   arbre: string
   fichiers: string[]
+  /** Les fils dont le travail entre, s'ils sont TOUS connus (`bus.verifierAvantPublication`). */
+  fils?: readonly string[]
 }) => Promise<VerdictDUnArbre>
 
 export type IssueDuControleDeFusion =
@@ -75,6 +77,7 @@ export async function controlerLaFusionDuRun(entree: {
   copie: string
   runId: string
   conflictStrategy?: 'ours' | 'theirs'
+  fils?: readonly string[]
   controler: ControlerUnArbre
 }): Promise<IssueDuControleDeFusion> {
   const indisponible = (detail: string, files: string[] = []): IssueDuControleDeFusion => ({
@@ -114,7 +117,13 @@ export async function controlerLaFusionDuRun(entree: {
 
     let verdict: VerdictDUnArbre
     try {
-      verdict = await entree.controler({ repo: entree.repo, base, arbre, fichiers })
+      verdict = await entree.controler({
+        repo: entree.repo,
+        base,
+        arbre,
+        fichiers,
+        ...(entree.fils ? { fils: entree.fils } : {})
+      })
     } catch (erreur) {
       verdict = { statut: 'indisponible', detail: messageDe(erreur) }
     }
@@ -217,9 +226,13 @@ async function arbreFusionne(
  */
 export function controleurCommunDUnArbre(entree: {
   typer: Typeur
-  verifier: (racine: string, fichiers: readonly string[]) => Promise<VerificationAvantPublication>
+  verifier: (
+    racine: string,
+    fichiers: readonly string[],
+    fils?: readonly string[]
+  ) => Promise<VerificationAvantPublication>
 }): ControlerUnArbre {
-  return async ({ repo, base, arbre, fichiers }) => {
+  return async ({ repo, base, arbre, fichiers, fils }) => {
     const ouvrir = async (): Promise<CopieDeBase> => {
       const copie = await ouvrirCopieDeBase(repo, undefined, base)
       try {
@@ -253,7 +266,7 @@ export function controleurCommunDUnArbre(entree: {
           }
         }
         try {
-          return await entree.verifier(copie.chemin, fichiers)
+          return await entree.verifier(copie.chemin, fichiers, fils)
         } finally {
           await copie.fermer()
         }

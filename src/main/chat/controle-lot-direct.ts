@@ -61,13 +61,20 @@ export async function controlerRetourDuLot(
           : undefined))
     if (preuve?.statut === 'echec') return anomalie(preuve.detail)
     // Sans preuve ou en cas de test instable, le chef doit examiner le résultat.
+    // Un fichier que la suite de fin de plan jugera est nommé et noté : il ne vaut pas un réveil.
+    const reportes = preuve && 'aLaSuiteComplete' in preuve ? preuve.aLaSuiteComplete : undefined
+    const toutEstCouvert =
+      preuve && 'sansTest' in preuve
+        ? (preuve.sansTest ?? []).every((f) => reportes?.includes(f))
+        : true
     const prouve =
-      preuve?.statut === 'vert' &&
-      (preuve.testsJoues > 0 || preuve.suiteDuProjet === true) &&
-      !preuve.sansTest?.length &&
-      !preuve.instablesSousCharge?.length &&
-      !preuve.dejaRouges?.length &&
-      !preuve.rougesDAilleurs?.length
+      toutEstCouvert &&
+      ((preuve?.statut === 'vert' &&
+        (preuve.testsJoues > 0 || preuve.suiteDuProjet === true) &&
+        !preuve.instablesSousCharge?.length &&
+        !preuve.dejaRouges?.length &&
+        !preuve.rougesDAilleurs?.length) ||
+        (preuve?.statut === 'sans-objet' && Boolean(reportes?.length)))
     return { ...tour, orchestrationReussie: prouve }
   } catch (e) {
     return anomalie(

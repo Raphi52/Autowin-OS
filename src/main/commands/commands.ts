@@ -403,7 +403,9 @@ export class AppCommandBus {
    * `lancerParOrdre` : l'ordre d'un chef vers un lot bloqué vaut relance du lot.
    */
   plansDeLots?: Pick<CoordinateurDesPlans, 'outil' | 'lancerParOrdre'> &
-    Partial<Pick<CoordinateurDesPlans, 'planDuFil' | 'lancerApresDemarrage'>>
+    Partial<
+      Pick<CoordinateurDesPlans, 'planDuFil' | 'lancerApresDemarrage' | 'noterControleDesLots'>
+    >
 
   /**
    * Le Task Manager (stockage, minuteur, rafraîchissement de l'écran), câblé TARDIVEMENT depuis
@@ -1033,9 +1035,11 @@ export class AppCommandBus {
   /** Corps : `commands/verification-avant-publication.ts` (lot 6). */
   verifierAvantPublication(
     repo: string,
-    fichiers: readonly string[]
+    fichiers: readonly string[],
+    /** Les fils dont le travail entre : des lots de plan ne jouent que leurs tests ciblés. */
+    fils?: readonly string[]
   ): Promise<VerificationAvantPublication> {
-    return verificationAvantPublication.verifierAvantPublication(this, repo, fichiers)
+    return verificationAvantPublication.verifierAvantPublication(this, repo, fichiers, fils)
   }
 
   /** Corps : `commands/verification-avant-publication.ts` (lot 6). */
@@ -1045,9 +1049,10 @@ export class AppCommandBus {
     /** Binaires du dépôt mesuré (voir `spawnVerify`) ; défaut : ceux du dossier du tour. */
     binDir?: string,
     /** Signal d'arrêt du tour : le Stop de l'utilisateur tue la mesure en cours. */
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    plafond?: number
   ): Promise<MesureVerifiee> {
-    return verificationAvantPublication.mesurerAvecRapport(this, workspaceRoot, cible, binDir, signal)
+    return verificationAvantPublication.mesurerAvecRapport(this, workspaceRoot, cible, binDir, signal, plafond)
   }
 
   /** Corps : `commands/verification-avant-publication.ts` (lot 6). */

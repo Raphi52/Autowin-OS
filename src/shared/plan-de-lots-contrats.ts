@@ -187,13 +187,30 @@ export interface LotDuPlan {
    * ils ne repartent pas (`repriseAbandonnee`), sinon deux agents travailleraient dans le même fil.
    */
   reprisesAbandonnees?: string[]
+  /**
+   * Ce que le dernier contrôle vert du travail de ce lot a joué. `suiteEntiere` faux : ses seuls tests
+   * ciblés. `nonCouverts` : ses fichiers sans test, jugés par la suite de fin de plan. Absent : inconnu.
+   */
+  controle?: { suiteEntiere: boolean; nonCouverts?: string[] }
 }
+
+/** La suite complète jouée sur le travail réuni, avant le juge, qui en reçoit la preuve. */
+export type SuiteFinale =
+  | { etat: 'verte'; detail: string; commit?: string }
+  /** Aucune suite à jouer : dit au juge, jamais présenté comme un vert. */
+  | { etat: 'sans-objet'; detail: string }
 
 /** La réservation survit à un arrêt brutal. Une reprise ne doit jamais repayer le même jugement. */
 export type JugementFinal =
   | { etat: 'en-cours' }
   | { etat: 'accepte'; detail: string }
-  | { etat: 'refuse' | 'indisponible'; detail: string; chefPrevenu?: boolean }
+  | {
+      etat: 'refuse' | 'indisponible'
+      detail: string
+      chefPrevenu?: boolean
+      /** Arrêt par la suite complète de fin de plan : aucun juge n'a été appelé. */
+      avantLeJuge?: true
+    }
 
 export interface PlanDeLots {
   id: string
@@ -222,6 +239,8 @@ export interface PlanDeLots {
   /** Un plan `suspendu-quota` l'est par une connexion refusée, pas par la limite d'abonnement. */
   suspension?: 'connexion'
   jugementFinal?: JugementFinal
+  /** Écrite avec la réservation du juge : elle ne vaut que pour l'ensemble qu'il relit. */
+  suiteFinale?: SuiteFinale
   /** Avis défavorables d'avant les lots ajoutés, du plus ancien au plus récent, rappelés au juge suivant. */
   refusPrecedents?: string[]
   raison?: string

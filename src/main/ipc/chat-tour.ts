@@ -454,7 +454,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
               // Les tests des fichiers du tour sont rejoués AVANT de pousser : `b6d2a3fc`
               // a été poussé sans test et a laissé main rouge 20 h (mesuré le 2026-10-01).
               verifierAvantPublication: (repo, fichiers) =>
-                bus.verifierAvantPublication(repo, fichiers),
+                bus.verifierAvantPublication(repo, fichiers, [conversationId]),
               // Le TYPAGE de ce qui part, avant les tests : `9d6bb850` a publié un fichier
               // sans son appelant, et main ne compilait plus alors que les tests de l'arbre étaient verts.
               typerAvantPublication: (repo, fichiers, ouvrirCopie, appliquer) =>
@@ -560,7 +560,9 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
           publicationDuTour,
           (chemins) => {
             const depot = dossierDuFilOuvertPar(os.conversations.get(conversationId))
-            return bus.verifierAvantPublication(depot ?? os.executionWorkspace, chemins)
+            return bus.verifierAvantPublication(depot ?? os.executionWorkspace, chemins, [
+              conversationId
+            ])
           },
           // Envoi éteint ou interdit : un commit resté local est alors ce qui était demandé, le chef examine.
           debutPublication?.repo && !refus

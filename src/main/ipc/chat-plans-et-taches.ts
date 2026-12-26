@@ -12,6 +12,7 @@ import { CoordinateurDesPlans, type DepsPlans } from '../orchestration/plans-de-
 import { fournisseurDuFil, modeleEffectifSousAgents } from '../chat/modele-de-conversation'
 import { tacheDeJugementDuPlan } from '../orchestration/jugement-du-plan'
 import { jugerPlan } from '../commands/jugement-plan'
+import { jouerLaSuiteComplete } from '../orchestration/suite-complete-du-plan'
 import {
   dossierDuFilOuvertPar,
   lireReglageCopieParFil
@@ -244,6 +245,10 @@ export function demarrerLesPlansEtLesTaches(
     jugerPlan: (plan) =>
       os.executionSupervisor.runOutsideCurrent(() =>
         jugerPlan(bus, plan.chef, tacheDeJugementDuPlan(plan))
+      ),
+    jouerSuiteComplete: (plan, dossier) =>
+      os.executionSupervisor.runOutsideCurrent(() =>
+        jouerLaSuiteComplete(bus, dossier, plan.creeLe)
       ),
     ...filsDuPlan(os, bus),
     // Lot à branche : sa copie git, dans le dépôt du plan, rangée dans les données de l'app.

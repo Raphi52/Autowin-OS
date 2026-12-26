@@ -226,6 +226,11 @@ function statutDuJugement(plan: PlanDeLots): PlanDeLots {
   if (avis?.etat === 'accepte')
     return { ...plan, statut: 'termine', raison: `Jugement final favorable — ${avis.detail}` }
   if (avis && avis.etat !== 'en-cours') {
+    if (avis.avantLeJuge) {
+      const etat = avis.etat === 'refuse' ? 'rouge' : 'indisponible'
+      const raison = `Suite complète de fin de plan ${etat} — ${avis.detail}`
+      return { ...plan, statut: 'bloque', raison }
+    }
     const motif = avis.etat === 'refuse' ? 'défavorable' : 'indisponible'
     return { ...plan, statut: 'bloque', raison: `Jugement final ${motif} — ${avis.detail}` }
   }
