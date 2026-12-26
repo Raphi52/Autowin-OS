@@ -1,5 +1,6 @@
 /** Contrats de la vue, indépendants du traitement des événements et du rendu. */
 import type {
+  AutresPreuves,
   ChatTurnRuntime,
   ChatTurnStatus,
   PersistedChatActionPart,
@@ -97,6 +98,8 @@ export interface HydratedAssistantMessage {
    * dit « rien à vérifier » que sur une liste vide.
    */
   fichiersEcrits?: string[]
+  /** Issues inconnues et captures du terminal, relues du disque : absent = inconnu. */
+  autresPreuves?: AutresPreuves
   /**
    * Réponses remplacées par une relance, gardées repliées à leur place dans le fil. Hors de `parts` :
    * elles ne comptent ni dans le contenu, ni dans l'historique renvoyé au modèle.
@@ -130,6 +133,8 @@ export interface StoredAssistantMessage {
   testsDuTerminal?: TestDuTerminal[]
   /** Fichiers écrits par le tour, conservés avec lui : vide = rien écrit, absent = inconnu. */
   fichiersEcrits?: string[]
+  /** Issues inconnues et captures du terminal, relues du disque : absent = inconnu. */
+  autresPreuves?: AutresPreuves
   /** Réponses remplacées par une relance, conservées par le tour : repliées dans le fil après rechargement. */
   reponsesRemplacees?: PersistedReponseRemplacee[]
   /** Heure de debut du tour (ms epoch), posee par le main : le zero du rail. */
@@ -153,6 +158,8 @@ export interface AssistantPilotEvent {
   args?: unknown
   ok?: boolean
   data?: unknown
+  /** `tests-du-terminal` : relevé de fin d'appel (`AutresPreuves`). */
+  autresPreuves?: AutresPreuves
   artifact?: ChatArtifact
   usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number }
   /** Heure de réception utilisée par le rail du tour. */

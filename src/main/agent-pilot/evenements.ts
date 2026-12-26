@@ -1,6 +1,7 @@
 // Événements du pilote de chat et types de reprise d'un tour, sortis tels quels de
 // agent-pilot.ts (lot 1). agent-pilot.ts les ré-exporte : ses importeurs ne changent pas.
 import type { ContexteStatique } from '../../shared/contexte-detaille'
+import type { AutresPreuves } from '../../shared/chat-turn'
 import type { PilotEventKind } from '../../shared/pilot-events'
 import type { ChatArtifact } from '../../shared/artifacts'
 import {
@@ -148,6 +149,8 @@ export type PilotEventVariant =
       kind: 'tests-du-terminal'
       iteration: number
       data: Array<{ commande: string; codeDeSortie: number; changementDeDossier?: string }>
+      /** Relevé de fin d'appel : issues inconnues et captures lancées au terminal. */
+      autresPreuves?: AutresPreuves
     }
   /** Occupation de la fenêtre pendant le tour : entrée du dernier appel, ou partie fixe mesurée. */
   | {
@@ -214,6 +217,8 @@ export interface PilotEvent {
   args?: unknown
   ok?: boolean
   data?: unknown
+  /** `tests-du-terminal` : issues inconnues et captures relevées en fin d'appel. */
+  autresPreuves?: AutresPreuves
   /** `actionId` de l'action EN ECHEC que cette reussite rattrape (meme nom, meme cible). */
   retryOf?: string
   iteration?: number

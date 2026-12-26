@@ -91,7 +91,7 @@ function useApercu(
   return { src: etat.src, error: etat.error }
 }
 
-function Vignette({
+export function Vignette({
   artifact,
   legende,
   conversationId,

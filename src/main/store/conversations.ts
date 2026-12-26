@@ -8,6 +8,7 @@ import {
   type ChatTurnStatus,
   type PersistedChatPart,
   type PersistedReponseRemplacee,
+  type AutresPreuves,
   type TestDuTerminal
 } from '../../shared/chat-turn'
 import type { ChatArtifact } from '../../shared/artifacts'
@@ -98,6 +99,8 @@ export interface Msg {
   testsDuTerminal?: TestDuTerminal[]
   /** Fichiers du projet écrits par le tour ; vide = rien écrit, absent = inconnu (`ChatTurnState`). */
   fichiersEcrits?: string[]
+  /** Issues inconnues et captures du terminal ; absent = inconnu (`ChatTurnState`). */
+  autresPreuves?: AutresPreuves
   /**
    * Message utilisateur ÉCRIT PENDANT un tour (orientation injectée) : il précise, il ne REPOND pas.
    *

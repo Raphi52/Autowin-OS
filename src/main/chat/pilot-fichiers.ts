@@ -1,6 +1,11 @@
 import type { PilotEvent } from '../agent-pilot/agent-pilot'
 import { materializeChatArtifact } from '../store/chat-artifact-store'
-import { lireFichiersEcrits, lireTestsDuTerminal, type ChatTurnEvent } from '../../shared/chat-turn'
+import {
+  lireAutresPreuves,
+  lireFichiersEcrits,
+  lireTestsDuTerminal,
+  type ChatTurnEvent
+} from '../../shared/chat-turn'
 import { guardAttachments } from '../ipc/ipc-guards'
 import { evenementResultatDurable } from './durable-result-event'
 
@@ -26,7 +31,14 @@ export function conserverArtefact(
 export function preuveDuTerminal(event: PilotEvent): ChatTurnEvent | undefined {
   if (event.kind === 'tests-du-terminal') {
     const tests = lireTestsDuTerminal(event.data)
-    if (tests.length) return { kind: 'tests-du-terminal', tests, at: event.at }
+    const autresPreuves = lireAutresPreuves(event.autresPreuves)
+    if (tests.length || autresPreuves)
+      return {
+        kind: 'tests-du-terminal',
+        tests,
+        at: event.at,
+        ...(autresPreuves ? { autresPreuves } : {})
+      }
   }
   if (event.kind === 'fichiers-ecrits') {
     const chemins = lireFichiersEcrits(event.data)

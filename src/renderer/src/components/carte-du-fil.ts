@@ -158,7 +158,7 @@ function recommandeAvant(fil: readonly Msg[], rang: number, max = MAX_TITRE): st
   return null
 }
 
-interface Constat {
+export interface Constat {
   cle: string
   issue: OutcomeSummary
   /** État de l'issue, sous le nom que lit `constatsRetenus`. */
@@ -227,7 +227,7 @@ export function attendPublicationMalgreGardeCommit(data: unknown): boolean {
   return attendSeulementSaPublication({ ...outcome, gateReasons: sansGardeCommit })
 }
 
-function constatsDeLaReponse(reponse: AsstMsg): Constat[] {
+export function constatsDeLaReponse(reponse: AsstMsg): Constat[] {
   const constats: Constat[] = []
   for (const part of reponse.parts ?? []) {
     if (part.kind !== 'action') continue

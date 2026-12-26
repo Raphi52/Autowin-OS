@@ -47,6 +47,7 @@ import {
   type NatureDuNoeud
 } from './rail-du-tour'
 import { bilanDuTour, formaterBilan } from './bilan-tour'
+import { LigneDesPreuves } from './PreuvesDuTour'
 import { estErreurAuthExpiree } from './erreur-auth'
 import type { TerminalStatus } from './chat-resume-refine'
 import type { AttachmentMeta, DirectiveReceipt, Msg } from './chat-view-types'
@@ -1057,6 +1058,13 @@ const LigneDuFil = memo(
               </div>
             )
           })()}
+        {message.done && message.fichiersEcrits?.length ? (
+          <LigneDesPreuves
+            message={message}
+            conversationId={conversationId}
+            onOpenImage={onOpenImage}
+          />
+        ) : null}
         <div className="msg-turn-actions">
           <CopyMessageButton message={message} />
           {libelleCoutDuTour((message as { coutUsd?: number }).coutUsd) && (
