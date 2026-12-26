@@ -281,7 +281,7 @@ describe('branchements de l’app', () => {
     ],
     ['src/main/ipc/chat-menage.ts', /bus\.verifierAvantPublication\(repo, fichiers, \[fil\]\)/g, 1],
     ['src/main/index.ts', /bus\.verifierAvantPublication\(racine, fichiers, fils\)/g, 1],
-    ['src/main/app/os.ts', /fils: this\.filsDuRun\(runId\)/g, 1],
+    ['src/main/app/os.ts', /filsDuRun: \(runId\) => this\.filsDuRun\(runId\)/g, 1],
     ['src/main/ipc/chat-plans-et-taches.ts', /jouerSuiteComplete: \(plan, dossier\) =>/g, 1]
   ])('%s', (chemin, motif, attendus) => {
     expect(source(chemin).match(motif)?.length ?? 0).toBe(attendus)
