@@ -50,7 +50,9 @@ ERREURS = (
     # INERTE — la ou 7 « compilation en echec » existe justement pour ca. Vecu le 2026-08-13 : le
     # build etait casse par un export manquant, la ligne etait DANS le journal, l'alerte n'en disait
     # rien. Ces trois formes sont specifiques a la resolution de modules, insensibles au bruit Chromium.
-    (r"is not exported by|Could not resolve \"|Rollup failed to resolve import", "Compilation en ECHEC"),
+    # Vite 8 (rolldown) signale une erreur de syntaxe par `[builtin:vite-transform]`, sans « ERROR ».
+    (r"\[builtin:[\w-]+\] \S", "Compilation en ECHEC"),
+    (r"is not exported by|Could not resolve [\"']|Rollup failed to resolve import", "Compilation en ECHEC"),
     (r"ERR_MODULE_NOT_FOUND|Cannot find module", "Module introuvable"),
     # `EADDRINUSE` SEUL : « [cdp] port 9224 - 9223 etait occupe » est un repli REUSSI.
     (r"EADDRINUSE", "Port deja utilise"),

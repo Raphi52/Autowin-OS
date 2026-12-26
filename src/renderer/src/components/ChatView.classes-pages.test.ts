@@ -32,7 +32,7 @@ function regles(css: string): Regle[] {
   postcss.parse(css).walkRules((regle) => {
     const declarations: Regle['declarations'] = []
     regle.walkDecls((d) => {
-      declarations.push({ prop: d.prop, value: d.value, important: d.important })
+      declarations.push({ prop: d.prop, value: d.value, important: d.important === true })
     })
     sortie.push({
       selecteurs: regle.selectors.map((s) => s.replace(/\s+/g, ' ').trim()),

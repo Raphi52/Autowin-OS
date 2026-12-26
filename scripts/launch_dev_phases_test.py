@@ -380,6 +380,11 @@ verifie(_c is not None and _c[0] == "erreur", "un import non resolu est un ECHEC
 verifie(_c[1] == "Compilation en ECHEC", "le libelle reste COURT pour l'etiquette d'etape")
 verifie(classer_ligne('Could not resolve "./absent" from "src/main/index.ts"')[0] == "erreur",
         "module introuvable a la resolution")
+# Vite 8 (rolldown) n'ecrit ni « Transform failed » ni des guillemets doubles.
+verifie((classer_ligne('[builtin:vite-transform] Unexpected token') or ("",))[0] == "erreur",
+        "erreur de syntaxe vue par Vite 8")
+verifie((classer_ligne("[UNRESOLVED_IMPORT] Could not resolve './pas-la' in src/main/index.ts") or ("",))[0] == "erreur",
+        "module introuvable vu par Vite 8")
 verifie(classer_ligne('Rollup failed to resolve import "x" from "a.ts"')[0] == "erreur",
         "echec de resolution annonce par rollup")
 verifie(classer_ligne("ERROR:gpu_process_host.cc(1000) Network service crashed.") is None,

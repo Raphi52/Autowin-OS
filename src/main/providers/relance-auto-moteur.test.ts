@@ -702,6 +702,33 @@ describe('resumerErreurDeCompilation', () => {
     )
   })
 
+  // Sorties réelles d'electron-vite 6 et Vite 8 : le motif et son emplacement sont sur deux lignes.
+  it('Vite 8 : rend le motif ET le fichier fautif, pas « Build failed with 1 error »', () => {
+    const sortie = (motif: string): string =>
+      [
+        '✗ Build failed in 251ms',
+        'error during build:',
+        'Build failed with 1 error:',
+        '',
+        motif,
+        '   ╭─[ src/main/index.ts:1:11 ]',
+        '   │',
+        ' 1 │ const x = <<<',
+        '───╯',
+        '    at aggregateBindingErrorsIntoJsError (file:///C:/rolldown/dist/shared/error.mjs:48:18)'
+      ].join('\n')
+    expect(resumerErreurDeCompilation(sortie('[builtin:vite-transform] Unexpected token'))).toBe(
+      '[builtin:vite-transform] Unexpected token (src/main/index.ts:1:11)'
+    )
+    expect(
+      resumerErreurDeCompilation(
+        sortie('[MISSING_EXPORT] "absent" is not exported by "src/main/cle.ts".')
+      )
+    ).toBe(
+      '[MISSING_EXPORT] "absent" is not exported by "src/main/cle.ts". (src/main/index.ts:1:11)'
+    )
+  })
+
   it('sans aucune ligne parlante, le dit au lieu de rendre « Build failed »', () => {
     expect(resumerErreurDeCompilation('✗ Build failed in 5ms\nerror during build:')).toBe(
       'motif non rapporté'

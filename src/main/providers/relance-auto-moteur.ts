@@ -130,7 +130,7 @@ export function changementSansEffetSurLeMoteur(chemin: string): boolean {
  * bandeau qui annonçait l'échec sans jamais dire lequel. Les cadres de pile non plus.
  */
 const LIGNE_SANS_MOTIF = [
-  /^✗?\s*build failed in\b/i,
+  /^✗?\s*build failed (?:in\b|with \d+ errors?:?$)/i,
   /^error during build:?$/i,
   /^\[[\w:-]+\] transform failed with \d+ errors?:?$/i,
   /^at\s/
@@ -141,6 +141,9 @@ const MOTIF_PRECIS =
   /\bERROR:|\berror TS\d*|SyntaxError|is not exported by|could not resolve|failed to resolve|cannot find module/i
 const MOTIF_GENERIQUE = /error|erreur|failed|cannot|could not|expected|unexpected/i
 
+/** Vite 8 met l'emplacement sous le motif : « ╭─[ src/main/index.ts:1:11 ] ». */
+const EMPLACEMENT = /^╭─\[ (.+:\d+:\d+) \]$/
+
 /** Ligne qui dit ce qui casse dans une sortie de compilation, pour un bandeau lisible. */
 export function resumerErreurDeCompilation(erreur: string): string {
   // Sous Windows, picocolors (Vite) colore même une sortie redirigée : sans ce nettoyage, le
@@ -149,11 +152,13 @@ export function resumerErreurDeCompilation(erreur: string): string {
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l && !LIGNE_SANS_MOTIF.some((motif) => motif.test(l)))
-  const ligne =
+  const motif =
     lignes.find((l) => MOTIF_PRECIS.test(l)) ??
     lignes.find((l) => MOTIF_GENERIQUE.test(l)) ??
     lignes[0] ??
     ''
+  const lieu = EMPLACEMENT.exec(lignes[lignes.indexOf(motif) + 1] ?? '')?.[1]
+  const ligne = lieu ? `${motif} (${lieu})` : motif
   return ligne.length > 220 ? `${ligne.slice(0, 220)}…` : ligne || 'motif non rapporté'
 }
 
