@@ -1069,7 +1069,7 @@ export type VerificationAvantPublication =
       raison: string
       /** Les fichiers qu'aucun test déclaré par le projet ne couvre : ceux-là seuls peuvent partir. */
       sansTest?: string[]
-      /** Parmi eux, ceux d'un lot de plan que la suite complète de fin de plan jugera. */
+      /** Parmi eux, ceux qu'une suite complète jugera : fin de plan, ou nuit d'un envoi allégé. */
       aLaSuiteComplete?: string[]
     }
   | {

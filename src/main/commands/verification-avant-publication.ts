@@ -25,6 +25,12 @@ import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { comparerALaBase } from '../git/comparaison-a-la-base'
 import { chronometrer } from '../verify/passages-de-controle'
 import { testsQuiJugent } from '../verify/documentation-non-testee'
+import {
+  envoiAllegeDeclare,
+  estSensible,
+  estUnFichierDeTest,
+  testsPropres
+} from '../verify/envoi-allege'
 import { declareVitest, dossierDeTests, parDossierDeTests } from '../verify/projet-de-tests'
 import { testsCiblesDuProjet } from '../verify/tests-cibles-du-projet'
 import { controleANoter, vientDeLotsOuverts } from '../orchestration/controle-d-un-lot'
@@ -52,6 +58,8 @@ import type { PlafondParSilence } from './verification'
  *      seul contrôle de ce dépôt. Le travail d'un LOT DE PLAN joue à la place les tests ciblés que le
  *      projet déclare (`tests-cibles-du-projet.ts`) : la suite entière passe une fois à la fin du plan ;
  *   3. sinon rien ne le juge, et il est NOMMÉ dans `sansTest`.
+ * Un projet qui déclare l'envoi allégé ne joue au point 1 que les tests propres à chaque fichier, sauf
+ * fichier sensible (`verify/envoi-allege.ts`).
  */
 export async function verifierAvantPublication(
   bus: AppCommandBus,
@@ -91,8 +99,11 @@ async function verifierCeQuiEntre(
     return (
       suite ?? {
         statut: 'sans-objet',
-        raison: `aucun test déclaré par le projet ne couvre ${sansTest.join(', ')}`,
-        sansTest
+        raison: tri.allege
+          ? `aucun test propre à ${sansTest.join(', ')} : la suite complète de la nuit en jugera`
+          : `aucun test déclaré par le projet ne couvre ${sansTest.join(', ')}`,
+        sansTest,
+        ...(tri.allege ? { aLaSuiteComplete: sansTest } : {})
       }
     )
   }
@@ -101,7 +112,8 @@ async function verifierCeQuiEntre(
   return {
     ...verdict,
     sansTest,
-    ...(suite?.aLaSuiteComplete ? { aLaSuiteComplete: suite.aLaSuiteComplete } : {})
+    ...(suite?.aLaSuiteComplete ? { aLaSuiteComplete: suite.aLaSuiteComplete } : {}),
+    ...(tri.allege ? { aLaSuiteComplete: sansTest } : {})
   }
 }
 
@@ -112,7 +124,8 @@ async function verifierCeQuiEntre(
 async function testsDeCeQuiPart(
   repo: string,
   fichiers: readonly string[]
-): Promise<{ portee: string[]; sansTest: string[] } | undefined> {
+): Promise<{ portee: string[]; sansTest: string[]; allege: boolean } | undefined> {
+  const allege = envoiAllegeDeclare(repo)
   const portee = new Set<string>()
   const sansTest: string[] = []
   const dejaCherches = new Map<string, Promise<readonly string[] | undefined>>()
@@ -125,13 +138,16 @@ async function testsDeCeQuiPart(
     return trouves
   }
   for (const fichier of fichiers) {
-    const trouves = await testsQuiJugent(fichier, citant)
-    if (rechercheImpossible) return undefined
+    const propres = allege !== undefined && !estSensible(fichier, allege)
+    const trouves = propres
+      ? await testsPropres(repo, fichier, citant)
+      : await testsQuiJugent(fichier, citant)
+    if (rechercheImpossible || (propres && !trouves)) return undefined
     const jouables = (trouves ?? []).filter((chemin) => dossierDeTests(repo, chemin) !== undefined)
     if (jouables.length) jouables.forEach((chemin) => portee.add(chemin))
     else sansTest.push(fichier)
   }
-  return { portee: [...portee], sansTest }
+  return { portee: [...portee], sansTest, allege: allege !== undefined }
 }
 
 /** La suite déclarée par un dépôt sans vitest ; `undefined` s'il n'en déclare pas. */
@@ -421,15 +437,24 @@ export async function mesurerAvecRapport(
     ? decideRelatedVerify(workspaceRoot, cible)
     : { allowed: false as const, reason: 'aucune portée dérivable' }
   if (parPorteeDecision.allowed) {
-    argv = [...parPorteeDecision.argv, ...drapeauxDeRapport]
-    etiquette = parPorteeDecision.command
+    // Que des tests : `related` parcourrait tout le graphe d'imports pour retrouver ces mêmes fichiers.
+    const queDesTests = cible.every(
+      (c) => estUnFichierDeTest(c) && existsSync(join(workspaceRoot, c))
+    )
+    const commande = queDesTests
+      ? ['vitest', 'run', ...parPorteeDecision.argv.slice(2, -1)]
+      : parPorteeDecision.argv
+    argv = [...commande, ...drapeauxDeRapport]
+    etiquette = commande.join(' ')
     parPortee = true
     const longueur = argv.join(' ').length
     if (longueur > LIGNE_DE_COMMANDE_MAX) {
       const lanceur = join(dossierDeRapport, 'lanceur.mjs')
       writeFileSync(lanceur, sourceDuLanceurVitest(argv.slice(1)), 'utf8')
       argv = ['node', lanceur]
-      etiquette = `vitest related (${cible.length} chemins) --run`
+      etiquette = queDesTests
+        ? `vitest run (${cible.length} chemins)`
+        : `vitest related (${cible.length} chemins) --run`
       // Le plafond vise une suite qui ne finit jamais, pas une longue liste : il grandit avec elle.
       plafondMs *= Math.ceil(longueur / LIGNE_DE_COMMANDE_MAX)
     }

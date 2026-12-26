@@ -165,7 +165,8 @@ export type WatchdogOutcome = 'benign' | 'report' | 'investigate' | 'repair'
  *
  * `chat` (defaut, et valeur des taches historiques) : envoyer le prompt dans une conversation, le seul
  * comportement qui existait. `veille` : executer une passe de veille concurrents, qui ecrit ses
- * candidats dans le stock lu par l'onglet Tickets.
+ * candidats dans le stock lu par l'onglet Tickets. `suite-complete` : jouer toute la suite de tests, et
+ * n'envoyer le prompt que si elle échoue (`suite-de-nuit.ts`).
  *
  * Champ OPTIONNEL a dessein : une tache deja enregistree n'a pas ce champ et doit continuer a se
  * comporter exactement comme avant. Un champ requis aurait casse toutes les taches du disque.
@@ -174,7 +175,7 @@ export type WatchdogOutcome = 'benign' | 'report' | 'investigate' | 'repair'
  * dispatcheur de veille ne se declenche jamais et la tache planifiee envoie un prompt de chat a la
  * place — un echec silencieux, la tache passant au vert sans avoir lu une seule page.
  */
-export type TaskAction = 'chat' | 'veille'
+export type TaskAction = 'chat' | 'veille' | 'suite-complete'
 
 export interface ScheduledTaskInput {
   title: string

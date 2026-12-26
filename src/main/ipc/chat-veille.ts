@@ -21,6 +21,9 @@ import { lancerScoutVeille } from '../veille/scout-claude'
 import { candidatsInternesHorsFil } from '../veille/audit-hors-fil'
 import { mursStorePath } from '../runs/murs-store'
 import { dispatcherAvecVeille } from '../veille/dispatch-veille'
+import { dispatcherAvecSuiteDeNuit } from '../task-manager/suite-de-nuit'
+import { SUITE_DE_NUIT, jouerLaSuiteComplete } from '../orchestration/suite-complete-du-plan'
+import { execFileHorsFil } from '../gel/execution-hors-fil'
 import type { SuiviDesFilsCoupes, SuiviDesPlans } from './chat-boites'
 import type { ContexteIpcChat } from '../index'
 
@@ -112,7 +115,19 @@ export function demarrerLeDispatchEtLaVeille(
   // branché nulle part — exposé-jamais-appelé). Sa passe : le scout interne en conversation VISIBLE,
   // puis les scouts web + l'audit de corrections du dépôt, fusionnés dans le même stock.
   const dispatcherVeille = dispatcherAvecVeille({
-    suivant: taskDispatcher,
+    suivant: dispatcherAvecSuiteDeNuit({
+      suivant: taskDispatcher,
+      // « Maintenant » comme départ : un test déjà rouge hier reste un échec à traiter, pas un acquis.
+      jouer: () => jouerLaSuiteComplete(bus, os.executionWorkspace, Date.now(), [], SUITE_DE_NUIT),
+      envoisDuJour: async () => {
+        const { stdout } = await execFileHorsFil(
+          'git',
+          ['log', '--since=24 hours ago', '--no-merges', '-n', '80', '--format=%h %s'],
+          { cwd: os.executionWorkspace, windowsHide: true, timeout: 30_000 }
+        )
+        return stdout.trim()
+      }
+    }),
     // La passe planifiee COMPLETE est gardee a son tour : deux occurrences qui se recouvrent (une
     // passe plus longue que son intervalle) rejoignent la premiere au lieu de doubler les scouts web.
     executerPasse: unePasseALaFois(async () => {

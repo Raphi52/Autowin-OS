@@ -46,7 +46,7 @@ export const CHAMPS_DE_TACHE: Record<string, SchemaArgument> = {
     },
     required: ['kind']
   },
-  action: { type: 'string', enum: ['chat', 'veille'] },
+  action: { type: 'string', enum: ['chat', 'veille', 'suite-complete'] },
   schedule: {
     type: 'object',
     description: 'déclencheur horaire, à la place de watchdog',

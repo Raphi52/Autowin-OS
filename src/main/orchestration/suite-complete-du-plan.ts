@@ -50,6 +50,14 @@ export const PLAFOND_MAX_D_UNE_SELECTION_MS = 2 * 60 * 60_000
  */
 export const PLAFOND_SUITE_COMPLETE_MS = 4 * 60 * 60_000
 
+export interface SuiteEntiereDemandee {
+  /** Dit pourquoi tout se joue, à la place des doutes sur les fichiers d'un plan. */
+  motif: string
+}
+
+/** La suite entière demandée pour elle-même, chaque nuit (`task-manager/suite-de-nuit.ts`). */
+export const SUITE_DE_NUIT: SuiteEntiereDemandee = { motif: 'contrôle de chaque nuit' }
+
 const bornes = (totalMs: number): PlafondParSilence => ({ silenceMs: SILENCE_MAX_MS, totalMs })
 
 export type IssueDeSuiteComplete = SuiteFinale | { etat: 'rouge' | 'indisponible'; detail: string }
@@ -112,7 +120,9 @@ export async function jouerLaSuiteComplete(
   /** Départ du plan : un test déjà rouge à ce moment-là ne vient pas de lui. */
   creeLe: number,
   /** Les fils des lots : leurs commits disent quels fichiers le plan a changés. Aucun : suite entière. */
-  fils: readonly string[] = []
+  fils: readonly string[] = [],
+  /** Hors de tout plan : tout jouer. */
+  entiere?: SuiteEntiereDemandee
 ): Promise<IssueDeSuiteComplete> {
   if (!repo) return { etat: 'sans-objet', detail: 'Le plan n’est rangé dans aucun projet.' }
   if (projetsAJouer(repo).length === 0)
@@ -128,7 +138,9 @@ export async function jouerLaSuiteComplete(
     const commit = await git(copie.chemin, 'rev-parse', 'HEAD')
     const projets = projetsAJouer(copie.chemin)
     if (projets.length === 0) return indisponible('la branche réunie ne déclare plus aucune suite')
-    const portee = await porteeDuPlan(copie.chemin, commit, creeLe, fils)
+    const portee: Portee = entiere
+      ? { suiteEntiere: entiere.motif }
+      : await porteeDuPlan(copie.chemin, commit, creeLe, fils)
     const details: string[] = 'fichiers' in portee ? [portee.resume] : []
     let joues = 0
     for (const projet of projets) {

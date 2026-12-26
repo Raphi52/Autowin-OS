@@ -9,7 +9,8 @@ import {
   jouerLaSuiteComplete,
   PLAFOND_MAX_D_UNE_SELECTION_MS,
   PLAFOND_SUITE_COMPLETE_MS,
-  SILENCE_MAX_MS
+  SILENCE_MAX_MS,
+  SUITE_DE_NUIT
 } from './suite-complete-du-plan'
 
 vi.setConfig({ testTimeout: 180_000 })
@@ -121,6 +122,12 @@ describe('la suite complète, avec le vrai lanceur', () => {
       detail: expect.stringMatching(/npm test : coupée à la borne X\./)
     })
     expect(mesurer.mock.calls[0]).toContainEqual(SUITE_ENTIERE)
+
+    // La nuit, tout se joue sous les mêmes bornes, et le compte rendu dit pourquoi.
+    expect(await jouerLaSuiteComplete(b, repo, Date.now(), [], SUITE_DE_NUIT)).toMatchObject({
+      detail: expect.stringMatching(/Suite entière : contrôle de chaque nuit/)
+    })
+    expect(mesurer.mock.calls[1]).toContainEqual(SUITE_ENTIERE)
   })
 })
 

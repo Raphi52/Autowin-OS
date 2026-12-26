@@ -38,6 +38,8 @@ import { seedMaintenanceTask } from '../task-manager/maintenance-seed'
 import { seedGcTask } from '../task-manager/gc-seed'
 import { seedCurateTask } from '../task-manager/curate-seed'
 import { seedVeilleTask } from '../task-manager/veille-seed'
+import { seedSuiteDeNuit } from '../task-manager/suite-de-nuit'
+import { envoiAllegeDeclare } from '../verify/envoi-allege'
 import {
   liftLegacyMailWatchdogCaps,
   mailDiagnostics,
@@ -538,6 +540,11 @@ export function registerChatIpc(
       // tourné sur ce poste (2026-10-21).
       if (seedVeilleTask(scheduledTasks))
         console.log('[task-manager] tâche Veille concurrents hebdomadaire posée')
+      if (
+        !isolatedTestInstance &&
+        seedSuiteDeNuit(scheduledTasks, envoiAllegeDeclare(os.executionWorkspace) !== undefined)
+      )
+        console.log('[task-manager] tâche Suite complète de nuit posée')
       // Après le scheduler : chaque règle fichier se positionne à la FIN de son fichier, donc
       // l'historique déjà écrit ne réveille personne au démarrage.
       await ctx.watchdogEngine?.start()

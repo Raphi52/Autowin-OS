@@ -212,6 +212,50 @@ describe('vérification avant publication — le vrai runner, dans un vrai dép�
     expect(verdict.testsJoues).toBe(2)
   })
 
+  /** Le dépôt déclare l'envoi allégé ; `lecteur.test.ts`, qui lit `sujet.ts`, y devient rouge. */
+  function depotAllege(sensibles: string[]): string {
+    const repo = depot()
+    const paquet = join(repo, 'package.json')
+    const lu = JSON.parse(readFileSync(paquet, 'utf8'))
+    writeFileSync(paquet, JSON.stringify({ ...lu, autowin: { envoiAllege: { sensibles } } }))
+    writeFileSync(
+      join(repo, 'sujet.ts'),
+      `export const valeur = (): number => 1${SAUT}export const autre = 2${SAUT}`,
+      'utf8'
+    )
+    return repo
+  }
+
+  it('envoi allégé : ne joue que le test propre au fichier', async () => {
+    const repo = depotAllege(['ailleurs/'])
+
+    expect(await bus(repo).verifierAvantPublication(repo, ['sujet.ts'])).toMatchObject({
+      statut: 'vert',
+      testsJoues: 1,
+      commande: 'vitest run sujet.test.ts'
+    })
+  })
+
+  it('envoi allégé : un fichier sensible garde tous les tests liés', async () => {
+    const repo = depotAllege(['sujet'])
+
+    expect(await bus(repo).verifierAvantPublication(repo, ['sujet.ts'])).toMatchObject({
+      statut: 'echec',
+      testsEnEchec: ['lecteur.test.ts']
+    })
+  })
+
+  it('envoi allégé : un fichier sans test propre part, nommé pour la suite de nuit', async () => {
+    const repo = depotAllege([])
+    writeFileSync(join(repo, 'orphelin.ts'), `export const o = 1${SAUT}`, 'utf8')
+
+    expect(await bus(repo).verifierAvantPublication(repo, ['orphelin.ts'])).toMatchObject({
+      statut: 'sans-objet',
+      sansTest: ['orphelin.ts'],
+      aLaSuiteComplete: ['orphelin.ts']
+    })
+  })
+
   it('publie quand la seule suite rouge passe SEULE, et le dit (rouge sous charge, vert seul)', async () => {
     const repo = depot({ avecInstable: true })
     writeFileSync(

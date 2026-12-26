@@ -213,7 +213,7 @@ export function parseTaskInput(raw: unknown): ScheduledTaskInput {
 }
 
 function taskAction(raw: unknown): TaskAction {
-  if (raw === 'chat' || raw === 'veille') return raw
+  if (raw === 'chat' || raw === 'veille' || raw === 'suite-complete') return raw
   throw new Error(`action de tache invalide: ${String(raw)}`)
 }
 

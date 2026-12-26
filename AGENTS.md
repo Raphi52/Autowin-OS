@@ -30,7 +30,11 @@
 - Lint : `npm run lint`.
 - Coût mesuré, poste chargé (12 suites en même temps) : test ciblé 1 min, typage du seul `src/main` 9 min. Le typage
   n'apprend rien quand aucun type, import ni signature n'a changé.
-- `npm test` = typage + TOUTE la suite + lint : long, seulement avant publication.
+- `npm test` = typage + TOUTE la suite + lint : long. L'app joue toute la suite chaque nuit à 3 h
+  (`src/main/task-manager/suite-de-nuit.ts`) et n'ouvre un fil que si elle échoue.
+- Avant un envoi, l'app joue le typage et les seuls tests propres aux fichiers touchés (`x.test.ts`, `x.*.test.ts` ;
+  au-delà de 20, `x.test.ts` seul) ;
+  les fichiers sensibles (`envoiAllege` dans `package.json`) gardent tous les tests liés (`src/main/verify/envoi-allege.ts`).
 - Preuve d'interface : `node scripts/ui-capture.mjs --code-dev`
   (sans `--code-dev`, la capture montre l'app empaquetée, donc sans ta modification).
   Une interface nouvelle se regarde sur un thème sombre ET un clair : `--theme nebuleuse-verre`
