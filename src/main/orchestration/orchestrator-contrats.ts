@@ -1119,6 +1119,7 @@ export interface RunWorktrees {
       sourceWorkspacePath?: string
       sourceBaseSha?: string
       resumeExisting?: boolean
+      rienDAcquis?: boolean
     }
   ): string | undefined
   beginAsync?(
@@ -1134,6 +1135,7 @@ export interface RunWorktrees {
       sourceWorkspacePath?: string
       sourceBaseSha?: string
       resumeExisting?: boolean
+      rienDAcquis?: boolean
     }
   ): Promise<string | undefined>
   /**

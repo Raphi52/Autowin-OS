@@ -396,7 +396,9 @@ export async function run(
         conversationId,
         ...(turnId ? { turnId } : {}),
         ...(causalWatchPaths.length ? { causalWatchPaths } : {}),
-        ...(runOptions.resumeRunId ? { resumeExisting: true } : {}),
+        ...(runOptions.resumeRunId
+          ? { resumeExisting: true, rienDAcquis: resumeOutputs.length === 0 }
+          : {}),
         ...(runOptions.sourceSnapshot
           ? {
               sourceWorkspacePath: runOptions.sourceSnapshot.workspaceId,
@@ -410,7 +412,9 @@ export async function run(
         conversationId,
         ...(turnId ? { turnId } : {}),
         ...(causalWatchPaths.length ? { causalWatchPaths } : {}),
-        ...(runOptions.resumeRunId ? { resumeExisting: true } : {}),
+        ...(runOptions.resumeRunId
+          ? { resumeExisting: true, rienDAcquis: resumeOutputs.length === 0 }
+          : {}),
         ...(runOptions.sourceSnapshot
           ? {
               sourceWorkspacePath: runOptions.sourceSnapshot.workspaceId,

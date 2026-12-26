@@ -116,6 +116,35 @@ describe.each(['begin', 'beginAsync'] as const)('acquisition par %s', (voie) => 
     }
   )
 
+  it('coupé avant que sa copie soit inscrite, sans rien d’acquis, le run repart de zéro', async () => {
+    const { acquisition, suivi } = monter()
+    expect(await commencer(acquisition, { resumeExisting: true, rienDAcquis: true })).toBe('/wt/r')
+    expect(suivi.runs.get('r')).toMatchObject({ state: 'working', verdict: 'running' })
+  })
+
+  it('une étape déjà payée, ou une copie inscrite puis perdue, refuse toujours', async () => {
+    const sansFiche = monter()
+    await expect(commencer(sansFiche.acquisition, { resumeExisting: true })).rejects.toThrow(
+      'absente'
+    )
+    const perdue = monter()
+    perdue.suivi.runs.set('r', interrompu({ worktreeAvailable: false }))
+    await expect(
+      commencer(perdue.acquisition, { resumeExisting: true, rienDAcquis: true })
+    ).rejects.toThrow('absente')
+    expect(perdue.acquire).not.toHaveBeenCalled()
+  })
+
+  it('une copie à moitié posée sur le disque n’est pas reprise comme neuve', async () => {
+    const { acquisition, acquire } = monter({
+      describe: () => ({ ...context, worktreePath: process.cwd() })
+    })
+    await expect(
+      commencer(acquisition, { resumeExisting: true, rienDAcquis: true })
+    ).rejects.toThrow('absente')
+    expect(acquire).not.toHaveBeenCalled()
+  })
+
   it('un refus rend la place : la reprise suivante repart', async () => {
     let actif = true
     const { acquisition, suivi } = monter({ hasActiveProcesses: () => actif })

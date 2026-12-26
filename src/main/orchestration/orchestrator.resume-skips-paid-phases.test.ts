@@ -135,7 +135,7 @@ describe('un acquis réinjecté ne repaie pas sa phase', () => {
       'run-retained',
       'Agent',
       true,
-      expect.objectContaining({ resumeExisting: true })
+      expect.objectContaining({ resumeExisting: true, rienDAcquis: false })
     )
     expect(end).toHaveBeenCalledWith('run-retained', expect.objectContaining({ merge: true }))
   })

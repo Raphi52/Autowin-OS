@@ -5,6 +5,7 @@
  * Deux voies (synchrone, et celle de production dont git tourne dans un Worker) qui ne diffèrent que par
  * l'attente : les refus, le contexte et l'état écrit viennent des mêmes méthodes.
  */
+import { existsSync } from 'node:fs'
 import { motifDeBlocagePublication } from '../../shared/blocage-git-verrou'
 import { raisonDeLErreur } from '../../shared/raison-de-l-erreur'
 import { avertissementCollisionProbable } from './avertissement-collision-probable'
@@ -29,11 +30,13 @@ export interface MetadonneesDeDepart {
   sourceBaseSha?: string
   /** Rouvre la copie durable portant ce run ; interdit toute recréation depuis la base courante. */
   resumeExisting?: boolean
+  /** Avec `resumeExisting` : aucune étape du run n'est encore payée, il peut donc repartir de zéro. */
+  rienDAcquis?: boolean
 }
 
 type MetadonneesSuivies = Omit<
   MetadonneesDeDepart,
-  'sourceWorkspacePath' | 'sourceBaseSha' | 'resumeExisting'
+  'sourceWorkspacePath' | 'sourceBaseSha' | 'resumeExisting' | 'rienDAcquis'
 >
 
 export type PreparerCopie = (
@@ -133,8 +136,9 @@ export class AcquisitionDesCopies {
     metadata: MetadonneesDeDepart = {}
   ): string | undefined {
     const { manager } = this.suivi
-    const { sourceWorkspacePath, sourceBaseSha, resumeExisting, ...suivies } = metadata
-    if (isMutation && resumeExisting) return this.rouvrir(runId, agentName, suivies)
+    const { sourceWorkspacePath, sourceBaseSha, resumeExisting, rienDAcquis, ...suivies } = metadata
+    const reprise = resumeExisting && !(rienDAcquis && this.jamaisInscrit(runId))
+    if (isMutation && reprise) return this.rouvrir(runId, agentName, suivies)
     const tracked = this.inscrire(runId, agentName, isMutation, suivies)
     if (isMutation) {
       try {
@@ -167,8 +171,9 @@ export class AcquisitionDesCopies {
     if (!isMutation || !manager.prepareAsync) {
       return this.begin(runId, agentName, isMutation, metadata)
     }
-    const { sourceWorkspacePath, sourceBaseSha, resumeExisting, ...suivies } = metadata
-    if (resumeExisting) return this.rouvrirAsync(runId, agentName, suivies)
+    const { sourceWorkspacePath, sourceBaseSha, resumeExisting, rienDAcquis, ...suivies } = metadata
+    const reprise = resumeExisting && !(rienDAcquis && this.jamaisInscrit(runId))
+    if (reprise) return this.rouvrirAsync(runId, agentName, suivies)
     const tracked = this.inscrire(runId, agentName, isMutation, suivies)
     try {
       const depart = checkpoint(sourceWorkspacePath, sourceBaseSha)
@@ -186,6 +191,18 @@ export class AcquisitionDesCopies {
       this.bloquerLeDepart(tracked, error)
       throw error
     }
+  }
+
+  /**
+   * L'app a été fermée PENDANT la préparation de la copie : celle-ci n'est inscrite qu'une fois prête, et aucun
+   * agent n'a démarré. Rouvrir échouait (« copie durable absente ») et perdait la tâche : cinq runs, dont le lot
+   * renvoyé en correction dans conv-454 le 2026-12-26.
+   */
+  private jamaisInscrit(runId: string): boolean {
+    const { manager, runs, stateStore } = this.suivi
+    if (runs.has(runId) || stateStore?.get(runId)) return false
+    // Une copie à moitié posée ne se réutilise pas : ses fichiers manquants passeraient pour des suppressions.
+    return !existsSync(manager.describe(runId).worktreePath)
   }
 
   /** Rouvre LA copie du run, sans jamais en recréer une depuis la base du jour. */
