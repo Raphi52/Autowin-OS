@@ -30,6 +30,7 @@ const DOSSIERS_SOURCES = ['src/renderer', 'src/shared']
 const FICHIERS_SOURCES = [
   'electron.vite.config.ts',
   'package-lock.json',
+  'package.json',
   'scripts/construire-interface-compilee.mjs',
   'scripts/interface-compilee.mjs',
   'scripts/taille-des-textes.mjs'

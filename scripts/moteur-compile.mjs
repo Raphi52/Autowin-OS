@@ -96,7 +96,7 @@ export function pluginManifesteMoteur({ racine, depuisMs = Date.now() - process.
     },
     async writeBundle() {
       const sources = new Set()
-      for (const id of [...this.getModuleIds(), ...this.getWatchFiles()]) {
+      for (const id of this.getModuleIds()) {
         const chemin = id.replace(/^\0+/u, '').split('?')[0]
         if (isAbsolute(chemin)) sources.add(enBarres(relative(racine, chemin)))
       }
