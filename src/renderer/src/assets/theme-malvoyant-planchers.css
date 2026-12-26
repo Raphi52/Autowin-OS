@@ -203,7 +203,6 @@
 
 /* components/ChatView.css — tailles */
 :root[data-theme^='malvoyant-'] .conv-search input,
-:root[data-theme^='malvoyant-'] .conv-search kbd,
 :root[data-theme^='malvoyant-'] .conv-search-empty,
 :root[data-theme^='malvoyant-'] .conv-date-sort,
 :root[data-theme^='malvoyant-'] .conv-group-head,

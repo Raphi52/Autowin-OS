@@ -306,7 +306,6 @@ export function PanneauDesConversations({
                 aria-label={texteFil('liste.recherche.aria')}
                 aria-keyshortcuts="Control+K"
               />
-              {!convQuery && <kbd aria-hidden="true">Ctrl+K</kbd>}
               {convQuery && (
                 <button
                   onClick={() => setConvQuery('')}

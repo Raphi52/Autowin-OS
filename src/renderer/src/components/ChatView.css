@@ -208,15 +208,6 @@
   font: inherit;
   font-size: 11px;
 }
-.conv-search kbd {
-  flex: none;
-  color: var(--text-dim);
-  font-size: 10px;
-  white-space: nowrap;
-}
-.conv-search:focus-within kbd {
-  display: none;
-}
 .conv-search button {
   padding: 0;
   border: 0;
