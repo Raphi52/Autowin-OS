@@ -86,9 +86,16 @@ function blocageDeclare(texte: string): string | undefined {
  * Le motif écrit par `raisonDeBlocageIntegration` (shared/raison-de-blocage.ts) quand la base porte
  * le travail non commité d'un autre : « blocage d’intégration: base-dirty — cause: … — fichiers en
  * cause: a, b ». Les motifs du contrôle final sont joints par « ; » : la liste s'arrête au suivant.
- * Seul `base-dirty` compte — un conflit de contenu (`merge-failed`) reste un échec à arbitrer.
+ * Un conflit de contenu (`merge-failed`) reste un échec à arbitrer.
  */
 const BLOCAGE_PAR_LA_BASE = /blocage d[’']intégration:\s*base-dirty\b/u
+/**
+ * La base bougeait ou une opération git y était en cours : personne n'a rien à commiter, l'app réessaie
+ * d'elle-même (`store/repechage-automatique.ts`). Noté « échec », le chef relançait un travail déjà fini.
+ */
+const BASE_OCCUPEE = /blocage d[’']intégration:\s*base-in-progress\b/u
+export const RAISON_BASE_OCCUPEE =
+  'travail vérifié, pas encore publié : le dossier partagé était occupé au moment de l’entrée. L’app réessaie d’elle-même.'
 const FICHIERS_EN_CAUSE = /—\s*fichiers en cause:\s*([^;]*)/u
 
 /** Les fichiers d'un refus d'intégration par la base (au plus 5, nommés par le motif), sinon `undefined`. */
@@ -178,6 +185,8 @@ function resultatHorsQuota(
     const bloquants = fichiersBloquesParLaBase(echecOrchestration)
     if (bloquants)
       return { etat: 'attend-publication', raison: raisonDAttenteDePublication(bloquants) }
+    if (BASE_OCCUPEE.test(echecOrchestration))
+      return { etat: 'attend-publication', raison: RAISON_BASE_OCCUPEE }
     return echec(`le travail lancé a échoué : ${echecOrchestration || visible}`)
   }
   const blocage = issue.ok && blocageDeclare(visible)
