@@ -35,6 +35,9 @@
   puis `--theme holographique-clair`.
 - L'app de dev s'ouvre sur l'interface compilée si elle correspond aux sources (`scripts/interface-compilee.mjs`),
   puis passe à Vite dès qu'une source change ; `npm run dev:interface` démarre sur Vite directement.
+- Le lanceur (`scripts/launch_dev.py`) reprend le moteur déjà compilé s'il correspond aux sources
+  (`scripts/launch_dev_moteur.py`), sinon il compile ; `npm run dev` tapé à la main compile toujours.
+- Cache de Vite de l'interface : `.autowin-data/vite/`, un par copie de travail (`electron.vite.config.ts`).
 
 ## Scripts — chercher avant d'écrire, ranger selon leur durée de vie
 - Avant d'écrire un script : `node scripts/trouver-script.mjs <mots>` cherche dans l'en-tête de ceux
