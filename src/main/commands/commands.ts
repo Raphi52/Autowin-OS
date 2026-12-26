@@ -403,7 +403,10 @@ export class AppCommandBus {
    */
   plansDeLots?: Pick<CoordinateurDesPlans, 'outil' | 'lancerParOrdre'> &
     Partial<
-      Pick<CoordinateurDesPlans, 'planDuFil' | 'lancerApresDemarrage' | 'noterControleDesLots'>
+      Pick<
+        CoordinateurDesPlans,
+        'planDuFil' | 'lancerApresDemarrage' | 'noterControleDesLots' | 'filsEnControleFinal'
+      >
     >
 
   /**

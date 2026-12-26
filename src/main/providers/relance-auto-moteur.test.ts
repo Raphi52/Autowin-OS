@@ -517,7 +517,13 @@ describe('des agents qui se relaient sans pause', () => {
     const departs = new RetenueDesDeparts()
     departs.brancher(dossier)
     let surChangement: (chemin: string) => void = () => {}
-    const vu = { enCours: 0, finis: 0, relances: [] as number[], annonces: [] as string[] }
+    const vu = {
+      enCours: 0,
+      finis: 0,
+      relances: [] as number[],
+      annonces: [] as string[],
+      suite: false
+    }
     const armee = armerRelanceAutoMoteur(
       {
         surveiller: (cb) => {
@@ -525,7 +531,8 @@ describe('des agents qui se relaient sans pause', () => {
           return () => {}
         },
         compiler: async () => compilation(),
-        auRepos: () => vu.enCours === 0,
+        auRepos: () => vu.enCours === 0 && !vu.suite,
+        controleFinalEnCours: () => vu.suite,
         annoncer: (texte) => vu.annonces.push(texte),
         relancer: () => vu.relances.push(vu.enCours),
         retenirDeparts: (retenir) => (retenir ? departs.retenir() : departs.relacher())
@@ -565,6 +572,19 @@ describe('des agents qui se relaient sans pause', () => {
     const rouverte = new RetenueDesDeparts()
     rouverte.brancher(dossier)
     expect(rouverte.heritage().map(({ depart }) => depart.conversationId)).toEqual([retenu])
+  })
+
+  it('la suite finale d’un plan est attendue sans retenir les messages', async () => {
+    const r = relais()
+    r.vu.suite = true
+    await vi.advanceTimersByTimeAsync(0)
+    r.armee.mettreEnFile({ cause: 'restart_app (conv-304)' })
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(r.vu.relances).toEqual([])
+    expect(r.departs.active).toBe(false)
+    r.vu.suite = false
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(r.vu.relances).toEqual([0])
   })
 
   it('un moteur cassé pendant l’attente rend la main aux agents retenus', async () => {

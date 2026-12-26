@@ -1868,6 +1868,7 @@ const conversationsOccupees = (): string[] => [
   ...new Set([...activeChatTurns.inFlightConversations(), ...publicationsEnVol.conversations()])
 ]
 bus.conversationsEnVol = conversationsOccupees
+const controleFinalEnCours = (): boolean => !!bus.plansDeLots?.filsEnControleFinal?.().length
 // `remove_conversation(s)` arrête le tour et le run du fil supprimé, comme le Stop.
 bus.toursDeChat = activeChatTurns
 bus.redemarrerAuRepos = (demande) => relanceMoteurHandle?.mettreEnFile(demande) ?? false
@@ -3213,7 +3214,11 @@ app.whenReady().then(async () => {
       compiler: () => compilerLeMoteur(racineDuDepot, process.execPath),
       // Présente : `relanceAutoMoteurPermise` l'exige.
       preparerInterface: () => demanderInterfaceCompilee(process.env['ELECTRON_RENDERER_URL']!),
-      auRepos: () => conversationsOccupees().length === 0 && bus.orchestrationsEnVol() === 0,
+      auRepos: () =>
+        conversationsOccupees().length === 0 &&
+        bus.orchestrationsEnVol() === 0 &&
+        !controleFinalEnCours(),
+      controleFinalEnCours,
       annoncer: (text) => broadcast({ type: 'toast', text }),
       relancer: (cause) => {
         annoncerFermeture(cause)

@@ -169,6 +169,30 @@ describe('restart_app', () => {
     vi.useRealTimers()
   })
 
+  /*
+   * Le chef d'un plan redemarrait l'app apres avoir valide son dernier lot : son propre fil ne compte
+   * pas comme occupe, et la suite finale, partie 21 minutes plus tot, repartait de zero.
+   */
+  it('le controle final d un plan tourne, meme celui du fil courant : EN FILE', async () => {
+    vi.useFakeTimers()
+    const bus = new AppCommandBus(os, () => undefined)
+    const relance = vi.fn()
+    bus.redemarrerApp = relance
+    bus.conversationsEnVol = () => ['conv-304']
+    bus.plansDeLots = {
+      filsEnControleFinal: () => ['conv-304']
+    } as unknown as typeof bus.plansDeLots
+    bus.redemarrerAuRepos = () => true
+
+    const result = await bus.exec('restart_app', { consigne: 'reprends' }, 'conv-304')
+
+    expect(result.data).toMatchObject({ enFile: true })
+    expect((result.data as { detail: string }).detail).toMatch(/contrôle final du plan de conv-304/)
+    vi.runAllTimers()
+    expect(relance).not.toHaveBeenCalled()
+    vi.useRealTimers()
+  })
+
   it('seule la conversation courante tourne : redemarrage immediat, comme avant', async () => {
     vi.useFakeTimers()
     const bus = new AppCommandBus(os, () => undefined)

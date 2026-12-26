@@ -500,6 +500,10 @@ export function planEnCoursDuFil(vu: FilDansUnPlan | undefined): boolean {
   return vu !== undefined && PLAN_QUI_TOURNE.has(vu.plan.statut)
 }
 
+/** Le run dont l'app a posé le commit (`agent <run>` ou `agent <run>: résumé`), sinon rien. */
+export const runDuCommit = (sujet: string): string | undefined =>
+  /^agent ([^\s:]+)/u.exec(sujet.trim())?.[1]
+
 /**
  * Les fils qu'un commit de la branche locale nomme : la ligne `Porte: conv-N` d'un passage de
  * porte, sinon les `(conv-N)` de son sujet (convention des commits du dépôt), sinon le fil du run
@@ -521,7 +525,7 @@ export function filsDuCommit(
     ]
   const nommes = [...commit.sujet.matchAll(/\((conv-\d+)\)/gu)].map((m) => m[1]!)
   if (nommes.length) return [...new Set(nommes)]
-  const run = /^agent ([^\s:]+)/u.exec(commit.sujet.trim())?.[1]
+  const run = runDuCommit(commit.sujet)
   const fil = run ? filDuRun(run) : undefined
   return fil ? [fil] : []
 }
