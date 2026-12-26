@@ -108,6 +108,8 @@ export interface MesureVerifiee {
   /** Vrai quand la mesure a porte sur la PORTEE (tests important le fichier), non sur la suite. */
   parPortee: boolean
   rapport?: string
+  /** Voir `VerifyOutcome.coupure`. */
+  coupure?: string
 }
 
 /**

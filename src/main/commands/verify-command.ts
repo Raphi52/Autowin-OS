@@ -520,6 +520,8 @@ export interface VerifyOutcome {
   command: string
   /** Sortie TRONQUEE : une suite de tests entiere n'a pas a inonder le contexte du tour. */
   output: string
+  /** Coupée par un plafond par silence : laquelle des deux bornes a joué, en toutes lettres. */
+  coupure?: string
 }
 
 export const VERIFY_OUTPUT_CAP = 4_000

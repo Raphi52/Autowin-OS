@@ -3,6 +3,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, posix, relative, sep } from 'node:path'
 import type { AppCommandBus } from '../commands/commands'
 import type { MesureVerifiee } from '../commands/publication'
+import type { PlafondParSilence } from '../commands/verification'
 import {
   decideVerifyCommand,
   echecsDuRapport,
@@ -33,36 +34,23 @@ import type { SuiteFinale } from '../../shared/plan-de-lots-contrats'
  */
 
 /**
- * Le plafond de la suite ENTIÈRE, distinct de celui des contrôles d'envoi (`verifyTimeoutMs`) : une suite
- * entière dépasse les dix minutes d'un contrôle ciblé sans être bloquée.
+ * LES DEUX BORNES. La durée d'une suite ne suit pas son nombre de fichiers : 27 fichiers liés à un plan ont
+ * mis 830 s sur un poste chargé, dont 285 s et 225 s pour deux d'entre eux, et un plafond compté par
+ * fichier coupait cette suite verte à 10 min. On ne coupe donc qu'une suite muette, puis, contre celle qui
+ * bavarde sans fin, à une borne totale. L'attente d'une place de tests ne compte dans aucune des deux.
+ *
+ * Le silence : un fichier n'écrit parfois qu'à sa fin, trois fois le plus long mesuré.
  */
-export const PLAFOND_SUITE_COMPLETE_MS = 60 * 60_000
-
-/**
- * LE COÛT D'UN FICHIER DE TEST SUR CE POSTE, pour un plafond à la mesure de ce qui se joue. Relevé du
- * 2026-12-26 sur les 367 fichiers de test liés à plan-f819c2f8, lancés comme l'app les lance
- * (`vitest related … --run`, Node du poste), pendant que deux autres gros lancements tenaient les deux
- * places de la file : les 323 du groupe des tests unitaires en 2 654 s, soit 8,2 s chacun. Les 44 du
- * groupe git lourd, joués un à un après eux, n'avaient pas démarré dans ce passage ; les durées que
- * vitest garde (`node_modules/.vite/vitest/…/results.json`) leur donnent 1 757 s à eux seuls (42 connus).
- * Ensemble, environ 4 400 s pour 367 fichiers, 12 s chacun ; 15 s laissent la marge de la charge. Le
- * plafond borne une suite qui ne finit pas : il ne doit pas couper une suite seulement ralentie.
- */
-export const COUT_PAR_FICHIER_DE_TEST_MS = 15_000
-/** Une poignée de fichiers paie encore le démarrage de vitest et la file d'attente des tests du poste. */
-export const PLANCHER_DU_PLAFOND_MS = 10 * 60_000
-/**
- * Une sélection ne coûte jamais plus que la suite entière : d'après les mêmes durées gardées par vitest,
- * 11 511 s de tests unitaires sur quatre fils et 3 656 s de tests git lourds un à un, 1 h 49 sans charge.
- */
+export const SILENCE_MAX_MS = 15 * 60_000
+/** Une sélection, ou un rejeu : les 367 fichiers liés à plan-f819c2f8 coûtaient environ 4 400 s. */
 export const PLAFOND_MAX_D_UNE_SELECTION_MS = 2 * 60 * 60_000
+/**
+ * La suite entière : 11 511 s de tests unitaires sur quatre fils et 3 656 s de tests git lourds un à un,
+ * d'après les durées que vitest garde, soit 1 h 49 sans charge ; le double laisse la place à la charge.
+ */
+export const PLAFOND_SUITE_COMPLETE_MS = 4 * 60 * 60_000
 
-export function plafondPour(fichiersDeTest: number): number {
-  return Math.min(
-    PLAFOND_MAX_D_UNE_SELECTION_MS,
-    Math.max(PLANCHER_DU_PLAFOND_MS, fichiersDeTest * COUT_PAR_FICHIER_DE_TEST_MS)
-  )
-}
+const bornes = (totalMs: number): PlafondParSilence => ({ silenceMs: SILENCE_MAX_MS, totalMs })
 
 export type IssueDeSuiteComplete = SuiteFinale | { etat: 'rouge' | 'indisponible'; detail: string }
 
@@ -229,16 +217,15 @@ async function jouerUnProjet(
   portee: Portee
 ): Promise<Projet> {
   const dossier = join(copie, projet)
-  const mesurer = (
-    suites: readonly string[],
-    plafond = PLAFOND_SUITE_COMPLETE_MS
-  ): Promise<MesureVerifiee> =>
+  const totalPour = (suites: readonly string[]): number =>
+    suites.length ? PLAFOND_MAX_D_UNE_SELECTION_MS : PLAFOND_SUITE_COMPLETE_MS
+  const mesurer = (suites: readonly string[]): Promise<MesureVerifiee> =>
     bus.mesurerAvecRapport(
       dossier,
       suites,
       join(repo, projet, 'node_modules', '.bin'),
       undefined,
-      plafond
+      bornes(totalPour(suites))
     )
   const choix = 'fichiers' in portee ? await choisir(bus, dossier, portee.fichiers) : portee
   const prefixe = (detail: string): string => (projet ? `${projet}/ — ${detail}` : detail)
@@ -247,15 +234,16 @@ async function jouerUnProjet(
       ? { ...choix.fini, detail: prefixe(choix.fini.detail) }
       : { ok: false, issue: { ...choix.fini.issue, detail: prefixe(choix.fini.issue.detail) } }
   const selection = 'tests' in choix ? choix : undefined
-  const plafond = selection ? plafondPour(selection.tests.length) : PLAFOND_SUITE_COMPLETE_MS
+  const aJouer = selection?.tests ?? []
+  const limites = `Coupée seulement après ${minutes(SILENCE_MAX_MS)} min de silence ou ${minutes(totalPour(aJouer))} min en tout.`
   // Ce que le juge doit savoir de ce qui a été joué : la sélection et ce qu'elle laisse, ou pourquoi tout.
   const etendue =
     'tests' in choix
       ? `${choix.tests.length} fichiers de test liés aux ${choix.fichiers} fichiers du plan ` +
         '(les siens et ceux qui en importent un directement, pas ceux qui ne l’atteignent que de proche en proche), ' +
-        `pas la suite entière (${choix.total} fichiers de test). Plafond ${minutes(plafond)} min.` +
+        `pas la suite entière (${choix.total} fichiers de test). ${limites}` +
         (choix.sansTest.length ? ` Sans test lié : ${nommer(choix.sansTest)}.` : '')
-      : `Suite entière : ${choix.suiteEntiere}. Plafond ${minutes(plafond)} min.`
+      : `Suite entière : ${choix.suiteEntiere}. ${limites}`
   const avecEtendue = (detail: string): string =>
     /[.!?]$/.test(detail) ? `${detail} ${etendue}` : `${detail}. ${etendue}`
   const rate = (etat: Rate['etat'], detail: string): Projet => ({
@@ -263,11 +251,10 @@ async function jouerUnProjet(
     issue: { etat, detail: prefixe(avecEtendue(detail)) }
   })
   const vert = (detail: string): Projet => ({ ok: true, detail: avecEtendue(detail) })
-  const mesure = await mesurer(selection?.tests ?? [], plafond)
+  const mesure = await mesurer(aJouer)
   const nom = projet ? `${mesure.command} (${projet}/)` : mesure.command
   if (!mesure.allowed) return rate('indisponible', mesure.reason ?? 'suite non lancée')
-  if (mesure.exitCode === null)
-    return rate('indisponible', `${nom} : coupée au plafond de temps, ou jamais partie.`)
+  if (mesure.exitCode === null) return rate('indisponible', `${nom} : ${sansVerdict(mesure)}.`)
   if (!declareVitest(dossier))
     return mesure.ok
       ? vert(`${nom} : code 0.`)
@@ -296,7 +283,10 @@ async function jouerUnProjet(
   // Même règle qu'à l'envoi (`verifierLaPortee`) : rouge sous charge, vert seul, donc nommé sans bloquer.
   const seules = await mesurer(rouges)
   if (!seules.allowed || seules.exitCode === null)
-    return rate('rouge', `${nom} : ${rouges.join(', ')} (rejeu isolé impossible)`)
+    return rate(
+      'rouge',
+      `${nom} : ${rouges.join(', ')} (rejeu isolé impossible : ${sansVerdict(seules)})`
+    )
   if (seules.ok) {
     const lu = echecsDuRapport(seules.rapport)
     return lu.concluant && lu.testsJoues > 0
@@ -333,7 +323,12 @@ async function choisir(bus: AppCommandBus, dossier: string, fichiers: string[]):
       suiteEntiere: `${configuration} touché, il change la façon dont tous les tests tournent`
     }
   if (!declareVitest(dossier)) {
-    const cibles = await testsCiblesDuProjet(bus, dossier, fichiers)
+    const cibles = await testsCiblesDuProjet(
+      bus,
+      dossier,
+      fichiers,
+      bornes(PLAFOND_MAX_D_UNE_SELECTION_MS)
+    )
     return cibles
       ? { fini: issueDesTestsCibles(cibles, fichiers) }
       : { suiteEntiere: 'le projet ne déclare ni vitest ni test:cibles' }
@@ -527,6 +522,13 @@ async function dejaRougesAvant(
   } finally {
     await git(copie, 'checkout', '-q', '--detach', commit)
   }
+}
+
+/** Pourquoi une mesure n'a pas de code de sortie : la borne qui l'a coupée, sinon ce qui l'a empêchée. */
+function sansVerdict(m: MesureVerifiee): string {
+  return (
+    m.coupure ?? m.reason ?? `aucun code de sortie, ${finDeSortie(m.output) || 'aucune sortie'}`
+  )
 }
 
 /** Les dernières lignes : c'est là qu'une suite nomme ses tests en échec. */

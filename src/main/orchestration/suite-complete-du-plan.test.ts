@@ -6,15 +6,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppCommandBus } from '../commands/commands'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import {
-  COUT_PAR_FICHIER_DE_TEST_MS,
   jouerLaSuiteComplete,
   PLAFOND_MAX_D_UNE_SELECTION_MS,
   PLAFOND_SUITE_COMPLETE_MS,
-  plafondPour,
-  PLANCHER_DU_PLAFOND_MS
+  SILENCE_MAX_MS
 } from './suite-complete-du-plan'
 
 vi.setConfig({ testTimeout: 180_000 })
+
+const SELECTION = { silenceMs: SILENCE_MAX_MS, totalMs: PLAFOND_MAX_D_UNE_SELECTION_MS }
+const SUITE_ENTIERE = { silenceMs: SILENCE_MAX_MS, totalMs: PLAFOND_SUITE_COMPLETE_MS }
 
 const temporaires: string[] = []
 afterEach(() => {
@@ -102,7 +103,7 @@ describe('la suite complète, avec le vrai lanceur', () => {
     })
   })
 
-  it('a son propre plafond, et une coupure est indisponible', async () => {
+  it('a ses propres bornes, et une coupure est indisponible et dit laquelle a joué', async () => {
     const repo = sansVitest('bon')
     const b = bus(repo)
     const mesurer = vi.fn(async () => ({
@@ -111,14 +112,15 @@ describe('la suite complète, avec le vrai lanceur', () => {
       exitCode: null,
       command: 'npm test',
       output: '',
-      parPortee: false
+      parPortee: false,
+      coupure: 'coupée à la borne X'
     }))
     b.mesurerAvecRapport = mesurer
     expect(await jouerLaSuiteComplete(b, repo, Date.now())).toMatchObject({
       etat: 'indisponible',
-      detail: expect.stringMatching(/plafond/)
+      detail: expect.stringMatching(/npm test : coupée à la borne X\./)
     })
-    expect(mesurer.mock.calls[0]).toContain(PLAFOND_SUITE_COMPLETE_MS)
+    expect(mesurer.mock.calls[0]).toContainEqual(SUITE_ENTIERE)
   })
 })
 
@@ -250,7 +252,7 @@ describe('la suite de fin de plan ne joue que les tests liés aux fichiers du pl
       git(repo, 'commit', '-q', '-m', c.message)
     }
     const b = bus(repo)
-    const passages: Array<{ cible: string[]; plafond?: number }> = []
+    const passages: Array<{ cible: string[]; plafond?: object }> = []
     /** Rouges joués avec d'autres, verts seuls. */
     const sousCharge: string[] = []
     b.mesurerAvecRapport = async (racine, cible, _bin, _signal, plafond) => {
@@ -338,10 +340,10 @@ describe('la suite de fin de plan ne joue que les tests liés aux fichiers du pl
       'tests/aide.ts': 'export const x = 1\n'
     })
     const issue = await m.jouer(fils)
-    expect(m.passages[0]).toEqual({ cible: [], plafond: PLAFOND_SUITE_COMPLETE_MS })
+    expect(m.passages[0]).toEqual({ cible: [], plafond: SUITE_ENTIERE })
     expect(issue).toMatchObject({ etat: 'verte', detail: expect.stringMatching(/suite entière/i) })
     expect(issue.detail).toMatch(motif)
-    expect(issue.detail).toMatch(/plafond 60 min.*durée : \d+ min/i)
+    expect(issue.detail).toMatch(/15 min de silence ou 240 min en tout.*durée : \d+ min/i)
     expect(issue.detail).not.toMatch(/pas la suite entière/)
   })
 
@@ -379,27 +381,18 @@ writeFileSync(versLeRapport, JSON.stringify({ couvertures: Object.fromEntries(fi
     expect(issue.detail).toMatch(/art\/logo\.png/)
   })
 
-  it('le plafond se calcule sur le nombre de fichiers joués, entre un plancher et un maximum', async () => {
-    expect(plafondPour(1)).toBe(PLANCHER_DU_PLAFOND_MS)
-    expect(plafondPour(100_000)).toBe(PLAFOND_MAX_D_UNE_SELECTION_MS)
-    const n = Math.floor(
-      (PLANCHER_DU_PLAFOND_MS + PLAFOND_MAX_D_UNE_SELECTION_MS) / 2 / COUT_PAR_FICHIER_DE_TEST_MS
-    )
-    expect(plafondPour(n)).toBe(n * COUT_PAR_FICHIER_DE_TEST_MS)
-    expect(PLANCHER_DU_PLAFOND_MS).toBe(10 * 60_000)
-    // Les 367 fichiers de plan-f819c2f8 : 2 654 s mesurés pour 323 d'entre eux, 1 757 s gardés par vitest
-    // pour les tests git lourds. Un plafond sous leur somme couperait une suite qui finit.
-    expect(plafondPour(367)).toBeGreaterThan((2_654 + 1_757) * 1_000)
-
+  it('les bornes d’une sélection ne dépendent pas de son nombre de fichiers', async () => {
     const m = planVitest([
       { message: 'fix: le lot (conv-1)', fichiers: { 'src/a.ts': 'export const a = 3\n' } }
     ])
     const issue = await m.jouer(['conv-1'])
-    expect(m.passages[0]).toEqual({ cible: ['src/a.test.ts'], plafond: PLANCHER_DU_PLAFOND_MS })
-    expect(issue.detail).toMatch(/plafond 10 min/i)
+    expect(m.passages[0]).toEqual({ cible: ['src/a.test.ts'], plafond: SELECTION })
+    expect(issue.detail).toMatch(/15 min de silence ou 120 min en tout/i)
+    // Le plus long fichier mesuré (285 s) peut n'écrire qu'à sa fin : le silence permis le couvre.
+    expect(SILENCE_MAX_MS).toBeGreaterThan(2 * 285_000)
   })
 
-  it('un plafond donné n’est pas multiplié par la longueur de la liste', async () => {
+  it('les bornes données par l’appelant passent telles quelles, même pour une longue liste', async () => {
     const repo = depot({ 'package.json': JSON.stringify({ scripts: { test: 'vitest run' } }) })
     const b = bus(repo)
     const lancer = vi
@@ -409,8 +402,8 @@ writeFileSync(versLeRapport, JSON.stringify({ couvertures: Object.fromEntries(fi
       { length: 400 },
       (_, i) => `src/un-dossier-assez-long/fichier-${i}.test.ts`
     )
-    await b.mesurerAvecRapport(repo, longue, undefined, undefined, 123_456)
-    expect(lancer.mock.calls[0][6]).toBe(123_456)
+    await b.mesurerAvecRapport(repo, longue, undefined, undefined, SELECTION)
+    expect(lancer.mock.calls[0][6]).toEqual(SELECTION)
   })
 
   it('zéro test lié : sans objet, avec les fichiers nommés, jamais verte', async () => {
@@ -427,7 +420,7 @@ writeFileSync(versLeRapport, JSON.stringify({ couvertures: Object.fromEntries(fi
     expect(issue.detail).toMatch(/art\/logo\.png/)
   })
 
-  it('garde le rejeu seul des rouges sous charge, à son propre plafond', async () => {
+  it('garde le rejeu seul des rouges sous charge, avec les mêmes bornes', async () => {
     const m = planVitest([
       {
         message: 'fix: le lot (conv-1)',
@@ -437,12 +430,116 @@ writeFileSync(versLeRapport, JSON.stringify({ couvertures: Object.fromEntries(fi
     m.sousCharge.push('src/a.test.ts')
     const issue = await m.jouer(['conv-1'])
     expect(m.passages).toEqual([
-      { cible: ['src/a.test.ts', 'src/b.test.ts'], plafond: PLANCHER_DU_PLAFOND_MS },
-      { cible: ['src/a.test.ts'], plafond: PLAFOND_SUITE_COMPLETE_MS }
+      { cible: ['src/a.test.ts', 'src/b.test.ts'], plafond: SELECTION },
+      { cible: ['src/a.test.ts'], plafond: SELECTION }
     ])
     expect(issue).toMatchObject({
       etat: 'verte',
       detail: expect.stringMatching(/verts rejoués seuls : src\/a\.test\.ts/)
+    })
+  })
+})
+
+/*
+ * DE BOUT EN BOUT, AVEC UN VRAI PROCESSUS : une suite verte était coupée à 10 min alors qu'elle écrivait.
+ * Seules les durées sont réduites au moment du lancement ; choix des bornes, coupure et message sont ceux
+ * de l'app. `suite` remplace vitest (ou `test:cibles`) par un petit programme.
+ */
+describe('la suite de fin de plan n’est coupée que muette, ou à la borne totale', () => {
+  /** Une ligne toutes les 300 ms pendant 9 s : quinze minutes à l'échelle, au-delà des 10 min d'avant. */
+  const AVANCE = `const { writeFileSync } = require('node:fs')
+const vers = process.argv.find((a) => a.startsWith('--outputFile=')).slice(13)
+const rapport = ${JSON.stringify(rapport('.', ['src/a.test.ts'], []))}
+let n = 0
+const t = setInterval(() => {
+  console.log('fichier ' + n)
+  if (++n < 30) return
+  clearInterval(t)
+  writeFileSync(vers, rapport)
+}, 300)`
+  const MUETTE = 'setInterval(() => {}, 1000)'
+  const BAVARDE = "setInterval(() => console.log('encore'), 100)"
+
+  async function jouer(
+    suite: string,
+    reduire: { silence: number; total: number },
+    scripts: Record<string, string> = { test: 'vitest run' }
+  ) {
+    const repo = depot({
+      'package.json': JSON.stringify({ scripts }),
+      'cibles.cjs': suite,
+      'src/a.ts': 'export const a = 1\n',
+      'src/a.test.ts': "import { a } from './a'\n"
+    })
+    ecrire(repo, { 'src/a.ts': 'export const a = 2\n' })
+    git(repo, 'commit', '-q', '-am', 'fix: le lot (conv-1)')
+    ecrire(repo, {
+      'node_modules/.bin/vitest.cmd': '@node "%~dp0suite.cjs" %*\r\n',
+      'node_modules/.bin/suite.cjs': suite
+    })
+    const b = bus(repo)
+    const lancer = b.spawnVerify.bind(b)
+    b.spawnVerify = (argv, cwd, label, dire, signal, binDir, plafond) =>
+      lancer(
+        argv,
+        cwd,
+        label,
+        dire,
+        signal,
+        binDir,
+        typeof plafond === 'object'
+          ? {
+              silenceMs: plafond.silenceMs / reduire.silence,
+              totalMs: plafond.totalMs / reduire.total
+            }
+          : (plafond ?? 600_000) / reduire.silence
+      )
+    return jouerLaSuiteComplete(b, repo, Date.parse('2000-01-01'), ['conv-1'])
+  }
+
+  it.runIf(process.platform === 'win32')(
+    'une suite qui écrit encore au-delà de l’ancien plafond va au bout',
+    async () => {
+      expect(await jouer(AVANCE, { silence: 100, total: 100 })).toMatchObject({
+        etat: 'verte',
+        detail: expect.stringMatching(/1 tests verts/)
+      })
+    }
+  )
+
+  it.runIf(process.platform === 'win32')(
+    'une suite muette est coupée, et le message nomme le silence',
+    async () => {
+      const issue = await jouer(MUETTE, { silence: 300, total: 100 })
+      expect(issue).toMatchObject({
+        etat: 'indisponible',
+        detail: expect.stringMatching(/coupée après un silence de 3 s/)
+      })
+      expect(issue.detail).not.toMatch(/borne totale/)
+    }
+  )
+
+  it.runIf(process.platform === 'win32')(
+    'une suite bavarde sans fin est coupée, et le message nomme la borne totale',
+    async () => {
+      const issue = await jouer(BAVARDE, { silence: 60, total: 1_800 })
+      expect(issue).toMatchObject({
+        etat: 'indisponible',
+        detail: expect.stringMatching(/coupée à la borne totale de 4 s/)
+      })
+      expect(issue.detail).not.toMatch(/après un silence/)
+    }
+  )
+
+  it('les tests ciblés d’un projet sans vitest suivent les mêmes bornes, et une coupure n’est pas un rouge', async () => {
+    const issue = await jouer(
+      BAVARDE,
+      { silence: 60, total: 1_800 },
+      { test: 'node -e "process.exit(1)"', 'test:cibles': 'node cibles.cjs' }
+    )
+    expect(issue).toMatchObject({
+      etat: 'indisponible',
+      detail: expect.stringMatching(/test:cibles : coupée à la borne totale de 4 s/)
     })
   })
 })

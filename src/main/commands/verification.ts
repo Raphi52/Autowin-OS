@@ -407,6 +407,9 @@ export interface PlafondParSilence {
   totalMs: number
 }
 
+const dureeLisible = (ms: number): string =>
+  ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`
+
 /**
  * ANNULATION -- `signal` est le SECOND declencheur de mise a mort, a cote de l'horloge.
  *
@@ -519,9 +522,10 @@ export async function spawnVerify(
       typeof plafond === 'number' ? { silenceMs: plafond, totalMs: plafond } : plafond
     const auPlafond = (): void => {
       const ecrit = sortie()
+      const resteEnTout = resteAvantPlafond(totalMs, Date.now() - debut, ecrit)
       const reste = Math.min(
         resteAvantPlafond(silenceMs, Date.now() - derniereSortie, ecrit),
-        resteAvantPlafond(totalMs, Date.now() - debut, ecrit)
+        resteEnTout
       )
       if (reste > 0) {
         horloge = setTimeout(auPlafond, reste)
@@ -534,7 +538,18 @@ export async function spawnVerify(
       couperLArbre()
       // La sortie deja collectee part AVEC le verdict : le plafond borne l'attente, il n'efface
       // pas ce que la suite avait prouve avant d'etre coupee (2026-08-25).
-      resolve({ allowed: true, ...verifyTimeoutOutcome(label, coupeApres, ecrit) })
+      resolve({
+        allowed: true,
+        ...verifyTimeoutOutcome(label, coupeApres, ecrit),
+        ...(typeof plafond === 'number'
+          ? {}
+          : {
+              coupure:
+                resteEnTout > 0
+                  ? `coupée après un silence de ${dureeLisible(silenceMs)}, sans une ligne écrite`
+                  : `coupée à la borne totale de ${dureeLisible(totalMs)}, sans avoir fini`
+            })
+      })
     }
     let horloge = setTimeout(auPlafond, Math.min(silenceMs, totalMs))
     horloge.unref?.()

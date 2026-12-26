@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AppCommandBus } from '../commands/commands'
+import type { PlafondParSilence } from '../commands/verification'
 import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import type { VerificationAvantPublication } from '../runs/run-autoclose'
 import { chronometrer } from './passages-de-controle'
@@ -48,7 +49,9 @@ async function lireLeRapport(chemin: string): Promise<Rapport | undefined> {
 export async function testsCiblesDuProjet(
   bus: AppCommandBus,
   repo: string,
-  fichiers: readonly string[]
+  fichiers: readonly string[],
+  /** Bornes de la suite de fin de plan ; absentes, le plafond des contrôles d'envoi. */
+  plafond?: PlafondParSilence
 ): Promise<VerificationAvantPublication | undefined> {
   if (!scriptsDeclares(repo)?.[SCRIPT_DES_TESTS_CIBLES]?.trim()) return undefined
   const commande = `npm run ${SCRIPT_DES_TESTS_CIBLES}`
@@ -64,7 +67,8 @@ export async function testsCiblesDuProjet(
         commande,
         undefined,
         undefined,
-        join(repo, 'node_modules', '.bin')
+        join(repo, 'node_modules', '.bin'),
+        plafond
       )
     )
     if (!mesure.allowed)
@@ -75,6 +79,7 @@ export async function testsCiblesDuProjet(
       detail,
       testsEnEchec
     })
+    if (mesure.coupure) return { statut: 'non-verifie', raison: `${commande} : ${mesure.coupure}.` }
     // Coupée, la commande a pu écrire un rapport partiel : il ne se lit pas.
     if (mesure.exitCode === null) return echec('tests coupés au plafond de temps', [])
     const rapport = await lireLeRapport(versLeRapport)

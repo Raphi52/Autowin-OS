@@ -30,6 +30,7 @@ import { testsCiblesDuProjet } from '../verify/tests-cibles-du-projet'
 import { controleANoter, vientDeLotsOuverts } from '../orchestration/controle-d-un-lot'
 import { restaurer } from './publication'
 import type { MesureVerifiee } from './publication'
+import type { PlafondParSilence } from './verification'
 
 /**
  * Rejoue, dans le dépôt RÉEL, les tests des fichiers qu'un tour de chat va publier — appelé par le
@@ -384,8 +385,8 @@ export async function mesurerAvecRapport(
   binDir?: string,
   /** Signal d'arrêt du tour : le Stop de l'utilisateur tue la mesure en cours. */
   signal?: AbortSignal,
-  /** Plafond propre à l'appelant (suite complète de fin de plan) ; défaut : `verifyTimeoutMs`. */
-  plafond?: number,
+  /** Bornes propres à l'appelant (suite de fin de plan), prises telles quelles ; défaut : `verifyTimeoutMs`. */
+  plafond?: PlafondParSilence,
   /**
    * Contrôle d'arrière-plan, que personne n'attend : tant que la suite écrit, elle continue. Une durée
    * fixe coupait des suites saines dès que le poste était chargé, et l'envoi était refusé sans un rouge.
@@ -415,7 +416,7 @@ export async function mesurerAvecRapport(
   let argv: string[]
   let etiquette: string
   let parPortee = false
-  let plafondMs = plafond ?? verifyTimeoutMs()
+  let plafondMs = verifyTimeoutMs()
   const parPorteeDecision = cible.length
     ? decideRelatedVerify(workspaceRoot, cible)
     : { allowed: false as const, reason: 'aucune portée dérivable' }
@@ -429,9 +430,8 @@ export async function mesurerAvecRapport(
       writeFileSync(lanceur, sourceDuLanceurVitest(argv.slice(1)), 'utf8')
       argv = ['node', lanceur]
       etiquette = `vitest related (${cible.length} chemins) --run`
-      // Le plafond vise une suite qui ne finit jamais, pas une longue liste : il grandit avec elle. Celui
-      // d'un appelant est déjà à la mesure de sa liste (suite de fin de plan) : il reste tel quel.
-      if (plafond === undefined) plafondMs *= Math.ceil(longueur / LIGNE_DE_COMMANDE_MAX)
+      // Le plafond vise une suite qui ne finit jamais, pas une longue liste : il grandit avec elle.
+      plafondMs *= Math.ceil(longueur / LIGNE_DE_COMMANDE_MAX)
     }
   } else {
     const globale = decideVerifyCommand(workspaceRoot)
@@ -460,9 +460,10 @@ export async function mesurerAvecRapport(
       undefined,
       signal,
       binDir,
-      tantQuElleAvance
-        ? { silenceMs: plafondMs, totalMs: plafondMs * SILENCES_DANS_LE_TOTAL }
-        : plafondMs
+      plafond ??
+        (tantQuElleAvance
+          ? { silenceMs: plafondMs, totalMs: plafondMs * SILENCES_DANS_LE_TOTAL }
+          : plafondMs)
     )
     /*
      * PAS DE FICHIER = PAS DE DIFFERENTIEL. C'est exactement le cas du plafond de temps : le
