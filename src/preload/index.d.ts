@@ -3,6 +3,7 @@ import type {
   IssueMiseEnCorbeille,
   IssueRestauration
 } from '../shared/corbeille-conversations'
+import type { DureeHabituelle } from '../shared/duree-habituelle'
 import type { ReponseServeursMcp, ServeurMcpUtilisateur } from '../main/providers/mcp-servers'
 import type { EtatCoffre, ReponseGesteCoffre } from '../main/app/coffre-cles'
 import type { InventaireDisque } from '../main/store/inventaire-disque'
@@ -859,6 +860,8 @@ interface ChatApi {
   conversationsRemove: (id: string) => Promise<boolean>
   /** Suppression en lot : les ids RÉELLEMENT supprimés (inconnus ignorés) et ceux qui ont échoué. */
   conversationsRemoveMany: (ids: readonly string[]) => Promise<IssueMiseEnCorbeille>
+  /** La fourchette habituelle de la commande de ce tour ; `null` sous 10 tours mesurés. */
+  dureeHabituelle: (turnId: string) => Promise<DureeHabituelle | null>
   /** Les fils supprimés depuis moins de 30 jours. */
   conversationsCorbeille: () => Promise<ContenuDeLaCorbeille>
   conversationsRestaurer: (id: string) => Promise<IssueRestauration>

@@ -3,6 +3,7 @@
  * exporte a la fois un composant et une fonction casse le rechargement a chaud de React
  * (regle react-refresh/only-export-components). Le calcul est pur, il n'a pas besoin du composant.
  */
+import type { DureeHabituelle } from '../../../shared/duree-habituelle'
 import { estLigneDEtape, lireLigneDEtape, type Etape } from '../../../shared/etapes-du-tour'
 import { estLigneDeChantier, type Chantier } from '../../../shared/chantier-du-tour'
 import { texteChatDecisions as tx } from '../textes-ecrans/chat-decisions'
@@ -732,4 +733,18 @@ export function corpsDesActions(
   return actionsDuTour(statusLog, status)
     .map((a) => a.texte)
     .join('\n')
+}
+
+/** Une fourchette en minutes entières. Sous une minute, jamais « 0 min ». */
+export function fourchetteEnMinutes({ basMs, hautMs }: Pick<DureeHabituelle, 'basMs' | 'hautMs'>): {
+  cle: `pensee.habitude.${'entre' | 'autour' | 'jusqua' | 'court'}`
+  bas: number
+  haut: number
+} {
+  const minutes = (ms: number): number => (ms < 60_000 ? 0 : Math.round(ms / 60_000))
+  const bas = minutes(basMs)
+  const haut = minutes(hautMs)
+  if (haut === 0) return { cle: 'pensee.habitude.court', bas, haut }
+  if (bas === 0) return { cle: 'pensee.habitude.jusqua', bas, haut }
+  return { cle: bas === haut ? 'pensee.habitude.autour' : 'pensee.habitude.entre', bas, haut }
 }

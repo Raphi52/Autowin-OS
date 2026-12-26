@@ -1003,7 +1003,9 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   `:effacerDefinitivement` (`ipc/conversations.ts`), gardés dès leur PREMIÈRE ligne. L'écran ne
     //   donne qu'un identifiant (`guardString`), filtré avant de servir de nom de fichier
     //   (`ID_ARCHIVABLE`, `store/corbeille-conversations.ts`) : rien ne sort du dossier de la corbeille.
-    expect(handlers).toHaveLength(341)
+    // 2026-12-25 (3) — 341 → 342 : un ajout, `perf:dureeHabituelle` (`ipc/perf.ts`), gardé dès sa
+    //   PREMIÈRE ligne. Lecture seule : l'écran donne un id de tour (`guardString`), il reçoit une fourchette.
+    expect(handlers).toHaveLength(342)
     expect(unguarded).toEqual([])
   })
 

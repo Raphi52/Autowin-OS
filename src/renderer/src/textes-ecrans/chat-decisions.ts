@@ -55,6 +55,11 @@ export const TEXTES_FR = {
   // ThinkingBlock et thinking-block-corps.ts — les blocs Raisonnement, Actions et Étapes
   'pensee.raisonnement': 'Raisonnement',
   'pensee.raisonnementTermine': 'Raisonnement terminé',
+  'pensee.habitude.entre': 'd’habitude {bas} à {haut} min',
+  'pensee.habitude.autour': 'd’habitude {haut} min',
+  'pensee.habitude.jusqua': 'd’habitude de moins de 1 min à {haut} min',
+  'pensee.habitude.court': 'd’habitude moins de 1 min',
+  'pensee.habitude.titre': 'La moitié de tes {n} tours comparables ont duré ce temps-là',
   'pensee.etapes': 'Étapes',
   'pensee.reduire': 'Réduire',
   'pensee.toutLire.un': 'Tout lire · {n} paragraphe',
@@ -273,6 +278,11 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
 
   'pensee.raisonnement': 'Reasoning',
   'pensee.raisonnementTermine': 'Reasoning done',
+  'pensee.habitude.entre': 'usually {bas} to {haut} min',
+  'pensee.habitude.autour': 'usually {haut} min',
+  'pensee.habitude.jusqua': 'usually from under 1 min to {haut} min',
+  'pensee.habitude.court': 'usually under 1 min',
+  'pensee.habitude.titre': 'Half of your {n} comparable turns took this long',
   'pensee.etapes': 'Steps',
   'pensee.reduire': 'Collapse',
   'pensee.toutLire.un': 'Read all · {n} paragraph',

@@ -24,7 +24,7 @@ describe('perf:gelRenderer — détail de la liste joint au gel (conv-1115)', ()
   beforeEach(() => {
     ecrits.length = 0
     canaux.clear()
-    registerPerfIpc({ appDataRoot: 'inutilise' })
+    registerPerfIpc({ appDataRoot: 'inutilise', conversations: {} as never })
   })
   const signaler = (...a: unknown[]): unknown => canaux.get('perf:gelRenderer')!({}, ...a)
 
