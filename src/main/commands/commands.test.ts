@@ -1333,6 +1333,8 @@ describe('AppCommandBus command execution policy', () => {
         [basePath]: [exactLineFingerprint('ERROR publiée')]
       })
     } finally {
+      // Le run dépose encore sa trace hors fil : ne pas lui retirer son dossier en pleine écriture.
+      await attendreFichier()
       if (previousAppData === undefined) delete process.env.APPDATA
       else process.env.APPDATA = previousAppData
       supprimerArbre(appData)
@@ -1761,7 +1763,8 @@ describe('AppCommandBus command execution policy', () => {
       supprimerArbre(repo)
       supprimerArbre(wtRoot)
     }
-  })
+    // Vrais appels git et npm : 4,3 s au calme, 25 à 40 s dans une suite entière sur un poste chargé.
+  }, 60_000)
 
   it('publie réellement une seule fois edit_file après vérification verte', async () => {
     const repo = mkdtempSync(join(tmpdir(), 'autowin-command-git-'))
@@ -1837,10 +1840,10 @@ describe('AppCommandBus command execution policy', () => {
      * passee de 466 s a 648 s. Rejoue seul juste apres : vert en 9,6 s. Faux rouge, donc, et un faux
      * rouge sur CE test empeche l'application de publier un travail correct.
      *
-     * 60 s = ~6x la mesure au repos. Ce n'est pas l'absence de plafond : un test reellement pendu
-     * echoue toujours.
+     * 60 s ne suffisaient plus : 58, 61 et 68 s mesurees dans des suites entieres sur un poste charge,
+     * pour 11 s au calme. 120 s laisse passer cette charge ; un test reellement pendu echoue toujours.
      */
-  }, 60_000)
+  }, 120_000)
 
   it('snapshotForPrompt : projection minimale — pas de conversations inline, runs bloqués seulement', async () => {
     const os = fakeOs()

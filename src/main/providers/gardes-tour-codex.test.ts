@@ -6,7 +6,6 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   statSync,
   utimesSync,
   writeFileSync
@@ -30,6 +29,7 @@ import {
   deposerOrientationDuFil,
   solderOrientationsDuFil
 } from '../conversations/orientations-en-cours-app'
+import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import * as surveillance from '../fichiers/surveiller-dossier'
 import { buildOrchestratorDecomposer } from '../orchestration/greedy-decompose'
 import { RoleModelConfig } from '../profil/roles'
@@ -96,6 +96,9 @@ async function configLocale(serveur: Server): Promise<string[]> {
   const adresse = serveur.address()
   if (!adresse || typeof adresse === 'string') throw new Error('Serveur local sans port TCP')
   return [
+    // Sinon Codex clone ses plugins depuis GitHub dans le compte jetable, et ce git lui survit.
+    '-c',
+    'features.plugins=false',
     '-c',
     'model_provider="localtest"',
     '-c',
@@ -246,7 +249,7 @@ avecCodex(
       vi.restoreAllMocks()
       vi.unstubAllEnvs()
       configureAutowinAppDataBase(undefined)
-      rmSync(racine, { recursive: true, force: true })
+      await supprimerArbreAsync(racine)
     }
   },
   45000
@@ -301,7 +304,7 @@ avecCodex(
       vi.restoreAllMocks()
       vi.unstubAllEnvs()
       configureAutowinAppDataBase(undefined)
-      rmSync(racine, { recursive: true, force: true })
+      await supprimerArbreAsync(racine)
     }
   },
   120_000
@@ -373,7 +376,7 @@ avecCodex(
       vi.restoreAllMocks()
       vi.unstubAllEnvs()
       configureAutowinAppDataBase(undefined)
-      rmSync(racine, { recursive: true, force: true })
+      await supprimerArbreAsync(racine)
     }
   },
   120_000
@@ -458,7 +461,7 @@ avecCodex.each(['chat', 'découpage sans fil'])(
       vi.restoreAllMocks()
       vi.unstubAllEnvs()
       configureAutowinAppDataBase(undefined)
-      rmSync(racine, { recursive: true, force: true })
+      await supprimerArbreAsync(racine)
     }
   },
   45000
@@ -502,7 +505,7 @@ it('chaque contrôle posé pour un tour Codex porte la date du lancement, pas ce
     }
   } finally {
     configureAutowinAppDataBase(undefined)
-    rmSync(racine, { recursive: true, force: true })
+    await supprimerArbreAsync(racine)
   }
 })
 
@@ -654,7 +657,7 @@ avecCodex(
       }
     } finally {
       configureAutowinAppDataBase(undefined)
-      rmSync(racine, { recursive: true, force: true })
+      await supprimerArbreAsync(racine)
     }
   },
   90000
@@ -766,7 +769,7 @@ avecCodex.each(['Bash', 'apply_patch', 'apply_patch (notification différée)'])
       vi.restoreAllMocks()
       vi.unstubAllEnvs()
       configureAutowinAppDataBase(undefined)
-      rmSync(racine, { recursive: true, force: true })
+      await supprimerArbreAsync(racine)
     }
   },
   45000

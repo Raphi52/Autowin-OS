@@ -141,6 +141,9 @@ export async function demonterOs(
   const coordinateur = os?.worktrees
   if (coordinateur) {
     for (const copie of coordinateur.activity()) {
+      // Travail déjà clos (retenu ou publié) : le finir une 2e fois le PUBLIERAIT, 9 s mesurées contre
+      // 0,4 s, dans un dépôt supprimé juste après. Sa copie vit sous `appdata` et part avec lui.
+      if (copie.endedAtMs !== undefined) continue
       // Best-effort assume : on demonte, un refus ici ne doit pas masquer l'echec du test lui-meme.
       try {
         await coordinateur.endAsync(copie.agentId)

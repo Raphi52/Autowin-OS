@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   mkdirSync,
   mkdtempSync,
@@ -18,6 +18,13 @@ import {
   installerGardeNpmGrok,
   verifierControlesCodex
 } from './hooks-des-cli'
+
+/*
+ * Ces cas portent sur les chiffres ÉCRITS (1.0 contre 1, 2^64 - 1 sans arrondi). Seul un moteur qui a
+ * JSON.rawJSON les donne à la relecture de JSON.parse : celui de l'app (Node 24), pas celui du poste
+ * (Node 20), où seule la valeur arrondie est connue.
+ */
+const avecChiffresDOrigine = it.skipIf(!('rawJSON' in JSON))
 
 /*
  * Un contrôle personnel au format qu'écrit l'installeur d'un poste : même mise en forme PowerShell
@@ -179,18 +186,7 @@ describe('verifierControlesCodex', () => {
     expect(verifierControlesCodex({ ...entree, lectureSeule: true })).toEqual({ contourner: true })
   })
 
-  it.each([
-    ['-1', false],
-    ['"dix"', false],
-    ['true', false],
-    ['1.5', false],
-    ['1.0', false],
-    ['1e1', false],
-    ['18446744073709551616', false],
-    ['18446744073709551615', true],
-    ['0', true],
-    ['null', true]
-  ] as const)('le délai JSON %s de la garde npm est accepté par Codex : %s', (valeur, accepte) => {
+  const verifierLeDelai = (valeur: string, accepte: boolean): void => {
     const fichierHooks = ecrire({ PreToolUse: gardes })
     // fix-ok: un aller-retour JSON arrondit 18446744073709551615 en 18446744073709552000.
     // Insérer les chiffres tels quels préserve aussi la différence entre 1 et 1.0.
@@ -199,7 +195,53 @@ describe('verifierControlesCodex', () => {
     const resultat = verifierControlesCodex({ fichierHooks, script: SCRIPT, cwd: dossier })
     expect(resultat.contourner).toBe(accepte)
     if (!accepte) expect(resultat.avertissement).toContain('timeout')
-  })
+  }
+  const DELAIS_JUGES_PAR_LEUR_VALEUR = [
+    ['-1', false],
+    ['"dix"', false],
+    ['true', false],
+    ['1.5', false],
+    ['18446744073709551616', false],
+    ['0', true],
+    ['10', true],
+    ['null', true]
+  ] as const
+
+  it.each(DELAIS_JUGES_PAR_LEUR_VALEUR)(
+    'le délai JSON %s de la garde npm est accepté par Codex : %s',
+    verifierLeDelai
+  )
+
+  avecChiffresDOrigine.each([
+    ['1.0', false],
+    ['1e1', false],
+    ['18446744073709551615', true]
+  ] as const)(
+    'le délai JSON %s, jugé sur ses chiffres écrits, est accepté par Codex : %s',
+    verifierLeDelai
+  )
+
+  // Le node du poste (v20) n'a pas ces chiffres : un délai ordinaire y était déclaré invalide.
+  it.each(DELAIS_JUGES_PAR_LEUR_VALEUR)(
+    'moteur sans les chiffres d’origine : le délai JSON %s est accepté : %s',
+    (valeur, accepte) => {
+      const analyser = JSON.parse
+      const espion = vi.spyOn(JSON, 'parse').mockImplementation((texte, relire) =>
+        analyser(
+          texte,
+          relire &&
+            function (this: unknown, cle, lue) {
+              return relire.call(this, cle, lue, {})
+            }
+        )
+      )
+      try {
+        verifierLeDelai(valeur, accepte)
+      } finally {
+        espion.mockRestore()
+      }
+    }
+  )
 
   it.each([true, false])(
     'le script npm doit être présent sur le disque (lecture seule %s)',
@@ -225,25 +267,32 @@ describe('verifierControlesCodex', () => {
     expect(verifierControlesCodex(entree)).toEqual({ contourner: true })
   })
 
-  it('conserve le délai maximal lors de la mise à jour et au lancement suivant', () => {
-    const fichierHooks = join(dossier, 'hooks.json')
-    const initial = JSON.stringify({
-      description: 'Exemple : "timeout":20, { }',
-      hooks: { PreToolUse: gardes, UserPromptSubmit: [{ ...GROUPE_DU_POSTE, matcher: null }] }
-    })
-      .replace(',"onFailure":"block"', '')
-      .replace(/"timeout":\d+/g, '"timeout":18446744073709551615')
-    writeFileSync(fichierHooks, initial)
-    const resultat = installerGardeNpmCodex(fichierHooks, SCRIPT)
-    expect(readFileSync(resultat.sauvegarde!, 'utf8')).toBe(initial)
-    expect(
-      readFileSync(fichierHooks, 'utf8').match(/"timeout": 18446744073709551615/g)
-    ).toHaveLength(2)
-    expect(
-      verifierControlesCodex({ fichierHooks, script: SCRIPT, controlesDeConfiance: listeDuPoste() })
-    ).toEqual({ contourner: true })
-    expect(installerGardeNpmCodex(fichierHooks, SCRIPT).issue).toBe('inchange')
-  })
+  avecChiffresDOrigine(
+    'conserve le délai maximal lors de la mise à jour et au lancement suivant',
+    () => {
+      const fichierHooks = join(dossier, 'hooks.json')
+      const initial = JSON.stringify({
+        description: 'Exemple : "timeout":20, { }',
+        hooks: { PreToolUse: gardes, UserPromptSubmit: [{ ...GROUPE_DU_POSTE, matcher: null }] }
+      })
+        .replace(',"onFailure":"block"', '')
+        .replace(/"timeout":\d+/g, '"timeout":18446744073709551615')
+      writeFileSync(fichierHooks, initial)
+      const resultat = installerGardeNpmCodex(fichierHooks, SCRIPT)
+      expect(readFileSync(resultat.sauvegarde!, 'utf8')).toBe(initial)
+      expect(
+        readFileSync(fichierHooks, 'utf8').match(/"timeout": 18446744073709551615/g)
+      ).toHaveLength(2)
+      expect(
+        verifierControlesCodex({
+          fichierHooks,
+          script: SCRIPT,
+          controlesDeConfiance: listeDuPoste()
+        })
+      ).toEqual({ contourner: true })
+      expect(installerGardeNpmCodex(fichierHooks, SCRIPT).issue).toBe('inchange')
+    }
+  )
 
   it('refuse une description illisible par Codex sans réécrire les octets du compte', () => {
     const fichierHooks = join(dossier, 'hooks.json')

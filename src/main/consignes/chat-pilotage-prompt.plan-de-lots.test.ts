@@ -25,7 +25,7 @@ describe('règle « tâche longue → plan de lots » dans la consigne du chat',
     // « Déposer part sans clic » est le mode d'emploi de l'outil : il vit dans sa description,
     // recopiée dans la liste texte (`prompt`) et servie telle quelle en outil direct.
     const outil = CATALOG.find((c) => c.name === 'plan_de_lots')!
-    expect(outil.description).toMatch(/Le plan PART AUSSITÔT déposé, sans clic de l'utilisateur/u)
+    expect(outil.description).toMatch(/Le plan PART AUSSITÔT déposé, sans clic\./u)
     expect(prompt).toContain(outil.description)
     expect(prompt).not.toMatch(/Lancer le plan/u)
   })

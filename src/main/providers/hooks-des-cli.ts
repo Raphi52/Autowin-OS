@@ -338,7 +338,13 @@ function lireHooksCodex(brut: string): { hooks?: Record<string, unknown>; [cle: 
       if (valeur && typeof valeur === 'object' && !Array.isArray(valeur))
         champsLus += Object.keys(valeur).length
       if (cle === 'timeout' && this.type === 'command' && valeur !== null) {
-        const secondes = contexte?.source ?? ''
+        const secondes = contexte?.source
+        if (secondes === undefined) {
+          // Sous Node 20, JSON.parse ne donne pas les chiffres écrits : seule la valeur se juge.
+          if (!Number.isSafeInteger(valeur) || (valeur as number) < 0)
+            throw new Error('hooks.json : timeout doit être un entier positif ou nul')
+          return valeur
+        }
         if (!/^\d{1,20}$/.test(secondes) || BigInt(secondes) > 18_446_744_073_709_551_615n)
           throw new Error('hooks.json : timeout doit être un entier positif ou nul sur 64 bits')
         // Garder les chiffres d'origine aussi pour JSON.stringify lors d'une mise à jour.
