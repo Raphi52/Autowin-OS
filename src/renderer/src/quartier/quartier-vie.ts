@@ -41,6 +41,15 @@ export const image = async (src: string): Promise<HTMLImageElement> => {
   return i
 }
 
+/**
+ * Une grande peinture, décompressée HORS du fil d'affichage. `Image.decode()` ne suffit pas : la toile ne
+ * réutilise pas son résultat et redécompresse au premier dessin — 560 à 690 ms de fenêtre figée à chaque
+ * lancement pour un atlas de 3024 × 9520. Fichiers servis par l'app seulement : la politique de sécurité
+ * de la page refuse `fetch` sur une adresse `data:`, celle des masques (`image`).
+ */
+export const peintureDecodee = async (src: string): Promise<ImageBitmap> =>
+  createImageBitmap(await (await fetch(src)).blob())
+
 const rnd = (a: number, b: number): number => a + Math.random() * (b - a)
 export const lisse = (t: number): number => t * t * (3 - 2 * t)
 

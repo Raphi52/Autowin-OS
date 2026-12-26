@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import donnees from '../assets/quartier/donnees.json'
 import {
   ANNEAU,
@@ -6,6 +6,7 @@ import {
   fonduVapeur,
   formeVolute,
   glissementEau,
+  peintureDecodee,
   PHARE,
   placeDuTram,
   VAPEURS_ONSEN,
@@ -277,5 +278,26 @@ describe('les animations du décor (conv-1424, « les animations de décor sont 
     }
     // Chaque tour a les siennes : une liste décalée d'un bloc finirait toute sur une ou deux tours.
     expect([...allumees].sort()).toEqual(tours.map((t) => t.cle).sort())
+  })
+})
+
+describe('peintureDecodee', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("décompresse le fichier hors du fil d'affichage, jamais par une balise image", async () => {
+    const fichier = new Blob(['peinture'])
+    const bitmap = { width: 3024, height: 9520 }
+    const decoder = vi.fn(async () => bitmap)
+    const balise = vi.fn()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ blob: async () => fichier }))
+    )
+    vi.stubGlobal('createImageBitmap', decoder)
+    vi.stubGlobal('Image', balise)
+    expect(await peintureDecodee('/assets/atlas.avif')).toBe(bitmap)
+    // Depuis le fichier : décodée depuis une balise, elle le serait sur le fil d'affichage.
+    expect(decoder).toHaveBeenCalledWith(fichier)
+    expect(balise).not.toHaveBeenCalled()
   })
 })

@@ -38,7 +38,9 @@ describe('un atlas par animal choisi', () => {
         scene.indexOf('}', scene.indexOf('const URL_ATLAS'))
       )
       expect(adresses).toMatch(new RegExp(`['"]?${a}['"]?: urlAtlas`))
-      expect(scene).toMatch(/image\(URL_ATLAS\[animal\]\)[\s\S]{0,120}peindreAtlas\(animal,/)
+      expect(scene).toMatch(
+        /peintureDecodee\(URL_ATLAS\[animal\]\)[\s\S]{0,120}peindreAtlas\(animal,/
+      )
     }
   )
 })
