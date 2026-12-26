@@ -142,6 +142,7 @@ export function PanneauDesConversations({
   rendreLignesListe,
   reprendreLesFilsCoupes,
   repriseQuotaNotice,
+  retirerLesFilsCoupes,
   selectedConvIds,
   setBulkDeleteAsking,
   setConvDensity,
@@ -186,6 +187,7 @@ export function PanneauDesConversations({
   rendreLignesListe: (dessinees: number) => React.JSX.Element[]
   reprendreLesFilsCoupes: (demande: RepriseDemandee) => Promise<void>
   repriseQuotaNotice: string | null
+  retirerLesFilsCoupes: (ids: string[]) => void
   selectedConvIds: ReadonlySet<string>
   setBulkDeleteAsking: React.Dispatch<React.SetStateAction<boolean>>
   setConvDensity: React.Dispatch<React.SetStateAction<'compact' | 'normal' | 'detail'>>
@@ -308,6 +310,7 @@ export function PanneauDesConversations({
                 convs={convs}
                 models={modelCatalog}
                 onReprendre={(demande) => void reprendreLesFilsCoupes(demande)}
+                onRetirer={retirerLesFilsCoupes}
               />
             )}
             <button

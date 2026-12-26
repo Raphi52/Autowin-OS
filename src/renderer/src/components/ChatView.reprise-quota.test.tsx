@@ -11,7 +11,7 @@
  * Forme choisie sur maquette : une pastille comptée à côté du « + », qui ouvre la liste des fils à cocher.
  */
 import { act } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { chatApi, conversation, installRafShim, mountChat } from './ChatView.harness'
 
 installRafShim()
@@ -108,7 +108,7 @@ describe('pastille des conversations coupées par le quota', () => {
     await vue.unmount()
   })
 
-  it('fermée au départ ; la croix et Échap ferment le panneau, la pastille reste', async () => {
+  it('fermée au départ ; le chevron et Échap replient le panneau, la pastille reste', async () => {
     const vue = await mountChat(
       chatApi({
         conversations: vi.fn().mockResolvedValue([coupee('B', 'insufficient_quota')])
@@ -297,6 +297,82 @@ describe('pastille des conversations coupées par le quota', () => {
     // La liste se rafraichit comme en vrai : B n'est plus coupee.
     await act(async () => emettre?.({ type: 'refresh', scope: 'conversations' }))
     await vi.waitFor(() => expect(pastille(vue.container)).toBeNull())
+    await vue.unmount()
+  })
+})
+
+/**
+ * RETIRER DE LA LISTE : un fil coupé qu'on ne veut pas reprendre gardait la pastille allumée pour
+ * toujours. Le retrait vaut pour CETTE coupure ; il ne touche ni au fil ni à son départ automatique.
+ */
+describe('retirer des fils coupés de la liste', () => {
+  const MUR = 'insufficient_quota'
+  const RETIRER = '[data-testid="conv-reprise-retirer"]'
+  const TOUT = '[data-testid="conv-reprise-tout-retirer"]'
+  beforeEach(() => window.localStorage.clear())
+  afterEach(() => window.localStorage.clear())
+  const monter = (conversations: () => unknown[], plus = {}): ReturnType<typeof mountChat> =>
+    mountChat(
+      chatApi({ conversations: vi.fn().mockImplementation(async () => conversations()), ...plus })
+    )
+
+  it('la croix d’une ligne retire ce fil seul, sans le relancer ni cocher les autres', async () => {
+    const resumePilotChat = vi.fn()
+    const vue = await monter(
+      () => [
+        { ...coupee('B', MUR), repriseQuota: { etat: 'attente', reprendA: Date.now() - 1 } },
+        { ...coupee('D', MUR), repriseQuota: { etat: 'essai-rate' } }
+      ],
+      { resumePilotChat }
+    )
+    await vue.click(PASTILLE)
+    expect(lignes(vue.container)).toEqual(['[x] sous peu', '[ ] à la main'])
+    await vue.click(RETIRER)
+    expect(pastille(vue.container)?.textContent).toBe('1')
+    // D était décoché : retirer B ne doit pas le cocher dans le dos de l'utilisateur.
+    expect(lignes(vue.container)).toEqual(['[ ] à la main'])
+    expect(resumePilotChat).not.toHaveBeenCalled()
+    await vue.unmount()
+  })
+
+  it('« Tout retirer » éteint la pastille, limites de modèle comprises, et tient au remontage', async () => {
+    const fils = (): unknown[] => [
+      coupee('B', MUR),
+      coupee('F', "You've reached your Fable limit. Switch to another model to continue.")
+    ]
+    const vue = await monter(fils)
+    await vue.click(PASTILLE)
+    await vue.click(TOUT)
+    expect(pastille(vue.container)).toBeNull()
+    await vue.unmount()
+    const apres = await monter(fils)
+    expect(pastille(apres.container)).toBeNull()
+    await apres.unmount()
+  })
+
+  it('un fil reparti puis coupé de nouveau revient dans la pastille', async () => {
+    let coupe = true
+    let emettre: ((e: Record<string, unknown>) => void) | null = null
+    const vue = await monter(() => [coupe ? coupee('B', MUR) : conversation('B')], {
+      onAppEvent: vi.fn((cb: (e: Record<string, unknown>) => void) => {
+        emettre = cb
+        return vi.fn()
+      })
+    })
+    const relire = (): Promise<void> =>
+      act(async () => emettre?.({ type: 'refresh', scope: 'conversations' }))
+    await vue.click(PASTILLE)
+    await vue.click(TOUT)
+    await relire()
+    expect(pastille(vue.container)).toBeNull()
+    coupe = false
+    await relire()
+    await vi.waitFor(() =>
+      expect(window.localStorage.getItem('autowin:fils-coupes-retires')).toBe('[]')
+    )
+    coupe = true
+    await relire()
+    await vi.waitFor(() => expect(pastille(vue.container)?.textContent).toBe('1'))
     await vue.unmount()
   })
 })

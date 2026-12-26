@@ -5323,7 +5323,8 @@ ol.md-list li {
 .conv-reprise-pastille[aria-expanded='true'] {
   background: color-mix(in srgb, var(--chat-etat-echec) 22%, transparent);
 }
-.conv-reprise-pastille svg {
+.conv-reprise-pastille svg,
+.conv-reprise-tete svg {
   width: 14px;
   height: 14px;
   fill: none;
@@ -5352,7 +5353,8 @@ ol.md-list li {
   justify-content: space-between;
   font-size: 12px;
 }
-.conv-reprise-tete button {
+.conv-reprise-tete button,
+.conv-reprise-retirer {
   width: 24px;
   height: 24px;
   padding: 0;
@@ -5363,7 +5365,9 @@ ol.md-list li {
   line-height: 1;
   cursor: pointer;
 }
-.conv-reprise-tete button:hover {
+.conv-reprise-tete button:hover,
+.conv-reprise-retirer:hover,
+.conv-reprise-tout-retirer:hover {
   color: var(--text);
 }
 /* Vingt fils coupes ensemble ne doivent pas chasser la liste hors de l'ecran. */
@@ -5374,9 +5378,28 @@ ol.md-list li {
   max-height: 40vh;
   overflow-y: auto;
 }
-.conv-reprise-fil {
+.conv-reprise-ligne {
   display: flex;
   flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.conv-reprise-retirer {
+  flex: none;
+}
+.conv-reprise-tout-retirer {
+  min-height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.conv-reprise-fil {
+  display: flex;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   gap: 8px;
   min-height: 25px;

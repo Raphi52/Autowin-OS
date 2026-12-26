@@ -593,10 +593,14 @@ export const TEXTES_FR = {
   'selection.supprimer': 'Supprimer ({n})',
   'quota.pastille': 'Conversations coupées par le quota ({n})',
   'quota.panneau': 'Coupées par le quota',
-  'quota.fermer': 'Fermer',
+  'quota.fermer': 'Replier',
   'quota.reprendre.une': 'Reprendre la conversation cochée',
   'quota.reprendre.plusieurs': 'Reprendre les {n} cochées',
   'quota.reprendre.aucune': 'Aucune conversation cochée',
+  'quota.retirer.libelle': 'Retirer « {titre} » de la liste',
+  'quota.retirer.aide':
+    'Retirer de cette liste. La conversation reste, et repart seule si une heure est annoncée.',
+  'quota.retirer.tout': 'Tout retirer de la liste',
   'quota.limiteModele':
     'Arrêtée par la limite de {modele} : aucun relais n’a pris la suite, choisis un autre modèle.',
   'quota.limiteModele.choisir': '{modele} : autre modèle…',
@@ -1340,10 +1344,14 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'selection.supprimer': 'Delete ({n})',
   'quota.pastille': 'Conversations cut off by the quota ({n})',
   'quota.panneau': 'Cut off by the quota',
-  'quota.fermer': 'Close',
+  'quota.fermer': 'Collapse',
   'quota.reprendre.une': 'Resume the checked conversation',
   'quota.reprendre.plusieurs': 'Resume the {n} checked',
   'quota.reprendre.aucune': 'No conversation checked',
+  'quota.retirer.libelle': 'Remove “{titre}” from the list',
+  'quota.retirer.aide':
+    'Remove from this list. The conversation stays, and resumes on its own if a time is announced.',
+  'quota.retirer.tout': 'Remove all from the list',
   'quota.limiteModele':
     'Stopped by the {modele} limit: no other account or model took over, pick another model.',
   'quota.limiteModele.choisir': '{modele}: another model…',

@@ -1744,7 +1744,7 @@ export function ChatView({
     toursAutoRef,
     vueMonteeRef
   })
-  const { convsCoupeesParQuota, repriseQuotaNotice, coupuresParModele, reprendreLesFilsCoupes, resumePilotTurn, viewRun, relireRunOuvert } = useRepriseDesTours({
+  const { convsCoupeesParQuota, repriseQuotaNotice, coupuresParModele, reprendreLesFilsCoupes, retirerLesFilsCoupes, resumePilotTurn, viewRun, relireRunOuvert } = useRepriseDesTours({
     activeRef,
     busyConversations,
     busyConversationsRef,
@@ -1895,6 +1895,7 @@ export function ChatView({
         rendreLignesListe={rendreLignesListe}
         reprendreLesFilsCoupes={reprendreLesFilsCoupes}
         repriseQuotaNotice={repriseQuotaNotice}
+        retirerLesFilsCoupes={retirerLesFilsCoupes}
         selectedConvIds={selectedConvIds}
         setBulkDeleteAsking={setBulkDeleteAsking}
         setConvDensity={setConvDensity}

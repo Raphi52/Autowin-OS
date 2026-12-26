@@ -199,6 +199,7 @@ function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
       ),
     reprendreLesFilsCoupes: async () => {},
     repriseQuotaNotice: null,
+    retirerLesFilsCoupes: rien,
     selectedConvIds: new Set<string>(),
     setBulkDeleteAsking: rien,
     setConvDensity: rien,

@@ -7,6 +7,7 @@ import { texteFil, traceSilentFailure } from './chat-view-outils'
 import type { Msg, RunEntry } from './chat-view-types'
 import { hydrateStoredAssistant, type OrchStep } from './chat-view-model'
 import type { RepriseDemandee } from './PastilleReprise'
+import { useFilsCoupesRetires } from './fils-coupes-retires'
 import { lireLivrableDuRun, relireRun, fusionnerRelecture } from './run-ouvert-a-jour'
 
 // Extrait de ChatView.tsx tel quel, sans changement de comportement.
@@ -66,7 +67,7 @@ export function useRepriseDesTours(ctx: RepriseDesToursCtx) {
    * (`src/main/chat/reprise-fil-apres-quota.ts`). La pastille reste : elle rend la main avant
    * l'heure, et après un essai raté. L'heure à droite du titre dit lequel des deux cas attend.
    */
-  const convsCoupeesParQuota = useMemo(
+  const toutesCoupeesParQuota = useMemo(
     () => conversationsCoupeesParQuota(convs, busyConversations),
     [convs, busyConversations]
   )
@@ -76,10 +77,15 @@ export function useRepriseDesTours(ctx: RepriseDesToursCtx) {
    * répond encore sur un autre modèle : ils ne repartent pas seuls, et les reprendre tels quels
    * redonnerait le même refus. Leur ligne propose un autre modèle.
    */
-  const coupuresParModele = useMemo(
+  const toutesCoupuresParModele = useMemo(
     () => coupuresParLimiteDeModele(convs, busyConversations),
     [convs, busyConversations]
   )
+  const {
+    coupees: convsCoupeesParQuota,
+    parModele: coupuresParModele,
+    retirer: retirerLesFilsCoupes
+  } = useFilsCoupesRetires(convs, toutesCoupeesParQuota, toutesCoupuresParModele)
   // Le compte-rendu de reprise est une information de l'INSTANT : lu, il n'a plus de raison
   // d'occuper la barre. Sans cette expiration, « 2 conversations reprises. » restait affiche
   // indefiniment alors qu'il n'y avait plus rien a reprendre.
@@ -248,6 +254,7 @@ export function useRepriseDesTours(ctx: RepriseDesToursCtx) {
     repriseQuotaNotice,
     reprendreLesFilsCoupes,
     coupuresParModele,
+    retirerLesFilsCoupes,
     resumePilotTurn,
     viewRun,
     relireRunOuvert

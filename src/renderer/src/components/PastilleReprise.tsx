@@ -43,7 +43,8 @@ export function PastilleReprise({
   coupuresParModele,
   convs,
   models,
-  onReprendre
+  onReprendre,
+  onRetirer
 }: {
   coupees: Conv[]
   coupuresParModele: CoupureParLimiteDeModele[]
@@ -51,6 +52,8 @@ export function PastilleReprise({
   convs: Conv[]
   models: RuntimeModel[]
   onReprendre: (demande: RepriseDemandee) => void
+  /** Ne plus proposer ces fils pour cette coupure ; rien ne change dans les fils. */
+  onRetirer: (ids: string[]) => void
 }): React.JSX.Element {
   const [ouvert, setOuvert] = useState(false)
   const [gestes, setGestes] = useState<ReadonlyMap<string, boolean>>(new Map())
@@ -74,6 +77,14 @@ export function PastilleReprise({
   })
   const n = idsCoches.length + surUnAutreModele.reduce((s, { ids }) => s + ids.length, 0)
 
+  function retirer(id: string): void {
+    // Les coches d'office dépendent des autres lignes : figées, sinon ce retrait en cocherait.
+    setGestes(
+      (avant) => new Map([...coupees.map((c) => [c.id, estCoche(c.id)] as const), ...avant])
+    )
+    onRetirer([id])
+  }
+
   const ligne = (
     id: string,
     titre: string,
@@ -82,19 +93,31 @@ export function PastilleReprise({
     aide: string,
     bloque = false
   ): React.JSX.Element => (
-    <label key={id} className="conv-reprise-fil" title={aide} data-testid="conv-reprise-fil">
-      <input
-        type="checkbox"
-        checked={coche}
-        disabled={bloque}
-        onChange={(event) => {
-          const valeur = event.target.checked
-          setGestes((avant) => new Map(avant).set(id, valeur))
-        }}
-      />
-      <span className="conv-reprise-titre">{titre}</span>
-      <span className="conv-reprise-heure">{droite}</span>
-    </label>
+    <div key={id} className="conv-reprise-ligne">
+      <label className="conv-reprise-fil" title={aide} data-testid="conv-reprise-fil">
+        <input
+          type="checkbox"
+          checked={coche}
+          disabled={bloque}
+          onChange={(event) => {
+            const valeur = event.target.checked
+            setGestes((avant) => new Map(avant).set(id, valeur))
+          }}
+        />
+        <span className="conv-reprise-titre">{titre}</span>
+        <span className="conv-reprise-heure">{droite}</span>
+      </label>
+      <button
+        type="button"
+        className="conv-reprise-retirer"
+        data-testid="conv-reprise-retirer"
+        aria-label={texteFil('quota.retirer.libelle', { titre })}
+        title={texteFil('quota.retirer.aide')}
+        onClick={() => retirer(id)}
+      >
+        ×
+      </button>
+    </div>
   )
 
   return (
@@ -132,7 +155,10 @@ export function PastilleReprise({
               title={texteFil('quota.fermer')}
               onClick={() => setOuvert(false)}
             >
-              ×
+              {/* Un chevron, pas une croix : celle des lignes juste dessous retire de la liste. */}
+              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path d="M4 10l4-4 4 4" />
+              </svg>
             </button>
           </div>
           <div className="conv-reprise-fils">
@@ -196,6 +222,17 @@ export function PastilleReprise({
             {n === 0
               ? texteFil('quota.reprendre.aucune')
               : texteFil(n > 1 ? 'quota.reprendre.plusieurs' : 'quota.reprendre.une', { n })}
+          </button>
+          <button
+            type="button"
+            className="conv-reprise-tout-retirer"
+            data-testid="conv-reprise-tout-retirer"
+            title={texteFil('quota.retirer.aide')}
+            onClick={() =>
+              onRetirer([...coupees.map((c) => c.id), ...limites.flatMap(({ ids }) => ids)])
+            }
+          >
+            {texteFil('quota.retirer.tout')}
           </button>
         </div>
       )}
