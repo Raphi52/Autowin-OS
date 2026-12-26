@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { attendreFichier } from '../gel/ecriture-hors-fil'
 import { RunWorktreeCoordinator } from './run-worktree-coordinator'
 import { WorktreeRunStateStore } from './worktree-run-state'
 
@@ -89,6 +90,7 @@ describe('réconciliation au démarrage — références des manifestes', () => 
       expect(store.get('run-publie')).toBeUndefined()
       expect(store.get('run-orphelin')).toBeTruthy()
     } finally {
+      await attendreFichier()
       rmSync(racine, { recursive: true, force: true })
     }
   })
@@ -119,6 +121,7 @@ describe('réconciliation au démarrage — références des manifestes', () => 
       expect(store.get('run-publie')).toBeTruthy()
       expect(store.get('run-orphelin')).toBeTruthy()
     } finally {
+      await attendreFichier()
       rmSync(racine, { recursive: true, force: true })
     }
   })
