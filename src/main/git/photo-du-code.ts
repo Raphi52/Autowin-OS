@@ -480,6 +480,11 @@ export function refDeBaseDuFil(conversationId: string): string | null {
   return `${PREFIXE_BASES_DE_FIL}${conversationId}`
 }
 
+/** L'état de la copie à la fin de la dernière demande finie du fil (`copies/demande-finie.ts`). */
+export function refDeDemandeFinie(conversationId: string): string | null {
+  return refDeBaseDuFil(conversationId) && `refs/autowin/demande-finie/${conversationId}`
+}
+
 /**
  * Le commit que nomme `quoi`, ou `null` s'il n'y en a pas. `rev-parse --verify -q` sort en 1, sans
  * rien dire, pour un nom inconnu comme pour un objet qui n'est pas un commit (mesuré, git 2.54) ;

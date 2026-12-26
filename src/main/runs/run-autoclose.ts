@@ -1030,6 +1030,11 @@ export interface AutoCloseReport {
   at: string
   /** `chat` : fin d'un tour de chat ; absent : fin d'une tâche d'agent. */
   source?: 'chat'
+  /**
+   * Tour refusé, mais la demande finie juste avant est entrée seule dans la branche locale : `titre` la nomme.
+   * `project` reste le refus de ce tour.
+   */
+  demandeEntree?: { titre: string; fichiers: string[] }
   /** Fichiers du tour LAISSÉS en attente faute de preuve qu'ils appartiennent à ce fil. */
   exclus?: Array<{
     path: string

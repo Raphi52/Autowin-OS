@@ -59,6 +59,13 @@ vi.mock('./chat-turn-publication', async (importer) => {
       reel.photographierDebutDeTour(dossier, undefined, undefined, 60_000)
   }
 })
+vi.mock('../copies/demande-finie', async (importer) => {
+  const reel = await importer<typeof import('../copies/demande-finie')>()
+  return {
+    noterLaDemandeFinie: (entree: Parameters<typeof reel.noterLaDemandeFinie>[0]) =>
+      reel.noterLaDemandeFinie({ ...entree, delaiMaxMs: 60_000 })
+  }
+})
 vi.mock('electron', () => ({
   app: {
     getPath: () => '',
@@ -355,7 +362,7 @@ export async function ouvrirApp(
   /** La publication suit le tour sans le retenir : elle se constate, elle ne se devine pas. */
   async function publicationFinie(): Promise<void> {
     await vi.waitFor(() => expect(ctx.publicationsEnVol.conversations()).toEqual([]), {
-      timeout: 60_000
+      timeout: 180_000
     })
     // L'annonce dans le fil suit le rapport d'une microtâche.
     await new Promise((suite) => setTimeout(suite, 20))

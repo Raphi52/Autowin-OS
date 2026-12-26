@@ -571,6 +571,11 @@ type Passage = EntreeDeCopie & {
   messageDuCommit?: MessageDePassage
   controler?: ControleDeFusion
   reprise?: boolean
+  /**
+   * Faire entrer CET arbre, tiré de cette base, au lieu de tout ce que la copie porte : l'état d'une demande finie
+   * quand la suivante est refusée. La copie n'est ni jugée ni touchée, et garde le reste.
+   */
+  travail?: { arbre: string; base: string }
 }
 
 /** La fusion calculée sur la tête `teteDuDepot`, et ce que son entrée devra encore trouver tel quel. */
@@ -598,9 +603,14 @@ export function entrerLeTravailDeLaCopie(entree: Passage): Promise<ResultatEntre
     entrerSeul: () =>
       entrerAvecSesControles(entree)
         .catch((erreur: unknown) => echecDeGit(erreur))
-        .then((resultat) => tenirLaFicheEntreeEnAttente(entree, resultat)),
+        .then((resultat) =>
+          // La fiche porte sur toute la copie : l'entrée d'une partie ne la solde pas.
+          entree.travail ? resultat : tenirLaFicheEntreeEnAttente(entree, resultat)
+        ),
     // Une reprise compare la copie à sa fiche d'attente, et une entrée sans contrôle n'a rien à partager.
-    ...(entree.controler && !entree.reprise ? { groupe: entreeEnGroupe(entree) } : {})
+    ...(entree.controler && !entree.reprise && !entree.travail
+      ? { groupe: entreeEnGroupe(entree) }
+      : {})
   })
 }
 
@@ -761,9 +771,14 @@ async function preparerLaFusion(
       'Aucune base posée pour cette copie : impossible de savoir ce qui est à entrer. La copie reste.'
     )
 
+  if (entree.travail && entree.travail.base !== base)
+    return refus('ecart', 'La base du fil a changé depuis cet état de la copie. Rien n’est entré.')
+
   let ecart: EcartDeLaCopie
   try {
-    ecart = await ecartDeLaCopie(copie, base, git)
+    ecart = entree.travail
+      ? await ecartDeLArbre(entree.travail.arbre, copie, base, git)
+      : await ecartDeLaCopie(copie, base, git)
   } catch (erreur) {
     return refus(
       'echec',
@@ -926,7 +941,7 @@ async function faireEntrerLaFusion(
 ): Promise<ResultatEntree | 'branche-avancee'> {
   const { git, copie, base, ecart, teteDuDepot, passage, arbreFusionne, messageDuCommit } = prete
   const { salesVises, dejaIdentiques, brouillons, avertissement } = prete
-  if ((await arbreDeLaCopie(copie, git)) !== ecart.arbreCopie)
+  if (!entree.travail && (await arbreDeLaCopie(copie, git)) !== ecart.arbreCopie)
     return refus('copie-changee', 'La copie a changé pendant les contrôles. Travail conservé.')
   if (!rejugee && (await git(['rev-parse', 'HEAD'], entree.depot)).trim() !== teteDuDepot)
     return 'branche-avancee'
@@ -1221,7 +1236,15 @@ async function ecartDeLaCopie(
   base: string,
   git: GitRunner
 ): Promise<EcartDeLaCopie> {
-  const arbreCopie = await arbreDeLaCopie(copie, git)
+  return ecartDeLArbre(await arbreDeLaCopie(copie, git), copie, base, git)
+}
+
+async function ecartDeLArbre(
+  arbreCopie: string,
+  copie: string,
+  base: string,
+  git: GitRunner
+): Promise<EcartDeLaCopie> {
   const arbreBase = (await git(['rev-parse', `${base}^{tree}`], copie)).trim()
   const fichiers =
     arbreCopie === arbreBase
@@ -1453,7 +1476,7 @@ function attendreFichiers(
   fichiers: string[],
   raison: string
 ): ResultatEntree {
-  if (!entree.reprise)
+  if (!entree.reprise && !entree.travail)
     writeFileSync(ficheEntreeEnAttente(entree.dossierDeDonnees, entree.tache), arbre)
   return refus('modifie-non-commite', raison, fichiers)
 }

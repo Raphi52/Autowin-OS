@@ -174,7 +174,11 @@ import {
   estUnMotifDeReglage,
   phraseDuRefus
 } from '../../shared/echec-publication'
-import { annonceRefusDuProjet, reglageDejaDit } from '../chat/annonce-commit-local'
+import {
+  annonceDemandeEntree,
+  annonceRefusDuProjet,
+  reglageDejaDit
+} from '../chat/annonce-commit-local'
 import {
   ExecutionSupervisor,
   type ExecutionUsageSnapshot
@@ -1332,6 +1336,8 @@ export class AutowinOS {
         // fix-ok: seul le panneau Git recevait le refus d'un tour ; l'écriture dans le fil n'existait
         // qu'à la reprise au démarrage. Le refus d'un tour va désormais dans le fil de ce tour.
         const envoi = rendu.project.status === 'committed' ? refusDePublication() : undefined
+        if (rendu.demandeEntree)
+          annonceDemandeEntree(this.conversations, tour.conversationId, rendu.demandeEntree.titre)
         annonceRefusDuProjet(
           this.conversations,
           tour.conversationId,
