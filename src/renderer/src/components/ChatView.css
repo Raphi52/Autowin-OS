@@ -45,12 +45,9 @@
   flex: 1 1 0;
   padding-block: 11px;
 }
-.conv-colonne > .conv-pane.est-tete,
-.conv-colonne > .chat-demandes-recues {
-  padding-block: 11px;
-}
 .conv-colonne > .chat-demandes-recues {
   max-height: 45%;
+  padding-block: 11px;
   overflow-y: auto;
 }
 /* De qui sont les fils : la hauteur de la barre du haut, pour que les deux colonnes s'alignent. */
@@ -174,8 +171,8 @@
   }
 }
 
-/* La recherche et « + » sur une ligne, sous le classement. Chez un collègue, « Nouveau fil chez
-   <nom> » s'écrit en toutes lettres : il passe sur sa propre ligne. */
+/* La recherche et « + » sur une ligne. Chez un collègue, « Nouveau fil chez <nom> » s'écrit en
+   toutes lettres : il passe sur sa propre ligne. */
 .conv-tete {
   display: flex;
   flex: none;

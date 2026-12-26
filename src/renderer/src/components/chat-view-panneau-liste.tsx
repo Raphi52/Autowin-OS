@@ -260,7 +260,16 @@ export function PanneauDesConversations({
             />
           </div>
         )}
-        <div className="lisere-dessus conv-pane est-tete">
+        {/* UN SEUL PANNEAU : la recherche et le classement agissent sur la liste, ils vivent avec elle.
+            Tout reste au-dessus de la zone qui défile, qui l'emporterait sinon avec elle. */}
+        <div
+          className="lisere-dessus conv-pane est-liste"
+          data-view-mode={convViewMode}
+          data-density={convDensity}
+          // Une RECHERCHE en cours re-montre la ligne d'identifiant meme en cran serre : taper « 171 »
+          // doit continuer de prouver qu'on a trouve la bonne conversation (lecon du 2026-09-03).
+          data-recherche={convQuery.trim() ? 'oui' : undefined}
+        >
           {/* SANS TITRE (demande du 2026-10-15) : « Conversations » prenait une ligne pour ne rien
             dire. La ligne d'en-tete n'existe plus que pour « Tout fermer », en mosaique. */}
           {convViewMode === 'mosaic' && mosaicIds.length > 0 && (
@@ -277,13 +286,6 @@ export function PanneauDesConversations({
               </button>
             </div>
           )}
-          {/* « MA VUE » : le classement, puis la recherche et « + » sur une ligne. Tout reste HORS de
-            la liste qui défile, qui l'emporterait sinon avec elle. */}
-          <ChoixDeLaVue
-            vue={collegue ? vueChezLeCollegue(vueDesFils) : vueDesFils}
-            choisir={setVueDesFils}
-            {...(collegue ? { sansEtat: texteFil('vue.sansEtat', { nom: collegue.nom }) } : {})}
-          />
           <div className="conv-tete">
             <div className="conv-search">
               <span aria-hidden="true">⌕</span>
@@ -441,15 +443,12 @@ export function PanneauDesConversations({
               {repriseQuotaNotice}
             </span>
           ) : null}
-        </div>
-        <div
-          className="lisere-dessus conv-pane est-liste"
-          data-view-mode={convViewMode}
-          data-density={convDensity}
-          // Une RECHERCHE en cours re-montre la ligne d'identifiant meme en cran serre : taper « 171 »
-          // doit continuer de prouver qu'on a trouve la bonne conversation (lecon du 2026-09-03).
-          data-recherche={convQuery.trim() ? 'oui' : undefined}
-        >
+          {/* « MA VUE » : le classement, juste au-dessus des fils qu'il classe. */}
+          <ChoixDeLaVue
+            vue={collegue ? vueChezLeCollegue(vueDesFils) : vueDesFils}
+            choisir={setVueDesFils}
+            {...(collegue ? { sansEtat: texteFil('vue.sansEtat', { nom: collegue.nom }) } : {})}
+          />
           {/* fix-ok: cause mesurée — chaque tranche relançait tout ChatView, un rendu du chat par tranche pendant le
               déroulé (ChatView.gel-liste-detail.test.tsx). L'état du déroulé vit dans ConvListeProgressive,
               qui porte aussi la zone `.conv-list`. */}

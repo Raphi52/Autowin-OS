@@ -19,7 +19,8 @@ import type { Conv } from './chat-view-types'
 /**
  * Le menu des collègues au-dessus de la recherche de la liste des fils. Entrées qui doivent faire
  * échouer ce fichier :
- *  - un menu ailleurs que juste au-dessus du classement (`.conv-vues`), ou présent sans `filsDesCollegues` ;
+ *  - un menu ailleurs que juste au-dessus de la recherche, ou présent sans `filsDesCollegues` ;
+ *  - un classement (`.conv-vues`) hors du panneau de la liste, la mienne comme celle d'un collègue ;
  *  - un autre choix que « Moi » au départ, un collègue sans fil partagé dans le menu ;
  *  - une jauge de quota absente pour un quota encore vrai, ou montrée pour un quota périmé ;
  *  - un menu qui ne s'ouvre pas à la flèche bas, ne se parcourt pas aux flèches ou ne se referme
@@ -318,16 +319,17 @@ describe('liste des fils du chat : le menu des collègues', () => {
     expect(parId(vue, 'chat-collegues')).toBeNull()
   })
 
-  it('au-dessus du classement et de la recherche : un champ fermé sur « Moi », qui liste l’équipe', async () => {
+  it('au-dessus de la recherche : un champ fermé sur « Moi », qui liste l’équipe', async () => {
     poserApi({ filsDesCollegues: vi.fn(async () => INDEX) })
     const vue = await monter()
     const barre = parId(vue, 'chat-collegues')
     expect(barre?.getAttribute('aria-haspopup')).toBe('listbox')
     expect(barre?.getAttribute('aria-expanded')).toBe('false')
-    // Qui, puis comment c'est classé, puis la recherche.
-    const vues = vue.querySelector('.conv-vues')
-    expect(barre?.closest('.est-personnes')?.nextElementSibling).toBe(vues?.parentElement)
-    expect(vues?.nextElementSibling?.contains(vue.querySelector('.conv-search'))).toBe(true)
+    // Qui, puis un seul panneau : la recherche, le classement, la liste.
+    const panneau = vue.querySelector('.est-liste')
+    expect(barre?.closest('.est-personnes')?.nextElementSibling).toBe(panneau)
+    expect(panneau?.firstElementChild).toBe(vue.querySelector('.conv-search')?.parentElement)
+    expect(panneau?.children[1]).toBe(vue.querySelector('.conv-vues'))
     expect(barre?.querySelector('.choix-collegue-nom')?.textContent).toBe('Moi')
     // Fermé : aucune ligne de l'équipe à l'écran.
     expect(parId(vue, 'chat-collegue-alice')).toBeNull()
@@ -457,6 +459,10 @@ describe('liste des fils du chat : le menu des collègues', () => {
     expect(choix('etat')?.getAttribute('aria-checked')).toBe('true')
 
     await choisir(vue, 'alice')
+    // Le classement reste dans le panneau de la liste, au-dessus de SES fils.
+    expect(vue.querySelector('.conv-vues')?.nextElementSibling).toBe(
+      parId(vue, 'chat-fils-collegue')
+    )
     expect(choix('etat')?.disabled).toBe(true)
     expect(choix('etat')?.title).toContain('Alice Martin')
     expect(choix('projet')?.getAttribute('aria-checked')).toBe('true')
