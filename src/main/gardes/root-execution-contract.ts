@@ -4,7 +4,7 @@ import { attributedPaths, normalized } from '../providers/causal-verification-ev
 import { classifyMutationConfidence } from '../orchestration/task-mutation-classifier'
 import { cadrageRefuse } from '../orchestration/frame-cas-limites'
 import { grilleCleanEnDefaut, libelleGrilleEnDefaut } from '../orchestration/grille-clean'
-import { ENTETE_CONTEXTE_COMMUN } from '../../shared/plan-de-lots'
+import { ENTETE_CONTEXTE_COMMUN, ENTETE_DEFAUTS_DU_JUGE } from '../../shared/plan-de-lots'
 import { sansPrecisionDeTache } from '../../shared/lecture-retenue'
 
 export const ROOT_DOD = {
@@ -275,9 +275,7 @@ function noeudSansEcriture(phase: string): boolean {
  * inconnu ne blanchit rien : c'est ce qui rend le parametre sur derriere un appelant non migre.
  */
 export function programmeSansEcriture(phases?: readonly string[]): boolean {
-  return (
-    Array.isArray(phases) && phases.length > 0 && phases.every((p) => noeudSansEcriture(p))
-  )
+  return Array.isArray(phases) && phases.length > 0 && phases.every((p) => noeudSansEcriture(p))
 }
 
 export function runEnLectureSeule(phases: readonly { phase: string }[]): boolean {
@@ -484,13 +482,16 @@ function cheminsInterdits(texte: string): string[] {
 const MARQUEUR_DOSSIER_JOINT = '=== DOSSIER DE PREUVE AUTOWIN OS ==='
 
 /**
- * La demande PROPRE au tour ou au lot : sans le dossier de preuve joint (une donnée rapportée) ni le
- * contexte commun d'un plan de lots (recopié dans chaque lot, il décrit le dépôt). Ce qui suit ces
- * marqueurs n'exige ni un fichier (`ciblesNommees`) ni une commande de test
- * (`verificationTargetsRequest`).
+ * La demande PROPRE au tour ou au lot : sans le dossier de preuve joint (une donnée rapportée), sans le
+ * contexte commun d'un plan de lots (recopié dans chaque lot, il décrit le dépôt), sans les défauts du
+ * juge final (ses « chemin:ligne » sont des constats). Ce qui suit ces marqueurs n'exige ni un fichier
+ * (`ciblesNommees`) ni une commande de test (`verificationTargetsRequest`).
  */
 function demandePropre(task: string): string {
-  return task.split(MARQUEUR_DOSSIER_JOINT)[0].split(ENTETE_CONTEXTE_COMMUN)[0]
+  return [MARQUEUR_DOSSIER_JOINT, ENTETE_CONTEXTE_COMMUN, ENTETE_DEFAUTS_DU_JUGE].reduce(
+    (propre, marqueur) => propre.split(marqueur)[0],
+    task
+  )
 }
 
 /**
@@ -543,7 +544,9 @@ export function ciblesNommees(
   existe: (chemin: string) => boolean = existsSync,
   racine?: string
 ): string[] {
-  const texte = demandePropre(task).normalize('NFD').replace(/\p{Diacritic}/gu, '')
+  const texte = demandePropre(task)
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
   const interdits = cheminsInterdits(texte)
   const cibles: string[] = []
   for (const match of texte.matchAll(CIBLE_ANCREE)) {

@@ -113,7 +113,8 @@ describe('TableauDesLots', () => {
     fin()
   })
 
-  it('montre le refus final sans attribuer un échec à un lot réussi', async () => {
+  // « je veux même pas le voir affiché, ce gros bloc jaune […] ça devrait être dans le chat » (26/12/2026).
+  it('un refus final se lit au statut : l’avis du juge est dans le fil, jamais sous les lots', async () => {
     const p = plan()
     const raison = 'Jugement final défavorable — les deux écrans ne communiquent pas.'
     poserApi({
@@ -130,6 +131,15 @@ describe('TableauDesLots', () => {
     })
     const { hote, fin } = await monter('conv-1')
     expect(hote.querySelector('.tdl-statut')?.textContent).toBe('bloqué')
+    expect(hote.querySelector('.tdl-raison')).toBeNull()
+    expect(hote.textContent).not.toContain('les deux écrans ne communiquent pas')
+    fin()
+  })
+
+  it('jumeau : une raison qui ne vient pas du juge reste écrite sous le titre', async () => {
+    const raison = 'le lot 1 (échec) bloque le lot 2'
+    poserApi({ 'conv-1': { plan: { ...plan(), statut: 'bloque', raison }, role: 'chef' } })
+    const { hote, fin } = await monter('conv-1')
     expect(hote.querySelector('.tdl-raison')?.textContent).toBe(raison)
     fin()
   })

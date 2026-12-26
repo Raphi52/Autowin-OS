@@ -28,6 +28,25 @@ describe('lecture de la réponse du juge du plan', () => {
     expect(avis).toEqual({ ok: false, detail: data.result })
   })
 
+  it('rend les défauts un par un, sans les constats réussis ni la phrase du contrôle', async () => {
+    const result = [
+      'DEFAUT: deux symboles pour la même statistique.',
+      'SCORE: 93',
+      'OBJECTIONS:',
+      '- MINEUR: Combat a deux symboles selon l’écran.',
+      '- OK: but atteint à l’œil.',
+      '- MAJEUR: le bouton Vendre ne répond pas.'
+    ].join('\n')
+    const gateReasons = ['Promis mais pas fait : « Objection du juge : Combat a deux… ».']
+    const data = { ...succes, verdictDuJuge: { valide: false }, gateReasons, result }
+    const exec = async () => ({ ok: true, data })
+    expect(await jugerPlan({ exec }, 'chef', '/judge Vérifie')).toEqual({
+      ok: false,
+      objections: ['Combat a deux symboles selon l’écran.', 'le bouton Vendre ne répond pas.'],
+      detail: '1. Combat a deux symboles selon l’écran.\n2. le bouton Vendre ne répond pas.'
+    })
+  })
+
   it.each([
     { verdictDuJuge: undefined },
     { gateBlocked: true, gateReasons: ['Contrôle local refusé'] },

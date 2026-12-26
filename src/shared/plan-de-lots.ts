@@ -96,8 +96,10 @@ export {
   type BilanDuPlan,
   bilanDuPlan,
   ENTETE_CONTEXTE_COMMUN,
+  ENTETE_DEFAUTS_DU_JUGE,
   promptDuLot,
   estUnMessageDuPlan,
+  raisonDuTableau,
   lotSelonSaDemande,
   compteRenduDuLot,
   messageDeDecision,
@@ -682,6 +684,8 @@ export function ajouterLots(
           )
         }
       : {}),
+    // Le travail ajouté après un accord a droit à tous ses essais de correction.
+    ...(plan.jugementFinal?.etat === 'accepte' ? { correctionsDuJuge: undefined } : {}),
     statut: 'en-cours',
     raison: undefined,
     lots: [

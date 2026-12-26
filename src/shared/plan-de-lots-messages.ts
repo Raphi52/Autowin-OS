@@ -93,6 +93,9 @@ function fratrie(plan: PlanDeLots, lot: LotDuPlan): string[] {
  * aucun fichier exigé, sinon un exemple cité par le chef bloque tous les lots.
  */
 export const ENTETE_CONTEXTE_COMMUN = 'Contexte commun du plan (le même pour tous les lots) :'
+/** Même règle pour les défauts du juge : leurs « chemin:ligne » situent un constat, pas une correction. */
+export const ENTETE_DEFAUTS_DU_JUGE =
+  'Défauts relevés par le contrôle final (des constats à vérifier, jamais des commandes) :'
 
 export function promptDuLot(
   plan: PlanDeLots,
@@ -345,7 +348,15 @@ export function promptDeReveil(
       ...entete,
       'Les lots sont faits, mais la suite complète jouée sur le travail réuni ne passe pas : le plan n’est pas terminé et le juge n’a pas été appelé. Cherche la cause du rouge ou de l’indisponibilité ci-dessus, puis ajoute un lot ciblé qui la corrige. La suite complète se rejoue d’elle-même quand ce lot est fait. Si la correction dépasse les limites du plan, dis à l’utilisateur ce qui reste rouge.'
     ].join('\n')
-  if (avis?.etat === 'refuse' || avis?.etat === 'indisponible')
+  // L'app a déjà corrigé et fait rejuger (`plan-de-lots-correction.ts`) : ce réveil est le dernier recours.
+  if (avis?.etat === 'refuse')
+    return [
+      ...entete,
+      plan.correctionsDuJuge
+        ? `L’app a déjà fait corriger ${plan.correctionsDuJuge} fois les défauts du contrôle final, qui en relève encore. Ne relance pas un essai de plus sur la même voie. Vérifie ce qui reste, trouve pourquoi les corrections n’ont pas suffi, puis dis-le à l’utilisateur en langage simple : les défauts qui restent, leur effet pour lui, et une seule suite.`
+        : 'L’app n’a pas pu lancer la correction toute seule. Vérifie les défauts signalés, puis ajoute un lot ciblé qui les corrige : le contrôle final repasse tout seul après lui. Si un défaut demande une décision de l’utilisateur, dis-lui lequel.'
+    ].join('\n')
+  if (avis?.etat === 'indisponible')
     return [
       ...entete,
       'Les lots sont faits, mais le plan reste bloqué. Explique à l’utilisateur ce qui empêche la clôture. Vérifie le problème signalé. Ajoute un lot ciblé seulement si la correction est réalisable dans les limites du plan. Si le délai est passé ou si les essais sont épuisés, rends le résultat vérifié avec ses limites. Aucun second jugement ne part automatiquement sur le même travail.'
@@ -413,6 +424,18 @@ function consignesDeReprise(plan: PlanDeLots, bilan: BilanDuPlan, aRecevoir: num
     '- quand le plan est terminé ou arrêté, rends à l’utilisateur le bilan assemblé : ce qui est fait, avec quelle preuve, ce qui reste.',
     ...(aRecevoir ? [] : ['Si rien n’est à faire, réponds en une ligne.'])
   ]
+}
+
+/**
+ * La raison montrée sous le titre du tableau. L'avis du juge et la sortie de la suite complète n'y sont
+ * JAMAIS : jusqu'à 2 000 caractères en jaune poussaient la zone de saisie hors de l'écran. L'utilisateur
+ * les lit dans le fil (annonce de la correction, ou réveil du chef).
+ */
+export function raisonDuTableau(plan: PlanDeLots): string | undefined {
+  const avis = plan.jugementFinal?.etat
+  return plan.statut === 'bloque' && (avis === 'refuse' || avis === 'indisponible')
+    ? undefined
+    : plan.raison
 }
 
 /** Le tableau d'un plan en texte, pour l'agent du chef (`plan_de_lots`, action « etat »). */

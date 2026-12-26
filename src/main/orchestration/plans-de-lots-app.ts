@@ -30,6 +30,7 @@ import {
   repereDUnLot,
   texteCoutAttendu
 } from '../../shared/plan-de-lots-couts'
+import { annonceDAccord, correctionDuJuge } from '../../shared/plan-de-lots-correction'
 import { refusDAttenteSansMotif } from '../../shared/plan-de-lots-enchainement'
 import { fichiersBloquesParLaBase, RAISON_BASE_OCCUPEE } from '../../shared/plan-de-lots-preuves'
 import { estMurDeQuota } from '../../shared/reprise-quota'
@@ -88,7 +89,9 @@ export { tableauTexte } from '../../shared/plan-de-lots-messages'
  *    compte rendu dans le journal des messages entre fils (expéditeur : le fil enfant), lance le
  *    lot suivant ;
  *  - réveille le chef en cas d'anomalie seulement. Chef occupé : le réveil attend la fin de son tour.
- *  - réserve sur disque le jugement unique de l'ensemble, une fois tous les lots faits.
+ *  - réserve sur disque le jugement unique de l'ensemble, une fois tous les lots faits ;
+ *  - refus du juge : ajoute et lance elle-même le lot qui corrige, puis fait rejuger
+ *    (`shared/plan-de-lots-correction.ts`). Le chef n'est réveillé qu'après les essais permis.
  *
  * Pourquoi l'app et pas une consigne : un réveil Watchdog vers un fil occupé est ANNULÉ
  * (`task-manager/chat-dispatch.ts`), et un plan tenu dans la tête de l'agent n'a pas de tableau.
@@ -104,7 +107,12 @@ const PATIENCE_JUGE_MS = 2_000
 
 export interface DepsPlans {
   /** Seul cet avis peut terminer le plan. Sans juge, le chef est prévenu. */
-  jugerPlan?: (plan: PlanDeLots) => Promise<{ ok: boolean; detail: string }>
+  jugerPlan?: (plan: PlanDeLots) => Promise<{ ok: boolean; detail: string; objections?: string[] }>
+  /**
+   * Écrit dans le fil du chef ce que le juge a relevé et ce que l'app en fait. Absent : la correction
+   * part quand même, sans un mot dans le fil.
+   */
+  annoncer?: (fil: string, texte: string) => void
   /**
    * La suite complète du projet sur le travail réuni, avant le juge (`suite-complete-du-plan.ts`).
    * Son branchement dans l'app est tenu par `tests-cibles-du-projet.test.ts`.
@@ -1167,7 +1175,7 @@ export class CoordinateurDesPlans {
     await Promise.all(
       this.#plans.map(async (plan) => {
         if (plan.statut === 'en-cours') await this.#lancerLesSuivants(plan.id)
-        else if (jugementAAnnoncer(plan)) await this.#reveiller(plan.chef)
+        else if (jugementAAnnoncer(plan)) await this.#suivreLeRefus(plan)
       })
     )
   }
@@ -1248,7 +1256,10 @@ export class CoordinateurDesPlans {
       const resultat = await this.#deps.jugerPlan(actuel)
       if (typeof resultat?.ok !== 'boolean' || !resultat.detail?.trim())
         throw new Error('Le juge n’a pas rendu de réponse exploitable.')
-      decision = { etat: resultat.ok ? 'accepte' : 'refuse', detail: resultat.detail.trim() }
+      const detail = resultat.detail.trim()
+      decision = resultat.ok
+        ? { etat: 'accepte', detail }
+        : { etat: 'refuse', detail, objections: resultat.objections }
     } catch (e) {
       decision = { etat: 'indisponible', detail: (e as Error)?.message ?? String(e) }
     }
@@ -1257,6 +1268,8 @@ export class CoordinateurDesPlans {
     if (actuel?.jugementFinal !== reservation) return
     try {
       await this.#inscrireJugement(actuel, decision)
+      const accord = annonceDAccord({ ...actuel, jugementFinal: decision })
+      if (accord) this.#annoncer(actuel.chef, accord)
     } catch (e) {
       const dernier = this.#plan(plan.id)
       if (dernier?.jugementFinal !== decision) return
@@ -1304,9 +1317,27 @@ export class CoordinateurDesPlans {
     }
     // Le résultat a pu arriver pendant un arrêt. Sa remise attend alors « Reprendre ».
     const apres = this.#plan(plan.id)
-    if (apres && jugementAAnnoncer(apres)) {
-      this.#noterAttente(apres.chef, apres.id)
-      await this.#reveiller(apres.chef)
+    if (apres && jugementAAnnoncer(apres)) await this.#suivreLeRefus(apres)
+  }
+
+  /** Un refus du juge se corrige tout de suite ; le chef n'est réveillé que si l'app ne le peut pas. */
+  async #suivreLeRefus(plan: PlanDeLots): Promise<void> {
+    const correction = this.#deps.existe(plan.chef) ? correctionDuJuge(plan) : undefined
+    if (!correction) {
+      this.#noterAttente(plan.chef, plan.id)
+      return this.#reveiller(plan.chef)
+    }
+    this.#poser(correction.plan)
+    this.#annoncer(plan.chef, correction.annonce)
+    await this.#lancerLesSuivants(plan.id)
+  }
+
+  /** Un fil illisible ne retient jamais la correction : l'annonce manquée est seulement journalisée. */
+  #annoncer(fil: string, texte: string): void {
+    try {
+      this.#deps.annoncer?.(fil, texte)
+    } catch (e) {
+      this.#journal(`annonce non écrite dans ${fil}`, e)
     }
   }
 

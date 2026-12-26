@@ -208,6 +208,8 @@ export type JugementFinal =
       etat: 'refuse' | 'indisponible'
       detail: string
       chefPrevenu?: boolean
+      /** Les défauts du juge, un par un : ce que le lot de correction doit lever. */
+      objections?: string[]
       /** Arrêt par la suite complète de fin de plan : aucun juge n'a été appelé. */
       avantLeJuge?: true
     }
@@ -243,6 +245,8 @@ export interface PlanDeLots {
   suiteFinale?: SuiteFinale
   /** Avis défavorables d'avant les lots ajoutés, du plus ancien au plus récent, rappelés au juge suivant. */
   refusPrecedents?: string[]
+  /** Lots de correction ajoutés par l'app depuis le dernier accord du juge (`plan-de-lots-correction.ts`). */
+  correctionsDuJuge?: number
   raison?: string
   avertissements: string[]
   creeLe: number

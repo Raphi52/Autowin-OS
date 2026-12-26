@@ -83,7 +83,6 @@ describe('reprise et refus du jugement', () => {
   })
 
   it.each([
-    ['refus', async () => ({ ok: false, detail: 'Navigation cassée' }), /Navigation cassée/],
     [
       'exception',
       async () => {
@@ -120,6 +119,24 @@ describe('reprise et refus du jugement', () => {
       )
     }
   )
+
+  it('clore ne contourne pas un refus du juge : la correction part, même si le chef est occupé', async () => {
+    const b = banc({
+      jugerPlan: async () => ({ ok: false, detail: 'Navigation cassée' }),
+      tourActif: (fil) => fil === 'chef'
+    })
+    await b.lancer()
+    await b.fin(1, { ok: true })
+    const resultat = await b.coord.outil('chef', { action: 'clore', ...reception })
+    expect(resultat.plan).toMatchObject({ statut: expect.stringMatching(/en cours/) })
+    expect(resultat.detail).not.toMatch(/terminé|plan clos/i)
+    expect(b.plan().lots).toHaveLength(3)
+    expect(b.plan().lots[2]).toMatchObject({
+      etat: 'en-cours',
+      demande: expect.stringMatching(/Navigation cassée/)
+    })
+    expect(b.reveils).toEqual([])
+  })
 
   it('juge une fin en attente au démarrage, jamais un ancien plan terminé', async () => {
     const b = banc()
@@ -190,7 +207,7 @@ describe('protections pendant le jugement', () => {
     expect(b.reveils[0]).toMatch(/disque/)
   })
 
-  it('un arrêt pendant le jugement conserve le refus, la reprise le signale sans nouvel appel', async () => {
+  it('un arrêt pendant le jugement conserve le refus, la reprise lance la correction sans nouvel appel', async () => {
     const b = banc()
     await b.lancer()
     await b.fin(1)
@@ -203,9 +220,9 @@ describe('protections pendant le jugement', () => {
     expect(b.plan().statut).toBe('arrete')
     expect(b.reveils).toEqual([])
     await b.coord.reprendre('chef', id)
-    expect(b.plan().statut).toBe('bloque')
-    expect(b.reveils).toHaveLength(1)
-    expect(b.reveils[0]).toMatch(/Dernier écran manquant/)
+    expect(b.plan().statut).toBe('en-cours')
+    expect(b.plan().lots[2].demande).toMatch(/Dernier écran manquant/)
+    expect(b.reveils).toEqual([])
     expect(b.juger).toHaveBeenCalledTimes(1)
   })
 

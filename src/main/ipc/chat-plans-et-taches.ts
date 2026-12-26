@@ -52,6 +52,8 @@ export interface DependancesPlansEtTaches {
   suiviDesPlans: SuiviDesPlans
   relanceTachesDeFond: RelanceTachesDeFond
   reparationDuRefus: ReparationDuRefus
+  /** Écrit une ligne de l'app dans un fil, et la remet au modèle à son prochain tour. */
+  annoncerDansLeFil: (conversationId: string, texte: string) => void
 }
 
 /** Ce que `demarrerLesPlansEtLesTaches` rend à `registerChatIpc`, qui le passe aux modules suivants. */
@@ -106,7 +108,8 @@ export function demarrerLesPlansEtLesTaches(
     runPilotChat,
     suiviDesPlans,
     relanceTachesDeFond,
-    reparationDuRefus
+    reparationDuRefus,
+    annoncerDansLeFil
   } = deps
   const relayScriptPath = app.isPackaged
     ? join(process.resourcesPath, 'app.asar.unpacked', 'resources', 'autowin-task-relay.ps1')
@@ -251,6 +254,7 @@ export function demarrerLesPlansEtLesTaches(
         jouerLaSuiteComplete(bus, dossier, plan.creeLe)
       ),
     ...filsDuPlan(os, bus),
+    annoncer: annoncerDansLeFil,
     // Lot à branche : sa copie git, dans le dépôt du plan, rangée dans les données de l'app.
     dossierDeBranche: (plan, lot) =>
       join(

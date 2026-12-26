@@ -358,7 +358,11 @@ export function registerChatIpc(
       runPilotChat,
       suiviDesPlans,
       relanceTachesDeFond,
-      reparationDuRefus
+      reparationDuRefus,
+      annoncerDansLeFil: (conversationId, texte) => {
+        avisAvantTour.annoncer(conversationId, texte)
+        pilot.deposerCompteRendu(conversationId, texte)
+      }
     })
   // La publication des fils finis (git après fil, commits locaux) :
   // src/main/ipc/chat-travaux-d-agents.ts.

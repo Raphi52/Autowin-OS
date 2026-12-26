@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import type {
-  GestePlanDeLots,
-  PlanDeLots,
-  StatutDuPlan,
-  VuePlanDeLots
+import {
+  raisonDuTableau,
+  type GestePlanDeLots,
+  type PlanDeLots,
+  type StatutDuPlan,
+  type VuePlanDeLots
 } from '../../../shared/plan-de-lots'
 import {
   texteDuBilan,
@@ -344,6 +345,7 @@ function TableauDeplie({
   aCoteDeLaFrise: boolean
 }): React.JSX.Element {
   const { langue, t } = useTextesChatFilsEtLots()
+  const raison = raisonDuTableau(plan)
   return (
     <>
       {aCoteDeLaFrise ? null : (
@@ -355,7 +357,7 @@ function TableauDeplie({
           </span>
         </div>
       )}
-      {plan.raison ? <div className="tdl-raison">{plan.raison}</div> : null}
+      {raison ? <div className="tdl-raison">{raison}</div> : null}
       {/*
        * Repliés : 36 lignes « les lots X et Y annoncent le même fichier » poussaient la
        * zone de saisie hors de l'écran. Montrés quel que soit l'état : le plan part sans clic, c'est

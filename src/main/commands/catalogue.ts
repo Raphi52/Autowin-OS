@@ -20,6 +20,7 @@ import {
   RENVOIS_MAX,
   TITRE_MAX
 } from '../../shared/plan-de-lots'
+import { CORRECTIONS_MAX } from '../../shared/plan-de-lots-correction'
 import { MOTIF_APRES_MAX, MOTIF_APRES_MIN } from '../../shared/plan-de-lots-enchainement'
 import { LISTE_DE_TEXTES } from './catalogue-champs'
 import { CATALOGUE_CONVERSATIONS } from './catalogue-conversations'
@@ -214,7 +215,7 @@ export const CATALOG: CommandSpec[] = [
   },
   {
     name: 'plan_de_lots',
-    description: `Les contrôles automatiques réussis d’un lot libèrent ses dépendants. Le chef se réveille uniquement en cas d’anomalie. Un seul juge IA examine le travail réuni à la fin du plan. « deposer » répartit le travail en 2 à ${LOTS_MAX} lots (vise 3 à 8) : base commune d’abord, puis le plus de lots possible ensemble, assemblage à la fin. « apres » : seulement si un lot a besoin du RÉSULTAT d’un autre. Un échec bloque les dépendants. Sur échec, blocage ou preuve manquante, interviens selon l’état du lot. Le plan PART AUSSITÔT déposé, sans clic de l'utilisateur. Dépose-le prêt et rends la main. Chaque lot reçoit sa demande, le « contexte », les décisions notées et la liste des autres lots. « etat » affiche le tableau. « noter » partage une décision (chef ou lot). Le chef peut « ajouter » des lots ou « clore » ceux finis directement. Un lot ne dépose pas de plan. Limites : titre <= ${TITRE_MAX}, contexte ${CONTEXTE_MIN}-${CONTEXTE_MAX}, demande <= ${DEMANDE_MAX}, critere ${CRITERE_MIN}-${CRITERE_MAX}, decision <= ${DECISION_MAX}, ${DECISIONS_MAX} décisions max, ${FICHIERS_MAX} fichiers max.`,
+    description: `Les contrôles automatiques réussis d’un lot libèrent ses dépendants. Le chef se réveille uniquement en cas d’anomalie. Un seul juge IA examine le travail réuni à la fin du plan ; s’il refuse, l’app ajoute seule un lot de correction et fait rejuger (${CORRECTIONS_MAX} essais). « deposer » répartit le travail en 2 à ${LOTS_MAX} lots (vise 3 à 8) : base commune d’abord, puis le plus de lots possible ensemble, assemblage à la fin. « apres » : seulement si un lot a besoin du RÉSULTAT d’un autre. Un échec bloque les dépendants : interviens selon son état. Le plan PART AUSSITÔT déposé, sans clic. Dépose-le prêt et rends la main. Chaque lot reçoit sa demande, le « contexte », les décisions notées et la liste des autres lots. « etat » : le tableau. « noter » partage une décision (chef ou lot). Le chef peut « ajouter » des lots ou « clore » ceux finis directement. Un lot ne dépose pas de plan. Limites : titre <= ${TITRE_MAX}, contexte ${CONTEXTE_MIN}-${CONTEXTE_MAX}, demande <= ${DEMANDE_MAX}, critere ${CRITERE_MIN}-${CRITERE_MAX}, decision <= ${DECISION_MAX}, ${DECISIONS_MAX} décisions max, ${FICHIERS_MAX} fichiers max.`,
     args: {
       action:
         'deposer|etat|relancer|valider|clore|refuser|bloquer|noter|ajouter (défaut : deposer avec un plan, sinon etat). Sur anomalie, valider sur preuve, refuser pour corriger ou bloquer sans relance. Aucune action après un succès automatique.',
