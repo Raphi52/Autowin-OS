@@ -53,6 +53,7 @@ import {
   type AffichageSession
 } from '../shared/affichage-session'
 import type {
+  AttenteDeRedemarrage,
   EchecDeMiseAJour,
   IncomingCommit,
   UpdateAction,
@@ -570,6 +571,8 @@ const api = {
     applying?: UpdateAction
     /** Le dernier échec retenu par le processus principal : il survit au rechargement de la page. */
     lastFailure?: EchecDeMiseAJour
+    /** Mise à jour posée, l'app attend pour redémarrer. */
+    attenteRedemarrage?: AttenteDeRedemarrage
     error?: string
   }> => ipcRenderer.invoke('update:check'),
   applyUpdate: (
@@ -587,6 +590,8 @@ const api = {
     strategies?: UpdateStrategy[]
     /** Fichiers en conflit lus par la fusion simulee : rien n'a ete ecrit. */
     conflits?: string[]
+    /** Mise à jour posée, l'app attend pour redémarrer. */
+    attenteRedemarrage?: AttenteDeRedemarrage
   }> => ipcRenderer.invoke('update:apply', strategy),
   ticketSources: (): Promise<TicketSourceSummary[]> => ipcRenderer.invoke('tickets:sources'),
   saveTicketSource: (profile: TicketSourceProfile): Promise<TicketSourceSummary[]> =>

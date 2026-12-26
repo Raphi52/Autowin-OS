@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { depuis } from './depuis'
 import {
+  type AttenteDeRedemarrage,
   type EchecDeMiseAJour,
   type IncomingCommit,
   type UpdateAction,
@@ -31,6 +32,8 @@ interface UpdateInfo {
   applying?: UpdateAction
   /** Le dernier échec retenu par le processus principal (`suivi-maj.ts`) : il survit au rechargement. */
   lastFailure?: EchecDeMiseAJour
+  /** Mise à jour posée, l'app attend pour redémarrer : gardé lui aussi par le processus principal. */
+  attenteRedemarrage?: AttenteDeRedemarrage
   /** Fichiers sur lesquels l'intégration buterait contre les commits locaux : aucune voie ne passe. */
   conflitsPrevus?: string[]
   error?: string
@@ -331,6 +334,37 @@ export function UpdateBanner({
     }
   }, [check])
 
+  const attente = info?.attenteRedemarrage
+  if (attente) {
+    return (
+      <div className="rail-update" data-testid="update-banner">
+        <div
+          className="rail-update-attente"
+          data-testid="update-attente"
+          role="status"
+          title={t(`maj.attenteAide.${attente}`)}
+        >
+          <svg
+            className="rail-update-attente-icone"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+          <span className={`rail-update-attente-texte${collapsed ? ' is-visually-hidden' : ''}`}>
+            {t(`maj.attente.${attente}`)}
+          </span>
+        </div>
+      </div>
+    )
+  }
+
   if (checkError) {
     const retryLabel = t('maj.verificationReessayer', { erreur: checkError })
     return (
@@ -413,7 +447,7 @@ export function UpdateBanner({
         : (['fast-forward'] as UpdateStrategy[])
       // Plus rien à intégrer, ou un conflit apparu depuis l'affichage : aucune voie ne passerait,
       // on montre l'état frais au lieu de lancer un essai voué à l'échec.
-      if (!fresh.available || fresh.conflitsPrevus?.length) {
+      if (!fresh.available || fresh.attenteRedemarrage || fresh.conflitsPrevus?.length) {
         applyOwnsBanner.current = false
         setApplying(null)
         setInfo(fresh)
@@ -439,6 +473,13 @@ export function UpdateBanner({
       const r = await window.api.applyUpdate?.(retenue)
       // Succès → le main relance l'app (app.relaunch/quit) : rien à faire ici. Échec → afficher la raison.
       if (r?.ok) {
+        const attenteRedemarrage = r.attenteRedemarrage
+        if (attenteRedemarrage) {
+          applyOwnsBanner.current = false
+          setApplying(null)
+          setInfo({ available: true, behind: 0, attenteRedemarrage })
+          return
+        }
         const noEffect = r.effect === 'none' || (r.reload === false && r.relaunch === false)
         if (noEffect) {
           applyOwnsBanner.current = false

@@ -38,6 +38,13 @@ export interface EchecDeMiseAJour {
 }
 
 /**
+ * Mise à jour POSÉE, mais l'app reste ouverte : l'utilisateur laisse finir un travail qui entre dans
+ * son projet. `file` : l'app redémarrera seule au repos. `prochaine-ouverture` : aucune file ici
+ * (version installée), donc aucun redémarrage n'est promis.
+ */
+export type AttenteDeRedemarrage = 'file' | 'prochaine-ouverture'
+
+/**
  * Un commit qui ARRIVERA avec la mise à jour : qui l'a poussé, quand, et ce qu'il touche.
  *
  * Existe pour que « Fusionner » ne soit plus un clic à l'aveugle : le bouton annonçait « +1 » sans

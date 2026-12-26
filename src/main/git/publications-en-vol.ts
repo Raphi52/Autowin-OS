@@ -27,6 +27,12 @@ export interface SuiviDesPublications {
   enCours(conversationId: string): boolean
   /** Celles qui portent un travail, dans leur ordre de passage : ce que l'écran et « Quitter » annoncent. */
   integrations(): IntegrationEnCours[]
+  /**
+   * L'utilisateur a répondu « Laisser finir » : les intégrations annoncées comptent jusqu'à leur
+   * vraie fin. Avec le plafond, un redémarrage en file couperait un très long envoi qu'il a choisi
+   * d'attendre.
+   */
+  laisserFinir(): void
 }
 
 export function creerSuiviDesPublications(
@@ -40,6 +46,7 @@ export function creerSuiviDesPublications(
     depuis: number
     projet?: string
     annoncee: boolean
+    aLaisserFinir?: boolean
   }>()
   return {
     debut(conversationId, laisseDuTravail, projet) {
@@ -60,10 +67,17 @@ export function creerSuiviDesPublications(
     conversations() {
       const limite = maintenant() - plafondMs
       return [
-        ...new Set([...enCours].filter((p) => p.depuis > limite).map((p) => p.conversationId))
+        ...new Set(
+          [...enCours]
+            .filter((p) => p.aLaisserFinir || p.depuis > limite)
+            .map((p) => p.conversationId)
+        )
       ]
     },
     enCours: (conversationId) => [...enCours].some((p) => p.conversationId === conversationId),
+    laisserFinir() {
+      for (const publication of enCours) if (publication.annoncee) publication.aLaisserFinir = true
+    },
     integrations: () => {
       const annoncees = [...enCours].filter((p) => p.annoncee)
       return annoncees.map(({ conversationId, depuis, projet }, rang) => ({

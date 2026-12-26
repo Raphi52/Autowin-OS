@@ -1264,28 +1264,33 @@ function drainPendingDirectives(conversationId: string): string[] {
   const queued = solderOrientationsDuFil(conversationId, enFile, 'tour')
   return queued
 }
+/** La question posée avant de fermer l'app : la même pour « Quitter » et pour la mise à jour. */
+const demanderLaSortie = async (): Promise<boolean> => {
+  const confirmee = await sortieConfirmee({
+    integrations: publicationsEnVol.integrations(),
+    titreDuFil: (id) => os.conversations.get(id)?.title,
+    demander: async (question) =>
+      (
+        await dialog.showMessageBox({
+          type: 'question',
+          title: 'Autowin OS',
+          ...question,
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true
+        })
+      ).response
+  })
+  if (!confirmee) publicationsEnVol.laisserFinir()
+  return confirmee
+}
 // Le fenetrage vit dans src/main/app/window.ts : il ne prenait ici que les valeurs listees ci-dessous.
 const fenetres = createWindowing({
   T0_DEMARRAGE,
   jalonDemarrage,
   automationInstanceMode,
   isolatedTestInstance,
-  sortieConfirmee: () =>
-    sortieConfirmee({
-      integrations: publicationsEnVol.integrations(),
-      titreDuFil: (id) => os.conversations.get(id)?.title,
-      demander: async (question) =>
-        (
-          await dialog.showMessageBox({
-            type: 'question',
-            title: 'Autowin OS',
-            ...question,
-            defaultId: 0,
-            cancelId: 0,
-            noLink: true
-          })
-        ).response
-    })
+  sortieConfirmee: demanderLaSortie
 })
 const { createWindow, setupTray, showMainWindow, rendererLocation, refleterRunsVivants } = fenetres
 /** Raccourci clavier global : posé au démarrage, libéré à la fermeture (sinon il reste capté). */
@@ -2083,6 +2088,7 @@ function contexteIpcChat() {
     curationRecoveryReady,
     debutInventaireAppelsChat,
     defaultBehaviourRoot,
+    demanderLaSortie,
     demarrageDuMoteurMs,
     diagnosticCapabilities,
     dossierDuTour,
