@@ -3,7 +3,7 @@
  * LE MODE VILLE : choisir un projet, une personne, une demande ; suivre un tour en direct.
  * La 3D demande une carte graphique : sa scène est simulée ici, et se prouve par capture de l'app.
  */
-import { act, createElement } from 'react'
+import { act, createElement, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DemandeDeVille, VilleDuPoste } from '../../../shared/ville'
@@ -20,7 +20,20 @@ const scene = vi.hoisted(() => ({
   activer: vi.fn(),
   liberer: vi.fn()
 }))
-vi.mock('./ville-scene', () => ({ creerSceneDeVille: () => scene }))
+/** Libérer une scène détruit le contexte WebGL de sa toile : aucune autre ne peut plus s'y monter. */
+const toiles = vi.hoisted(() => ({ perdues: new WeakSet<object>() }))
+vi.mock('./ville-scene', () => ({
+  creerSceneDeVille: (toile: HTMLCanvasElement) => {
+    if (toiles.perdues.has(toile)) throw new Error('contexte WebGL perdu')
+    return {
+      ...scene,
+      liberer: () => {
+        toiles.perdues.add(toile)
+        scene.liberer()
+      }
+    }
+  }
+}))
 
 import { HomeView } from '../components/HomeView'
 import { reinitialiserModeAccueil } from './mode-accueil'
@@ -95,6 +108,19 @@ afterEach(async () => {
 })
 
 describe('le mode Ville', () => {
+  it('garde sa vue 3D quand React la monte deux fois, comme dans l’app de développement', async () => {
+    await monter(
+      createElement(
+        StrictMode,
+        null,
+        createElement(VilleAccueil, { actif: true, ouvrirConversation: ouvrir })
+      )
+    )
+    expect(scene.liberer).toHaveBeenCalledTimes(1)
+    expect(trouver('ville-toile').hidden).toBe(false)
+    expect(trouver('ville-toile').querySelectorAll('canvas')).toHaveLength(1)
+  })
+
   it('un projet = une ville : on choisit laquelle, et le choix est retenu', async () => {
     await monter()
     expect(lignes().map((l) => l.querySelector('.ville__titre')?.textContent)).toEqual([

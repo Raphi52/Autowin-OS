@@ -226,7 +226,7 @@ export default function VilleAccueil({
   }, [ville, demandes, miens, collegues, direct, projet, animal, tenue])
 
   /* ---- La scène : montée une fois, puis tenue à jour ---- */
-  const toileRef = useRef<HTMLCanvasElement | null>(null)
+  const toileRef = useRef<HTMLDivElement | null>(null)
   const quartiersRef = useRef<HTMLDivElement | null>(null)
   const agentsRef = useRef<HTMLDivElement | null>(null)
   const sceneRef = useRef<SceneDeVille | null>(null)
@@ -234,9 +234,15 @@ export default function VilleAccueil({
   const dejaMontre = useRef<string | null>(null)
 
   useEffect(() => {
-    if (!toileRef.current || !quartiersRef.current || !agentsRef.current) return
+    const cadre = toileRef.current
+    if (!cadre || !quartiersRef.current || !agentsRef.current) return
+    // Une toile neuve à chaque montage : libérer la scène détruit pour de bon le contexte WebGL de la
+    // sienne, et `<StrictMode>` (main.tsx) remonte aussitôt cet effet.
+    const toile = document.createElement('canvas')
+    toile.style.cssText = 'display: block; width: 100%; height: 100%'
+    cadre.replaceChildren(toile)
     try {
-      sceneRef.current = creerSceneDeVille(toileRef.current, {
+      sceneRef.current = creerSceneDeVille(toile, {
         quartiers: quartiersRef.current,
         agents: agentsRef.current
       })
@@ -248,6 +254,7 @@ export default function VilleAccueil({
       sceneRef.current?.liberer()
       sceneRef.current = null
       dejaMontre.current = null
+      toile.remove()
     }
   }, [])
 
@@ -346,7 +353,7 @@ export default function VilleAccueil({
   /* ---- Le pointeur : un clic n'est pas la fin d'un tour de caméra ---- */
   const appui = useRef<{ x: number; y: number } | null>(null)
   const bulleRef = useRef<HTMLDivElement | null>(null)
-  const auSurvol = (e: PointerEvent<HTMLCanvasElement>): void => {
+  const auSurvol = (e: PointerEvent<HTMLDivElement>): void => {
     if (e.buttons) return
     const cible = sceneRef.current?.cibleSous(e.clientX, e.clientY) ?? null
     const bulle = bulleRef.current
@@ -357,7 +364,7 @@ export default function VilleAccueil({
     }
     setSurvol((avant) => (JSON.stringify(avant) === JSON.stringify(cible) ? avant : cible))
   }
-  const auRelache = (e: PointerEvent<HTMLCanvasElement>): void => {
+  const auRelache = (e: PointerEvent<HTMLDivElement>): void => {
     const debut = appui.current
     appui.current = null
     if (!debut || Math.hypot(e.clientX - debut.x, e.clientY - debut.y) > 5) return
@@ -401,7 +408,7 @@ export default function VilleAccueil({
       role="region"
       aria-label={t('ville.aria', { projet: projet.nom })}
     >
-      <canvas
+      <div
         ref={toileRef}
         className="ville__toile"
         data-testid="ville-toile"
