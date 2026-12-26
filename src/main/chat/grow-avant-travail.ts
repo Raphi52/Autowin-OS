@@ -36,6 +36,11 @@ export function exigerBilanGrow(fil: string): void {
   writeFileSync(fichier, JSON.stringify({ depuis: Date.now() }), 'utf8')
 }
 
+/** Ce que le balayage a retenu pour la demande en cours de ce fil. */
+export function retenuParGrow(fil: string | undefined): string | undefined {
+  return fil ? bilanParFil.get(fil)?.retenu : undefined
+}
+
 /** Retire le verrou d'un tour auquel grow ne s'applique pas, avec ce qu'un tour d'avant avait retenu. */
 export function oublierBilanGrow(fil: string): void {
   bilanParFil.delete(fil)

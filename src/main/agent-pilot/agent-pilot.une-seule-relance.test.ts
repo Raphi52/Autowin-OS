@@ -214,8 +214,11 @@ describe.each(['native', 'commande'] as const)('voie %s', (voie) => {
       { demande: 'Vérifie la fiche et le relecteur.', exec: () => issues.shift() ?? OK }
     )
     expect(executees).toEqual(gestes)
-    expect(fil.trim()).toBe(bilan.trim())
-    expect(fin).toBe(bilan.trim())
+    // L'app ferme « Fait » par sa ligne Rendement ; le reste doit être rendu mot pour mot.
+    const ligneDeLApp = /^\d+\. Rendement — .*\n/mu
+    expect(fil).toMatch(ligneDeLApp)
+    expect(fil.replace(ligneDeLApp, '').trim()).toBe(bilan.trim())
+    expect(fin.replace(ligneDeLApp, '')).toBe(bilan.trim())
     expect(appels).toBe(appelsSansRelance(voie))
   })
 

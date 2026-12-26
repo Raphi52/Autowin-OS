@@ -93,8 +93,9 @@ par son chemin, créé ou déjà là, sinon le travail le cherchera ou le refera
    rouge puis vert ou capture relue, typecheck si TypeScript.
 5. **Sers-t'en sur la demande** : la demande est traitée et rendue AVEC l'ajout. C'est sa vraie preuve.
    Un manque que le balayage n'avait pas vu se révèle en route ? Même boucle, sans nouveau bilan.
-6. **Rends** en fin de réponse, une ligne :
-   `Grow — ajout : <quoi, chemin> · servi à : <ce qu'il a fait pour cette demande> · preuve : <commande, code> · écartés : <les autres>`.
+6. **Rends** UNE petite ligne, la dernière de « ✅ Fait », jamais après le bloc de clôture :
+   `Grow — ajout : <quoi, chemin> · preuve : <commande, code>`.
+   L'app l'y range, l'écrit depuis le bilan si elle manque, et la fait suivre de la ligne Rendement.
 
 Invoqué APRÈS coup (bouton « /grow sur la demande que tu viens de terminer ») : même boucle sur la demande
 précédente — crée l'ajout, puis rends à nouveau son résultat, amélioré par lui.

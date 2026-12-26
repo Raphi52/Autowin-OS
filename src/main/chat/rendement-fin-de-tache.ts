@@ -28,11 +28,11 @@ export const LIBELLE_DES_CAUSES: Record<CauseDeCout, string> = {
   'tour-echoue': 'un tour payé qui finit en échec'
 }
 
-const CONTEXTE_LONG = 300_000
+export const CONTEXTE_LONG = 300_000
 const CONTEXTE_CHER_A_REECRIRE = 200_000
 /** La mémoire de relecture du fournisseur expire au bout d'une heure. */
 const PAUSE_FROIDE_MIN = 60
-const TOUR_LONG_MIN = 30
+export const TOUR_LONG_MIN = 30
 
 const JOUR = 86_400_000
 export const FENETRE_MS = 7 * JOUR
@@ -247,7 +247,7 @@ export function decisionDePassage(
   return candidates[0] ? { type: 'pousser', ...candidates[0] } : undefined
 }
 
-const dollars = (n: number): string => `${n.toFixed(2).replace('.', ',')} $`
+export const dollars = (n: number): string => `${n.toFixed(2).replace('.', ',')} $`
 
 /** Écrit par l'app : l'en-tête le dit, et empêche ce message de valoir accord de l'utilisateur. */
 export function promptDePassage(decision: DecisionDePassage): string {

@@ -198,7 +198,10 @@ describe('les limites promises ont leur contrôle', () => {
       { dit: rendu }
     ])
     expect(changement.recus).toHaveLength(2)
-    expect(changement.texte).toBe(rendu)
+    // L'app ferme « Fait » par sa ligne Rendement ; le reste doit être rendu mot pour mot.
+    const ligneDeLApp = /^\d+\. Rendement — .*\n/mu
+    expect(changement.texte).toMatch(ligneDeLApp)
+    expect(changement.texte.replace(ligneDeLApp, '')).toBe(rendu)
     // La relance vient de l'application et le dit : le modèle ne la prend pas pour la personne.
     expect(changement.recus[1].message).toMatch(/<relance_automatique>[\s\S]*Constat : il manque/u)
   })

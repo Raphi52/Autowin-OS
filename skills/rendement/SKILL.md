@@ -31,6 +31,8 @@ Trois grandeurs mesurables, jamais une impression :
 | 30 tours comparables après un levier             | l'app rend le verdict : gagne, sans effet, pire                                | rien                         |
 | Levier sans effet ou pire                        | un passage de cette skill, § Couper                                            | un tour, même plafond        |
 
+À la fin de « ✅ Fait », l'app écrit elle-même « Rendement — coût · durée · à surveiller »
+(`src/main/chat/lignes-de-fin-de-tache.ts`) : ne l'écris pas.
 `npm run rendement` montre les causes et chaque levier avant/après. La skill éteinte dans Réglages › Skills arrête tout.
 « Membre » = ce que grow, kaizen ou toi avez ajouté : skill, workflow, réglage, consigne, garde, script.
 
