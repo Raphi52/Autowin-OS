@@ -30,6 +30,14 @@ import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadProjectContextStack, racineDuDepot } from '../src/main/consignes/context-files.ts'
+import {
+  classerParagraphes,
+  composerLaConsigne,
+  lirePlancher,
+  messageDeRefus,
+  partiesTropLourdes,
+  peserParties
+} from './consigne-servie.mjs'
 import { racineDepot } from './racine-depot.mjs'
 
 export const ZONES = [
@@ -624,13 +632,46 @@ function sondeChargePermanente({ racine, data }) {
   if (agents > plafond * SEUILS.chargeAgents) alertes.push('AGENTS.md proche de son plafond')
   if (profil > SEUILS.profilOctets * SEUILS.chargeProfil) alertes.push('profil presque plein')
   if ((prompt?.octets ?? 0) > SEUILS.promptSystemeOctets)
-    alertes.push('consigne de tour trop lourde')
+    alertes.push('dernière consigne envoyée trop lourde')
   return {
     statut: alertes.length ? 'attention' : 'ok',
     titre: alertes.length ? alertes.join(' · ') : 'Charge permanente sous ses plafonds',
-    detail: `consigne de tour ${prompt?.octets ?? '?'} o · AGENTS.md ${agents}/${plafond} o · profil ${profil}/${SEUILS.profilOctets} o`,
+    detail: `dernier envoi au modèle, chat ou étape de travail : ${prompt?.octets ?? '?'} o · AGENTS.md ${agents}/${plafond} o · profil ${profil}/${SEUILS.profilOctets} o`,
     reparation: alertes.length
       ? 'Déplacer ce qui ne sert pas à chaque tour dans une skill.'
+      : undefined
+  }
+}
+
+/**
+ * La consigne du chat recomposée depuis les sources. La taille du dernier envoi, elle, change de nature
+ * d'une minute à l'autre (tour de chat ou étape de travail) : elle ne dit pas si la consigne a maigri.
+ */
+function sondeConsigneDuChat({ racine, data }) {
+  const consigne = composerLaConsigne()
+  const poids = Object.values(peserParties(consigne.parties)).reduce((somme, n) => somme + n, 0)
+  const dossierProfils = join(data, 'profils')
+  const profils = existsSync(dossierProfils)
+    ? readdirSync(dossierProfils)
+        .filter((nom) => nom.endsWith('.md'))
+        .map((nom) => statSync(join(dossierProfils, nom)).size)
+    : []
+  const contexte = statSync(join(racine, 'AGENTS.md')).size + Math.max(0, ...profils)
+  const paragraphes = classerParagraphes(consigne)
+  const fautes = partiesTropLourdes(consigne.parties, lirePlancher())
+  const redites = paragraphes.filter((p) => p.redites.length).length
+  const tenus = paragraphes.filter((p) => p.controles.length).length
+  const lourds = paragraphes.slice(0, 5).map((p) => `${p.octets} o ${p.debut.slice(0, 32)}`)
+  return {
+    statut: fautes.length ? 'attention' : 'ok',
+    titre: fautes.length
+      ? `Consigne du chat au-dessus de son plafond : ${messageDeRefus(fautes)}`
+      : `Consigne du chat : ${poids} o, ${poids + contexte} o avec AGENTS.md et le profil`,
+    detail:
+      `${redites} paragraphe(s) en partie redits ailleurs · ${tenus} dont le code tient la part décidable · ` +
+      `les plus lourds : ${lourds.join(' · ')}`,
+    reparation: fautes.length
+      ? '`node --no-warnings scripts/consigne-servie.mjs` pour choisir quoi retirer.'
       : undefined
   }
 }
@@ -931,6 +972,7 @@ export const SONDES = [
   ['extensions', 'taches', sondeTaches],
   ['extensions', 'attente', sondeAttente],
   ['instructions', 'charge-permanente', sondeChargePermanente],
+  ['instructions', 'consigne-du-chat', sondeConsigneDuChat],
   ['instructions', 'references-mortes', sondeReferencesMortes],
   ['instructions', 'doublons', sondeDoublonsInstructions],
   ['instructions', 'consignes-des-projets', sondeConsignesDesProjets],

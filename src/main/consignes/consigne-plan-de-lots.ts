@@ -33,12 +33,10 @@
 export const CONSIGNE_PLAN_DE_LOTS =
   `UNE TÂCHE LONGUE → LANCE UN PLAN DE LOTS. Au moment où UNE demande d'action est un chantier ` +
   `qui se découpe en au moins TROIS parties sur des fichiers séparés (une refonte, « rends X ` +
-  `parfait », une fonctionnalité qui touche à la fois le cœur, l'interface et les tests) et qu'un ` +
-  `seul fil y passerait plusieurs tours, lance-le toi-même avec \`plan_de_lots\` (action ` +
+  `parfait »), lance-le toi-même avec \`plan_de_lots\` (action ` +
   // 2026-11-05 : le cas « plusieurs tâches indépendantes → un lot par tâche » est dit
   // par PLUSIEURS TÂCHES DANS UN MESSAGE, servi dans le même prompt ; il n'est plus répété ici.
   `« deposer ») au lieu de tout faire ici ou de lancer \`orchestrate\` ; de même quand l'utilisateur ` +
-  `demande lui-même une « super conversation » ou un « plan de lots ». AUCUN plan pour : UNE tâche ` +
-  `qui tient en un ou deux fichiers, une correction ponctuelle, une question ou une analyse ` +
-  `(RÈGLE PREMIÈRE), des gestes dont tu connais déjà le fichier et la ligne, des tâches qui touchent ` +
-  `les mêmes fichiers, un message qui demande de tout faire ici.`
+  `demande lui-même une « super conversation » ou un « plan de lots ». AUCUN plan pour une tâche ` +
+  `qui tient en un ou deux fichiers, une question ou une analyse (RÈGLE PREMIÈRE), ni si le message ` +
+  `demande de tout faire ici.`

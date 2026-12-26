@@ -124,16 +124,17 @@ describe('système du chat — procédures longues chargées au moment utile', (
   /**
    * PLAFONDS, pas des cibles : mesurés à 38 053 caractères au total avant l'allègement, sur ce même
    * contexte fixe. Un dépassement se règle en retirant une redite ou en rendant un détail chargeable,
-   * jamais en relevant la ligne pour passer.
+   * jamais en relevant la ligne pour passer. Le plafond exact de chaque partie, à l'octet, est dans
+   * `scripts/consigne-servie.plancher.json`.
    */
   it('le système servi avec les outils directs ne regrossit pas', () => {
     const { system, systemBlocks } = systeme().systemeAvecOutilsDirects(SERVIS)
-    expect(system.length).toBeLessThan(35_500)
+    expect(system.length).toBeLessThan(33_700)
     const taille = Object.fromEntries(systemBlocks.map((bloc) => [bloc.name, bloc.chars]))
-    expect(taille.constitution).toBeLessThan(15_200)
-    expect(taille.pilotage).toBeLessThan(13_200)
-    expect(taille.style).toBeLessThan(4_500)
-    expect(taille.ecranUtilisateur).toBeLessThan(2_900)
+    expect(taille.constitution).toBeLessThan(14_700)
+    expect(taille.pilotage).toBeLessThan(12_200)
+    expect(taille.style).toBeLessThan(4_200)
+    expect(taille.ecranUtilisateur).toBeLessThan(2_700)
   })
 })
 

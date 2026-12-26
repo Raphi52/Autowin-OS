@@ -55,7 +55,7 @@ export const CLASSES_PAGES_HTML: readonly ClassePageHtml[] = [
  */
 export const CONSIGNE_CLASSES_PAGES_HTML =
   "COULEURS : n'écris AUCUNE couleur en dur — l'app fournit des classes qui suivent le thème " +
-  "choisi par l'utilisateur (sombre, clair ou autre) : " +
+  "choisi par l'utilisateur : " +
   CLASSES_PAGES_HTML.map(({ classe, usage }) => `\`${classe}\` (${usage})`).join(', ') +
-  ". Le texte courant n'a besoin d'aucune classe : il hérite déjà de la couleur du thème. " +
+  '. ' +
   "N'utilise pas `prefers-color-scheme` : il suit le thème de Windows, pas celui de l'app."

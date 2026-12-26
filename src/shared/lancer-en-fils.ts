@@ -212,7 +212,7 @@ export function cleDuLancement(source: string, reponse?: string): string {
  */
 export const CONSIGNE_LANCER_EN_FILS =
   `PLUSIEURS TÂCHES DANS UN MESSAGE — au moment où le message de l'utilisateur demande au moins DEUX ` +
-  `tâches d'ACTION, tranche AVANT de commencer la première, sur ce que dit le message. Si aucune n'a ` +
+  `tâches d'ACTION, tranche AVANT de commencer la première. Si aucune n'a ` +
   `besoin du résultat d'une autre et qu'elles visent des sujets différents, lance-les en parallèle ` +
   `avec \`plan_de_lots\` quand cet outil existe, par défaut : il part sans carte ni clic, et leur ` +
   `durée n'entre pas dans ce choix. Sinon (l'une dépend d'une autre, ou qu'elles visent le même écran ou ` +
