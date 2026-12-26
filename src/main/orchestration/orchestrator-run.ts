@@ -31,6 +31,8 @@ import type { RunLifecycleEvent } from '../../shared/run-execution'
 import type { WorktreeAgentActivity } from '../../shared/worktree-activity-model'
 import { allocateExecutionTopology } from './execution-quote'
 import { protegerRappel } from '../gel/observabilite-non-bloquante'
+import { annoncerLeReglement, reglerAvantLaFin } from './reglement-avant-fin'
+import type { RepriseDuBuild } from '../store/reglement-de-conflit'
 import { attendSaPublication, causeDInterruption } from './classe-terminale-echec'
 import {
   BrainRetrievalEvent,
@@ -359,6 +361,8 @@ export async function run(
   // la fusion a fait de la copie isolee. Muter l'objet rendu fonctionne (la valeur de retour est
   // cette reference), reassigner la variable ne fonctionnerait PAS.
   let produced: OrchestrationResult | undefined
+  // Pourquoi un conflit vu avant la fin n'a pas pu être réglé : dit seulement si l'entrée est refusée.
+  let motifDuConflitNonRegle: string | undefined
   // Photo de l'arbre AVANT le run → la clôture ne publiera que le delta produit par ce run.
   this.deps.closeGreenRun?.begin(runId)
   // SURVIE : l'acquis n'était persisté qu'à la FIN d'une phase. Un run tué avant la première (le cas
@@ -605,6 +609,7 @@ export async function run(
         }
       }
     }
+    let reprendreLeBuild: RepriseDuBuild | undefined
     const result = await this.runInner(
       task,
       workCwd,
@@ -621,8 +626,24 @@ export async function run(
       onBrainRetrieved,
       turnId,
       admittedRuntime,
-      jugementPlan
+      jugementPlan,
+      (reprendre) => {
+        reprendreLeBuild = reprendre
+      }
     )
+    // Un travail retenu dans sa copie n'entre pas dans la branche principale : rien à régler.
+    if (!result.gateBlocked && isolatedCwd && runOptions.publication !== 'hold') {
+      motifDuConflitNonRegle = await reglerAvantLaFin({
+        worktrees: this.deps.worktrees,
+        runId,
+        task,
+        result,
+        reprendre: reprendreLeBuild,
+        signal,
+        quote: executionQuote,
+        onStep
+      })
+    }
     green = !result.gateBlocked
     produced = result
     return result
@@ -871,6 +892,12 @@ export async function run(
       if (!produced.gateReasons.includes(finalizeDiagnosis)) {
         produced.gateReasons.push(finalizeDiagnosis)
       }
+      if (motifDuConflitNonRegle) produced.gateReasons.push(motifDuConflitNonRegle)
+      if (produced.conflitRegle && finalizeOutcome === 'conflict') {
+        produced.gateReasons.push(
+          'Un premier conflit avait été réglé, mais la branche principale a encore changé les mêmes lignes pendant l’attente : ce nouveau conflit reste à régler.'
+        )
+      }
     }
     // Lu ICI, avant la garde « commit demandé » plus bas : elle pose `green = false` sur ce même
     // refus, dont l'absence de commit n'est que la conséquence.
@@ -944,8 +971,19 @@ export async function run(
     // et passait pour un commit fait en cachette malgré la consigne. L'annonce vient
     // APRÈS la dernière clôture possible (rappel pendant la fusion, ou chemin ci-dessus) : elle dit
     // ce que la clôture a VRAIMENT poussé (2026-10-25).
+    const conflitRegle = produced ? annoncerLeReglement(produced, integrated) : false
     const annonceCommit = produced
-      ? annonceCommitLocal(finalized, runId, task, pushDuRun, refusDuRun)
+      ? annonceCommitLocal(
+          // Le règlement a enregistré le travail avant la fin : la fin n'avait plus rien à enregistrer,
+          // mais le commit existe bien et doit être annoncé.
+          conflitRegle && typeof finalized === 'object'
+            ? { ...finalized, committed: true }
+            : finalized,
+          runId,
+          task,
+          pushDuRun,
+          refusDuRun
+        )
       : undefined
     if (produced && annonceCommit && !produced.result.includes(annonceCommit)) {
       produced.result = `${produced.result.trimEnd()}

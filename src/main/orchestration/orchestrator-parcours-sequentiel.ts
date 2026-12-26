@@ -61,6 +61,7 @@ import type { ExecutionEvidence, PromptEnvelope, SendOptions, SendResult, System
 import { appendWorkspaceMutationEvidence, captureWorkspaceMutationSnapshot } from '../providers/workspace-mutation-evidence'
 import { blocDEchange, decisionEchangeSansCause, empechementDEchange, inscrireEchangeAuJournal, lignesDeCause, questionSansCause } from '../gates/echange-sans-cause'
 import { blocReponseAuJuge, examinerQuestionsDuJuge, questionsPourLeBuild, reponseInutilisable } from '../gates/echange-questions-juge'
+import type { RepriseDuBuild } from '../store/reglement-de-conflit'
 import { STYLE_TON } from '../consignes/response-style'
 import { CONSTITUTION } from '../consignes/constitution'
 import { PIPELINE_DISCIPLINE_INSTRUCTION } from './pipeline-discipline'
@@ -146,7 +147,9 @@ export async function runInner(
   onBrainRetrieved?: (event: BrainRetrievalEvent) => void,
   turnId?: string,
   runtimeSnapshot?: OrchestrationRuntimeSnapshot,
-  jugementPlan?: OrchestrationRunOptions['jugementPlan']
+  jugementPlan?: OrchestrationRunOptions['jugementPlan'],
+  /** Reçoit de quoi reprendre la session du build, si elle existe encore à la fin du parcours. */
+  offrirLaReprise?: (reprendre: RepriseDuBuild) => void
 ): Promise<OrchestrationResult> {
   if (!runtimeSnapshot) {
     throw new Error("Snapshot runtime manquant dans le coeur d'orchestration")
@@ -175,7 +178,41 @@ export async function runInner(
     executePipelinePhase(parcours, phase)
   )
   signal?.throwIfAborted()
+  const session = parcours.etat.sessionDuBuild
+  if (session)
+    offrirLaReprise?.((consigne, arret) => reprendreLeBuild(parcours, session, consigne, arret))
   return resultatDuParcours(dossier, issue)
+}
+
+/** Le règlement d'un conflit écrit dans la copie : contrairement à un échange, il a le droit de la changer. */
+async function reprendreLeBuild(
+  p: Parcours,
+  session: NonNullable<EtatExecution['sessionDuBuild']>,
+  consigne: string,
+  arret: AbortSignal
+): Promise<{ texte: string; preuves: readonly ExecutionEvidence[] }> {
+  const debut = Date.now()
+  const reponse = await envoyerALaSessionDuBuild(
+    p,
+    session,
+    consigne,
+    'Règlement du conflit',
+    arret
+  )
+  if ('echec' in reponse) throw new Error(reponse.echec)
+  const model = reponse.model ?? session.model
+  p.push({
+    step: 'gate',
+    role: 'subagent',
+    provider: reponse.provider,
+    ...(model ? { model } : {}),
+    detail: 'Règlement du conflit avec la branche principale',
+    text: reponse.text,
+    ...(reponse.usage ? { usage: reponse.usage, costUsd: reponse.usage.costUsd } : {}),
+    evidence: reponse.executionEvidence,
+    durationMs: Date.now() - debut
+  })
+  return { texte: reponse.text ?? '', preuves: reponse.executionEvidence ?? [] }
 }
 
 interface GardeForme {
@@ -3157,22 +3194,32 @@ export function budgetReparation(
   return { graphRecoveries, enforceSpend, politique, PLAFOND_DUR, jusquAuVert }
 }
 
-async function interrogerLeBuild(
-  { p }: Dossier,
+/**
+ * Reprend la session qui a écrit le build. Une panne est RENDUE, avec le rôle et sa cause ; un arrêt
+ * demandé remonte. Le registre ne relaie pas une session reprise : aucun second agent ne répond.
+ */
+async function envoyerALaSessionDuBuild(
+  p: Parcours,
   session: NonNullable<EtatExecution['sessionDuBuild']>,
-  question: string
-): Promise<{ reponse: string } | { echec: string }> {
-  const { workCwd, registry, conversationId, runId, roles, cost, aggregatedEvidence, signal } = p
-  // Aucun mode lecture seule n'existe (`sandboxForPhase`) : « ne rien modifier » tient par
-  // l'empreinte de la copie, prise avant et après la réponse.
-  const avant = await captureWorkspaceMutationSnapshot(workCwd)
-  signal?.throwIfAborted()
+  question: string,
+  etiquette: string,
+  arret?: AbortSignal
+): Promise<SendResult | { echec: string }> {
+  const { registry, conversationId, runId, roles, cost } = p
+  const signal = arret ?? p.signal
   let reponse: SendResult
   try {
     reponse = await registry.send(session.provider, [{ role: 'user', content: question }], {
       ...session.options,
       resumeSessionId: session.id,
-      ...(session.model ? { model: session.model } : {})
+      ...(session.model ? { model: session.model } : {}),
+      ...(arret
+        ? {
+            signal: session.options.signal
+              ? AbortSignal.any([session.options.signal, arret])
+              : arret
+          }
+        : {})
     })
   } catch (erreur) {
     signal?.throwIfAborted()
@@ -3183,7 +3230,7 @@ async function interrogerLeBuild(
     // La cause brute reste en tête, entre parenthèses : c'est elle que la trace et ses tests lisent.
     const message = erreur instanceof Error ? erreur.message : String(erreur)
     const explique = explainRoleFailure(
-      'Échange avant réparation',
+      etiquette,
       'subagent',
       {
         provider: session.provider,
@@ -3192,9 +3239,7 @@ async function interrogerLeBuild(
       },
       roles.getBinding('subagent').provider
     )
-    return {
-      echec: `refus maintenu : panne pendant la réponse (${message}) — ${explique}`
-    }
+    return { echec: `panne pendant la réponse (${message}) — ${explique}` }
   }
   imputerCout(cost, reponse, 'subagent', session.provider, reponse.model ?? session.model)
   if (conversationId)
@@ -3204,6 +3249,21 @@ async function interrogerLeBuild(
       question,
       reponse: reponse.text ?? ''
     })
+  return reponse
+}
+
+async function interrogerLeBuild(
+  { p }: Dossier,
+  session: NonNullable<EtatExecution['sessionDuBuild']>,
+  question: string
+): Promise<{ reponse: string } | { echec: string }> {
+  const { workCwd, aggregatedEvidence, signal } = p
+  // Aucun mode lecture seule n'existe (`sandboxForPhase`) : « ne rien modifier » tient par
+  // l'empreinte de la copie, prise avant et après la réponse.
+  const avant = await captureWorkspaceMutationSnapshot(workCwd)
+  signal?.throwIfAborted()
+  const reponse = await envoyerALaSessionDuBuild(p, session, question, 'Échange avant réparation')
+  if ('echec' in reponse) return { echec: `refus maintenu : ${reponse.echec}` }
   const delta: ExecutionEvidence[] = []
   await appendWorkspaceMutationEvidence(avant, workCwd, delta)
   const mutationsDeLaReponse = (reponse.executionEvidence ?? []).filter(
