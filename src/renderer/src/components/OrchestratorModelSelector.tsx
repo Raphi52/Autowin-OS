@@ -2,6 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState 
 import { createPortal } from 'react-dom'
 import {
   buildOrchestratorModelGroups,
+  menuDuModeleFerme,
   type OrchestratorModelOption,
   type RuntimeModel
 } from './chat-view-model'
@@ -76,6 +77,8 @@ export type CibleModele = 'chat' | 'sous-agents'
 /** Pilote impératif minimal pour ouvrir directement le menu sur une cible (ex. rappel en-tête). */
 export interface OrchestratorModelSelectorHandle {
   ouvrir: (cible?: CibleModele) => void
+  /** Le geste du bouton lui-même : ouvre le menu, ou le referme s'il est ouvert. */
+  basculer: () => void
 }
 
 /**
@@ -116,6 +119,7 @@ export function OrchestratorModelSelector({
   defaut,
   sousAgents,
   controlRef,
+  declencheurRef,
   libelle,
   aide,
   idBase = 'chat-orchestrator-model',
@@ -155,6 +159,8 @@ export function OrchestratorModelSelector({
   sousAgents?: OrchestratorSubagentModel
   /** Permet à l'en-tête d'ouvrir directement le menu sur « Sous-agents » depuis le rappel. */
   controlRef?: React.RefObject<OrchestratorModelSelectorHandle | null>
+  /** Un autre bouton qui bascule ce menu (l'effort) : y cliquer n'est pas cliquer dehors. */
+  declencheurRef?: React.RefObject<HTMLElement | null>
   /**
    * Réglage autre que le modèle du chat (« modèle des petites tâches »). Sans ces trois
    * champs, le sélecteur disait « Orchestrateur » et « La conversation Autowin et son historique
@@ -233,6 +239,7 @@ export function OrchestratorModelSelector({
         dropdown?.open &&
         event.target instanceof Node &&
         !dropdown.contains(event.target) &&
+        !declencheurRef?.current?.contains(event.target) &&
         !menuRef.current?.contains(event.target)
       ) {
         fermerMenu()
@@ -240,7 +247,7 @@ export function OrchestratorModelSelector({
     }
     document.addEventListener('click', closeOnOutsideClick)
     return () => document.removeEventListener('click', closeOnOutsideClick)
-  }, [fermerMenu])
+  }, [declencheurRef, fermerMenu])
   // Après les hooks du menu : plus haut, le compilateur React ne garde plus la mémoïsation de
   // `mesurerAncre` (react-hooks/preserve-manual-memoization, mesuré le 2026-10-27).
   const estConversation = Boolean(defaut || sousAgents)
@@ -348,7 +355,7 @@ export function OrchestratorModelSelector({
    * conversation. Le modèle, lui, reste refusé ligne par ligne (`blocked`) tant que le tour tourne.
    */
   const porteDesComptes = Boolean(comptes && comptes.accounts.length > 0)
-  const disabled = (busy && !porteDesComptes) || pending || models.length === 0
+  const disabled = menuDuModeleFerme({ busy, pending, models, comptes })
   const currentLabel = !catalogLoaded ? (
     <>
       <Spinner /> {t('selecteur.chargement')}
@@ -369,6 +376,7 @@ export function OrchestratorModelSelector({
         !dropdown?.open ||
         !(event.target instanceof Node) ||
         dropdown.contains(event.target) ||
+        declencheurRef?.current?.contains(event.target) ||
         menuRef.current?.contains(event.target)
       ) {
         return
@@ -377,25 +385,25 @@ export function OrchestratorModelSelector({
     }
     document.addEventListener('pointerdown', closeOnOutsidePointer)
     return () => document.removeEventListener('pointerdown', closeOnOutsidePointer)
-  }, [fermerMenu])
+  }, [declencheurRef, fermerMenu])
 
   const hasSousAgents = Boolean(sousAgents)
-  useImperativeHandle(
-    controlRef,
-    () => ({
-      ouvrir: (cibleInitiale: CibleModele = 'chat') => {
-        if (disabled) return
-        const dropdown = dropdownRef.current
-        if (!dropdown) return
-        setCible(hasSousAgents ? cibleInitiale : 'chat')
-        setOngletSousAgents(undefined)
-        setExpandedModel(null)
-        dropdown.open = true
-        mesurerAncre()
-      }
-    }),
-    [disabled, hasSousAgents, mesurerAncre]
-  )
+  useImperativeHandle(controlRef, () => {
+    const ouvrir = (cibleInitiale: CibleModele = 'chat'): void => {
+      if (disabled) return
+      const dropdown = dropdownRef.current
+      if (!dropdown) return
+      setCible(hasSousAgents ? cibleInitiale : 'chat')
+      setOngletSousAgents(undefined)
+      setExpandedModel(null)
+      dropdown.open = true
+      mesurerAncre()
+    }
+    return {
+      ouvrir,
+      basculer: () => (dropdownRef.current?.open ? fermerMenu() : ouvrir())
+    }
+  }, [disabled, fermerMenu, hasSousAgents, mesurerAncre])
 
   return (
     <div className={`model-select-shell${ouverture === 'bas' ? ' is-ouverture-bas' : ''}`}>

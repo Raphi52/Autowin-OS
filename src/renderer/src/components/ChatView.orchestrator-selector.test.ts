@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 import { act, createElement, useState, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { buildOrchestratorModelGroups } from './chat-view-model'
+import { buildOrchestratorModelGroups, menuDuModeleFerme } from './chat-view-model'
 import { OrchestratorModelSelector } from './OrchestratorModelSelector'
 import { TEXTES_FR as TEXTES_PANNEAUX_FR } from '../textes-ecrans/chat-panneaux'
 
@@ -485,8 +485,16 @@ describe('selecteur orchestrateur Chat', () => {
     // pop-up reste ouvrable quand elle porte le bloc « Compte ». Le refus du modèle ligne par ligne
     // est vérifié en comportement par ChatView.compte-pendant-tour.test.tsx.
     expect(selectorSource).toContain(
-      'const disabled = (busy && !porteDesComptes) || pending || models.length === 0'
+      'const disabled = menuDuModeleFerme({ busy, pending, models, comptes })'
     )
+    const libre = { busy: false, pending: false, models: [{ id: 'm', provider: 'p', model: 'm' }] }
+    const comptes = { accounts: [{ id: 'default' }] }
+    expect(menuDuModeleFerme(libre)).toBe(false)
+    expect(menuDuModeleFerme({ ...libre, busy: true })).toBe(true)
+    expect(menuDuModeleFerme({ ...libre, busy: true, comptes: { accounts: [] } })).toBe(true)
+    expect(menuDuModeleFerme({ ...libre, busy: true, comptes })).toBe(false)
+    expect(menuDuModeleFerme({ ...libre, pending: true, comptes })).toBe(true)
+    expect(menuDuModeleFerme({ ...libre, models: [], comptes })).toBe(true)
     // Menu devenu FLOTTANT : il porte `is-flottant` en plus et part dans un portail. Ce qui est
     // verifie reste qu'il existe UNE seule classe de menu, portee par le composant extrait.
     expect(selectorSource).toContain('className={`model-select-menu is-flottant')

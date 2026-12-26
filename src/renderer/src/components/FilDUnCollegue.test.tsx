@@ -846,6 +846,12 @@ describe('le fil d’un collègue : son modèle et son compte, réglés depuis m
     expect(a.filDUnCollegueRegler).toHaveBeenCalledWith('alice', 'conv-10', {
       modele: expect.objectContaining({ model: OPUS.model, reasoningEffort: expect.any(String) })
     })
+    // Un clic sur sa valeur ouvre le menu de SON modèle, comme dans mon fil.
+    expect(document.body.querySelector('.model-select-menu')).toBeNull()
+    await cliquer(effort?.querySelector('.barre-fil-valeur') ?? null)
+    expect(
+      document.body.querySelector('.model-select-menu [data-testid="conv-model-defaut"]')
+    ).not.toBeNull()
   })
 
   it('un fil d’un autre fournisseur ne montre pas un compte Claude', async () => {

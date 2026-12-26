@@ -275,11 +275,12 @@ button.barre-fil-valeur:disabled {
   background: var(--barre-piste);
   cursor: pointer;
 }
-/* Un cran de 4 px ne se vise pas : sa zone de clic monte jusqu'à la valeur. */
+/* Un cran de 4 px ne se vise pas : sa zone de clic s'étend, surtout vers le bas. La valeur au-dessus
+   ouvre le menu du modèle : un cran qui la couvrirait changerait le niveau à sa place. */
 .barre-fil-cran::after {
   content: '';
   position: absolute;
-  inset: -10px -1px;
+  inset: -2px -1px -10px;
 }
 .barre-fil-cran.est-plein {
   background: var(--barre-niveau);
@@ -648,4 +649,8 @@ button.barre-fil-valeur:disabled {
 .barre-fil-capsule[data-palier$='7'] .est-cran-7 .barre-fil-crans {
   align-self: center;
   margin: 0;
+}
+/* Ici la jauge est à côté de la valeur, pas dessous. */
+.barre-fil-capsule[data-palier$='7'] .est-cran-7 .barre-fil-cran::after {
+  inset-block: -10px;
 }

@@ -56,12 +56,15 @@ import { ModelQuotaIndicator } from './ModelQuotaIndicator'
 import { BarreDuFil } from './BarreDuFil'
 import { BoutonsHorsCollegue } from './BoutonNavigateur'
 import { InfoDuFil } from './InfoDuFil'
-import { JaugeEffort } from './JaugeEffort'
-import { effortLabel } from './model-effort-labels'
-import { dansLeCatalogue, optionDuCatalogue, type OrchestratorModelOption } from './chat-view-model'
+import { EffortDuFil } from './EffortDuFil'
+import { menuDuModeleFerme, type OrchestratorModelOption } from './chat-view-model'
 import { langueCourante } from '../langue'
 import { traduireChatPanneaux } from '../textes-ecrans/chat-panneaux'
-import { OrchestratorModelSelector, type OrchestratorAccounts } from './OrchestratorModelSelector'
+import {
+  OrchestratorModelSelector,
+  type OrchestratorAccounts,
+  type OrchestratorModelSelectorHandle
+} from './OrchestratorModelSelector'
 import { libelleFournisseur } from './provider-labels'
 import {
   catalogueDuCollegue,
@@ -469,6 +472,8 @@ export function FilDUnCollegue({
   const zoneDesMessages = useRef<HTMLDivElement>(null)
   const colleAuBas = useRef(true)
   const dernierFilAffiche = useRef<string | null>(null)
+  const selecteurRef = useRef<OrchestratorModelSelectorHandle | null>(null)
+  const effortRef = useRef<HTMLButtonElement | null>(null)
   // Le bouton « dernier message » de mon fil : loin du bas, il ramène au bas ; un message arrivé
   // depuis le dernier passage en bas le fait dire « dernière réponse ».
   const [loinDuBas, setLoinDuBas] = useState(false)
@@ -519,10 +524,6 @@ export function FilDUnCollegue({
       })
     : undefined
   const modelesOfferts = catalogueDuCollegue(catalogue.modeles, reglages?.fournisseurs)
-  const modeleDuCatalogue = dansLeCatalogue(modeleAffiche ?? null, modelesOfferts)
-  const niveaux = (modeleDuCatalogue?.reasoningEfforts ?? []).filter((niveau) => niveau !== 'none')
-  const effort =
-    modeleAffiche?.reasoningEffort !== 'none' ? modeleAffiche?.reasoningEffort : undefined
   const reglerLeModele = (option: OrchestratorModelOption): void =>
     reglage.regler({
       modele: {
@@ -608,6 +609,8 @@ export function FilDUnCollegue({
                   Autowin pas à jour ne partage ni son modèle ni ses comptes : la place le dit. */}
               {reglable && modeleAffiche ? (
                 <OrchestratorModelSelector
+                  controlRef={selecteurRef}
+                  declencheurRef={effortRef}
                   busy={false}
                   catalogLoaded={catalogue.charge}
                   models={modelesOfferts}
@@ -639,35 +642,26 @@ export function FilDUnCollegue({
               )}
             </InfoDuFil>
           )}
-          {reglable && modeleAffiche && (effort || niveaux.length > 0) && (
-            <InfoDuFil
-              nom="effort"
-              icone={['effort', '🔥']}
-              etiquette={texteFil('entete.etiquette.effort')}
-              cede={7}
+          {reglable && modeleAffiche && (
+            <EffortDuFil
               data-testid="fil-collegue-effort"
-            >
-              <b className="barre-fil-valeur">
-                {effort ? effortLabel(effort) : texteFil('entete.effortParDefaut')}
-              </b>
-              {modeleDuCatalogue && (
-                <JaugeEffort
-                  efforts={niveaux}
-                  effort={effort}
-                  verrou={
-                    reglage.envoi
-                      ? traduireChatPanneaux('projet.enregistrement', langueCourante())
-                      : undefined
-                  }
-                  onChoisir={(niveau) =>
-                    reglerLeModele({
-                      ...optionDuCatalogue(modeleDuCatalogue),
-                      reasoningEffort: niveau
-                    })
-                  }
-                />
-              )}
-            </InfoDuFil>
+              binding={modeleAffiche}
+              models={modelesOfferts}
+              selecteurRef={selecteurRef}
+              boutonRef={effortRef}
+              menuFerme={menuDuModeleFerme({
+                busy: false,
+                pending: reglage.envoi,
+                models: modelesOfferts,
+                comptes
+              })}
+              verrou={
+                reglage.envoi
+                  ? traduireChatPanneaux('projet.enregistrement', langueCourante())
+                  : undefined
+              }
+              onChoisir={reglerLeModele}
+            />
           )}
           <div className="barre-fil-reste est-cran-6">
             <div className="barre-fil-reste est-cran-5">

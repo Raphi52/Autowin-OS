@@ -147,7 +147,7 @@ describe('Vitesse préférée dans l’en-tête du chat', () => {
     expect(choix(routage, 'Fast').getAttribute('aria-pressed')).toBe('true')
     await aller('A')
     const modele = () =>
-      ['.barre-fil summary', '[data-testid="chat-effort"] b']
+      ['.barre-fil summary', '[data-testid="chat-effort"] .barre-fil-valeur']
         .map((s) => h.container.querySelector(s)?.textContent)
         .join(' ')
     expect(modele()).toMatch(/Astra.*Élevé/)

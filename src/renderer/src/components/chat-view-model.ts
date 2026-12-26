@@ -1070,6 +1070,19 @@ export function dansLeCatalogue(
   )
 }
 
+/**
+ * Le menu du modèle reste-t-il fermé au clic ? Pendant un tour, il s'ouvre encore s'il porte des comptes :
+ * seul le modèle est alors verrouillé.
+ */
+export function menuDuModeleFerme(etat: {
+  busy: boolean
+  pending: boolean
+  models: readonly RuntimeModel[]
+  comptes?: { accounts: readonly unknown[] }
+}): boolean {
+  return (etat.busy && !etat.comptes?.accounts.length) || etat.pending || etat.models.length === 0
+}
+
 /** Le modèle du catalogue, sous la forme que `changerModeleDuFil` et le sélecteur attendent. */
 export function optionDuCatalogue(item: RuntimeModel): OrchestratorModelOption {
   return {

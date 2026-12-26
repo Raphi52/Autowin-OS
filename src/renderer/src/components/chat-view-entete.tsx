@@ -22,7 +22,7 @@ import { BoutonNavigateur, BoutonBureauxCaches, BoutonDetails } from './BoutonNa
 import { basculerBureauxDans, type OutilDuPanneau } from './panneau-outil'
 import { ContexteDuFil } from './ContexteDuFil'
 import { InfoDuFil, TexteAmple } from './InfoDuFil'
-import { JaugeEffort } from './JaugeEffort'
+import { EffortDuFil } from './EffortDuFil'
 import { ancreSousLaBarre } from './barre-sur-une-ligne'
 import { BarreDuFil } from './BarreDuFil'
 import { formaterNombre, langueCourante } from '../langue'
@@ -33,7 +33,7 @@ import { COMPACT_REQUEST, type ContextGauge } from '../../../shared/context-gaug
 import type { Conv, SendOptions } from './chat-view-types'
 import {
   dansLeCatalogue,
-  optionDuCatalogue,
+  menuDuModeleFerme,
   type OrchestratorModelOption,
   type RuntimeModel
 } from './chat-view-model'
@@ -155,6 +155,7 @@ export function EnTeteDuFil({
   showRuns: boolean
 }): React.JSX.Element {
   const selecteurModeleRef = useRef<OrchestratorModelSelectorHandle | null>(null)
+  const effortRef = useRef<HTMLButtonElement | null>(null)
   const libelleChat = libelleModeleDuFil(bindingEffectif, modelCatalog)
   const sousAgentsDifferents =
     modeleSousAgentsDuFil !== null &&
@@ -191,10 +192,6 @@ export function EnTeteDuFil({
       pourcent: Math.round(jaugeCourante.ratio * 100),
       cache: formaterNombre(jaugeCourante.cacheRead)
     })
-  const modeleDuCatalogue = dansLeCatalogue(bindingEffectif, modelCatalog)
-  const niveaux = (modeleDuCatalogue?.reasoningEfforts ?? []).filter((niveau) => niveau !== 'none')
-  const effort =
-    bindingEffectif?.reasoningEffort !== 'none' ? bindingEffectif?.reasoningEffort : undefined
   const titre = active ? active.title : texteFil('entete.nouvelle')
 
   // SANS conversation ouverte, le dossier est celui du PROCHAIN fil : il se choisit avant le premier
@@ -321,6 +318,7 @@ export function EnTeteDuFil({
                 sortirait de la fenêtre. */}
           <OrchestratorModelSelector
             controlRef={selecteurModeleRef}
+            declencheurRef={effortRef}
             busy={busy}
             catalogLoaded={modelCatalogLoaded}
             models={modelCatalog}
@@ -341,36 +339,25 @@ export function EnTeteDuFil({
             nomSeul
           />
         </InfoDuFil>
-        {(effort || niveaux.length > 0) && (
-          <InfoDuFil
-            nom="effort"
-            icone={['effort', '🔥']}
-            etiquette={texteFil('entete.etiquette.effort')}
-            cede={7}
-            data-testid="chat-effort"
-          >
-            <b className="barre-fil-valeur">
-              {effort ? effortLabel(effort) : texteFil('entete.effortParDefaut')}
-            </b>
-            {modeleDuCatalogue && (
-              <JaugeEffort
-                efforts={niveaux}
-                effort={effort}
-                verrou={
-                  busy || modelChangePending
-                    ? traduireChatPanneaux('selecteur.verrouille', langueCourante())
-                    : undefined
-                }
-                onChoisir={(niveau) =>
-                  void changerModeleDuFil({
-                    ...optionDuCatalogue(modeleDuCatalogue),
-                    reasoningEffort: niveau
-                  })
-                }
-              />
-            )}
-          </InfoDuFil>
-        )}
+        <EffortDuFil
+          data-testid="chat-effort"
+          binding={bindingEffectif}
+          models={modelCatalog}
+          selecteurRef={selecteurModeleRef}
+          boutonRef={effortRef}
+          menuFerme={menuDuModeleFerme({
+            busy,
+            pending: modelChangePending,
+            models: modelCatalog,
+            comptes: comptesDeConversation
+          })}
+          verrou={
+            busy || modelChangePending
+              ? traduireChatPanneaux('selecteur.verrouille', langueCourante())
+              : undefined
+          }
+          onChoisir={(option) => void changerModeleDuFil(option)}
+        />
         <div className="barre-fil-reste est-cran-6">
           <div className="barre-fil-reste est-cran-5">
             {isActive && bindingEffectif && (

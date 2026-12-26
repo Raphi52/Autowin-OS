@@ -314,6 +314,72 @@ describe('ChatView — Option C : modèle gravé par conv, sous-agents, rappel e
     expect(h.container.querySelector('[data-testid="chat-runtime-sous-agents"]')).toBeNull()
   })
 
+  describe('l’effort de la barre du haut ouvre la popup du modèle', () => {
+    const effort = (): HTMLButtonElement | null | undefined =>
+      h?.container.querySelector<HTMLButtonElement>('[data-testid="chat-effort"] .barre-fil-valeur')
+    const popup = (): Element | null => document.body.querySelector('.model-select-menu')
+    /** Un vrai clic : l'appui part d'abord, et c'est lui qui ferme les menus ouverts. */
+    async function clicDeSouris(element: Element | null | undefined): Promise<void> {
+      expect(element).toBeTruthy()
+      await act(async () => {
+        element!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      })
+      await cliquer(element)
+    }
+
+    it('un clic l’ouvre sur « Chat », un second la referme, comme le nom du modèle', async () => {
+      const mock = api()
+      h = await mountChat(mock)
+      await regler()
+      expect(popup()).toBeNull()
+
+      await clicDeSouris(effort())
+      expect(popup()?.querySelector('[data-testid="effort-matrix"]')).toBeTruthy()
+      expect(
+        popup()
+          ?.querySelector('[data-testid="model-select-cible-chat"]')
+          ?.getAttribute('aria-selected')
+      ).toBe('true')
+      expect(document.body.querySelectorAll('.model-select-menu')).toHaveLength(1)
+
+      await clicDeSouris(effort())
+      expect(popup()).toBeNull()
+      // Ouvrir ou fermer la popup ne change aucun réglage.
+      expect(mock.conversationSetModel).not.toHaveBeenCalled()
+      expect(mock.setRole).not.toHaveBeenCalled()
+    })
+
+    it('laisse passer l’appui : les autres menus ouverts se ferment', async () => {
+      h = await mountChat(api())
+      await regler()
+      const appuis = vi.fn()
+      document.addEventListener('pointerdown', appuis)
+      await clicDeSouris(effort())
+      document.removeEventListener('pointerdown', appuis)
+      expect(appuis).toHaveBeenCalledTimes(1)
+      expect(popup()).toBeTruthy()
+    })
+
+    it('un cran de la jauge règle le niveau sans ouvrir la popup', async () => {
+      h = await mountChat(
+        api({
+          conversations: vi.fn().mockResolvedValue([
+            {
+              ...conversation('A'),
+              modeleChoisi: { provider: 'codex', model: 'gpt-5.4', reasoningEffort: 'medium' }
+            }
+          ])
+        })
+      )
+      await h.click('.conv-pick')
+      await regler()
+      const crans = h.container.querySelectorAll('[data-testid="chat-effort"] .barre-fil-cran')
+      await clicDeSouris(crans[2])
+      expect(popup()).toBeNull()
+      expect(effort()?.textContent).toBe('Élevé')
+    })
+  })
+
   describe('le dernier modèle de sous-agents choisi vaut pour les fils suivants', () => {
     const SONNET_LOW = { provider: 'claude', model: 'claude-sonnet-4-6', reasoningEffort: 'low' }
     const CLE = 'autowin.chat.modeleSousAgentsNouveauFil'

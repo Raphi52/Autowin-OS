@@ -672,6 +672,7 @@ export const TEXTES_FR = {
   'entete.etiquette.compte': 'compte {fournisseur}',
   'entete.etiquette.depense': 'dépense',
   'entete.effortParDefaut': 'par défaut',
+  'entete.effort.titre': 'Effort : {effort}. Cliquer pour choisir le modèle et l’effort.',
   'entete.reste': '{n} infos de plus',
   'entete.sousAgents.titre': 'Sous-agents de cette conversation : {modele}. Cliquer pour modifier.',
   'entete.vitesseIndisponible':
@@ -1420,6 +1421,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'entete.etiquette.compte': '{fournisseur} account',
   'entete.etiquette.depense': 'spent',
   'entete.effortParDefaut': 'default',
+  'entete.effort.titre': 'Effort: {effort}. Click to choose the model and effort.',
   'entete.reste': '{n} more details',
   'entete.sousAgents.titre': 'Subagents for this conversation: {modele}. Click to change.',
   'entete.vitesseIndisponible':
