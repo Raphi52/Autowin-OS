@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react'
 import {
   formatEventDay,
   formatEventTime,
@@ -63,6 +72,9 @@ import {
 import { autowinStorageKey } from '../storage-keys'
 import { formaterDate, langueCourante } from '../langue'
 import { traduireAccueil, useTextesAccueil, type CleAccueil } from '../textes-ecrans/accueil'
+import { useTextesVille } from '../textes-ecrans/ville'
+import { choisirModeAccueil, useModeAccueil } from '../ville/mode-accueil'
+import { ecouterLesTours } from '../ville/ville-en-direct'
 import type { PhaseAgent } from '../quartier/agents-quartier'
 import type { AgentCollegue } from '../quartier/agents-collegues'
 import type { Metier } from '../quartier/quartier-metiers'
@@ -73,6 +85,9 @@ import { InterlocuteursWidget } from './InterlocuteursWidget'
 import type { PieceJointeMessage } from './interlocuteurs-pieces'
 import './HomeView.css'
 import { Spinner } from './Spinner'
+
+/** three.js et la ville ne se chargent qu'au premier passage en mode Ville. */
+const VilleAccueil = lazy(() => import('../ville/VilleAccueil'))
 
 /**
  * LA page d'accueil : des tuiles qu'on POSE, au-dessus d'un décor spatial rendu en temps réel.
@@ -364,9 +379,13 @@ export function HomeView({
     [onNavigate]
   )
   const etiquetteRef = useRef<HTMLDivElement | null>(null)
+  const { t: tVille } = useTextesVille()
+  const enVille = useModeAccueil() === 'ville'
+  useEffect(ecouterLesTours, [])
   const scene = useQuartierAccueil({
     etiquetteRef,
-    actif: active,
+    // La ville couvre le village : ses gestes ne doivent plus atteindre la scène du dessous.
+    actif: active && !enVille,
     surfaceRef,
     onNavigate,
     ouvrirConversation
@@ -1127,6 +1146,15 @@ export function HomeView({
           </p>
         </div>
       ) : null}
+      {enVille ? (
+        <Suspense fallback={null}>
+          <VilleAccueil
+            actif={active}
+            ouvrirConversation={ouvrirConversation}
+            onNavigate={onNavigate}
+          />
+        </Suspense>
+      ) : null}
       {/* UNE seule rangée, qui se replie. Deux blocs positionnés en absolu se recouvraient dès que la
           fenêtre devenait étroite : le titre passait sous les boutons. Une rangée qui se replie rend
           ce chevauchement impossible, quelle que soit la largeur. */}
@@ -1155,6 +1183,24 @@ export function HomeView({
                 <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.63-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.63.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
               </svg>
             </button>
+          </div>
+          <div
+            className="home-view__village home-view__mode"
+            role="group"
+            aria-label={tVille('mode.aria')}
+          >
+            {(['village', 'ville'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={enVille === (mode === 'ville')}
+                title={mode === 'ville' ? tVille('mode.villeAide') : undefined}
+                data-testid={`home-mode-${mode}`}
+                onClick={() => choisirModeAccueil(mode)}
+              >
+                {tVille(mode === 'ville' ? 'mode.ville' : 'mode.village')}
+              </button>
+            ))}
           </div>
           {/* D8 : masquer les agents des collègues quand il y a foule. Visible dès
               l'en-tête, pas caché dans les réglages : c'est un geste de tous les jours. */}
@@ -1308,7 +1354,7 @@ export function HomeView({
           tourner son contenu (l'assistant tient un micro). L'agencement, lui, n'est PAS touche —
           rallumer une tuile la rend exactement ou elle etait. */}
       {layout
-        .filter((box) => estVisible(visibilite, box.id))
+        .filter((box) => !enVille && estVisible(visibilite, box.id))
         .map((box) => (
           <section
             key={box.id}

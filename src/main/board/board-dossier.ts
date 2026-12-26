@@ -102,6 +102,8 @@ export interface DemandeEnregistree {
   date?: string
   demandeur?: { nom: string; email?: string }
   workItems?: { sourceId: string; id: string; titre?: string }[]
+  /** Les fichiers du projet qu'elle a écrits, relatifs au projet, pour la ville des collègues. */
+  fichiers?: string[]
 }
 
 export interface PostItEnregistre {
@@ -197,7 +199,8 @@ function demandeEnregistree(d: DemandeDeLaCarte): DemandeEnregistree {
     constat: d.constat,
     ...(d.debut !== undefined ? { date: iso(d.debut) } : {}),
     ...(demandeur ? { demandeur } : {}),
-    ...(d.workItems?.length ? { workItems: d.workItems.map(tache) } : {})
+    ...(d.workItems?.length ? { workItems: d.workItems.map(tache) } : {}),
+    ...(d.fichiers?.length ? { fichiers: d.fichiers } : {})
   }
 }
 

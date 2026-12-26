@@ -670,6 +670,8 @@ interface ChatApi {
     /** Les états posés à la main sur le Board, joints pour la copie vers son dossier. */
     etatsManuels?: Record<string, EtatManuelDuBoard>
   }) => Promise<CarteDesBesoins>
+  /** La ville de l'Accueil : par projet, les demandes et les fichiers qu'elles ont écrits. */
+  ville: () => Promise<import('../shared/ville').VilleDuPoste>
   /** Le dossier où le Board est recopié, choisi sur ce poste. */
   boardDossier: () => Promise<EtatDuDossierDuBoard>
   /** La liste des dossiers de travail du Chat, la seule que le Board montre ; absent =

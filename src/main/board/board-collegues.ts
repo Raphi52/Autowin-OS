@@ -24,6 +24,7 @@ import type {
   PostItDuFichier,
   StatutDuFichier
 } from '../../shared/board-collegues'
+import { FICHIERS_MAX_PAR_DEMANDE } from './fichiers-des-demandes'
 import { nomDuPosteLisible } from '../../shared/board-nom-du-poste'
 import { objetOuNull as objet } from '../../shared/is-record'
 import {
@@ -99,6 +100,13 @@ function demandeLue(v: unknown): DemandeDuFichier | null {
         return [{ sourceId, id, ...(titreW ? { titre: titreW } : {}) }]
       })
     : []
+  // Des noms à afficher, jamais des chemins à ouvrir : relatifs au projet, sans remontée.
+  const fichiers = Array.isArray(o.fichiers)
+    ? o.fichiers.slice(0, FICHIERS_MAX_PAR_DEMANDE).flatMap((f) => {
+        const chemin = texte(f, 400)
+        return chemin && !/^([a-z]:|\/|\\)|(^|\/)\.\.(\/|$)/i.test(chemin) ? [chemin] : []
+      })
+    : []
   return {
     rang: o.rang,
     ...(messageId ? { messageId } : {}),
@@ -108,7 +116,8 @@ function demandeLue(v: unknown): DemandeDuFichier | null {
     constat,
     ...(d ? { date: d } : {}),
     ...(demandeur ? { demandeur } : {}),
-    ...(workItems.length ? { workItems } : {})
+    ...(workItems.length ? { workItems } : {}),
+    ...(fichiers.length ? { fichiers } : {})
   }
 }
 

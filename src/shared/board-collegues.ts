@@ -28,6 +28,8 @@ export interface DemandeDuFichier {
   date?: string
   demandeur?: { nom: string; email?: string }
   workItems?: { sourceId: string; id: string; titre?: string }[]
+  /** Les fichiers du projet qu'elle a écrits, relatifs au projet : ses briques dans la ville. */
+  fichiers?: string[]
 }
 
 /**
