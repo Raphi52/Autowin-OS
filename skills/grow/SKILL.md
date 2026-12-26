@@ -10,6 +10,8 @@ description: FAIT GRANDIR Autowin AVANT de traiter une demande — balaye large 
 La plupart des manques du harnais ne bloquent rien : ils coûtent un détour, un geste à la main, un résultat
 « correct mais pas parfait ». grow passe AVANT le travail : il balaye large ce qui manque à une demande réelle,
 le crée, et cette demande est la PREMIÈRE à en profiter. L'ajout reste ensuite dans le kit pour toutes les suivantes.
+Un ajout qui doit faire gagner de l'argent ou du temps se note (`npm run rendement -- noter …`) : `rendement`
+mesure alors son effet en fin de tâche, et le coupe s'il ne rapporte rien.
 
 ## Les familles — tout ce que grow peut créer
 

@@ -9,6 +9,7 @@ import { reprisesDePublication } from '../verify/controles-de-publication'
 import type { publierLaCopieQuitteeDuFil, publierTourDeChat } from '../chat/chat-turn-publication'
 import type { lireLesCommitsDuLot } from '../chat/commits-du-lot'
 import type { relireLeGrosTour } from '../chat/relecture-gros-tour'
+import type { rendementEnFinDeTache } from '../chat/rendement-fin-de-tache'
 import { creerLeTourDuChat } from './chat-tour'
 import { noterGesteEnDirect } from '../activity/gestes-en-direct'
 import { AutowinOS } from '../app/os'
@@ -29,7 +30,8 @@ const doubles = vi.hoisted(() => ({
   envoi: vi.fn(async () => ({ status: 'pushed', files: 1, branch: 'main', mode: 'direct' })),
   relecture: vi.fn<typeof relireLeGrosTour>(async () => false),
   quittee: vi.fn<typeof publierLaCopieQuitteeDuFil>(async () => undefined),
-  commits: vi.fn<typeof lireLesCommitsDuLot>()
+  commits: vi.fn<typeof lireLesCommitsDuLot>(),
+  rendement: vi.fn<typeof rendementEnFinDeTache>(async () => undefined)
 }))
 vi.mock('electron', () => ({
   app: { getPath: () => process.cwd(), isPackaged: false, getVersion: () => '0.0.0', on: vi.fn() },
@@ -78,6 +80,7 @@ vi.mock('../chat/relecture-gros-tour', async (importer) => ({
   ...(await importer<typeof import('../chat/relecture-gros-tour')>()),
   relireLeGrosTour: doubles.relecture
 }))
+vi.mock('../chat/rendement-fin-de-tache', () => ({ rendementEnFinDeTache: doubles.rendement }))
 
 const gitParDefaut = doubles.git.getMockImplementation()!
 
@@ -291,6 +294,22 @@ describe('fin de tour réelle, Git simulé', () => {
     doubles.relecture.mockRejectedValueOnce(new Error('juge injoignable'))
     const { retour, publier } = await fin()
     expect(retour).toMatchObject({ ok: true, text: 'Publie tout' })
+    expect(publier).toHaveBeenCalledOnce()
+  })
+
+  it('chaque tâche finie est mesurée, et une mesure en échec ne touche ni la réponse ni l’envoi', async () => {
+    doubles.rendement.mockClear()
+    doubles.rendement.mockRejectedValueOnce(new Error('disque plein'))
+    const { retour, publier } = await fin()
+    expect(doubles.rendement).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ donnees: doubles.donnees }),
+      expect.objectContaining({
+        conversationId: 'fil',
+        turnId: retour.turnId,
+        demande: 'Corrige la facture'
+      })
+    )
+    expect(retour).toMatchObject({ ok: true })
     expect(publier).toHaveBeenCalledOnce()
   })
 
