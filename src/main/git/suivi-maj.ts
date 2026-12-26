@@ -1,4 +1,8 @@
-import type { EchecDeMiseAJour, UpdateAction } from '../../shared/update-contract'
+import type {
+  AttenteDeRedemarrage,
+  EchecDeMiseAJour,
+  UpdateAction
+} from '../../shared/update-contract'
 import {
   abortUpdateConflict,
   applyUpdate,
@@ -27,6 +31,12 @@ export interface EtatDeMiseAJour extends UpdateStatus {
   applying?: UpdateAction
   /** Le dernier échec, tant qu'il décrit encore le dépôt. */
   lastFailure?: EchecDeMiseAJour
+  /** La mise à jour est posée et attend son redémarrage : plus rien à lancer d'ici là. */
+  attenteRedemarrage?: AttenteDeRedemarrage
+}
+
+export interface ResultatDeMiseAJour extends ApplyResult {
+  attenteRedemarrage?: AttenteDeRedemarrage
 }
 
 export interface DependancesSuiviMaj {
@@ -49,12 +59,23 @@ const DEPENDANCES: DependancesSuiviMaj = {
 
 export interface SuiviMaj {
   verifier: (cwd: string) => Promise<EtatDeMiseAJour>
-  appliquer: (cwd: string, action?: UpdateAction) => Promise<ApplyResult>
+  /**
+   * `avantRedemarrage` décide si l'app peut redémarrer tout de suite (`undefined`) ou doit attendre.
+   * Elle fait partie de la mise à jour : tant que l'utilisateur n'a pas répondu, une page rechargée
+   * lit « en cours » et un second clic est refusé.
+   */
+  appliquer: (
+    cwd: string,
+    action?: UpdateAction,
+    avantRedemarrage?: () => Promise<AttenteDeRedemarrage | undefined>
+  ) => Promise<ResultatDeMiseAJour>
 }
 
 export function creerSuiviMaj(deps: DependancesSuiviMaj = DEPENDANCES): SuiviMaj {
   let enCours: { cwd: string; action: UpdateAction } | undefined
   let dernierStatut: { cwd: string; statut: UpdateStatus } | undefined
+  /** Jamais remise à zéro : seule la fin du processus charge la mise à jour. */
+  let attente: { cwd: string; etat: AttenteDeRedemarrage } | undefined
   let retenu: { cwd: string; signature: string; echec: EchecDeMiseAJour } | undefined
 
   return {
@@ -66,6 +87,8 @@ export function creerSuiviMaj(deps: DependancesSuiviMaj = DEPENDANCES): SuiviMaj
           dernierStatut?.cwd === cwd ? dernierStatut.statut : { available: true, behind: 0 }
         return { ...base, available: true, applying: enCours.action }
       }
+      if (attente?.cwd === cwd)
+        return { available: true, behind: 0, attenteRedemarrage: attente.etat }
       const statut = await deps.verifier(cwd)
       dernierStatut = { cwd, statut }
       if (retenu?.cwd === cwd && (await deps.signature(cwd)) !== retenu.signature)
@@ -73,7 +96,7 @@ export function creerSuiviMaj(deps: DependancesSuiviMaj = DEPENDANCES): SuiviMaj
       return retenu?.cwd === cwd ? { ...statut, lastFailure: retenu.echec } : statut
     },
 
-    async appliquer(cwd, action) {
+    async appliquer(cwd, action, avantRedemarrage) {
       // Une page rechargée remontrait le bouton : un second clic lançait une fusion par-dessus la
       // première. Refusé, et SANS toucher à l'échec retenu — le vrai résultat est encore à venir.
       if (enCours) {
@@ -82,6 +105,7 @@ export function creerSuiviMaj(deps: DependancesSuiviMaj = DEPENDANCES): SuiviMaj
           error: 'Une mise à jour est déjà en cours : attends qu’elle se termine avant de relancer.'
         }
       }
+      if (attente?.cwd === cwd) return { ok: true, attenteRedemarrage: attente.etat }
       enCours = { cwd, action: action ?? 'fast-forward' }
       retenu = undefined
       try {
@@ -102,6 +126,13 @@ export function creerSuiviMaj(deps: DependancesSuiviMaj = DEPENDANCES): SuiviMaj
               ...(resultat.conflits?.length ? { conflits: resultat.conflits } : {}),
               at: deps.maintenant()
             }
+          }
+        }
+        if (resultat.ok && resultat.relaunch && !resultat.reload) {
+          const etat = await avantRedemarrage?.()
+          if (etat) {
+            attente = { cwd, etat }
+            return { ...resultat, attenteRedemarrage: etat }
           }
         }
         return resultat

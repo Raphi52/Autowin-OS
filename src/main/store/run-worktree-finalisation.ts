@@ -30,7 +30,7 @@ import {
 } from './run-worktree-suivi'
 import type { FinalizeResult } from './worktree-manager'
 import type { WorktreePublicationState } from './worktree-run-state'
-import type { ControleDeLaFusionDuRun } from './controle-de-la-fusion-du-run'
+import { poserLaFusionDuRun, type ControleDeLaFusionDuRun } from './controle-de-la-fusion-du-run'
 
 /**
  * UN RUN ARRÊTÉ PAR LE MUR DE QUOTA N'EST PAS UN RUN REFUSÉ. Sa reprise rouvre CETTE copie
@@ -334,16 +334,43 @@ export class FinalisationDesRuns {
    * Fusionne la copie d'un run dans la base, à son tour. Aucun autre appel à `finalize` n'est permis.
    * Avec un contrôle de la fusion, contrôle ET entrée tiennent ensemble la file du projet : un autre
    * travail qui entrerait entre les deux ferait refuser la fusion contrôlée et tout rejouer. `finalize`
-   * refuse encore d'avancer la base si elle a bougé hors de l'app.
+   * refuse encore d'avancer la base si elle a bougé hors de l'app. Ceux qui attendent ensemble sont contrôlés
+   * une seule fois, réunis (`entree-groupee.ts`).
    */
   fusionner(
     runId: string,
     options: Parameters<CopiesDesRuns['finalize']>[1] = {}
   ): Promise<FinalizeResult> {
-    const entrer = (): Promise<FinalizeResult> => this.controlerPuisEntrer(runId, options)
-    const { baseRepo } = this.suivi.manager
-    if (!this.deps.controlerLaFusion || !baseRepo) return entrer()
-    return entreesParProjet.passer([cleDuProjet(baseRepo)], entrer)
+    const entrerSeul = (): Promise<FinalizeResult> => this.controlerPuisEntrer(runId, options)
+    const { manager } = this.suivi
+    const { baseRepo: repo } = manager
+    if (!this.deps.controlerLaFusion || !repo) return entrerSeul()
+    const copie = manager.pathFor?.(runId)
+    if (!copie) return entreesParProjet.entrer(cleDuProjet(repo), { entrerSeul })
+    return entreesParProjet.entrer(cleDuProjet(repo), {
+      entrerSeul,
+      groupe: {
+        repo,
+        fil: this.suivi.runs.get(runId)?.conversationId,
+        poser: (tete) =>
+          poserLaFusionDuRun({
+            repo,
+            copie,
+            runId,
+            conflictStrategy: options.conflictStrategy,
+            tete
+          }),
+        entrer: async (arbreControle) => {
+          const res = await this.ecrireLaFusion(runId, { ...options, arbreControle })
+          // La base ou la copie a bougé depuis le contrôle du groupe : il repasse seul.
+          const aRefaire =
+            res.outcome === 'conflict' ||
+            (res.outcome === 'blocked' && res.reason === 'base-in-progress')
+          return aRefaire ? undefined : res
+        },
+        avertir: (res, detail) => (res.outcome === 'merged' ? { ...res, detail } : res)
+      }
+    })
   }
 
   private async controlerPuisEntrer(
@@ -356,7 +383,13 @@ export class FinalisationDesRuns {
       return { outcome: 'blocked', agentId: runId, reason, files, detail }
     }
     if (controle?.etat === 'vert') options = { ...options, arbreControle: controle.arbre }
+    return this.ecrireLaFusion(runId, options)
+  }
 
+  private ecrireLaFusion(
+    runId: string,
+    options: Parameters<CopiesDesRuns['finalize']>[1]
+  ): Promise<FinalizeResult> {
     const { manager } = this.suivi
     return this.enFilePublication(async () => {
       leverLeVerrouOrphelinDeLaBase(manager.baseRepo)
@@ -674,6 +707,7 @@ export class FinalisationDesRuns {
   private persistFinalize(tracked: RunSuivi, result: FinalizeResult): void {
     const aExpliquer =
       result.outcome === 'blocked' ||
+      result.outcome === 'merged' ||
       result.outcome === 'cleanup-pending' ||
       result.outcome === 'published-residue'
     this.suivi.persist(

@@ -371,6 +371,23 @@ export async function listAzurePeople(
   return [...people].sort((a, b) => a.localeCompare(b))
 }
 
+/** Littéral WIQL : l'apostrophe doublée est la seule défense contre l'injection (voir plus bas). */
+function wiqlLiteral(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`
+}
+
+/**
+ * Clause WIQL d'assignation, ou chaîne vide. `@Me` est résolu par Azure DevOps d'après le compte
+ * connecté : aucun nom à deviner ni à configurer.
+ */
+function wiqlAssigneeClause(assigneeContains: string | undefined, mine: boolean): string {
+  const needle = typeof assigneeContains === 'string' ? assigneeContains.trim() : ''
+  return (
+    (mine ? ' AND [System.AssignedTo] = @Me' : '') +
+    (needle ? ` AND [System.AssignedTo] CONTAINS ${wiqlLiteral(needle)}` : '')
+  )
+}
+
 /**
  * Clause WIQL de recherche par titre, ou chaîne vide si aucune recherche n'est demandée.
  *
@@ -385,7 +402,7 @@ export async function listAzurePeople(
 function wiqlTitleClause(titleContains: string | undefined): string {
   const needle = typeof titleContains === 'string' ? titleContains.trim() : ''
   if (!needle) return ''
-  return ` AND [System.Title] CONTAINS '${needle.replace(/'/g, "''")}'`
+  return ` AND [System.Title] CONTAINS ${wiqlLiteral(needle)}`
 }
 
 export const azureTicketProvider: TicketProviderAdapter = {
@@ -409,7 +426,9 @@ export const azureTicketProvider: TicketProviderAdapter = {
      * les fiches du jour. Le curseur suit l'ordre : il DESCEND (`<`) au lieu de monter.
      */
     const cursorClause = cursor === undefined ? '' : ` AND [System.Id] < ${cursor}`
-    const searchClause = wiqlTitleClause(request.titleContains)
+    const searchClause =
+      wiqlTitleClause(request.titleContains) +
+      wiqlAssigneeClause(request.assigneeContains, request.assignedToMe === true)
     const query =
       'SELECT [System.Id] FROM WorkItems ' +
       `WHERE [System.TeamProject] = @project${cursorClause}${searchClause} ` +

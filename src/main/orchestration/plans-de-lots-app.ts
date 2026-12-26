@@ -31,7 +31,7 @@ import {
   texteCoutAttendu
 } from '../../shared/plan-de-lots-couts'
 import { refusDAttenteSansMotif } from '../../shared/plan-de-lots-enchainement'
-import { fichiersBloquesParLaBase } from '../../shared/plan-de-lots-preuves'
+import { fichiersBloquesParLaBase, RAISON_BASE_OCCUPEE } from '../../shared/plan-de-lots-preuves'
 import { estMurDeQuota } from '../../shared/reprise-quota'
 import {
   adopterLotRepris,
@@ -55,6 +55,8 @@ import {
   validerLot
 } from '../../shared/plan-de-lots-transitions'
 import type { TravailGarde } from '../../shared/plan-de-lots-travail-garde'
+import type { ControleDUnLot } from './controle-d-un-lot'
+import type { IssueDeSuiteComplete } from './suite-complete-du-plan'
 import {
   bilanDuPlan,
   compteRenduDuLot,
@@ -103,6 +105,11 @@ const PATIENCE_JUGE_MS = 2_000
 export interface DepsPlans {
   /** Seul cet avis peut terminer le plan. Sans juge, le chef est prévenu. */
   jugerPlan?: (plan: PlanDeLots) => Promise<{ ok: boolean; detail: string }>
+  /**
+   * La suite complète du projet sur le travail réuni, avant le juge (`suite-complete-du-plan.ts`).
+   * Son branchement dans l'app est tenu par `tests-cibles-du-projet.test.ts`.
+   */
+  jouerSuiteComplete?: (plan: PlanDeLots, dossier?: string) => Promise<IssueDeSuiteComplete>
   /**
    * Crée un fil enfant dans `dossier`, le projet du plan (absent : le dossier du chef) ; rend son
    * identifiant. Lève en cas d'échec.
@@ -288,6 +295,11 @@ export class CoordinateurDesPlans {
    * à sa première coupure. Un compte qui se dit libre et refuse quand même ne fait pas tourner le lot.
    */
   readonly #relancesSurUnCompte = new Map<string, number>()
+  /**
+   * Plans dont la suite complète tourne. En mémoire seulement : rien n'en est écrit avant son verdict,
+   * donc un redémarrage au milieu la rejoue.
+   */
+  readonly #suitesEnCours = new Set<string>()
 
   constructor(deps: DepsPlans) {
     this.#deps = deps
@@ -397,6 +409,30 @@ export class CoordinateurDesPlans {
     for (const lot of pose.lots)
       if (lot.etat === 'a-recevoir') this.#noterAttente(pose.chef, pose.id, lot.rang)
     return pose
+  }
+
+  /** Ce qu'un contrôle vert du travail de ces fils a joué (`bus.verifierAvantPublication`). */
+  noterControleDesLots(fils: readonly string[], controle: ControleDUnLot): void {
+    for (const plan of [...this.#plans]) {
+      const concerne = (l: LotDuPlan): boolean =>
+        l.fil !== undefined && fils.includes(l.fil) && l.etat !== 'fait'
+      if (!plan.lots.some(concerne)) continue
+      this.#poser({
+        ...plan,
+        lots: plan.lots.map((l) => {
+          if (!concerne(l)) return l
+          // Une suite entière a jugé aussi ce que les entrées précédentes avaient laissé.
+          if (controle.suiteEntiere) return { ...l, controle: { suiteEntiere: true } }
+          const nonCouverts = [
+            ...new Set([...(l.controle?.nonCouverts ?? []), ...(controle.nonCouverts ?? [])])
+          ]
+          return {
+            ...l,
+            controle: { suiteEntiere: false, ...(nonCouverts.length ? { nonCouverts } : {}) }
+          }
+        })
+      })
+    }
   }
 
   /** Le plan que montre un fil : celui qu'il mène (chef), sinon celui dont il fait un lot. */
@@ -753,8 +789,8 @@ export class CoordinateurDesPlans {
   }
 
   /**
-   * Attend la suite d'un geste du chef, sauf la relecture finale : elle dure des minutes, plus que le
-   * délai d'un outil, et le chef lisait « timed out » sur un lot pourtant validé. Le verdict suit son
+   * Attend la suite d'un geste du chef, sauf la suite complète et la relecture finale : elles durent des
+   * minutes, plus que le délai d'un outil, et le chef lisait « timed out » sur un lot pourtant validé. Le verdict suit son
    * chemin habituel (réveil du chef).
    */
   async #jusquAuJuge(planId: string, suite: Promise<void>): Promise<void> {
@@ -768,6 +804,7 @@ export class CoordinateurDesPlans {
         terme,
         new Promise<void>((resoudre) => setTimeout(resoudre, PATIENCE_JUGE_MS).unref())
       ])
+      if (this.#suitesEnCours.has(planId)) return
       if (this.#plan(planId)?.jugementFinal?.etat === 'en-cours') return
     }
   }
@@ -956,6 +993,8 @@ export class CoordinateurDesPlans {
     lot: LotDuPlan,
     fichiers: readonly string[]
   ): Promise<void> {
+    // Dossier seulement occupé : aucun fichier n'attend de commit.
+    if (lot.raison === RAISON_BASE_OCCUPEE) return
     if (!this.#deps.proprietaires || !this.#deps.ordonner || !lot.fil) return
     let fils: string[]
     try {
@@ -1143,9 +1182,66 @@ export class CoordinateurDesPlans {
    * attend toujours « Reprendre ».
    */
   async lancerApresDemarrage(): Promise<void> {
-    for (const plan of this.#plans) {
-      if (plan.statut === 'en-cours') await this.#lancerLesSuivants(plan.id)
-      else if (jugementAAnnoncer(plan)) await this.#reveiller(plan.chef)
+    // Ensemble : la suite complète d'un plan fini dure des minutes, les lots des autres ne l'attendent pas.
+    await Promise.all(
+      this.#plans.map(async (plan) => {
+        if (plan.statut === 'en-cours') await this.#lancerLesSuivants(plan.id)
+        else if (jugementAAnnoncer(plan)) await this.#reveiller(plan.chef)
+      })
+    )
+  }
+
+  /**
+   * La suite complète sur le travail réuni, avant le juge. Rend le plan à juger, ou `undefined` : verdict
+   * écrit (rouge ou indisponible), plan changé entre-temps, ou suite déjà en cours pour ce plan.
+   */
+  async #passerLaSuiteComplete(plan: PlanDeLots): Promise<PlanDeLots | undefined> {
+    const jouer = this.#deps.jouerSuiteComplete
+    if (!jouer) return plan
+    if (this.#suitesEnCours.has(plan.id)) return undefined
+    this.#suitesEnCours.add(plan.id)
+    try {
+      for (let vise = plan; ;) {
+        if (vise.lots.every((l) => l.controle?.suiteEntiere))
+          return {
+            ...vise,
+            suiteFinale: {
+              etat: 'verte',
+              detail: 'Chaque lot a déjà joué la suite entière du projet à son entrée.'
+            }
+          }
+        this.#poser({ ...vise, raison: 'Suite complète en cours sur le travail réuni.' })
+        const issue = await jouer(vise, this.#dossierDuPlan(vise)).catch(
+          (e: unknown): IssueDeSuiteComplete => ({
+            etat: 'indisponible',
+            detail: (e as Error)?.message ?? String(e)
+          })
+        )
+        // L'app se ferme : ses processus sont tués, ce rouge ne dit rien du travail. La suite se rejoue.
+        if (this.#deps.fermetureEngagee?.()) return undefined
+        const actuel = this.#plan(plan.id)
+        if (!actuel || !jugementFinalAttendu(actuel)) return undefined
+        // Des lots ajoutés et finis pendant la suite : elle n'a pas vu leur travail.
+        if (actuel.lots.length !== vise.lots.length) {
+          vise = actuel
+          continue
+        }
+        if (issue.etat === 'verte' || issue.etat === 'sans-objet')
+          return { ...actuel, suiteFinale: issue }
+        this.#poser(
+          statutApresLancements({
+            ...actuel,
+            jugementFinal: {
+              etat: issue.etat === 'rouge' ? 'refuse' : 'indisponible',
+              detail: issue.detail,
+              avantLeJuge: true
+            }
+          })
+        )
+        return undefined
+      }
+    } finally {
+      this.#suitesEnCours.delete(plan.id)
     }
   }
 
@@ -1221,7 +1317,10 @@ export class CoordinateurDesPlans {
   async #jugerSiPret(plan: PlanDeLots): Promise<void> {
     const recalcule = statutApresLancements(plan)
     if (recalcule !== plan) this.#poser(recalcule)
-    if (jugementFinalAttendu(recalcule)) await this.#juger(recalcule)
+    if (jugementFinalAttendu(recalcule)) {
+      const aJuger = await this.#passerLaSuiteComplete(recalcule)
+      if (aJuger) await this.#juger(aJuger)
+    }
     // Le résultat a pu arriver pendant un arrêt. Sa remise attend alors « Reprendre ».
     const apres = this.#plan(plan.id)
     if (apres && jugementAAnnoncer(apres)) {

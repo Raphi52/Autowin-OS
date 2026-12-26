@@ -900,6 +900,77 @@ describe('apres un echec, le bouton se rafraichit encore', () => {
   })
 })
 
+describe('mise à jour posée, redémarrage en attente', () => {
+  const attente = (): HTMLElement | null =>
+    container.querySelector('[data-testid="update-attente"]')
+
+  it('après « Laisser finir » : l’attente se dit, sans bouton qui relancerait la mise à jour', async () => {
+    api({
+      applyUpdate: vi
+        .fn()
+        .mockResolvedValue({ ok: true, relaunch: true, attenteRedemarrage: 'file' })
+    })
+    await render()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="update-apply"]')!.click()
+    )
+    expect(attente()?.textContent).toBe('Mise à jour prête, redémarrage après l’envoi en cours')
+    expect(container.querySelector('button')).toBeNull()
+  })
+
+  it('page rechargée : l’état est relu, même quand il n’y a plus rien à récupérer', async () => {
+    api({
+      checkUpdate: vi
+        .fn()
+        .mockResolvedValue({ available: false, behind: 0, attenteRedemarrage: 'file' })
+    })
+    await render()
+    expect(attente()?.textContent).toContain('redémarrage après l’envoi en cours')
+  })
+
+  it('sans file de redémarrage : aucun redémarrage n’est promis', async () => {
+    api({
+      checkUpdate: vi.fn().mockResolvedValue({
+        available: false,
+        behind: 0,
+        attenteRedemarrage: 'prochaine-ouverture'
+      })
+    })
+    await render()
+    expect(attente()?.textContent).toBe('Mise à jour prête, elle servira à la prochaine ouverture')
+    expect(attente()?.title).not.toContain('tout seul')
+  })
+
+  it('rail replié : l’icône seule, le texte reste lisible au survol et au lecteur d’écran', async () => {
+    api({
+      checkUpdate: vi
+        .fn()
+        .mockResolvedValue({ available: false, behind: 0, attenteRedemarrage: 'file' })
+    })
+    await render(true)
+    expect(attente()?.querySelector('svg')).not.toBeNull()
+    expect(attente()?.querySelector('.rail-update-attente-texte.is-visually-hidden')).not.toBeNull()
+    expect(attente()?.title).toContain('Mise à jour prête')
+  })
+
+  it('état passé en attente juste avant le clic : aucune seconde mise à jour', async () => {
+    const applyUpdate = vi.fn()
+    api({
+      checkUpdate: vi
+        .fn()
+        .mockResolvedValueOnce({ available: true, behind: 5, branch: 'main' })
+        .mockResolvedValue({ available: true, behind: 0, attenteRedemarrage: 'file' }),
+      applyUpdate
+    })
+    await render()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="update-apply"]')!.click()
+    )
+    expect(applyUpdate).not.toHaveBeenCalled()
+    expect(attente()).not.toBeNull()
+  })
+})
+
 describe('qui a poussé quoi — décider AVANT de fusionner', () => {
   const incoming = [
     {

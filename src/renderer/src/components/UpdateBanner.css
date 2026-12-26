@@ -75,6 +75,34 @@
   max-height: 4.2em;
 }
 
+/* Mise à jour posée, redémarrage en attente : une information, pas un bouton — aucun geste à faire. */
+.rail-update-attente {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0 2px;
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.rail-update-attente-icone {
+  flex: none;
+  width: 1.4em;
+  height: 1.4em;
+  color: var(--gold);
+}
+
+.rail.is-collapsed .rail-update-attente {
+  justify-content: center;
+}
+
+.rail.is-collapsed .rail-update-attente-icone {
+  width: 18px;
+  height: 18px;
+}
+
+.rail-update-attente-texte.is-visually-hidden,
 .rail-update-error.is-visually-hidden {
   position: absolute;
   width: 1px;

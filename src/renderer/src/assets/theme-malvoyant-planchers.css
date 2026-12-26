@@ -1157,6 +1157,7 @@
 :root[data-theme^='malvoyant-'] .rail-update-repair.capsule-bouton,
 :root[data-theme^='malvoyant-'] .rail-update-who,
 :root[data-theme^='malvoyant-'] .rail-update-error,
+:root[data-theme^='malvoyant-'] .rail-update-attente,
 :root[data-theme^='malvoyant-'] .rail-update-choice,
 :root[data-theme^='malvoyant-'] .rail-update-commit,
 :root[data-theme^='malvoyant-'] .rail-update-commit-when,

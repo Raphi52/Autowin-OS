@@ -37,13 +37,18 @@ const notes = (): Array<Record<string, unknown>> =>
 const VERT: VerificationAvantPublication = { statut: 'vert', commande: 'vitest', testsJoues: 3 }
 
 /** Le vrai contrôle d'une copie qui entre, avec de faux outils : seul leur nombre d'appels compte. */
-function controle(verdict: VerificationAvantPublication = VERT, journalDesPassages = journal) {
+function controle(
+  verdict: VerificationAvantPublication = VERT,
+  journalDesPassages = journal,
+  interdiction?: string
+) {
   const typer = vi.fn(async () => ({ lancee: true, exitCode: 0, sortie: '' }))
   const tester = vi.fn(async () => verdict)
   const { controler } = controleDeLaFusion(
     {
       conversationId: 'conv-1',
       turnId: 'tour',
+      refusDePublication: () => interdiction,
       ...(journalDesPassages ? { journalDesPassages } : {}),
       typerAvantPublication: (repo, fichiers, ouvrirCopie, appliquer) =>
         typerCeQuiPart({ repo, fichiers, ouvrirCopie, appliquer, typer }),
@@ -54,7 +59,12 @@ function controle(verdict: VerificationAvantPublication = VERT, journalDesPassag
     depot,
     runGit
   )
-  return { typer, tester, passer: (arbre: string) => controler(arbre, ['src/main/a.ts'], 'source') }
+  return {
+    typer,
+    tester,
+    passer: (arbre: string, dejaVert?: boolean) =>
+      controler(arbre, ['src/main/a.ts'], 'source', dejaVert)
+  }
 }
 
 beforeEach(() => {
@@ -90,6 +100,16 @@ describe('passages de contrôle d’un envoi', () => {
     ).toEqual([true, true])
   })
 
+  it('tests déjà acquis : rien n’est rejoué, mais une interdiction d’envoyer refuse encore', async () => {
+    const arbre = commiter('un')
+    const permis = controle()
+    expect(await permis.passer(arbre, true)).toBeUndefined()
+    expect(permis.typer).not.toHaveBeenCalled()
+    expect(permis.tester).not.toHaveBeenCalled()
+    const interdit = controle(VERT, journal, 'envoi interdit')
+    expect(await interdit.passer(arbre, true)).toContain('envoi interdit')
+  })
+
   it('la branche avance, ou le travail change : tout est rejoué', async () => {
     const un = commiter('un')
     await controle().passer(un)
@@ -106,7 +126,8 @@ describe('passages de contrôle d’un envoi', () => {
     ['rouge', { statut: 'echec', commande: 'v', detail: 'd', testsEnEchec: ['a.test.ts'] }],
     ['indisponible', { statut: 'non-verifie', raison: 'coupé' }],
     ['vert instable', { ...VERT, instablesSousCharge: ['a.test.ts'] }],
-    ['vert sur base rouge', { ...VERT, dejaRouges: ['a.test.ts'] }]
+    ['vert sur base rouge', { ...VERT, dejaRouges: ['a.test.ts'] }],
+    ['vert des tests ciblés d’un lot', { ...VERT, testsCibles: true }]
   ])('%s : les tests sont rejoués, le typage vert reste acquis', async (_nom, verdict) => {
     const arbre = commiter('un')
     await controle(verdict).passer(arbre)

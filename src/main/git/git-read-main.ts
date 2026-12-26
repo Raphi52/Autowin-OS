@@ -147,8 +147,14 @@ export async function readLastCommitFiles(cwd: string): Promise<string[]> {
  *
  * `-F` : le motif est un TEXTE, jamais une expression régulière. `-I` écarte le binaire. Le motif est
  * passé en argv derrière `-e`, les chemins derrière `--` : aucune interpolation, aucun shell.
+ *
+ * `arbre` : cherche dans cet arbre git au lieu des fichiers du dossier (une fusion pas encore écrite).
  */
-export async function readTestsCitant(cwd: string, motif: string): Promise<string[] | undefined> {
+export async function readTestsCitant(
+  cwd: string,
+  motif: string,
+  arbre?: string
+): Promise<string[] | undefined> {
   if (!motif.trim()) return []
   try {
     const run = execFileHorsFil
@@ -161,6 +167,7 @@ export async function readTestsCitant(cwd: string, motif: string): Promise<strin
         '-F',
         '-e',
         motif,
+        ...(arbre ? [arbre] : []),
         '--',
         '*.test.ts',
         '*.test.tsx',
@@ -172,10 +179,14 @@ export async function readTestsCitant(cwd: string, motif: string): Promise<strin
       ],
       { cwd, windowsHide: true }
     )
-    return r.stdout
-      .split(String.fromCharCode(10))
-      .map((chemin) => chemin.trim())
-      .filter((chemin) => chemin.length > 0)
+    return (
+      r.stdout
+        .split(String.fromCharCode(10))
+        .map((chemin) => chemin.trim())
+        .filter((chemin) => chemin.length > 0)
+        // Dans un arbre, git nomme chaque fichier `<arbre>:<chemin>`.
+        .map((chemin) => (arbre ? chemin.slice(arbre.length + 1) : chemin))
+    )
   } catch (error) {
     // `git grep` sort en 1 quand il ne trouve RIEN. C'est un résultat, pas une panne ; tout autre
     // code (128 hors dépôt, ENOENT sans git) laisse la question ouverte.

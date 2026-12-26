@@ -102,6 +102,10 @@ export interface TicketListRequest {
    * d'items. Vide ou blanc = aucun filtre (et NON « aucun résultat »).
    */
   titleContains?: string
+  /** Filtre par SOUS-CHAÎNE du nom de l'assigné, sur tout le projet (Azure DevOps). Vide = aucun filtre. */
+  assigneeContains?: string
+  /** Seulement les fiches de l'utilisateur CONNECTÉ, reconnu par le fournisseur (Azure DevOps). */
+  assignedToMe?: boolean
 }
 
 /** Profil d'EXEMPLE (tests, documentation). Il n'est plus injecté d'office dans les sources. */
@@ -355,13 +359,18 @@ export function buildTicketListRequest(input: {
   cursor?: string
   pageSize?: number
   titleContains?: string
+  assigneeContains?: string
+  assignedToMe?: boolean
 }): TicketListRequest {
   const search = typeof input.titleContains === 'string' ? input.titleContains.trim() : ''
+  const assignee = typeof input.assigneeContains === 'string' ? input.assigneeContains.trim() : ''
   return {
     source: input.source,
     ...(input.requestId ? { requestId: input.requestId } : {}),
     ...(input.cursor ? { cursor: input.cursor } : {}),
     ...(input.pageSize ? { pageSize: input.pageSize } : {}),
-    ...(search ? { titleContains: search } : {})
+    ...(search ? { titleContains: search } : {}),
+    ...(assignee ? { assigneeContains: assignee } : {}),
+    ...(input.assignedToMe ? { assignedToMe: true } : {})
   }
 }

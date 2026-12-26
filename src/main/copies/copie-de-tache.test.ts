@@ -1211,6 +1211,34 @@ describe('ouvrir en plein tour — ce que le fil a écrit dans le dossier partag
     expect((await git(t.depot, 'show', 'HEAD:a.txt')).trim()).toBe('TRAVAIL')
   })
 
+  it.each([
+    ['un .md que personne ne teste', 'notes.md', 1],
+    ['un .md cité par un test', 'notes.md', 2],
+    ['une image', 'image.png', 2]
+  ])('la branche ne reçoit pendant les contrôles que %s', async (nom, fichier, attendus) => {
+    const t = await temoin()
+    if (nom.includes('cité'))
+      await commitDansLaBranche(t.depot, 'lecteur.test.js', "readFileSync('notes.md')\n")
+    writeFileSync(join(await ouvrir(t), 'a.txt'), 'TRAVAIL\n')
+    const juges: string[] = []
+    const resultat = await entrerLeTravailDeLaCopie({
+      dossierDeDonnees: t.donnees,
+      depot: t.depot,
+      tache: TACHE,
+      sansDistant: true,
+      controler: async (arbre, _fichiers, _source, dejaVert) => {
+        if (dejaVert) return undefined
+        juges.push(arbre)
+        if (juges.length === 1) await commitDansLaBranche(t.depot, fichier, 'reçu\n')
+        return undefined
+      }
+    })
+    expect(resultat).toMatchObject({ ok: true, etat: 'entree', fichiers: ['a.txt'] })
+    expect(juges).toHaveLength(attendus)
+    expect((await git(t.depot, 'show', `HEAD:${fichier}`)).trim()).toBe('reçu')
+    expect((await git(t.depot, 'show', 'HEAD:a.txt')).trim()).toBe('TRAVAIL')
+  })
+
   /*
    * LE VERROU DES COPIES N'EST PAS TENU PENDANT LES CONTRÔLES. Mesuré du 14 au 17/12/2026 : quinze fils
    * n'ont pu ouvrir leur copie, donc écrire, qu'à la fin des contrôles d'un autre (six minutes en médiane).

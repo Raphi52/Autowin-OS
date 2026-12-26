@@ -11,6 +11,8 @@ export type FinalizeResult =
       baseSha?: string
       /** Commit exact publié dans la branche cible (peut être un commit de merge). */
       publishedSha?: string
+      /** Une réserve à dire malgré l'entrée : rangement interrompu, groupe dont un travail a été refusé. */
+      detail?: string
     }
   | { outcome: 'nothing'; agentId: string }
   /**

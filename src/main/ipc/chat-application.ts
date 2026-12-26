@@ -44,7 +44,7 @@ import type { ContexteIpcChat } from '../index'
 
 /** IPC : application, fenêtre, mascotte et mise à jour. */
 export function registerApplicationIpc(ctx: ContexteIpcChat): void {
-  const { appDataRoot, mascotteDuBureau, os, refleterRunsVivants, turnJournalRoot } = ctx
+  const { appDataRoot, bus, mascotteDuBureau, os, refleterRunsVivants, turnJournalRoot } = ctx
   // Survie niveau 2 : au démarrage, le renderer demande les tours restés INACHEVÉS (app fermée en
   // pleine exécution) pour les rejouer/afficher. Le ménage des journaux terminés suit la réponse
   // (25 gels, 69 s cumulées, quand il la PRÉCÉDAIT) — cf. listUnfinishedTurnsPuisMenageAsync
@@ -214,7 +214,11 @@ export function registerApplicationIpc(ctx: ContexteIpcChat): void {
     assertTrustedRendererSender(event, 'Update')
     // La stratégie vient du BOUTON cliqué : hors de main, c'est ce qui distingue une intégration
     // demandée d'un merge fabriqué dans le dos de l'utilisateur.
-    const result = await suiviMaj.appliquer(os.executionWorkspace, action)
+    const result = await suiviMaj.appliquer(os.executionWorkspace, action, async () => {
+      if (await ctx.demanderLaSortie()) return undefined
+      const enFile = bus.redemarrerAuRepos?.({ cause: 'mise à jour appliquée' })
+      return enFile ? 'file' : 'prochaine-ouverture'
+    })
     if (result.ok && result.reload) {
       // Le changement ne touche que le renderer : on recharge les FENÊTRES et le process principal
       // reste vivant — donc les runs en cours, les connexions et l'état en mémoire survivent.
@@ -224,7 +228,7 @@ export function registerApplicationIpc(ctx: ContexteIpcChat): void {
       for (const window of BrowserWindow.getAllWindows()) {
         window.webContents.reloadIgnoringCache()
       }
-    } else if (result.ok && result.relaunch) {
+    } else if (result.ok && result.relaunch && !result.attenteRedemarrage) {
       annoncerFermeture('mise a jour appliquee — relance demandee')
       restartApplication(app)
     }

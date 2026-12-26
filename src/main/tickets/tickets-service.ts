@@ -186,6 +186,11 @@ export class TicketService {
     if (titleContains !== undefined && titleContains.length > MAX_TITLE_SEARCH_LENGTH) {
       throw new Error(`Recherche Tickets trop longue (max ${MAX_TITLE_SEARCH_LENGTH} caractères)`)
     }
+    const assigneeContains =
+      typeof value.assigneeContains === 'string' ? value.assigneeContains.trim() : undefined
+    if (assigneeContains !== undefined && assigneeContains.length > MAX_TITLE_SEARCH_LENGTH) {
+      throw new Error(`Recherche Tickets trop longue (max ${MAX_TITLE_SEARCH_LENGTH} caractères)`)
+    }
     if (!this.dependencies.registry.supports(source)) {
       throw new Error(`Fournisseur Tickets non supporté : ${source.provider}`)
     }
@@ -197,7 +202,9 @@ export class TicketService {
         ...(value.cursor ? { cursor: value.cursor } : {}),
         ...(value.pageSize ? { pageSize: value.pageSize } : {}),
         // Vide = AUCUN filtre : on ne transmet rien, plutôt qu'un filtre vide qui ramènerait tout.
-        ...(titleContains ? { titleContains } : {})
+        ...(titleContains ? { titleContains } : {}),
+        ...(assigneeContains ? { assigneeContains } : {}),
+        ...(value.assignedToMe === true ? { assignedToMe: true } : {})
       },
       { ...credential, ...(signal ? { signal } : {}) }
     )

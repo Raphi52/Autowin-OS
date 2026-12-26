@@ -339,7 +339,13 @@ export function promptDeReveil(
 ): string {
   const bilan = bilanDuPlan(plan)
   const entete = enteteDuReveil(plan, rangs, bilan, cout)
-  if (plan.jugementFinal?.etat === 'refuse' || plan.jugementFinal?.etat === 'indisponible')
+  const avis = plan.jugementFinal
+  if ((avis?.etat === 'refuse' || avis?.etat === 'indisponible') && avis.avantLeJuge)
+    return [
+      ...entete,
+      'Les lots sont faits, mais la suite complète jouée sur le travail réuni ne passe pas : le plan n’est pas terminé et le juge n’a pas été appelé. Cherche la cause du rouge ou de l’indisponibilité ci-dessus, puis ajoute un lot ciblé qui la corrige. La suite complète se rejoue d’elle-même quand ce lot est fait. Si la correction dépasse les limites du plan, dis à l’utilisateur ce qui reste rouge.'
+    ].join('\n')
+  if (avis?.etat === 'refuse' || avis?.etat === 'indisponible')
     return [
       ...entete,
       'Les lots sont faits, mais le plan reste bloqué. Explique à l’utilisateur ce qui empêche la clôture. Vérifie le problème signalé. Ajoute un lot ciblé seulement si la correction est réalisable dans les limites du plan. Si le délai est passé ou si les essais sont épuisés, rends le résultat vérifié avec ses limites. Aucun second jugement ne part automatiquement sur le même travail.'
@@ -386,7 +392,7 @@ function consignesDeReprise(plan: PlanDeLots, bilan: BilanDuPlan, aRecevoir: num
     '- un lot qui attend ta réponse (état « attend le chef ») reste en pause. Uniquement si la réponse permet de reprendre, réponds-lui avec ecrire_a_un_fil, nature « ordre ». Cet envoi lance un tour, ne le relance pas en plus. Si une information manque encore, signale le blocage sans réveiller le lot.',
     ...(plan.lots.some((l) => l.etat === 'attend-publication')
       ? [
-          '- un lot qui attend sa publication : son travail est fini et vérifié, gardé de côté ; il entrera seul dans le dossier dès que les fichiers nommés seront commités, et l’app a déjà demandé ce commit au fil qui les tient : ne le relance pas (il referait tout pour le même refus), et ne reporte pas son travail à la main (le dossier se salirait pour les lots suivants). Si aucun fil connu ne tient les fichiers, dis-le à l’utilisateur ;'
+          '- un lot qui attend sa publication : son travail est fini et vérifié, gardé de côté ; il entrera seul dans le dossier dès que la cause écrite en face de lui aura disparu (fichiers à commiter : l’app a déjà demandé ce commit au fil qui les tient ; dossier occupé : l’app réessaie d’elle-même) : ne le relance pas (il referait tout pour le même refus), et ne reporte pas son travail à la main (le dossier se salirait pour les lots suivants). S’il est déjà entré par une autre copie (vérifie-le sur la branche), passe-le « fait » avec « valider ». Si aucun fil connu ne tient les fichiers, dis-le à l’utilisateur ;'
         ]
       : []),
     ...(manuels.length

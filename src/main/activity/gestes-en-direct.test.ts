@@ -264,3 +264,48 @@ describe('ce que la commande nomme', () => {
     expect(await attribuer(...chemins)).toEqual({ duFil: chemins, douteux: [] })
   })
 })
+
+describe('fichiers prouvés à un autre fil, dont le tour court encore', () => {
+  const SIEN = 'src/main/git/file-par-projet.ts'
+  const SCRIPT = `python - <<'E'\nsub('${SIEN}',[("avant","apres")])\nE\nnpx vitest run`
+
+  it('rejeu du 25/12/2026 : son script nomme le fichier, une longue commande de ce fil tournait à côté', async () => {
+    lancer(MOI, 'cd /d/AutreProjet && git fetch && git commit -m "docs" -- art', 10)
+    lancer(AUTRE, SCRIPT, 100)
+    ecrire(SIEN, 102)
+    finir(AUTRE, '3 min', 280)
+    finir(MOI, '6 min 10 s', 380)
+    expect(await suivi.ecritsParUnAutre(depot, [SIEN])).toEqual([SIEN])
+  })
+
+  it('rien n’est donné à l’autre dès que ce fil nomme aussi le fichier', async () => {
+    lancer(MOI, `node corriger.mjs ${SIEN}`, 10)
+    finir(MOI, '5 s', 15)
+    lancer(AUTRE, SCRIPT, 100)
+    ecrire(SIEN, 102)
+    expect(await suivi.ecritsParUnAutre(depot, [SIEN])).toEqual([])
+  })
+
+  it('tester un fichier n’est pas l’écrire : le script muet de ce fil reste suspect', async () => {
+    lancer(MOI, 'node scripts/generer.mjs', 100)
+    lancer(AUTRE, `npx vitest run ${SIEN} > sortie.txt 2>&1`, 100)
+    ecrire(SIEN, 102)
+    expect(await suivi.ecritsParUnAutre(depot, [SIEN])).toEqual([])
+  })
+
+  it('un fichier écrit après la fin de son script, ou sans aucun auteur, reste sans auteur', async () => {
+    lancer(AUTRE, SCRIPT, 100)
+    finir(AUTRE, '5 s', 105)
+    ecrire(SIEN, 200)
+    ecrire('src/a-la-main.ts', 200)
+    expect(await suivi.ecritsParUnAutre(depot, [SIEN, 'src/a-la-main.ts'])).toEqual([])
+  })
+})
+
+it('rend les commandes de ce fil telles qu’il les a tapées, jamais celles d’un autre', () => {
+  lancer(MOI, 'cd /D/Projet && git commit -m "Ajout"', 10)
+  lancer(AUTRE, 'git push', 20)
+  expect(suivi.commandes()).toEqual([
+    { texte: 'Bash · cd /D/Projet && git commit -m "Ajout"', dossier: depot }
+  ])
+})

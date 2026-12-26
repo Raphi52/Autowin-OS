@@ -85,6 +85,8 @@ function vertSansReserve(resultat: Resultat): boolean {
   if (resultat.statut !== 'vert') return false
   if ('projets' in resultat) return !resultat.dejaRouges
   return !(
+    // Le vert ciblé d'un lot ne vaut pas la suite entière que doit un envoi hors plan.
+    resultat.testsCibles ||
     resultat.instablesSousCharge?.length ||
     resultat.dejaRouges?.length ||
     resultat.rougesDAilleurs?.length

@@ -50,6 +50,7 @@ import {
   type PhotoDuCode
 } from '../git/photo-du-code'
 import { controleDeSeparation, type ResultatDeSeparation } from '../git/controle-de-separation'
+import type { EntreeEnGroupe, TravailPose } from '../git/entree-groupee'
 import { cleDuProjet, entreesParProjet, FileParCle } from '../git/file-par-projet'
 import { arbreDeLaCopie } from '../orchestration/garder-un-essai'
 import { defaultGitRunner, type GitRunner, parsePorcelainPaths } from '../runs/run-autoclose'
@@ -58,6 +59,7 @@ import {
   lierLesDependances,
   type LiaisonDependances
 } from '../store/dependances-copie-agent'
+import { seuleDocumentationNonTestee } from '../verify/documentation-non-testee'
 import { dossierDeCopieDeTache, racineDesCopiesDeTaches } from './chemins-de-copies'
 
 /** Le préfixe d'une copie décrochée : un retrait interrompu la reprend au passage suivant. */
@@ -553,11 +555,16 @@ async function departSansLeTravailDuTour(
 /** Le titre d'un passage : un texte fixe, ou une fonction qui le tire des fichiers entrés. */
 type MessageDePassage = string | ((fichiers: readonly string[]) => string)
 
-/** Le contrôle reçoit exactement la fusion calculée, avant toute écriture dans la branche. */
+/**
+ * Le contrôle reçoit exactement la fusion calculée, avant toute écriture dans la branche. `dejaVert` : ses tests
+ * sont acquis (contrôle du groupe, ou branche qui n'a reçu depuis que de la documentation non testée) ; restent
+ * à dire les refus qui ne dépendent pas d'eux.
+ */
 export type ControleDeFusion = (
   arbre: string,
   fichiers: string[],
-  source: string
+  source: string,
+  dejaVert?: boolean
 ) => Promise<string | undefined>
 
 type Passage = EntreeDeCopie & {
@@ -587,26 +594,142 @@ interface FusionPrete {
  * la tiennent quelques secondes chacun. Tout ce qui a pu bouger entre les deux est relu avant d'écrire.
  */
 export function entrerLeTravailDeLaCopie(entree: Passage): Promise<ResultatEntree> {
-  return entreesParProjet.passer([cleDuProjet(entree.depot)], () =>
-    entrerAvecSesControles(entree)
-      .catch((erreur: unknown) => echecDeGit(erreur))
-      .then((resultat) => tenirLaFicheEntreeEnAttente(entree, resultat))
+  return entreesParProjet.entrer(cleDuProjet(entree.depot), {
+    entrerSeul: () =>
+      entrerAvecSesControles(entree)
+        .catch((erreur: unknown) => echecDeGit(erreur))
+        .then((resultat) => tenirLaFicheEntreeEnAttente(entree, resultat)),
+    // Une reprise compare la copie à sa fiche d'attente, et une entrée sans contrôle n'a rien à partager.
+    ...(entree.controler && !entree.reprise ? { groupe: entreeEnGroupe(entree) } : {})
+  })
+}
+
+/** Ce que la fusion a de jugé vert dans ce passage, et combien de contrôles il a coûté. */
+interface VertAcquis {
+  fusion?: FusionPrete
+  controles: number
+}
+
+/** La branche qui avance pendant les contrôles les fait rejouer une fois, jamais deux. */
+async function entrerAvecSesControles(
+  entree: Passage,
+  acquis?: VertAcquis
+): Promise<ResultatEntree> {
+  const prete = await enFile(entree.dossierDeDonnees, () =>
+    preparerLaFusion(entree, acquis !== undefined)
+  )
+  if ('ok' in prete) return prete
+  const { arbreFusionne, ecart } = prete
+  const dejaVert = acquis?.fusion ? await leVertVautEncore(entree, acquis.fusion, prete) : false
+  const blocage = await entree.controler?.(
+    arbreFusionne,
+    ecart.fichiers,
+    ecart.arbreCopie,
+    dejaVert
+  )
+  if (blocage) return refus('echec', blocage)
+  const controles = (acquis?.controles ?? 0) + (dejaVert ? 0 : 1)
+  const issue = await enFile(entree.dossierDeDonnees, () =>
+    faireEntrerLaFusion(entree, prete, controles > 1)
+  )
+  // La branche a avancé pendant les contrôles : la fusion jugée n'est plus celle qui entrerait, donc elle est
+  // refaite, et rejugée sauf si la branche n'a reçu que de la documentation non testée.
+  return issue === 'branche-avancee'
+    ? entrerAvecSesControles(entree, {
+        // Le vert reste celui de la fusion réellement contrôlée : l'écart se mesure toujours depuis elle.
+        fusion: dejaVert ? acquis?.fusion : prete,
+        controles
+      })
+    : issue
+}
+
+async function leVertVautEncore(
+  entree: Passage,
+  jugee: FusionPrete,
+  prete: FusionPrete
+): Promise<boolean> {
+  return (
+    jugee.ecart.arbreCopie === prete.ecart.arbreCopie &&
+    (await seuleDocumentationNonTestee({
+      repo: entree.depot,
+      depuis: jugee.teteDuDepot,
+      vers: prete.teteDuDepot,
+      arbre: prete.arbreFusionne
+    }))
   )
 }
 
-/** `rejugee` : la branche a déjà avancé une fois pendant les contrôles de ce passage, pas de troisième essai. */
-async function entrerAvecSesControles(entree: Passage, rejugee = false): Promise<ResultatEntree> {
-  const prete = await enFile(entree.dossierDeDonnees, () => preparerLaFusion(entree, rejugee))
-  if ('ok' in prete) return prete
-  const { arbreFusionne, ecart } = prete
-  const blocage = await entree.controler?.(arbreFusionne, ecart.fichiers, ecart.arbreCopie)
-  if (blocage) return refus('echec', blocage)
-  const issue = await enFile(entree.dossierDeDonnees, () =>
-    faireEntrerLaFusion(entree, prete, rejugee)
+/** L'entrée d'une copie parmi d'autres travaux en attente, contrôlés ensemble (`entree-groupee.ts`). */
+function entreeEnGroupe(entree: Passage): EntreeEnGroupe<ResultatEntree> {
+  return {
+    repo: entree.depot,
+    fil: entree.tache,
+    poser: (tete) => enFile(entree.dossierDeDonnees, () => poserLeTravail(entree, tete)),
+    entrer: async (arbre) => {
+      const prete = await enFile(entree.dossierDeDonnees, () => preparerLaFusion(entree, false))
+      // Refusée, ou plus celle du groupe : le passage seul le redira, avec son propre contrôle.
+      if ('ok' in prete || prete.arbreFusionne !== arbre) return undefined
+      const { fichiers, arbreCopie } = prete.ecart
+      if (await entree.controler?.(arbre, fichiers, arbreCopie, true)) return undefined
+      const issue = await enFile(entree.dossierDeDonnees, () =>
+        faireEntrerLaFusion(entree, prete, false)
+      )
+      return issue === 'branche-avancee' ? undefined : tenirLaFicheEntreeEnAttente(entree, issue)
+    },
+    avertir: (resultat, avertissement) =>
+      resultat.ok && resultat.etat === 'entree'
+        ? {
+            ...resultat,
+            avertissement: [resultat.avertissement, avertissement].filter(Boolean).join(' ')
+          }
+        : resultat
+  }
+}
+
+/** Pose à blanc le travail de la copie sur `tete`, sans rien écrire que des objets git hors de la branche. */
+async function poserLeTravail(entree: Passage, tete: string): Promise<TravailPose | undefined> {
+  const copie = emplacementDeLaCopie(entree.dossierDeDonnees, entree.tache)
+  if (!copie || !existsSync(copie)) return undefined
+  if (existsSync(ficheDeCreation(entree.dossierDeDonnees, entree.tache))) return undefined
+  const git = await gitDeLaPrimitive(entree)
+  if (await raisonSiPasLaCopie(copie, git)) return undefined
+  const base = await lireLaBaseDuFil({ dossier: copie, conversationId: entree.tache, runGit: git })
+  if (!base) return undefined
+  const ecart = await ecartDeLaCopie(copie, base, git)
+  if (ecart.fichiers.length === 0) return undefined
+  const { arbre } = await fusionnerABlanc(entree, git, base, ecart.arbreCopie, tete)
+  return { arbre, empreinte: ecart.arbreCopie }
+}
+
+/** Le travail de la copie en un commit hors de la branche, et sa fusion avec `tete` ; un conflit est une erreur. */
+async function fusionnerABlanc(
+  entree: Passage,
+  git: GitRunner,
+  base: string,
+  arbreCopie: string,
+  tete: string
+): Promise<{ passage: string; arbre: string }> {
+  const passage = (
+    await git(
+      [
+        '-c',
+        'commit.gpgsign=false',
+        'commit-tree',
+        arbreCopie,
+        '-p',
+        base,
+        '-m',
+        `Passage de ${entree.tache}`
+      ],
+      entree.depot,
+      { env: AUTEUR }
+    )
+  ).trim()
+  const sortie = await git(
+    ['merge-tree', '--write-tree', '--name-only', `--merge-base=${base}`, tete, passage],
+    entree.depot
   )
-  // Un autre fil est entré pendant les contrôles : la fusion jugée n'est plus celle qui entrerait, donc
-  // elle est refaite et rejugée, une fois.
-  return issue === 'branche-avancee' ? entrerAvecSesControles(entree, true) : issue
+  return { passage, arbre: sortie.split(/\r?\n/u)[0]?.trim() ?? '' }
 }
 
 async function preparerLaFusion(
@@ -670,27 +793,9 @@ async function preparerLaFusion(
   let passage: string
   let arbreFusionne: string
   try {
-    passage = (
-      await git(
-        [
-          '-c',
-          'commit.gpgsign=false',
-          'commit-tree',
-          ecart.arbreCopie,
-          '-p',
-          base,
-          '-m',
-          `Passage de ${entree.tache}`
-        ],
-        entree.depot,
-        { env: AUTEUR }
-      )
-    ).trim()
-    const fusion = await git(
-      ['merge-tree', '--write-tree', '--name-only', `--merge-base=${base}`, teteDuDepot, passage],
-      entree.depot
-    )
-    arbreFusionne = fusion.split(/\r?\n/u)[0]?.trim() ?? ''
+    const fusion = await fusionnerABlanc(entree, git, base, ecart.arbreCopie, teteDuDepot)
+    passage = fusion.passage
+    arbreFusionne = fusion.arbre
   } catch (erreur) {
     // `merge-tree` rend 1 sur un conflit de contenu, et nomme les fichiers après la ligne d'arbre.
     const { code, stdout } = erreur as { code?: unknown; stdout?: unknown }

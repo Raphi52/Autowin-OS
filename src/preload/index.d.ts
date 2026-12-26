@@ -45,7 +45,7 @@ import type {
 import type { CompteEnService } from '../shared/compte-en-service'
 import type { MargeDuCompte, ModelQuotaSnapshot } from '../shared/model-quotas'
 import type { ClaudeResetClaimResult, ClaudeResetsStatus } from '../shared/claude-resets'
-import type { UpdateStrategy } from '../shared/update-contract'
+import type { AttenteDeRedemarrage, UpdateStrategy } from '../shared/update-contract'
 import type { ChatArtifact, ArtifactEncoding } from '../shared/artifacts'
 import type {
   ChatAttachment,
@@ -391,6 +391,8 @@ interface ChatApi {
     /** Travail en cours : la mise a jour est tentee telle quelle et refusee si elle entre en conflit (aucun stash). */
     dirty?: boolean
     strategies?: UpdateStrategy[]
+    /** Mise a jour posee, l'app attend pour redemarrer. */
+    attenteRedemarrage?: AttenteDeRedemarrage
     error?: string
   }>
   applyUpdate: (strategy?: UpdateStrategy) => Promise<{
@@ -404,6 +406,8 @@ interface ChatApi {
     /** Rien n'a ete touche faute d'intention explicite : une QUESTION, pas un echec. */
     needsChoice?: boolean
     strategies?: UpdateStrategy[]
+    /** Mise a jour posee, l'app attend pour redemarrer. */
+    attenteRedemarrage?: AttenteDeRedemarrage
   }>
   ticketSources: () => Promise<import('../shared/tickets').TicketSourceSummary[]>
   saveTicketSource: (

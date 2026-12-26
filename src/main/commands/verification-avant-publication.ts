@@ -9,7 +9,6 @@ import { tmpdir } from 'node:os'
 import {
   decideRelatedVerify,
   decideVerifyCommand,
-  porteeAvantPublication,
   scriptVitestUnique,
   echecsDuRapport,
   lectureBruteDuRapport,
@@ -24,7 +23,10 @@ import type { VerificationAvantPublication } from '../runs/run-autoclose'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { comparerALaBase } from '../git/comparaison-a-la-base'
 import { chronometrer } from '../verify/passages-de-controle'
+import { testsQuiJugent } from '../verify/documentation-non-testee'
 import { declareVitest, dossierDeTests, parDossierDeTests } from '../verify/projet-de-tests'
+import { testsCiblesDuProjet } from '../verify/tests-cibles-du-projet'
+import { controleANoter, vientDeLotsOuverts } from '../orchestration/controle-d-un-lot'
 import { restaurer } from './publication'
 import type { MesureVerifiee } from './publication'
 
@@ -45,13 +47,30 @@ import type { MesureVerifiee } from './publication'
  * projets C# ne pouvaient plus rien envoyer. Un fichier se juge donc, dans l'ordre, par :
  *   1. les tests vitest du projet le plus proche de lui (`dossierDeTests`) ;
  *   2. sinon, la suite que le dépôt déclare sans vitest (`npm test`), jouée entière : elle est le
- *      seul contrôle de ce dépôt ;
+ *      seul contrôle de ce dépôt. Le travail d'un LOT DE PLAN joue à la place les tests ciblés que le
+ *      projet déclare (`tests-cibles-du-projet.ts`) : la suite entière passe une fois à la fin du plan ;
  *   3. sinon rien ne le juge, et il est NOMMÉ dans `sansTest`.
  */
 export async function verifierAvantPublication(
   bus: AppCommandBus,
   repo: string,
-  fichiers: readonly string[]
+  fichiers: readonly string[],
+  /** Les fils dont le travail entre ; absent, rien ne dit que c'est celui d'un lot. */
+  fils?: readonly string[]
+): Promise<VerificationAvantPublication> {
+  const plans = bus.plansDeLots
+  const duPlan = vientDeLotsOuverts((fil) => plans?.planDuFil?.(fil), fils)
+  const verdict = await verifierCeQuiEntre(bus, repo, fichiers, duPlan)
+  const controle = duPlan ? controleANoter(verdict) : undefined
+  if (duPlan && controle) plans?.noterControleDesLots?.(fils, controle)
+  return verdict
+}
+
+async function verifierCeQuiEntre(
+  bus: AppCommandBus,
+  repo: string,
+  fichiers: readonly string[],
+  duPlan: boolean
 ): Promise<VerificationAvantPublication> {
   const tri = await testsDeCeQuiPart(repo, fichiers)
   if (!tri) {
@@ -62,10 +81,10 @@ export async function verifierAvantPublication(
   }
   // Une suite entière ne dit rien d'une documentation que personne ne teste.
   const suite = tri.sansTest.some((f) => !/\.md$/iu.test(f))
-    ? await suiteDuProjet(bus, repo)
+    ? await suiteDuProjet(bus, repo, duPlan ? tri.sansTest : undefined)
     : undefined
-  if (suite && suite.statut !== 'vert') return suite
-  const sansTest = suite ? [] : tri.sansTest
+  if (suite && suite.statut !== 'vert' && suite.statut !== 'sans-objet') return suite
+  const sansTest = suite ? (suite.sansTest ?? []) : tri.sansTest
   if (tri.portee.length === 0) {
     return (
       suite ?? {
@@ -76,7 +95,12 @@ export async function verifierAvantPublication(
     )
   }
   const verdict = await verifierLaPortee(bus, repo, fichiers, tri.portee)
-  return verdict.statut === 'vert' && sansTest.length ? { ...verdict, sansTest } : verdict
+  if (verdict.statut !== 'vert' || !sansTest.length) return verdict
+  return {
+    ...verdict,
+    sansTest,
+    ...(suite?.aLaSuiteComplete ? { aLaSuiteComplete: suite.aLaSuiteComplete } : {})
+  }
 }
 
 /**
@@ -99,10 +123,7 @@ async function testsDeCeQuiPart(
     return trouves
   }
   for (const fichier of fichiers) {
-    const trouves =
-      (await porteeAvantPublication([fichier], citant)) ??
-      // Hors du graphe d'imports et des familles connues : seuls le jugent les tests qui le nomment.
-      (await citant(fichier.slice(fichier.lastIndexOf('/') + 1)))
+    const trouves = await testsQuiJugent(fichier, citant)
     if (rechercheImpossible) return undefined
     const jouables = (trouves ?? []).filter((chemin) => dossierDeTests(repo, chemin) !== undefined)
     if (jouables.length) jouables.forEach((chemin) => portee.add(chemin))
@@ -114,9 +135,13 @@ async function testsDeCeQuiPart(
 /** La suite déclarée par un dépôt sans vitest ; `undefined` s'il n'en déclare pas. */
 async function suiteDuProjet(
   bus: AppCommandBus,
-  repo: string
+  repo: string,
+  /** Les fichiers d'un lot de plan : ses tests ciblés suffisent, si le projet en déclare. */
+  duLot?: readonly string[]
 ): Promise<VerificationAvantPublication | undefined> {
   if (declareVitest(repo) || !decideVerifyCommand(repo).allowed) return undefined
+  const cibles = duLot && (await testsCiblesDuProjet(bus, repo, duLot))
+  if (cibles) return cibles
   const mesure = await chronometrer('suite du projet', () =>
     bus.mesurerAvecRapport(repo, [], join(repo, 'node_modules', '.bin'))
   )
@@ -354,7 +379,9 @@ export async function mesurerAvecRapport(
   /** Binaires du dépôt mesuré (voir `spawnVerify`) ; défaut : ceux du dossier du tour. */
   binDir?: string,
   /** Signal d'arrêt du tour : le Stop de l'utilisateur tue la mesure en cours. */
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  /** Plafond propre à l'appelant (suite complète de fin de plan) ; défaut : `verifyTimeoutMs`. */
+  plafond?: number
 ): Promise<MesureVerifiee> {
   /*
    * UN DOSSIER A NOM ALEATOIRE, PAS UN NOM DERIVE DU PID.
@@ -379,7 +406,7 @@ export async function mesurerAvecRapport(
   let argv: string[]
   let etiquette: string
   let parPortee = false
-  let plafondMs = verifyTimeoutMs()
+  let plafondMs = plafond ?? verifyTimeoutMs()
   const parPorteeDecision = cible.length
     ? decideRelatedVerify(workspaceRoot, cible)
     : { allowed: false as const, reason: 'aucune portée dérivable' }

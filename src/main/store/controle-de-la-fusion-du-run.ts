@@ -2,8 +2,10 @@ import { existsSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
 import { ouvrirCopieDeBase, type CopieDeBase } from '../git/comparaison-a-la-base'
+import type { TravailPose } from '../git/entree-groupee'
 import type { VerificationAvantPublication } from '../runs/run-autoclose'
 import { controlerAvantPublication } from '../verify/controles-de-publication'
+import { seuleDocumentationNonTestee } from '../verify/documentation-non-testee'
 import { typerCeQuiPart, type Typeur } from '../verify/typage-avant-publication'
 
 /**
@@ -19,7 +21,8 @@ import { typerCeQuiPart, type Typeur } from '../verify/typage-avant-publication'
  * (`run-worktree-finalisation.ts`, `fusionner`) tient la file des entrées du projet du contrôle jusqu'à
  * l'entrée : deux travaux contrôlés ensemble se périmeraient l'un l'autre. `finalize` reçoit ensuite
  * l'arbre contrôlé et refuse d'avancer la base si la fusion réelle en diffère ; une base que git a fait
- * bouger hors de l'app est recontrôlée une fois ici, puis par la reprise automatique.
+ * bouger hors de l'app est recontrôlée une fois ici, puis par la reprise automatique. Si elle n'a reçu que de
+ * la documentation non testée, le vert est gardé et seul l'arbre fusionné est refait.
  */
 
 /** Le verdict du contrôle commun sur un arbre. */
@@ -34,6 +37,8 @@ export type ControlerUnArbre = (entree: {
   base: string
   arbre: string
   fichiers: string[]
+  /** Les fils dont le travail entre, s'ils sont TOUS connus (`bus.verifierAvantPublication`). */
+  fils?: readonly string[]
 }) => Promise<VerdictDUnArbre>
 
 export type IssueDuControleDeFusion =
@@ -75,6 +80,7 @@ export async function controlerLaFusionDuRun(entree: {
   copie: string
   runId: string
   conflictStrategy?: 'ours' | 'theirs'
+  fils?: readonly string[]
   controler: ControlerUnArbre
 }): Promise<IssueDuControleDeFusion> {
   const indisponible = (detail: string, files: string[] = []): IssueDuControleDeFusion => ({
@@ -114,7 +120,13 @@ export async function controlerLaFusionDuRun(entree: {
 
     let verdict: VerdictDUnArbre
     try {
-      verdict = await entree.controler({ repo: entree.repo, base, arbre, fichiers })
+      verdict = await entree.controler({
+        repo: entree.repo,
+        base,
+        arbre,
+        fichiers,
+        ...(entree.fils ? { fils: entree.fils } : {})
+      })
     } catch (erreur) {
       verdict = { statut: 'indisponible', detail: messageDe(erreur) }
     }
@@ -129,10 +141,12 @@ export async function controlerLaFusionDuRun(entree: {
     if (verdict.statut === 'indisponible') {
       return indisponible(`Contrôle de la fusion indisponible : ${verdict.detail}`, fichiers)
     }
-    const baseApres = (
-      await gitHorsFil(['rev-parse', '--verify', 'HEAD^{commit}'], entree.repo).catch(() => '')
-    ).trim()
-    if (baseApres === base) return { etat: 'vert', arbre }
+    try {
+      const issue = await issueSiLeVertVautEncore(entree, base, arbre, photo)
+      if (issue) return issue
+    } catch (erreur) {
+      return indisponible(`base illisible après le contrôle : ${messageDe(erreur)}`, fichiers)
+    }
   }
   return {
     etat: 'bloque',
@@ -140,6 +154,47 @@ export async function controlerLaFusionDuRun(entree: {
     files: fichiers,
     detail: 'La base a avancé pendant chaque contrôle de la fusion : elle sera recontrôlée.'
   }
+}
+
+/**
+ * Ce que vaut, sur la base du moment, le vert obtenu sur `base` : le même arbre si elle n'a pas bougé, l'arbre
+ * refait si elle n'a reçu que de la documentation non testée, `undefined` s'il faut recontrôler. La base est
+ * relue jusqu'à être stable : `finalize` refuse un arbre qui n'est pas celui de la fusion réelle.
+ */
+async function issueSiLeVertVautEncore(
+  entree: { repo: string; conflictStrategy?: 'ours' | 'theirs' },
+  base: string,
+  arbreControle: string,
+  photo: string
+): Promise<IssueDuControleDeFusion | undefined> {
+  const { repo } = entree
+  let arbre = arbreControle
+  for (let posee = base; ;) {
+    const actuelle = (await gitHorsFil(['rev-parse', '--verify', 'HEAD^{commit}'], repo)).trim()
+    if (actuelle === posee) return { etat: 'vert', arbre }
+    const refait = await arbreFusionne(repo, actuelle, photo, entree.conflictStrategy)
+    if (!refait) return { etat: 'sans-controle' }
+    if (!(await seuleDocumentationNonTestee({ repo, depuis: base, vers: actuelle, arbre: refait })))
+      return undefined
+    arbre = refait
+    posee = actuelle
+  }
+}
+
+/** Pose à blanc le travail d'un run sur `tete`, pour l'entrée groupée ; `undefined` : rien à poser, ou conflit. */
+export async function poserLaFusionDuRun(entree: {
+  repo: string
+  copie: string
+  runId: string
+  conflictStrategy?: 'ours' | 'theirs'
+  tete: string
+}): Promise<TravailPose | undefined> {
+  const { repo, copie, runId, conflictStrategy, tete } = entree
+  const photo = await photographierLaCopie(repo, copie, runId)
+  const arbre = photo && (await arbreFusionne(repo, tete, photo, conflictStrategy))
+  if (!photo || !arbre) return undefined
+  const empreinte = (await gitHorsFil(['rev-parse', `${photo}^{tree}`], repo)).trim()
+  return { arbre, parent: photo, empreinte }
 }
 
 /**
@@ -217,9 +272,13 @@ async function arbreFusionne(
  */
 export function controleurCommunDUnArbre(entree: {
   typer: Typeur
-  verifier: (racine: string, fichiers: readonly string[]) => Promise<VerificationAvantPublication>
+  verifier: (
+    racine: string,
+    fichiers: readonly string[],
+    fils?: readonly string[]
+  ) => Promise<VerificationAvantPublication>
 }): ControlerUnArbre {
-  return async ({ repo, base, arbre, fichiers }) => {
+  return async ({ repo, base, arbre, fichiers, fils }) => {
     const ouvrir = async (): Promise<CopieDeBase> => {
       const copie = await ouvrirCopieDeBase(repo, undefined, base)
       try {
@@ -253,7 +312,7 @@ export function controleurCommunDUnArbre(entree: {
           }
         }
         try {
-          return await entree.verifier(copie.chemin, fichiers)
+          return await entree.verifier(copie.chemin, fichiers, fils)
         } finally {
           await copie.fermer()
         }

@@ -318,6 +318,31 @@ describe('lot vérifié mais bloqué par le travail non commité d’un autre fi
     expect(b.lancements.some((l) => l.fil === 'conv-1')).toBe(true)
   })
 
+  it('une opération git en cours dans la base : le lot attend, personne n’est prié de commiter, et l’entrée le libère', async () => {
+    const b = banc({ proprietaires: ['conv-1650'] })
+    await b.coord.outil('conv-1', { plan: plan2 })
+    await b.coord.surFinDeTour('conv-100', {
+      ok: true,
+      tour: 'tour-1',
+      texte: 'Échec du workflow : refusé par le contrôle final.',
+      // Le motif réel du 26/12/2026 : l'app a fait entrer ce travail seule, 24 min plus tard.
+      echecOrchestration:
+        "refusé par le contrôle final : intégration locale non terminée ; blocage d’intégration: base-in-progress — cause: fatal: in 'prepared' phase, update aborted by the reference-transaction hook — fichiers en cause: src/main/providers/claude.ts"
+    })
+    expect(b.lot(1)?.etat).toBe('attend-publication')
+    expect(b.lot(1)?.raison).toMatch(/réessaie/)
+    expect(b.lot(1)?.raison).not.toMatch(/commit/)
+    expect(b.demandesProprietaires).toEqual([])
+    expect(b.ordres).toEqual([])
+    expect(b.lancements.map((l) => l.fil)).not.toContain('conv-101')
+
+    const run = { agentId: 'run-x', conversationId: 'conv-100', verdict: 'green' }
+    b.coord.surActiviteDesRuns([{ ...run, publication: 'blocked' }])
+    b.coord.surActiviteDesRuns([{ ...run, publication: 'published' }])
+    expect(b.lot(1)?.etat).toBe('fait')
+    await vi.waitFor(() => expect(b.lancements.map((l) => l.fil)).toContain('conv-101'))
+  })
+
   it('un conflit de contenu (merge-failed) reste un échec : l’arbitrer revient à l’utilisateur', async () => {
     const b = banc({ proprietaires: ['conv-1650'] })
     await b.coord.outil('conv-1', { plan: plan2 })

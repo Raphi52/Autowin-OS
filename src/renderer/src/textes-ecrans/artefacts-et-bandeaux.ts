@@ -222,6 +222,12 @@ export const TEXTES_FR = {
   'maj.enCours': 'Mise à jour en cours',
   'maj.echecReessayer': 'Échec de la mise à jour : {erreur}. Réessayer',
   'maj.miseAJour': 'Mise à jour…',
+  'maj.attente.file': 'Mise à jour prête, redémarrage après l’envoi en cours',
+  'maj.attenteAide.file':
+    'Mise à jour prête. Autowin redémarrera tout seul quand l’envoi en cours sera fini et qu’aucun agent ne travaillera.',
+  'maj.attente.prochaine-ouverture': 'Mise à jour prête, elle servira à la prochaine ouverture',
+  'maj.attenteAide.prochaine-ouverture':
+    'Mise à jour prête. Autowin reste ouvert : ferme-le et rouvre-le quand tu veux pour t’en servir.',
   'maj.commitsARecuperer': 'Commits à récupérer depuis {reference}',
   'maj.plusAnciens': '… et {nombre} commit(s) plus ancien(s)',
   'maj.autresFacons': 'Autres façons d’intégrer {reference}',
@@ -413,6 +419,12 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'maj.enCours': 'Update in progress',
   'maj.echecReessayer': 'Update failed: {erreur}. Retry',
   'maj.miseAJour': 'Updating…',
+  'maj.attente.file': 'Update ready, restarting once the current delivery is done',
+  'maj.attenteAide.file':
+    'Update ready. Autowin will restart by itself once the current delivery is done and no agent is working.',
+  'maj.attente.prochaine-ouverture': 'Update ready, it will apply the next time you open Autowin',
+  'maj.attenteAide.prochaine-ouverture':
+    'Update ready. Autowin stays open: close and reopen it whenever you like to use the update.',
   'maj.commitsARecuperer': 'Commits to fetch from {reference}',
   'maj.plusAnciens': '… and {nombre} older commit(s)',
   'maj.autresFacons': 'Other ways to integrate {reference}',

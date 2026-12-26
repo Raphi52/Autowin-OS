@@ -1069,6 +1069,8 @@ export type VerificationAvantPublication =
       raison: string
       /** Les fichiers qu'aucun test déclaré par le projet ne couvre : ceux-là seuls peuvent partir. */
       sansTest?: string[]
+      /** Parmi eux, ceux d'un lot de plan que la suite complète de fin de plan jugera. */
+      aLaSuiteComplete?: string[]
     }
   | {
       statut: 'vert'
@@ -1090,6 +1092,10 @@ export type VerificationAvantPublication =
       suiteDuProjet?: true
       /** Fichiers partis avec les autres, qu'aucun test déclaré par le projet ne couvre : NOMMÉS. */
       sansTest?: string[]
+      /** Les tests ciblés d'un lot de plan (`testsJoues` = fichiers de test), pas la suite entière. */
+      testsCibles?: true
+      /** Voir le verdict « sans objet ». */
+      aLaSuiteComplete?: string[]
     }
   | { statut: 'echec'; commande: string; detail: string; testsEnEchec: string[] }
   | { statut: 'non-verifie'; raison: string; copieIndisponible?: true }

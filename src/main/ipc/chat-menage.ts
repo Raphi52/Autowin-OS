@@ -211,7 +211,7 @@ export function demarrerLeMenageDuChat(
                   refusDePublication,
                   journalDesPassages: join(ensureAutowinAppData(appDataRoot), JOURNAL_DES_PASSAGES),
                   verifierAvantPublication: (repo, fichiers) =>
-                    ctx.bus.verifierAvantPublication(repo, fichiers),
+                    ctx.bus.verifierAvantPublication(repo, fichiers, [fil]),
                   typerAvantPublication: (repo, fichiers, ouvrirCopie, appliquer) =>
                     typerCeQuiPart({
                       repo,

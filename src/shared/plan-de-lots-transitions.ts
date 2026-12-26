@@ -226,6 +226,11 @@ function statutDuJugement(plan: PlanDeLots): PlanDeLots {
   if (avis?.etat === 'accepte')
     return { ...plan, statut: 'termine', raison: `Jugement final favorable — ${avis.detail}` }
   if (avis && avis.etat !== 'en-cours') {
+    if (avis.avantLeJuge) {
+      const etat = avis.etat === 'refuse' ? 'rouge' : 'indisponible'
+      const raison = `Suite complète de fin de plan ${etat} — ${avis.detail}`
+      return { ...plan, statut: 'bloque', raison }
+    }
     const motif = avis.etat === 'refuse' ? 'défavorable' : 'indisponible'
     return { ...plan, statut: 'bloque', raison: `Jugement final ${motif} — ${avis.detail}` }
   }
@@ -763,10 +768,12 @@ export function validerLot(
   const lot = plan.lots.find((l) => l.rang === rang)
   if (!lot)
     return { ok: false, erreur: `lot ${rang} inconnu : le plan a ${plan.lots.length} lots.` }
-  if (lot.etat !== 'echec' && lot.etat !== 'a-recevoir')
+  // « attend-publication » : son travail peut entrer par une autre copie que le run guetté, qui ne
+  // publiera alors jamais. Sans ce geste, le plan attendrait sans fin.
+  if (lot.etat !== 'echec' && lot.etat !== 'a-recevoir' && lot.etat !== 'attend-publication')
     return {
       ok: false,
-      erreur: `le lot ${rang} est ${LIBELLE_ETAT[lot.etat]} : seul un lot à recevoir ou en échec se valide.`
+      erreur: `le lot ${rang} est ${LIBELLE_ETAT[lot.etat]} : seul un lot à recevoir, en échec ou qui attend sa publication se valide.`
     }
   const controle = verifierPreuveEtEcart(
     plan,
@@ -775,7 +782,11 @@ export function validerLot(
     ecart
   )
   if (!controle.ok) return controle
-  const fait = avecLot(plan, rang, { ...controle.champs, fin: maintenant })
+  const fait = avecLot(plan, rang, {
+    ...controle.champs,
+    runsAPublier: undefined,
+    fin: maintenant
+  })
   return {
     ok: true,
     plan: statutApres(

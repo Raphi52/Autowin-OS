@@ -42,6 +42,19 @@ describe('publications en vol', () => {
     expect(suivi.enCours('conv-1')).toBe(true)
   })
 
+  it('« Laisser finir » : un envoi annoncé retient le redémarrage au-delà du plafond, pas les autres', async () => {
+    let horloge = 1_000
+    const suivi = creerSuiviDesPublications(() => horloge)
+    const fin = suivi.debut('conv-1', Promise.resolve(true))
+    suivi.debut('une-question', Promise.resolve(false))
+    await Promise.resolve()
+    suivi.laisserFinir()
+    horloge += PLAFOND_PUBLICATION_MS + 1
+    expect(suivi.conversations()).toEqual(['conv-1'])
+    fin()
+    expect(suivi.conversations()).toEqual([])
+  })
+
   it('seule une publication qui porte un travail est annoncée, avec son rang', async () => {
     const prevenir = vi.fn()
     const suivi = creerSuiviDesPublications(() => 7, undefined, prevenir)
@@ -95,6 +108,14 @@ describe('câblage dans le processus principal', () => {
     expect(source).toMatch(
       /const conversationsOccupees = [\s\S]{0,160}publicationsEnVol\.conversations\(\)/
     )
+  })
+
+  it('« Quitter » et la mise à jour posent la même question, et « Laisser finir » est tenu', () => {
+    const debut = source.indexOf('const demanderLaSortie = async')
+    expect(debut).toBeGreaterThan(-1)
+    expect(source.slice(debut, debut + 1_000)).toContain('publicationsEnVol.laisserFinir()')
+    expect(source).toContain('sortieConfirmee: demanderLaSortie')
+    expect(source).toContain('ctx.demanderLaSortie()')
   })
 
   it('restart_app voit les mêmes publications', () => {
