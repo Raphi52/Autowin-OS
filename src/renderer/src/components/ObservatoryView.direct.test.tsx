@@ -139,6 +139,25 @@ describe('Observatory en direct', () => {
     expect(mockApi.causalTrace).toHaveBeenCalledTimes(traces + 1)
   })
 
+  it('compte dans la tuile « Erreurs » les événements que retient le filtre « Erreurs »', async () => {
+    const mockApi = api()
+    mockApi.causalTrace.mockResolvedValue([
+      ...TROIS_TOURS,
+      { ...evenement('tour-d', 'outil raté', 4), type: 'tool-call', status: 'failed' },
+      { ...evenement('tour-e', 'contrôle annulé', 5), type: 'gate', status: 'cancelled' }
+    ])
+    await monter(mockApi)
+    const tuile = (): string | null | undefined =>
+      vue.querySelector('[data-metric="errors"]')?.firstChild?.textContent
+    expect(tuile()).toBe('2')
+
+    const filtre = [...vue.querySelectorAll('button')].find((b) => b.textContent === 'Erreurs')
+    await act(async () => filtre?.click())
+    expect(vue.querySelectorAll('.observatory-event')).toHaveLength(2)
+    // La tuile décrit la conversation : filtrer la chronologie ne la change pas.
+    expect(tuile()).toBe('2')
+  })
+
   it('garde à chaque tour son numéro quand un filtre en masque d’autres', async () => {
     await monter(api())
     const numeros = (): string[] =>

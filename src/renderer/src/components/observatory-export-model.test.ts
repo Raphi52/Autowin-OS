@@ -12,6 +12,7 @@ describe('observatory export model', () => {
       limitations: ['Native global non rattaché'],
       timeline: { turns: [{ id: 'turn-1' }], anomalies: [] },
       causalNodes: [],
+      evenements: [],
       promptCalls: [{ id: 'call-1', provider: 'codex', limitation: 'usage estimé' }],
       nativeTraces: [
         {
@@ -71,6 +72,7 @@ describe('observatory export model', () => {
         limitations: [],
         timeline: { turns: [] },
         causalNodes: [],
+        evenements: [],
         promptCalls: [],
         nativeTraces: [
           {
@@ -100,6 +102,7 @@ describe('observatory export model', () => {
       limitations: [],
       timeline: { turns: [] },
       causalNodes: [],
+      evenements: [],
       promptCalls: [],
       nativeTraces: [
         {
@@ -139,6 +142,19 @@ describe('totaux exportés', () => {
       limitations: [],
       timeline: {},
       causalNodes: [],
+      evenements: [
+        {
+          id: 'e1',
+          sequence: 1,
+          kind: 'gate',
+          status: 'failed',
+          actor: '',
+          label: '',
+          content: '',
+          detail: '',
+          payloads: []
+        }
+      ],
       promptCalls: [
         {
           usage: { inputTokens: 10, outputTokens: 4, cacheReadTokens: 2, costUsd: 0.25 },

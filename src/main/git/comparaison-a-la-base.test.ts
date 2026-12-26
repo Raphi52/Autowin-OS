@@ -16,6 +16,9 @@ import { supprimerArbre } from '../fichiers/fs-supprimer'
 import {
   AGE_COPIE_DE_BASE_ORPHELINE_MS,
   balayerCopiesDeBaseOrphelines,
+  comparerALaBase,
+  type ComparaisonALaBase,
+  type MesureDeBase,
   ouvrirCopieDeBase,
   ouvrirCopieDesCommitsLocaux
 } from './comparaison-a-la-base'
@@ -215,5 +218,82 @@ describe('ouvrirCopieDesCommitsLocaux — juger des commits déjà sur la branch
     } finally {
       await copie.fermer()
     }
+  })
+})
+
+/**
+ * Vécu le 2026-12-26 : `branding.test.ts`, déjà rouge sur main, relit tout le dépôt et frôle son délai
+ * de 20 s. Un second test y a dépassé ce délai dans la seule mesure « après », et le fil a été accusé
+ * d'un rouge qu'il n'avait pas causé.
+ */
+describe('comparerALaBase — un rouge n’est imputé au tour que s’il se reproduit', () => {
+  const SUITE = 'src/a.test.ts'
+
+  /** Joue les mesures dans l'ordre : avant, après, puis la confirmation. Chaque liste = tests rouges. */
+  async function comparer(
+    ...passages: ReadonlyArray<readonly string[] | 'coupee'>
+  ): Promise<{ resultat: ComparaisonALaBase; mesures: number }> {
+    const racine = mkdtempSync(join(tmpdir(), 'aw-comparaison-'))
+    aNettoyer.push(racine)
+    mkdirSync(join(racine, 'src'))
+    writeFileSync(join(racine, SUITE), '')
+    let mesures = 0
+    const resultat = await comparerALaBase({
+      repo: racine,
+      fichiers: [],
+      suites: [SUITE],
+      ouvrirCopie: async () => ({ chemin: racine, fermer: async () => undefined }),
+      mesurer: async (): Promise<MesureDeBase> => {
+        const rouges = passages[mesures++]
+        if (!rouges) throw new Error('mesure de trop')
+        if (rouges === 'coupee') return { lancee: true, ok: false, exitCode: null }
+        const ok = rouges.length === 0
+        const rapport = JSON.stringify({
+          success: ok,
+          numTotalTests: 3,
+          numFailedTests: rouges.length,
+          numFailedTestSuites: ok ? 0 : 1,
+          testResults: [
+            {
+              name: join(racine, SUITE),
+              status: ok ? 'passed' : 'failed',
+              assertionResults: rouges.map((nom) => ({
+                status: 'failed',
+                fullName: nom,
+                title: nom,
+                ancestorTitles: [],
+                failureMessages: [`Error: ${nom}`]
+              }))
+            }
+          ]
+        })
+        return { lancee: true, ok, exitCode: ok ? 0 : 1, rapport }
+      }
+    })
+    return { resultat, mesures }
+  }
+
+  it('un échec passager à côté d’un rouge déjà présent n’accuse pas le tour', async () => {
+    const { resultat, mesures } = await comparer(['logo'], ['logo', 'balayage'], ['logo'])
+    expect(resultat).toEqual({
+      issue: 'aucun-rouge-du-tour',
+      dejaRouges: [SUITE],
+      rougesDAilleurs: []
+    })
+    expect(mesures).toBe(3)
+  })
+
+  it('un échec qui se reproduit reste imputé au tour', async () => {
+    const { resultat } = await comparer(['logo'], ['logo', 'casse'], ['logo', 'casse'])
+    expect(resultat).toMatchObject({ issue: 'rouges-du-tour', suites: [SUITE] })
+  })
+
+  it('une confirmation coupée ne blanchit pas le tour', async () => {
+    const { resultat } = await comparer([], ['casse'], 'coupee')
+    expect(resultat.issue).toBe('indeterminee')
+  })
+
+  it('sans échec nouveau, aucune mesure de plus', async () => {
+    expect((await comparer(['logo'], ['logo'])).mesures).toBe(2)
   })
 })
