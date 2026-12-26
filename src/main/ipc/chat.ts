@@ -149,8 +149,9 @@ export function enregistrerEnvoiChat(
 }
 
 /**
- * Les messages retenus avant le redémarrage (`retenue-des-departs.ts`) repartent : quelques-uns à la
- * fois, jamais deux ensemble dans le même fil, ni par-dessus un tour qui y a survécu.
+ * Les messages retenus avant le redémarrage (`retenue-des-departs.ts`) repartent. Ceux des
+ * agents, quelques-uns à la fois ; ceux qu'une personne a tapés n'attendent pas ces places. Jamais
+ * deux ensemble dans le même fil, ni par-dessus un tour qui y a survécu.
  */
 export function reprendreLesDepartsRetenus(
   activeChatTurns: ContexteIpcChat['activeChatTurns'],
@@ -180,7 +181,7 @@ export function reprendreLesDepartsRetenus(
       )
     }
     void file
-      .enqueue(partir, conversationId)
+      .enqueue(partir, conversationId, depuisLEcran)
       .catch((erreur) =>
         console.warn(`[départs retenus] message de ${conversationId} non repris :`, erreur)
       )

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { FILS_EN_PARALLELE_MAX } from '../../shared/lancer-en-fils'
 import { ActiveChatTurns } from '../chat/active-chat-turns'
 import type { RunPilotChat } from '../chat/run-pilot-chat'
 import { enregistrerEnvoiChat, reprendreLesDepartsRetenus } from './chat'
@@ -90,4 +91,28 @@ it('l’app rouverte envoie les messages retenus une seule fois, sauf ceux d’u
   // Envoyé par une personne : la marque survit au redémarrage.
   expect(apres.pilote.mock.calls[0].slice(0, 3)).toEqual(['message-retenu', MESSAGES, 'A'])
   expect(readdirSync(dossier)).toEqual([])
+})
+
+/** Le 2026-12-26, un message tapé a attendu 67 min après la réouverture, derrière des tours longs. */
+it('l’app rouverte : un message tapé n’attend pas la fin des tours des autres fils', async () => {
+  const avant = app()
+  avant.tours.departs.retenir()
+  const fils = Array.from({ length: FILS_EN_PARALLELE_MAX + 2 }, (_, i) => `fil-${i}`)
+  for (const fil of fils) void avant.appeler('os:pilotChat', MESSAGES, fil)
+
+  const apres = app()
+  apres.pilote.mockImplementation(() => new Promise(() => {}))
+  const os = {
+    waitUntilReady: async () => {},
+    conversations: { get: () => ({}) },
+    executionSupervisor: { runOutsideCurrent: (f: () => unknown) => f() }
+  }
+  vi.useFakeTimers()
+  try {
+    reprendreLesDepartsRetenus(apres.tours, os as never, apres.pilote)
+    await vi.advanceTimersByTimeAsync(fils.length * 60_000)
+  } finally {
+    vi.useRealTimers()
+  }
+  expect(apres.pilote.mock.calls.map((appel) => appel[2]).sort()).toEqual(fils)
 })

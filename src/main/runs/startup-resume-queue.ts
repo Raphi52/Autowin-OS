@@ -17,32 +17,41 @@ export const ECART_DES_DEPARTS_MS = DELAI_DE_SURVIE_MS
  * 5 h 14 le 2026-11-12, puis six travaux déjà finis derrière une seule reprise le 2026-12-25.
  */
 export class StartupResumeQueue {
-  private readonly attente: Array<{ fil?: string; partir: () => void }> = []
+  private readonly attente: Array<{ fil?: string; horsPlaces: boolean; partir: () => void }> = []
   private readonly filsOccupes = new Set<string>()
+  /** Tout ce qui tourne, et la part qui occupe une place. */
   private enCours = 0
+  private placesPrises = 0
   private dernierDepart = 0
   private minuterie: ReturnType<typeof setTimeout> | undefined
 
   constructor(private readonly places = 1) {}
 
-  /** `fil` : deux reprises du même fil ne tournent jamais ensemble, sans retenir les autres fils. */
-  async enqueue(task: () => Promise<void>, fil?: string): Promise<void> {
+  /**
+   * `fil` : deux reprises du même fil ne tournent jamais ensemble, sans retenir les autres fils.
+   * `horsPlaces` : un message tapé par une personne n'attend pas la fin des tours des autres fils,
+   * comme hors redémarrage ; seul l'écart entre deux départs vaut pour lui.
+   */
+  async enqueue(task: () => Promise<void>, fil?: string, horsPlaces = false): Promise<void> {
     await new Promise<void>((partir) => {
-      this.attente.push({ fil, partir })
+      this.attente.push({ fil, horsPlaces, partir })
       this.servir()
     })
     try {
       await task()
     } finally {
       this.enCours -= 1
+      if (!horsPlaces) this.placesPrises -= 1
       if (fil) this.filsOccupes.delete(fil)
       this.servir()
     }
   }
 
   private servir(): void {
-    if (this.enCours >= this.places) return
-    const rang = this.attente.findIndex(({ fil }) => !fil || !this.filsOccupes.has(fil))
+    const placeLibre = this.placesPrises < this.places
+    const rang = this.attente.findIndex(
+      ({ fil, horsPlaces }) => (horsPlaces || placeLibre) && (!fil || !this.filsOccupes.has(fil))
+    )
     if (rang < 0) return
     const reste = this.dernierDepart + ECART_DES_DEPARTS_MS - Date.now()
     if (this.enCours > 0 && reste > 0) {
@@ -52,8 +61,9 @@ export class StartupResumeQueue {
       }, reste)
       return
     }
-    const [{ fil, partir }] = this.attente.splice(rang, 1)
+    const [{ fil, horsPlaces, partir }] = this.attente.splice(rang, 1)
     this.enCours += 1
+    if (!horsPlaces) this.placesPrises += 1
     this.dernierDepart = Date.now()
     if (fil) this.filsOccupes.add(fil)
     partir()

@@ -92,6 +92,26 @@ describe('StartupResumeQueue', () => {
     expect(seconde.partie()).toBe(true)
   })
 
+  it('hors des places : part sans attendre une place ni en prendre une, jamais deux fois dans un fil', async () => {
+    vi.useFakeTimers()
+    const queue = new StartupResumeQueue(1)
+    const [agent, tape, suite, autre] = [reprise(), reprise(), reprise(), reprise()]
+    void queue.enqueue(agent.lancer, 'a')
+    void queue.enqueue(autre.lancer, 'c')
+    void queue.enqueue(tape.lancer, 'b', true)
+    void queue.enqueue(suite.lancer, 'b', true)
+    await vi.advanceTimersByTimeAsync(3 * ECART_DES_DEPARTS_MS)
+    expect([agent.partie(), tape.partie(), suite.partie(), autre.partie()]).toEqual([
+      true,
+      true,
+      false,
+      false
+    ])
+    agent.finir()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(autre.partie()).toBe(true)
+  })
+
   /** Une app qui meurt pendant une reprise abandonne celles parties depuis moins d'une minute. */
   it('espace les départs tant qu’une autre reprise tourne, et part aussitôt si la place est vide', async () => {
     vi.useFakeTimers()
