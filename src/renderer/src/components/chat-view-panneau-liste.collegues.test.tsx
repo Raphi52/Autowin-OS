@@ -169,7 +169,6 @@ function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
   const rien = (): void => undefined
   const panneau = createElement(PanneauDesConversations, {
     activeId: 'conv-1',
-    cleRepriseQuota: '',
     convDensity: 'normal',
     conversationHits: MES_FILS.map((conversation) => ({ conversation, score: 1 })) as never,
     conversationsPaneWidth: 300,
@@ -198,9 +197,7 @@ function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
       MES_FILS.map((c) =>
         createElement('div', { key: c.id, 'data-testid': `mon-fil-${c.id}` }, c.title)
       ),
-    reprendreConversationsCoupeesParQuota: rien,
-    reprendreSurUnAutreModele: async () => undefined,
-    repriseQuotaMasqueePour: null,
+    reprendreLesFilsCoupes: async () => {},
     repriseQuotaNotice: null,
     selectedConvIds: new Set<string>(),
     setBulkDeleteAsking: rien,
@@ -210,11 +207,9 @@ function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
     setConvStatusFilter: rien,
     setConvViewMode: rien,
     setListeTelOuverte: rien,
-    setRepriseQuotaMasqueePour: rien,
     setSaisieCategorie: rien,
     setVueDesFils,
     signalerFils: rien,
-    situationsDeLaReprise: [],
     vueDesFils
   })
   return createElement('div', null, panneau, createElement(Lecteur))

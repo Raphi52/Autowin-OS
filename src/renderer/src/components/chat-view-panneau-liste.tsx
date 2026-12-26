@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { VueMesuree } from './VueMesuree'
-import { texteFil, texteDeLaSituation, LIBELLE_FILTRE_STATUT } from './chat-view-outils'
-import { LigneLimiteDeModele } from './LigneLimiteDeModele'
+import { texteFil, LIBELLE_FILTRE_STATUT } from './chat-view-outils'
+import { PastilleReprise, type RepriseDemandee } from './PastilleReprise'
 import { traduireChatFilsEtLots } from '../textes-ecrans/chat-fils-et-lots'
 import { langueCourante } from '../langue'
 import { ConvListeProgressive } from './ConvListeProgressive'
@@ -12,8 +12,7 @@ import {
   libelleDensite,
   densiteSuivante,
   traitsDensite,
-  type RuntimeModel,
-  type OrchestratorModelOption
+  type RuntimeModel
 } from './chat-view-model'
 import type { ConversationSearchHit } from './conversation-search'
 import {
@@ -30,7 +29,7 @@ import { ChoixDuCollegue, type PersonneAChoisir } from './ChoixDuCollegue'
 import { ListeDUnCollegue } from './ListeDUnCollegue'
 import { useTextesEquipe } from '../textes-ecrans/equipe'
 import type { Conv } from './chat-view-types'
-import type { CoupureParLimiteDeModele, SituationDeReprise } from '../../../shared/reprise-quota'
+import type { CoupureParLimiteDeModele } from '../../../shared/reprise-quota'
 import type { FilsDesCollegues, QuotaDuPoste } from '../../../shared/fils-partages'
 import './chat-demandes-recues.css'
 
@@ -116,7 +115,6 @@ function DemandesRecuesEnTete(): React.JSX.Element {
  */
 export function PanneauDesConversations({
   activeId,
-  cleRepriseQuota,
   convDensity,
   conversationHits,
   conversationsPaneWidth,
@@ -142,9 +140,7 @@ export function PanneauDesConversations({
   ouvrirDansMosaique,
   quitterModeSelection,
   rendreLignesListe,
-  reprendreConversationsCoupeesParQuota,
-  reprendreSurUnAutreModele,
-  repriseQuotaMasqueePour,
+  reprendreLesFilsCoupes,
   repriseQuotaNotice,
   selectedConvIds,
   setBulkDeleteAsking,
@@ -154,15 +150,12 @@ export function PanneauDesConversations({
   setConvStatusFilter,
   setConvViewMode,
   setListeTelOuverte,
-  setRepriseQuotaMasqueePour,
   setSaisieCategorie,
   setVueDesFils,
   signalerFils,
-  situationsDeLaReprise,
   vueDesFils
 }: {
   activeId: string | null
-  cleRepriseQuota: string
   convDensity: 'compact' | 'normal' | 'detail'
   conversationHits: ConversationSearchHit<Conv>[]
   conversationsPaneWidth: number
@@ -191,12 +184,7 @@ export function PanneauDesConversations({
   ouvrirDansMosaique: (id: string) => Promise<void>
   quitterModeSelection: () => void
   rendreLignesListe: (dessinees: number) => React.JSX.Element[]
-  reprendreConversationsCoupeesParQuota: () => void
-  reprendreSurUnAutreModele: (
-    ids: readonly string[],
-    option: OrchestratorModelOption
-  ) => Promise<void>
-  repriseQuotaMasqueePour: string | null
+  reprendreLesFilsCoupes: (demande: RepriseDemandee) => Promise<void>
   repriseQuotaNotice: string | null
   selectedConvIds: ReadonlySet<string>
   setBulkDeleteAsking: React.Dispatch<React.SetStateAction<boolean>>
@@ -214,11 +202,9 @@ export function PanneauDesConversations({
   setConvStatusFilter: React.Dispatch<React.SetStateAction<'toutes' | 'actives' | 'inactives'>>
   setConvViewMode: React.Dispatch<React.SetStateAction<'list' | 'mosaic'>>
   setListeTelOuverte: React.Dispatch<React.SetStateAction<boolean>>
-  setRepriseQuotaMasqueePour: React.Dispatch<React.SetStateAction<string | null>>
   setSaisieCategorie: React.Dispatch<React.SetStateAction<string | null>>
   setVueDesFils: React.Dispatch<React.SetStateAction<VueDesFils>>
   signalerFils: (ids: readonly string[]) => void
-  situationsDeLaReprise: SituationDeReprise[]
   vueDesFils: VueDesFils
 }): React.JSX.Element {
   // Le partage se relit tant que la liste est à l'écran : la vue du chat cachée la sort de l'écran.
@@ -315,6 +301,15 @@ export function PanneauDesConversations({
                 </button>
               )}
             </div>
+            {convsCoupeesParQuota.length + coupuresParModele.length > 0 && (
+              <PastilleReprise
+                coupees={convsCoupeesParQuota}
+                coupuresParModele={coupuresParModele}
+                convs={convs}
+                models={modelCatalog}
+                onReprendre={(demande) => void reprendreLesFilsCoupes(demande)}
+              />
+            )}
             <button
               className={`conv-new-row${collegue ? ' chez-collegue' : ''}${
                 (collegue ? nouveauChezLui : convViewMode !== 'mosaic' && activeId === null)
@@ -432,65 +427,17 @@ export function PanneauDesConversations({
               </button>
             </div>
           )}
-          {/* MASQUE quand rien n'est coupe : un bouton « 0 » vu toute la journee devient du decor.
-            La notice garde le bloc ouvert quelques secondes apres le clic : tous les fils repris
-            passent occupes d'un coup et sortent de la liste des coupes, le clic resterait sinon
-            sans accuse de reception. */}
-          {(convsCoupeesParQuota.length > 0 ||
-            coupuresParModele.length > 0 ||
-            repriseQuotaNotice) &&
-            repriseQuotaMasqueePour !== cleRepriseQuota && (
-              <div className="conv-reprise-quota" data-testid="conv-reprise-quota">
-                <button
-                  type="button"
-                  className="conv-reprise-quota-fermer"
-                  data-testid="conv-reprise-quota-fermer"
-                  aria-label={texteFil('quota.masquer')}
-                  title={texteFil('quota.masquer.titre')}
-                  onClick={() => setRepriseQuotaMasqueePour(cleRepriseQuota)}
-                >
-                  ×
-                </button>
-                {/* Le BOUTON lui-meme ne s'affiche que s'il a quelque chose a reprendre : apres une
-                reprise, la notice reste seule quelques secondes, sans un « (0) » qui n'offre
-                rien a cliquer. */}
-                {convsCoupeesParQuota.length > 0 ? (
-                  <button
-                    type="button"
-                    className="conv-date-sort"
-                    data-testid="conv-reprise-quota-bouton"
-                    onClick={reprendreConversationsCoupeesParQuota}
-                    title={texteFil('quota.reprendre.titre')}
-                  >
-                    {texteFil('quota.reprendre', { n: convsCoupeesParQuota.length })}
-                  </button>
-                ) : null}
-                {situationsDeLaReprise.map((situation) => (
-                  <span
-                    key={`${situation.etat}:${situation.etat === 'manuelle' ? situation.raison : ''}`}
-                    className="conv-auto-notice"
-                    data-testid="conv-reprise-quota-etat"
-                  >
-                    {texteDeLaSituation(situation)}
-                  </span>
-                ))}
-                {/* La limite d'UN modèle : le bouton du dessus la reprendrait sur le même modèle, qui
-                refuserait encore. Sa ligne propose un autre modèle, au clic seulement. */}
-                {coupuresParModele.map((coupure) => (
-                  <LigneLimiteDeModele
-                    key={coupure.modele}
-                    coupure={coupure}
-                    models={modelCatalog}
-                    onReprendre={(ids, option) => void reprendreSurUnAutreModele(ids, option)}
-                  />
-                ))}
-                {repriseQuotaNotice ? (
-                  <span className="conv-auto-notice" data-testid="conv-reprise-quota-notice">
-                    {repriseQuotaNotice}
-                  </span>
-                ) : null}
-              </div>
-            )}
+          {/* Hors de la pastille, qui part avec le dernier fil coupé : le clic resterait sinon sans
+            accusé de réception. */}
+          {repriseQuotaNotice ? (
+            <span
+              className="conv-auto-notice"
+              role="status"
+              data-testid="conv-reprise-quota-notice"
+            >
+              {repriseQuotaNotice}
+            </span>
+          ) : null}
         </div>
         <div
           className="lisere-dessus conv-pane est-liste"

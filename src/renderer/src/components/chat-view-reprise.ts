@@ -1,16 +1,12 @@
 import { useMemo, useState, useEffect } from 'react'
 import {
   conversationsCoupeesParQuota,
-  coupuresParLimiteDeModele,
-  situationsDeReprise
+  coupuresParLimiteDeModele
 } from '../../../shared/reprise-quota'
 import { texteFil, traceSilentFailure } from './chat-view-outils'
 import type { Msg, RunEntry } from './chat-view-types'
-import {
-  hydrateStoredAssistant,
-  type OrchStep,
-  type OrchestratorModelOption
-} from './chat-view-model'
+import { hydrateStoredAssistant, type OrchStep } from './chat-view-model'
+import type { RepriseDemandee } from './PastilleReprise'
 import { lireLivrableDuRun, relireRun, fusionnerRelecture } from './run-ouvert-a-jour'
 
 // Extrait de ChatView.tsx tel quel, sans changement de comportement.
@@ -63,42 +59,27 @@ export function useRepriseDesTours(ctx: RepriseDesToursCtx) {
    *
    * Une pastille ROUGE dont le motif est le mur de quota n'est pas un travail raté : c'est un
    * travail arrêté net. Quand l'abonnement revient, il faut relancer chaque fil À LA MAIN, un par
-   * un. Ce bouton les reprend tous — et SEULEMENT ceux-là : une pastille rouge tombée sur une
+   * un. La pastille à côté du « + » les liste, et SEULEMENT ceux-là : une pastille rouge tombée sur une
    * vraie erreur se relancerait dans le vide (tri dans `conversationsCoupeesParQuota`).
    *
    * Un fil repart aussi seul, une fois, à l'heure annoncée
-   * (`src/main/chat/reprise-fil-apres-quota.ts`). Le bouton reste : il rend la main avant l'heure,
-   * et après un essai raté. La ligne d'état dit lequel des deux cas attend l'utilisateur.
+   * (`src/main/chat/reprise-fil-apres-quota.ts`). La pastille reste : elle rend la main avant
+   * l'heure, et après un essai raté. L'heure à droite du titre dit lequel des deux cas attend.
    */
   const convsCoupeesParQuota = useMemo(
     () => conversationsCoupeesParQuota(convs, busyConversations),
     [convs, busyConversations]
   )
-  const situationsDeLaReprise = useMemo(
-    () => situationsDeReprise(convsCoupeesParQuota),
-    [convsCoupeesParQuota]
-  )
   const [repriseQuotaNotice, setRepriseQuotaNotice] = useState<string | null>(null)
-  /* Croix de fermeture (demande du 2026-09-15) : on retient la LISTE des fils coupes au moment du
-     clic. Le bloc revient de lui-meme si un nouveau fil est coupe — masquer pour toujours ferait
-     rater une coupure suivante. */
-  const [repriseQuotaMasqueePour, setRepriseQuotaMasqueePour] = useState<string | null>(null)
-  // L'état compte dans la clé : un fil masqué qui passe de « repart seul » à « à la main » revient.
   /**
    * LES FILS COUPÉS PAR LA LIMITE D'UN SEUL MODÈLE (« You've reached your Fable limit »). Le compte
-   * répond encore sur un autre modèle : ils ne repartent pas seuls, et le bouton du quota ne les
-   * reprend pas (même modèle, même refus). Leur ligne propose un autre modèle.
+   * répond encore sur un autre modèle : ils ne repartent pas seuls, et les reprendre tels quels
+   * redonnerait le même refus. Leur ligne propose un autre modèle.
    */
   const coupuresParModele = useMemo(
     () => coupuresParLimiteDeModele(convs, busyConversations),
     [convs, busyConversations]
   )
-  const cleRepriseQuota = [
-    ...convsCoupeesParQuota.map((c) => `${c.id}:${c.repriseQuota?.etat ?? ''}`),
-    ...coupuresParModele.flatMap(({ modele, ids }) => ids.map((id) => `${id}:limite-${modele}`))
-  ]
-    .sort()
-    .join('|')
   // Le compte-rendu de reprise est une information de l'INSTANT : lu, il n'a plus de raison
   // d'occuper la barre. Sans cette expiration, « 2 conversations reprises. » restait affiche
   // indefiniment alors qu'il n'y avait plus rien a reprendre.
@@ -111,62 +92,51 @@ export function useRepriseDesTours(ctx: RepriseDesToursCtx) {
    * TOUS EN MÊME TEMPS (demande du 2026-11-11). Une file lançait un fil puis attendait la FIN de
    * son tour : six fils coupés, cinq restaient à l'arrêt derrière un tour de plusieurs minutes.
    * Le risque assumé : six tours partent sur un quota qui vient de revenir. Un fil qui retombe sur
-   * le mur repasse rouge et revient dans ce bloc, où un nouveau clic le reprend.
+   * le mur repasse rouge et revient dans la pastille, où un nouveau clic le reprend.
    *
-   * Rien n'attend la fin des tours, le bloc n'a donc plus d'état « en cours » : chaque fil montre
+   * Rien n'attend la fin des tours, la pastille n'a donc pas d'état « en cours » : chaque fil montre
    * lui-même qu'il tourne, et un second clic ne double rien (`resumePilotTurn` écarte un fil déjà
    * occupé).
+   *
+   * Les fils arrêtés par la limite d'un modèle passent d'abord SUR LE MODÈLE CHOISI. Seul ce clic
+   * change le modèle DU FIL : la bascule automatique, elle, ne vaut que pour un appel. Le choix est
+   * posé sur chaque fil AVANT sa reprise, que le processus principal relit au départ du tour
+   * (`modeleDuTour`) : un fil dont le choix n'est pas retenu ne repart pas, il retomberait sur le
+   * même refus.
    */
-  function reprendreConversationsCoupeesParQuota(): void {
-    const cibles = convsCoupeesParQuota.map((c) => c.id)
-    if (cibles.length === 0) return
-    for (const id of cibles)
-      // Un fil qui refuse ne doit pas emporter les autres, ni partir en rejet non rattrapé.
+  async function reprendreLesFilsCoupes({ ids, surUnAutreModele }: RepriseDemandee): Promise<void> {
+    // Un fil qui refuse ne doit pas emporter les autres, ni partir en rejet non rattrapé.
+    const relancer = (id: string): void =>
       void resumePilotTurn(id).catch((error) => traceSilentFailure('reprise-quota', error))
-    setRepriseQuotaNotice(
-      texteFil(cibles.length > 1 ? 'quota.reprisesFaites' : 'quota.repriseFaite', {
-        n: cibles.length
-      })
-    )
-  }
-  /**
-   * Reprend les fils bloqués par la limite d'un modèle SUR LE MODÈLE CHOISI. Seul ce clic change le
-   * modèle DU FIL : la bascule automatique, elle, ne vaut que pour un appel. Le choix est posé sur chaque
-   * fil AVANT sa reprise, que le processus principal relit au départ du tour (`modeleDuTour`) : un
-   * fil dont le choix n'est pas retenu ne repart pas, il retomberait sur le même refus.
-   */
-  async function reprendreSurUnAutreModele(
-    ids: readonly string[],
-    option: OrchestratorModelOption
-  ): Promise<void> {
-    if (ids.length === 0) return
-    const effort = option.reasoningEffort ?? option.defaultReasoningEffort
-    const retenus = await Promise.all(
-      ids.map(async (id) => {
-        try {
-          const retenu = await window.api.conversationSetModel(
-            id,
-            option.provider,
-            option.model,
-            effort
-          )
-          return retenu ? id : null
-        } catch (error) {
-          traceSilentFailure('reprise-limite-modele', error)
-          return null
-        }
-      })
-    )
-    const partis = retenus.filter((id): id is string => id !== null)
-    for (const id of partis)
-      void resumePilotTurn(id).catch((error) => traceSilentFailure('reprise-limite-modele', error))
-    setRepriseQuotaNotice(
-      partis.length === 0
-        ? texteFil('quota.limiteModele.refuse', { modele: option.label })
-        : texteFil(partis.length > 1 ? 'quota.reprisesFaites' : 'quota.repriseFaite', {
-            n: partis.length
+    ids.forEach(relancer)
+    const refus: string[] = []
+    const bascules = await Promise.all(
+      surUnAutreModele.map(async ({ ids: bloques, option }) => {
+        const effort = option.reasoningEffort ?? option.defaultReasoningEffort
+        const retenus = await Promise.all(
+          bloques.map(async (id) => {
+            try {
+              const { provider, model } = option
+              return (await window.api.conversationSetModel(id, provider, model, effort))
+                ? [id]
+                : []
+            } catch (error) {
+              traceSilentFailure('reprise-limite-modele', error)
+              return []
+            }
           })
+        )
+        const acceptes = retenus.flat()
+        acceptes.forEach(relancer)
+        const n = bloques.length - acceptes.length
+        if (n > 0) refus.push(texteFil('quota.limiteModele.refuse', { modele: option.label, n }))
+        return acceptes.length
+      })
     )
+    const n = bascules.reduce((somme, partis) => somme + partis, ids.length)
+    const faites =
+      n > 0 ? [texteFil(n > 1 ? 'quota.reprisesFaites' : 'quota.repriseFaite', { n })] : []
+    setRepriseQuotaNotice([...faites, ...refus].join(' ') || null)
   }
   // Le minuteur est armé AVANT que la fonction ne soit définie (ordre des déclarations) : il passe
   // par cette référence plutôt que par une capture, qui serait figée sur un état périmé.
@@ -275,14 +245,9 @@ export function useRepriseDesTours(ctx: RepriseDesToursCtx) {
   }
   return {
     convsCoupeesParQuota,
-    situationsDeLaReprise,
     repriseQuotaNotice,
-    repriseQuotaMasqueePour,
-    setRepriseQuotaMasqueePour,
-    cleRepriseQuota,
-    reprendreConversationsCoupeesParQuota,
+    reprendreLesFilsCoupes,
     coupuresParModele,
-    reprendreSurUnAutreModele,
     resumePilotTurn,
     viewRun,
     relireRunOuvert

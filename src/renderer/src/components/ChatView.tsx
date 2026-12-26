@@ -1744,7 +1744,7 @@ export function ChatView({
     toursAutoRef,
     vueMonteeRef
   })
-  const { convsCoupeesParQuota, situationsDeLaReprise, repriseQuotaNotice, repriseQuotaMasqueePour, setRepriseQuotaMasqueePour, cleRepriseQuota, reprendreConversationsCoupeesParQuota, coupuresParModele, reprendreSurUnAutreModele, resumePilotTurn, viewRun, relireRunOuvert } = useRepriseDesTours({
+  const { convsCoupeesParQuota, repriseQuotaNotice, coupuresParModele, reprendreLesFilsCoupes, resumePilotTurn, viewRun, relireRunOuvert } = useRepriseDesTours({
     activeRef,
     busyConversations,
     busyConversationsRef,
@@ -1868,7 +1868,6 @@ export function ChatView({
       {/* ---- Panneau gauche : conversations ---- */}
       <PanneauDesConversations
         activeId={activeId}
-        cleRepriseQuota={cleRepriseQuota}
         convDensity={convDensity}
         conversationHits={conversationHits}
         conversationsPaneWidth={conversationsPaneWidth}
@@ -1894,9 +1893,7 @@ export function ChatView({
         ouvrirDansMosaique={ouvrirDansMosaique}
         quitterModeSelection={quitterModeSelection}
         rendreLignesListe={rendreLignesListe}
-        reprendreConversationsCoupeesParQuota={reprendreConversationsCoupeesParQuota}
-        reprendreSurUnAutreModele={reprendreSurUnAutreModele}
-        repriseQuotaMasqueePour={repriseQuotaMasqueePour}
+        reprendreLesFilsCoupes={reprendreLesFilsCoupes}
         repriseQuotaNotice={repriseQuotaNotice}
         selectedConvIds={selectedConvIds}
         setBulkDeleteAsking={setBulkDeleteAsking}
@@ -1906,11 +1903,9 @@ export function ChatView({
         setConvStatusFilter={setConvStatusFilter}
         setConvViewMode={setConvViewMode}
         setListeTelOuverte={setListeTelOuverte}
-        setRepriseQuotaMasqueePour={setRepriseQuotaMasqueePour}
         setSaisieCategorie={setSaisieCategorie}
         setVueDesFils={setVueDesFils}
         signalerFils={signalerFils}
-        situationsDeLaReprise={situationsDeLaReprise}
         vueDesFils={vueDesFils}
       />
       {convMenu &&

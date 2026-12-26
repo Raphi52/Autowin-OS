@@ -197,36 +197,6 @@ export function conversationsCoupeesParQuota<T extends ConversationCandidateQuot
   )
 }
 
-/** Une ligne de la liste : les fils dans la même situation sont comptés ensemble. */
-export type SituationDeReprise =
-  | { etat: 'attente'; n: number; reprendA: number }
-  | { etat: 'essai-rate'; n: number }
-  | { etat: 'manuelle'; n: number; raison: RaisonDeRepriseManuelle }
-
-/**
- * Une ligne par situation, pas une par fil : dix fils coupés ensemble ne doivent pas noyer la liste.
- * L'ordre va de ce qui se passe seul à ce qui attend l'utilisateur. Pour l'attente, l'heure gardée
- * est celle du PREMIER départ : les autres suivent, un fil à la fois.
- */
-export function situationsDeReprise(
-  conversations: readonly { repriseQuota?: EtatDeRepriseDuFil }[]
-): SituationDeReprise[] {
-  const situations: SituationDeReprise[] = []
-  const attentes = conversations.flatMap((c) =>
-    c.repriseQuota?.etat === 'attente' ? [c.repriseQuota.reprendA] : []
-  )
-  if (attentes.length > 0)
-    situations.push({ etat: 'attente', n: attentes.length, reprendA: Math.min(...attentes) })
-  const essais = conversations.filter((c) => c.repriseQuota?.etat === 'essai-rate').length
-  if (essais > 0) situations.push({ etat: 'essai-rate', n: essais })
-  const parRaison = new Map<RaisonDeRepriseManuelle, number>()
-  for (const { repriseQuota } of conversations)
-    if (repriseQuota?.etat === 'manuelle')
-      parRaison.set(repriseQuota.raison, (parRaison.get(repriseQuota.raison) ?? 0) + 1)
-  for (const [raison, n] of parRaison) situations.push({ etat: 'manuelle', n, raison })
-  return situations
-}
-
 /** Les mois tels que Claude les abrège dans « resets Sep 29, 2am ». */
 const MOIS_ANGLAIS = [
   'jan',

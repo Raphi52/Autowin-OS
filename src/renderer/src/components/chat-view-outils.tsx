@@ -12,7 +12,7 @@ import type { ValeursDeTexte } from '../textes'
 import { langueCourante, formaterDate } from '../langue'
 import {
   type RaisonDeRepriseManuelle,
-  type SituationDeReprise
+  type EtatDeRepriseDuFil
 } from '../../../shared/reprise-quota'
 import { ecrireDossiersRetires as ecrireRetiresPartages } from './dossiers-du-chat'
 import { type ConversationGroupKind } from './conversation-groups'
@@ -175,27 +175,30 @@ const TEXTE_DE_LA_RAISON = {
  */
 const ATTENTE_LISIBLE_SANS_JOUR_MS = 24 * 60 * 60 * 1000
 
-export function texteDeLaSituation(situation: SituationDeReprise): string {
-  const { n } = situation
-  if (situation.etat === 'essai-rate') return texteFil('quota.etat.essaiRate', { n })
-  if (situation.etat === 'manuelle')
-    return texteFil('quota.etat.manuelle', {
-      n,
-      raison: texteFil(TEXTE_DE_LA_RAISON[situation.raison])
-    })
-  const { reprendA } = situation
+/** Ce qui attend CE fil, en toutes lettres : l'infobulle de sa ligne dans la pastille de reprise. */
+export function texteDeLaReprise(etat: EtatDeRepriseDuFil): string {
+  if (etat.etat === 'essai-rate') return texteFil('quota.etat.essaiRate')
+  if (etat.etat === 'manuelle')
+    return texteFil('quota.etat.manuelle', { raison: texteFil(TEXTE_DE_LA_RAISON[etat.raison]) })
+  const { reprendA } = etat
   // L'heure est passée : le départ attend sa place, ou a été écarté et part au prochain passage.
-  if (reprendA <= Date.now())
-    return texteFil(n > 1 ? 'quota.etat.imminentePlusieurs' : 'quota.etat.imminenteUne', { n })
+  if (reprendA <= Date.now()) return texteFil('quota.etat.imminente')
   const heure = formaterDate(reprendA, { hour: '2-digit', minute: '2-digit' })
   if (reprendA - Date.now() < ATTENTE_LISIBLE_SANS_JOUR_MS)
-    return texteFil(n > 1 ? 'quota.etat.attentePlusieurs' : 'quota.etat.attenteUne', { n, heure })
+    return texteFil('quota.etat.attente', { heure })
   const jour = formaterDate(reprendA, { weekday: 'long', day: 'numeric', month: 'long' })
-  return texteFil(n > 1 ? 'quota.etat.attentePlusieursJour' : 'quota.etat.attenteUneJour', {
-    n,
-    jour,
-    heure
-  })
+  return texteFil('quota.etat.attenteJour', { jour, heure })
+}
+
+/** La même chose en deux mots, à droite du titre. Rien quand l'état n'est pas connu. */
+export function heureCourteDeReprise(etat: EtatDeRepriseDuFil | undefined): string {
+  if (!etat) return ''
+  if (etat.etat !== 'attente') return texteFil('quota.court.main')
+  const { reprendA } = etat
+  if (reprendA <= Date.now()) return texteFil('quota.court.imminente')
+  const heure = formaterDate(reprendA, { hour: '2-digit', minute: '2-digit' })
+  if (reprendA - Date.now() < ATTENTE_LISIBLE_SANS_JOUR_MS) return heure
+  return `${formaterDate(reprendA, { day: 'numeric', month: 'short' })} ${heure}`
 }
 
 /** Libellé affiché (infobulle, lecteur d'écran) de chaque valeur du filtre de statut du pied de liste. */

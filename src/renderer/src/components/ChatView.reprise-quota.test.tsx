@@ -7,6 +7,8 @@
  * distingue ce bouton d'un bouton « relancer tout » inutilisable :
  *  1. il ne s'affiche PAS quand aucune conversation n'est coupée par le quota ;
  *  2. il ne relance QUE celles-là — une pastille rouge tombée sur une vraie erreur ne bouge pas.
+ *
+ * Forme choisie sur maquette : une pastille comptée à côté du « + », qui ouvre la liste des fils à cocher.
  */
 import { act } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -21,10 +23,27 @@ const coupee = (id: string, erreur?: string): Record<string, unknown> => ({
   ...(erreur ? { lastAssistantError: erreur } : {})
 })
 
-const bouton = (c: HTMLElement): HTMLButtonElement | null =>
-  c.querySelector('[data-testid="conv-reprise-quota-bouton"]')
+const PASTILLE = '[data-testid="conv-reprise-pastille"]'
+const PANNEAU = '[data-testid="conv-reprise-panneau"]'
+const BOUTON = '[data-testid="conv-reprise-bouton"]'
+const pastille = (c: HTMLElement): HTMLButtonElement | null => c.querySelector(PASTILLE)
+const bouton = (c: HTMLElement): HTMLButtonElement | null => c.querySelector(BOUTON)
 
-describe('bouton « Reprendre les conversations coupées par le quota »', () => {
+/** Une ligne du panneau : « [x] titre · à droite », ce que l'utilisateur lit. */
+const lignes = (c: HTMLElement): string[] =>
+  [...c.querySelectorAll('[data-testid="conv-reprise-fil"]')].map(
+    (l) =>
+      `[${l.querySelector('input')?.checked ? 'x' : ' '}] ${l.querySelector('.conv-reprise-heure')?.textContent}`
+  )
+const aides = (c: HTMLElement): string[] =>
+  [...c.querySelectorAll<HTMLElement>('[data-testid="conv-reprise-fil"]')].map((l) => l.title)
+async function cocher(c: HTMLElement, rang: number): Promise<void> {
+  await act(async () =>
+    c.querySelectorAll<HTMLInputElement>('[data-testid="conv-reprise-fil"] input')[rang].click()
+  )
+}
+
+describe('pastille des conversations coupées par le quota', () => {
   it("n'existe pas quand aucune conversation n'est coupée par le quota", async () => {
     const vue = await mountChat(
       chatApi({
@@ -33,7 +52,7 @@ describe('bouton « Reprendre les conversations coupées par le quota »', () =>
           .mockResolvedValue([conversation('A'), coupee('B', 'TypeError: boom')])
       })
     )
-    expect(bouton(vue.container)).toBeNull()
+    expect(pastille(vue.container)).toBeNull()
     await vue.unmount()
   })
 
@@ -52,25 +71,61 @@ describe('bouton « Reprendre les conversations coupées par le quota »', () =>
         resumePilotChat
       })
     )
-    expect(bouton(vue.container)?.textContent).toContain('(2)')
+    expect(pastille(vue.container)?.textContent).toBe('2')
 
-    await vue.click('[data-testid="conv-reprise-quota-bouton"]')
+    await vue.click(PASTILLE)
+    expect(bouton(vue.container)?.textContent).toBe('Reprendre les 2 cochées')
+    await vue.click(BOUTON)
     await vi.waitFor(() => expect(resumePilotChat).toHaveBeenCalledTimes(2))
     expect(resumePilotChat.mock.calls.map(([id]) => id)).toEqual(['B', 'D'])
     await vue.unmount()
   })
 
-  it('la croix masque le bloc', async () => {
+  it('un fil décoché ne part pas', async () => {
+    const resumePilotChat = vi.fn().mockResolvedValue({ ok: true, cancelled: false, turnId: 't' })
+    const vue = await mountChat(
+      chatApi({
+        conversations: vi
+          .fn()
+          .mockResolvedValue([
+            coupee('B', 'insufficient_quota'),
+            coupee('D', 'insufficient_quota')
+          ]),
+        resumePilotChat
+      })
+    )
+    await vue.click(PASTILLE)
+    await cocher(vue.container, 0)
+    expect(bouton(vue.container)?.textContent).toBe('Reprendre la conversation cochée')
+    await cocher(vue.container, 1)
+    expect(bouton(vue.container)?.disabled).toBe(true)
+    await cocher(vue.container, 1)
+    await vue.click(BOUTON)
+    await vi.waitFor(() => expect(resumePilotChat).toHaveBeenCalled())
+    expect(resumePilotChat.mock.calls.map(([id]) => id)).toEqual(['D'])
+    // Le clic referme le panneau : le compte rendu prend sa place.
+    expect(vue.container.querySelector(PANNEAU)).toBeNull()
+    await vue.unmount()
+  })
+
+  it('fermée au départ ; la croix et Échap ferment le panneau, la pastille reste', async () => {
     const vue = await mountChat(
       chatApi({
         conversations: vi.fn().mockResolvedValue([coupee('B', 'insufficient_quota')])
       })
     )
-    expect(bouton(vue.container)).not.toBeNull()
-    await vue.click('[data-testid="conv-reprise-quota-fermer"]')
-    await vi.waitFor(() =>
-      expect(vue.container.querySelector('[data-testid="conv-reprise-quota"]')).toBeNull()
-    )
+    expect(vue.container.querySelector(PANNEAU)).toBeNull()
+    await vue.click(PASTILLE)
+    await vue.click('[data-testid="conv-reprise-fermer"]')
+    expect(vue.container.querySelector(PANNEAU)).toBeNull()
+    await vue.click(PASTILLE)
+    await act(async () => {
+      bouton(vue.container)?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      )
+    })
+    expect(vue.container.querySelector(PANNEAU)).toBeNull()
+    expect(pastille(vue.container)).not.toBeNull()
     await vue.unmount()
   })
 
@@ -97,7 +152,8 @@ describe('bouton « Reprendre les conversations coupées par le quota »', () =>
         resumePilotChat
       })
     )
-    await vue.click('[data-testid="conv-reprise-quota-bouton"]')
+    await vue.click(PASTILLE)
+    await vue.click(BOUTON)
     await vi.waitFor(() => expect(resumePilotChat).toHaveBeenCalledTimes(2))
     expect(resumePilotChat.mock.calls.map(([id]) => id)).toEqual(['B', 'D'])
     // L'accusé de réception n'attend pas non plus la fin des tours : plus rien n'est en file.
@@ -109,140 +165,51 @@ describe('bouton « Reprendre les conversations coupées par le quota »', () =>
   })
 
   /**
-   * LA LIGNE D'ÉTAT. Depuis qu'un fil repart seul, un fil coupé peut attendre son heure,
-   * ou ne jamais repartir : à l'écran, les deux se confondaient. La ligne dit laquelle, et le bouton
-   * reste dans tous les cas : c'est lui qui rend la main avant l'heure ou après un essai raté.
+   * L'ÉTAT DE CHAQUE FIL. Depuis qu'un fil repart seul, un fil coupé peut attendre son heure, ou ne
+   * jamais repartir : à l'écran, les deux se confondaient. L'heure courte est à droite du titre, la
+   * phrase entière, avec sa raison, dans l'infobulle.
    */
-  describe('la ligne d’état des fils coupés', () => {
-    const etats = (c: HTMLElement): string[] =>
-      [...c.querySelectorAll('[data-testid="conv-reprise-quota-etat"]')].map(
-        (ligne) => ligne.textContent ?? ''
-      )
+  describe('l’état de chaque fil coupé', () => {
     const MUR = "You've hit your session limit"
+    const HEURE_MS = 3_600_000
     const fil = (id: string, repriseQuota: unknown): Record<string, unknown> => ({
       ...coupee(id, MUR),
       repriseQuota
     })
-    const heure = (ms: number): string =>
-      new Date(ms).toLocaleString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+    const date = (ms: number, options: Intl.DateTimeFormatOptions): string =>
+      new Date(ms).toLocaleString('fr-FR', options)
+    const heure = (ms: number): string => date(ms, { hour: '2-digit', minute: '2-digit' })
     // Relatifs : une heure passée s'écrit autrement, et une date fixe finit toujours par l'être.
-    const A_11H = Date.now() + 60 * 60_000
-    const A_12H = Date.now() + 150 * 60_000
+    const DANS_1H = Date.now() + HEURE_MS
+    async function ouvrir(fils: unknown[]): Promise<Awaited<ReturnType<typeof mountChat>>> {
+      const vue = await mountChat(chatApi({ conversations: vi.fn().mockResolvedValue(fils) }))
+      await vue.click(PASTILLE)
+      return vue
+    }
 
-    /*
-     * Objection du contrôle final : une coupure à 06:30 annoncée pour le surlendemain 2 h
-     * donnait « repart seule à 02:02 », 44 h à l'avance. Sous 24 h, une heure ne désigne qu'un instant.
-     * fix-ok: `texteDeLaSituation` n'écrivait que l'heure, quelle que soit l'attente (44 h).
-     */
-    const HEURE_MS = 3_600_000
-    const jour = (ms: number): string =>
-      new Date(ms).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
-
-    /*
-     * Objection du contrôle final : un départ écarté à l'heure, puis redevenu possible,
-     * affichait « repart seule à 02:02 » avec une heure déjà passée. Il part à la relecture suivante.
-     */
-    it('heure passée : le fil repart sous peu, sans heure à contredire', async () => {
-      const vue = await mountChat(
-        chatApi({
-          conversations: vi
-            .fn()
-            .mockResolvedValue([fil('B', { etat: 'attente', reprendA: Date.now() - 60_000 })])
-        })
-      )
-      expect(etats(vue.container)).toEqual(['1 conversation repart seule sous peu.'])
+    it('heure passée : « sous peu », sans heure à contredire', async () => {
+      const vue = await ouvrir([fil('B', { etat: 'attente', reprendA: Date.now() - 60_000 })])
+      expect(lignes(vue.container)).toEqual(['[x] sous peu'])
+      expect(aides(vue.container)[0]).toContain('Repart seule sous peu.')
       await vue.unmount()
     })
 
-    it('heure passée, plusieurs fils : même lecture, au pluriel', async () => {
-      const vue = await mountChat(
-        chatApi({
-          conversations: vi
-            .fn()
-            .mockResolvedValue([
-              fil('B', { etat: 'attente', reprendA: Date.now() - 60_000 }),
-              fil('D', { etat: 'attente', reprendA: A_11H })
-            ])
-        })
-      )
-      // Le second part dans une heure : « sous peu » ne vaut que pour le premier.
-      expect(etats(vue.container)).toEqual([
-        '2 conversations repartent seules, la première sous peu.'
+    // Sous 24 h, une heure ne désigne qu'un instant ; au-delà, « 02:02 » taisait 44 h d'attente.
+    it('sous 24 h l’heure suffit, au-delà le jour s’ajoute', async () => {
+      const proche = Date.now() + 24 * HEURE_MS - 60_000
+      const loin = Date.now() + 44 * HEURE_MS
+      const vue = await ouvrir([
+        fil('B', { etat: 'attente', reprendA: proche }),
+        fil('D', { etat: 'attente', reprendA: loin })
       ])
-      await vue.unmount()
-    })
-
-    it('au-delà de 24 h, le jour s’ajoute à l’heure', async () => {
-      const depart = Date.now() + 44 * HEURE_MS
-      const vue = await mountChat(
-        chatApi({
-          conversations: vi
-            .fn()
-            .mockResolvedValue([fil('B', { etat: 'attente', reprendA: depart })])
-        })
-      )
-      expect(etats(vue.container)).toEqual([
-        `1 conversation repart seule le ${jour(depart)} à ${heure(depart)}.`
+      expect(lignes(vue.container)).toEqual([
+        `[x] ${heure(proche)}`,
+        `[x] ${date(loin, { day: 'numeric', month: 'short' })} ${heure(loin)}`
       ])
-      await vue.unmount()
-    })
-
-    it('au-delà de 24 h, plusieurs fils : le jour du premier départ', async () => {
-      const depart = Date.now() + 24 * HEURE_MS + 60_000
-      const vue = await mountChat(
-        chatApi({
-          conversations: vi
-            .fn()
-            .mockResolvedValue([
-              fil('B', { etat: 'attente', reprendA: depart + HEURE_MS }),
-              fil('D', { etat: 'attente', reprendA: depart })
-            ])
-        })
+      expect(aides(vue.container)[0]).toContain(`Repart seule à ${heure(proche)}.`)
+      expect(aides(vue.container)[1]).toContain(
+        `Repart seule le ${date(loin, { weekday: 'long', day: 'numeric', month: 'long' })} à ${heure(loin)}.`
       )
-      expect(etats(vue.container)).toEqual([
-        `2 conversations repartent seules, à partir du ${jour(depart)} à ${heure(depart)}.`
-      ])
-      await vue.unmount()
-    })
-
-    it('juste sous 24 h, l’heure seule suffit', async () => {
-      const depart = Date.now() + 24 * HEURE_MS - 60_000
-      const vue = await mountChat(
-        chatApi({
-          conversations: vi
-            .fn()
-            .mockResolvedValue([fil('B', { etat: 'attente', reprendA: depart })])
-        })
-      )
-      expect(etats(vue.container)).toEqual([`1 conversation repart seule à ${heure(depart)}.`])
-      await vue.unmount()
-    })
-
-    it('« repart seule à HH:MM », et le bouton reste', async () => {
-      const vue = await mountChat(
-        chatApi({
-          conversations: vi.fn().mockResolvedValue([fil('B', { etat: 'attente', reprendA: A_11H })])
-        })
-      )
-      expect(etats(vue.container)).toEqual([`1 conversation repart seule à ${heure(A_11H)}.`])
-      expect(bouton(vue.container)).not.toBeNull()
-      await vue.unmount()
-    })
-
-    it('plusieurs fils en attente : le compte, et l’heure du premier départ', async () => {
-      const vue = await mountChat(
-        chatApi({
-          conversations: vi
-            .fn()
-            .mockResolvedValue([
-              fil('B', { etat: 'attente', reprendA: A_12H }),
-              fil('D', { etat: 'attente', reprendA: A_11H })
-            ])
-        })
-      )
-      expect(etats(vue.container)).toEqual([
-        `2 conversations repartent seules, à partir de ${heure(A_11H)}.`
-      ])
       await vue.unmount()
     })
 
@@ -256,97 +223,38 @@ describe('bouton « Reprendre les conversations coupées par le quota »', () =>
       ['branche', 'branche d’une conversation coupée'],
       ['relais-possible', 'un autre compte peut prendre la suite']
     ])('à la main, avec sa raison : %s', async (raison, texte) => {
-      const vue = await mountChat(
-        chatApi({
-          conversations: vi.fn().mockResolvedValue([fil('B', { etat: 'manuelle', raison })])
-        })
-      )
-      expect(etats(vue.container)).toEqual([`À relancer à la main (1) : ${texte}.`])
-      expect(bouton(vue.container)).not.toBeNull()
+      const vue = await ouvrir([fil('B', { etat: 'manuelle', raison })])
+      expect(aides(vue.container)[0]).toContain(`À relancer à la main : ${texte}.`)
       await vue.unmount()
     })
 
-    it('l’essai raté se distingue de l’attente', async () => {
-      const vue = await mountChat(
-        chatApi({ conversations: vi.fn().mockResolvedValue([fil('B', { etat: 'essai-rate' })]) })
-      )
-      expect(etats(vue.container)).toEqual(['Reprise automatique ratée : 1 à relancer à la main.'])
-      expect(bouton(vue.container)).not.toBeNull()
-      await vue.unmount()
-    })
-
-    it('une ligne par situation, pas une par fil', async () => {
-      const vue = await mountChat(
-        chatApi({
-          conversations: vi
-            .fn()
-            .mockResolvedValue([
-              fil('B', { etat: 'manuelle', raison: 'run' }),
-              fil('D', { etat: 'manuelle', raison: 'run' }),
-              fil('E', { etat: 'essai-rate' }),
-              fil('F', { etat: 'attente', reprendA: A_11H })
-            ])
-        })
-      )
-      expect(etats(vue.container)).toEqual([
-        `1 conversation repart seule à ${heure(A_11H)}.`,
-        'Reprise automatique ratée : 1 à relancer à la main.',
-        'À relancer à la main (2) : un run attend sa propre reprise.'
+    it('coché d’office : ce qui repart seul, pas ce qui attend à la main', async () => {
+      const vue = await ouvrir([
+        fil('B', { etat: 'manuelle', raison: 'plan-de-lots' }),
+        fil('D', { etat: 'essai-rate' }),
+        fil('F', { etat: 'attente', reprendA: DANS_1H })
       ])
+      expect(lignes(vue.container)).toEqual([
+        '[ ] à la main',
+        '[ ] à la main',
+        `[x] ${heure(DANS_1H)}`
+      ])
+      expect(aides(vue.container)[1]).toContain('Reprise automatique ratée')
       await vue.unmount()
     })
 
-    it('sans état reçu (vieille liste) : le bloc reste celui d’avant, sans ligne', async () => {
-      const vue = await mountChat(
-        chatApi({ conversations: vi.fn().mockResolvedValue([coupee('B', MUR)]) })
-      )
-      expect(bouton(vue.container)).not.toBeNull()
-      expect(etats(vue.container)).toEqual([])
+    it('jumeau : quand il n’y a que des « à la main », tous sont cochés', async () => {
+      const vue = await ouvrir([
+        fil('B', { etat: 'manuelle', raison: 'run' }),
+        fil('D', { etat: 'essai-rate' })
+      ])
+      expect(lignes(vue.container)).toEqual(['[x] à la main', '[x] à la main'])
       await vue.unmount()
     })
 
-    it('masqué par la croix, le bloc revient quand un fil passe à « bloqué »', async () => {
-      let etat: unknown = { etat: 'attente', reprendA: A_11H }
-      let emettre: ((e: Record<string, unknown>) => void) | null = null
-      const vue = await mountChat(
-        chatApi({
-          conversations: vi.fn().mockImplementation(async () => [fil('B', etat)]),
-          onAppEvent: vi.fn((cb: (e: Record<string, unknown>) => void) => {
-            emettre = cb
-            return vi.fn()
-          })
-        })
-      )
-      await vue.click('[data-testid="conv-reprise-quota-fermer"]')
-      await vi.waitFor(() =>
-        expect(vue.container.querySelector('[data-testid="conv-reprise-quota"]')).toBeNull()
-      )
-      etat = { etat: 'essai-rate' }
-      await act(async () => emettre?.({ type: 'refresh', scope: 'conversations' }))
-      await vi.waitFor(() =>
-        expect(etats(vue.container)).toEqual([
-          'Reprise automatique ratée : 1 à relancer à la main.'
-        ])
-      )
-      await vue.unmount()
-    })
-
-    it('jumeau : la croix tient tant que rien ne change', async () => {
-      let emettre: ((e: Record<string, unknown>) => void) | null = null
-      const vue = await mountChat(
-        chatApi({
-          conversations: vi
-            .fn()
-            .mockImplementation(async () => [fil('B', { etat: 'attente', reprendA: A_11H })]),
-          onAppEvent: vi.fn((cb: (e: Record<string, unknown>) => void) => {
-            emettre = cb
-            return vi.fn()
-          })
-        })
-      )
-      await vue.click('[data-testid="conv-reprise-quota-fermer"]')
-      await act(async () => emettre?.({ type: 'refresh', scope: 'conversations' }))
-      expect(vue.container.querySelector('[data-testid="conv-reprise-quota"]')).toBeNull()
+    it('sans état reçu (vieille liste) : le fil est coché, sans heure', async () => {
+      const vue = await ouvrir([coupee('B', MUR)])
+      expect(lignes(vue.container)).toEqual(['[x] '])
       await vue.unmount()
     })
   })
@@ -379,7 +287,8 @@ describe('bouton « Reprendre les conversations coupées par le quota »', () =>
         resumePilotChat
       })
     )
-    await vue.click('[data-testid="conv-reprise-quota-bouton"]')
+    await vue.click(PASTILLE)
+    await vue.click(BOUTON)
     await vi.waitFor(() =>
       expect(
         vue.container.querySelector('[data-testid="conv-reprise-quota-notice"]')?.textContent
@@ -387,7 +296,7 @@ describe('bouton « Reprendre les conversations coupées par le quota »', () =>
     )
     // La liste se rafraichit comme en vrai : B n'est plus coupee.
     await act(async () => emettre?.({ type: 'refresh', scope: 'conversations' }))
-    await vi.waitFor(() => expect(bouton(vue.container)).toBeNull())
+    await vi.waitFor(() => expect(pastille(vue.container)).toBeNull())
     await vue.unmount()
   })
 })
@@ -413,12 +322,8 @@ describe('fils coupés par la limite d’un seul modèle', () => {
       defaultReasoningEffort: 'high'
     }
   ]
-  const ligne = (c: HTMLElement): HTMLElement | null =>
-    c.querySelector('[data-testid="conv-reprise-modele"]')
   const choix = (c: HTMLElement): HTMLSelectElement =>
     c.querySelector('[data-testid="conv-reprise-modele-choix"]') as HTMLSelectElement
-  const reprendre = (c: HTMLElement): HTMLButtonElement =>
-    c.querySelector('[data-testid="conv-reprise-modele-bouton"]') as HTMLButtonElement
   async function choisir(c: HTMLElement, valeur: string): Promise<void> {
     await act(async () => {
       const liste = choix(c)
@@ -441,10 +346,11 @@ describe('fils coupés par la limite d’un seul modèle', () => {
         models: vi.fn().mockResolvedValue(catalogue)
       })
     )
-    await vi.waitFor(() => expect(ligne(vue.container)?.textContent).toContain('Fable'))
-    expect(ligne(vue.container)?.textContent).toContain('2')
-    // Le bouton du quota ne compte que le vrai mur du compte.
-    expect(bouton(vue.container)?.textContent).toContain('(1)')
+    await vue.click(PASTILLE)
+    expect(pastille(vue.container)?.textContent).toBe('3')
+    expect(lignes(vue.container)).toEqual(['[x] ', '[ ] Fable', '[ ] Fable'])
+    // Seul le vrai mur du compte peut partir tel quel.
+    expect(bouton(vue.container)?.textContent).toBe('Reprendre la conversation cochée')
     const valeurs = [...choix(vue.container).options].map((option) => option.value)
     expect(valeurs).toContain('claude:claude-opus-5')
     expect(valeurs).not.toContain('claude:claude-fable-5')
@@ -462,10 +368,9 @@ describe('fils coupés par la limite d’un seul modèle', () => {
         models: vi.fn().mockResolvedValue(catalogue)
       })
     )
-    await vi.waitFor(() =>
-      expect(ligne(vue.container)?.textContent).toContain('aucun relais n’a pris la suite')
-    )
-    const aide = reprendre(vue.container).title
+    await vue.click(PASTILLE)
+    expect(aides(vue.container)[0]).toContain('aucun relais n’a pris la suite')
+    const aide = choix(vue.container).title
     expect(aide).toContain('autre compte du même modèle, puis Claude, puis ChatGPT')
     expect(aide).not.toContain('sans ce clic')
     await vue.unmount()
@@ -490,16 +395,17 @@ describe('fils coupés par la limite d’un seul modèle', () => {
         resumePilotChat
       })
     )
-    await vi.waitFor(() => expect(ligne(vue.container)).not.toBeNull())
-    // Aucun modèle choisi : rien n'est cliquable, rien n'est parti.
-    expect(reprendre(vue.container).disabled).toBe(true)
+    await vue.click(PASTILLE)
+    // Le fil du quota est décoché ; aucun modèle choisi : rien n'est cliquable, rien n'est parti.
+    await cocher(vue.container, 0)
+    expect(bouton(vue.container)?.disabled).toBe(true)
     expect(conversationSetModel).not.toHaveBeenCalled()
     expect(resumePilotChat).not.toHaveBeenCalled()
 
     await choisir(vue.container, 'claude:claude-opus-5')
     // Choisir ne suffit pas : le clic reste le seul départ.
     expect(conversationSetModel).not.toHaveBeenCalled()
-    await vue.click('[data-testid="conv-reprise-modele-bouton"]')
+    await vue.click(BOUTON)
     await vi.waitFor(() => expect(resumePilotChat).toHaveBeenCalledTimes(2))
     expect(conversationSetModel.mock.calls).toEqual([
       ['F', 'claude', 'claude-opus-5', 'high'],
@@ -525,14 +431,17 @@ describe('fils coupés par la limite d’un seul modèle', () => {
         resumePilotChat
       })
     )
-    await vi.waitFor(() => expect(ligne(vue.container)).not.toBeNull())
+    await vue.click(PASTILLE)
     await choisir(vue.container, 'claude:claude-opus-5')
-    await vue.click('[data-testid="conv-reprise-modele-bouton"]')
+    await vue.click(BOUTON)
     await vi.waitFor(() => expect(conversationSetModel).toHaveBeenCalledTimes(1))
     await act(async () => {
       await Promise.resolve()
     })
     expect(resumePilotChat).not.toHaveBeenCalled()
+    expect(
+      vue.container.querySelector('[data-testid="conv-reprise-quota-notice"]')?.textContent
+    ).toBe('Claude Opus 5 n’a pas été retenu : 1 non reprise(s).')
     await vue.unmount()
   })
 })
