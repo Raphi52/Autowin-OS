@@ -92,7 +92,7 @@ describe('relance avec journal présent (incident du 05/10 08:04)', () => {
   it('seule une SUPPRESSION journalisée les fait disparaître — en silence, comme le 05/10', async () => {
     const p = join(dir, 'suppression.json')
     const { store, quitter, ids, ancien } = await sessionAvecFilsSeulementDansLeJournal(p)
-    expect(store.removeMany(ids)).toEqual(ids)
+    for (const id of ids) expect(store.remove(id)).toBe(true)
     quitter()
 
     const relance = new ConversationStore(() => 9000)

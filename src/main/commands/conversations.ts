@@ -46,6 +46,11 @@ interface MessageLu {
 
 type GestionnaireDeTravaux = NonNullable<AppCommandBus['os']['worktrees']>
 
+function corbeilleDe(bus: AppCommandBus): NonNullable<AppCommandBus['corbeille']> {
+  if (!bus.corbeille) throw new Error('corbeille indisponible : aucune conversation supprimee')
+  return bus.corbeille
+}
+
 /**
  * Les gestionnaires de copies de TOUS les dépôts ouverts, celui du dossier principal en tête.
  *
@@ -392,26 +397,22 @@ export async function executerConversations(
       const id = s('id')
       // Comme le Stop : le tour et le run du fil s'arrêtent AVANT qu'il disparaisse.
       await bus.arreterAvantSuppression(id, conversationId)
-      const removed = bus.os.conversations.remove(id)
-      if (removed) {
-        bus.onConversationRemoved?.(id)
-        bus.broadcast({ type: 'refresh', scope: 'conversations' })
-      }
+      const removed = await corbeilleDe(bus).jeter(id)
+      if (removed) bus.broadcast({ type: 'refresh', scope: 'conversations' })
       return { removed }
     }
     case 'remove_conversations': {
       const brut = listeEnvoyee(a.ids, 'remove_conversations : ids doit etre une liste')
       const ids = brut.map((v) => String(v))
-      // removeMany REFUSE au-dela du plafond AVANT toute suppression : rien de partiel. Le même
+      // La corbeille REFUSE au-dela du plafond AVANT toute suppression : rien de partiel. Le même
       // refus passe ici AVANT l'arrêt des fils, sinon un lot refusé aurait déjà coupé leur travail.
       if (ids.length > LOT_SUPPRESSION_MAX) {
         throw new Error(`lot de suppression trop grand : ${ids.length} > ${LOT_SUPPRESSION_MAX}`)
       }
       for (const id of ids) await bus.arreterAvantSuppression(id, conversationId)
-      const removed = bus.os.conversations.removeMany(ids)
-      for (const id of removed) bus.onConversationRemoved?.(id)
+      const { removed, echecs } = await corbeilleDe(bus).jeterLot(ids)
       if (removed.length > 0) bus.broadcast({ type: 'refresh', scope: 'conversations' })
-      return { removed, count: removed.length }
+      return { removed, count: removed.length, ...(echecs.length > 0 ? { echecs } : {}) }
     }
     case 'attach_run': {
       const convId =

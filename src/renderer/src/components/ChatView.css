@@ -1961,6 +1961,65 @@
   padding: 1px;
   background: var(--suppr-lisere);
 }
+/* CORBEILLE DES CONVERSATIONS : sa carte reprend l'habit de la carte de suppression, un peu plus
+   large pour ses deux gestes par ligne. */
+.delete-confirm-card--fils.corbeille-carte {
+  width: min(680px, 100%);
+}
+.corbeille-fils {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.corbeille-fil-texte {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.corbeille-fils .btn {
+  flex: none;
+}
+.corbeille-fils .delete-confirm-fil {
+  box-shadow: inset 2px 0 0 var(--line);
+}
+/* L'avis « Annuler », juste après une suppression : au-dessus de la saisie, dont les boutons restent
+   libres. */
+.corbeille-avis {
+  position: fixed;
+  bottom: 136px;
+  left: 50%;
+  z-index: 89;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 14px;
+  transform: translateX(-50%);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-0);
+  box-shadow: 0 12px 40px rgba(var(--ombre-rgb), 0.4);
+  color: var(--text);
+  font-size: calc(13px * var(--taille-texte, 1));
+}
+.corbeille-avis-texte {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.corbeille-avis .btn {
+  flex: none;
+}
+.corbeille-avis-fermer {
+  flex: none;
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
 /* D2c-3 : le rappel des raccourcis etait en 8 px — illisible, donc inutile. Il n'occupe
    plus d'etage : il vit en info-bulle sur le bouton d'envoi. */
 .composer-hint {

@@ -219,7 +219,7 @@ import {
   recoverableChatProviderCallForTurn,
   type RecoverableChatProviderCall
 } from './runs/chat-provider-recovery'
-import { appendConvActivity } from './activity/conv-activity'
+import { appendConvActivity, removeConvActivity } from './activity/conv-activity'
 import { reconcileLateRunLifecycle } from './activity/late-run-usage-settlement'
 import { deletePromptCalls, flushAllPromptCalls } from './activity/prompt-observability'
 import { appendObservedOrchestrationOutcome } from './activity/orchestration-outcome-trace'
@@ -363,6 +363,7 @@ import { lecteurDeDeuxLectures } from './chat/deux-lectures-appel'
 import { creerMascotteDuBureau } from './mascotte/mascotte-fenetre'
 import { brancherAffichageSession } from './chat/affichage-session'
 import { materializeChatArtifact, removeConversationArtifacts } from './store/chat-artifact-store'
+import { CorbeilleDesConversations } from './store/corbeille-conversations'
 
 import { BrainWorkerClient } from './viz/brain-worker-client'
 import { BrainSearchCoordinator } from './viz/brain-search-coordinator'
@@ -1824,19 +1825,23 @@ installTraceEventSink((event) => {
 })
 bus.setTraceStore(causalTrace)
 /**
- * Les satellites disque d'une conversation supprimée PAR LE MODÈLE (commande `remove_conversation`)
- * partent avec elle, exactement comme sur le canal IPC de l'interface.
+ * Un fil supprimé, à l'écran ou par un agent, passe par la même corbeille. Ses fichiers ne partent
+ * qu'à la fin des 30 jours, ou sur « Supprimer définitivement » : ici, et nulle part ailleurs.
  */
-bus.onConversationRemoved = (id: string): void => {
-  removeConversationArtifacts(id)
-  causalTrace.deleteConversation(id)
-  deletePromptCalls(id)
-  removeConversationTurnJournals(turnJournalRoot, id)
-  oublierGenes(id)
-  void fichesDeDemande
-    .retirerLeFil(id)
-    .catch((error) => console.warn('[fiches] fil non retiré :', error))
-}
+const corbeilleDesConversations = new CorbeilleDesConversations({
+  store: os.conversations,
+  effacerFichiers: async (id) => {
+    removeConversationArtifacts(id)
+    causalTrace.deleteConversation(id)
+    deletePromptCalls(id)
+    removeConversationTurnJournals(turnJournalRoot, id)
+    removeConvActivity(id)
+    oublierGenes(id)
+    await fichesDeDemande.retirerLeFil(id)
+  }
+})
+bus.corbeille = corbeilleDesConversations
+corbeilleDesConversations.programmerPurge(60_000, 6 * 60 * 60_000)
 /**
  * REDEMARRAGE PILOTE PAR L'AGENT — meme chemin que la relance d'auto-update, donc meme lanceur dev
  * (`launch_dev.py`) et memes gardes. Cable ici parce que le bus de commandes ne connait ni Electron
@@ -2067,6 +2072,7 @@ function registerHdeskTvIpc(): void {
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- son type EST le contrat (ContexteIpcChat)
 function contexteIpcChat() {
   return {
+    corbeilleDesConversations,
     activeChatTurns,
     agentModelsReady,
     agentTopologyPath,

@@ -21,6 +21,7 @@ import { rappelDesEchangesPasses } from '../consignes/rappel-conversations'
 import type { VerificationAvantPublication } from '../runs/run-autoclose'
 import type { AutowinOS } from '../app/os'
 import type { ActiveChatTurns } from '../chat/active-chat-turns'
+import type { CorbeilleDesConversations } from '../store/corbeille-conversations'
 import { arreterLesTravauxDuFil } from '../gardes/arret-avant-suppression'
 import type { Attachment, Message } from '../providers/types'
 import type { RoleBinding } from '../profil/roles'
@@ -296,12 +297,10 @@ export class AppCommandBus {
   onRunVertPublie?: (resume: { task: string; publishedCommitSha: string }) => void
 
   /**
-   * Nettoyage des SATELLITES d'une conversation supprimée (artefacts de chat, trace causale, appels
-   * de prompt). Le canal IPC `os:conversations:remove` le faisait déjà ; la commande agent
-   * `remove_conversation` retirait la conversation SEULE et laissait ces fichiers sur le disque.
-   * Câblé tardivement depuis index.ts. Absent → la conversation part quand même, sans nettoyage.
+   * La corbeille des conversations, câblée depuis index.ts. Absente -> supprimer un fil est REFUSÉ :
+   * jamais d'effacement définitif à la place d'une mise en corbeille.
    */
-  onConversationRemoved?: (id: string) => void
+  corbeille?: Pick<CorbeilleDesConversations, 'jeter' | 'jeterLot'>
 
   /**
    * Redemarrage REEL de l'application, cable tardivement depuis index.ts (le bus ne connait ni

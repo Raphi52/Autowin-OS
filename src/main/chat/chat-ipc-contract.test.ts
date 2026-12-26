@@ -321,8 +321,23 @@ describe('renderer chat IPC contract', () => {
       /'os:conversations:create'[\s\S]*?guardString\([\s\S]*?'title'\)[\s\S]*?guardString\([\s\S]*?'provider'\)[\s\S]*?os\.conversations\.create\(\{\s*title,\s*provider\b[\s\S]*?scope: 'conversations'/
     )
     expect(sources.main).toMatch(
-      /'os:conversations:remove'[\s\S]*?os\.conversations\.remove\(id\)[\s\S]*?scope: 'conversations'/
+      /'os:conversations:remove'[\s\S]*?corbeille\.jeter\(id\)[\s\S]*?scope: 'conversations'/
     )
+    // Un seul effaceur, pour l'écran et pour l'agent : rien d'un fil ne doit survivre aux 30 jours.
+    const effaceur = /new CorbeilleDesConversations\(\{[\s\S]*?\n\}\)/.exec(sources.main)?.[0] ?? ''
+    for (const geste of [
+      'removeConversationArtifacts(id)',
+      'causalTrace.deleteConversation(id)',
+      'deletePromptCalls(id)',
+      'removeConversationTurnJournals(turnJournalRoot, id)',
+      'removeConvActivity(id)',
+      'oublierGenes(id)',
+      'fichesDeDemande.retirerLeFil(id)'
+    ])
+      expect(effaceur).toContain(geste)
+    expect(sources.main).toContain('bus.corbeille = corbeilleDesConversations')
+    expect(sources.main).toMatch(/corbeille: corbeilleDesConversations/)
+    expect(sources.main).toMatch(/corbeilleDesConversations\.programmerPurge\(/)
     expect(sources.main).toMatch(
       /activeChatTurns\.delete\(conversationId, controller\)[\s\S]*?scope: 'conversations'/
     )

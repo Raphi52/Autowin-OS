@@ -10,7 +10,8 @@
  *
  * LES DEUX LISTES
  * - Fils vivants : `conversations.json`, puis son journal rejoué DANS L'ORDRE (`upsert` ajoute,
- *   `delete` retire), puis les archives (`idsArchives`, pierres tombales écartées). `--controle`
+ *   `delete` retire), les archives (`idsArchives`, pierres tombales écartées), puis la corbeille de
+ *   l'app (`idsEnCorbeille`) : un fil supprimé reste restaurable 30 jours, avec ses images. `--controle`
  *   reçoit des ids lus dans `get_state` : un seul absent et rien n'est jugé (code 2), car la liste
  *   serait fausse et tous les satellites de ce fil passeraient pour orphelins.
  * - Runs à garder : scan COMPLET de `runs/` (`scanRuns` sans borne + `isBlocked`), jamais la fenêtre
@@ -53,7 +54,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
-import { idsArchives } from './conversations-sur-disque.mjs'
+import { idsArchives, idsEnCorbeille } from './conversations-sur-disque.mjs'
 import { balayer, depotEtDonnees, peser } from './gc-disque.mjs'
 
 const JOUR_MS = 86_400_000
@@ -75,8 +76,8 @@ export function idDuSatellite(nom) {
 const lireJson = (chemin) => JSON.parse(readFileSync(chemin, 'utf8').replace(/^\uFEFF/u, ''))
 
 /**
- * Les fils vivants : instantané, journal rejoué dans l'ordre, puis archives. Lève si l'instantané ou
- * une ligne du journal est illisible : une liste partielle condamnerait des fils vivants.
+ * Les fils vivants : instantané, journal rejoué dans l'ordre, archives, puis corbeille de l'app. Lève
+ * si l'instantané ou une ligne du journal est illisible : une liste partielle condamnerait des fils vivants.
  */
 export function filsVivants(autowinOs) {
   const fichier = join(autowinOs, 'conversations.json')
@@ -96,7 +97,15 @@ export function filsVivants(autowinOs) {
   }
   const archives = idsArchives(fichier)
   for (const id of archives) ids.add(id)
-  return { ids, instantane: liste.length, operations, archives: archives.length }
+  const corbeille = idsEnCorbeille(fichier)
+  for (const id of corbeille) ids.add(id)
+  return {
+    ids,
+    instantane: liste.length,
+    operations,
+    archives: archives.length,
+    corbeille: corbeille.length
+  }
 }
 
 /**

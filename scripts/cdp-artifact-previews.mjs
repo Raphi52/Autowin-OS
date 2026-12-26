@@ -301,7 +301,10 @@ const cleanedConversationIds = await evaluate(`(async () => {
   const fixtures = (await window.api.conversations())
     .filter((conversation) => conversation.title === 'Galerie · artefacts modèles')
     .map((conversation) => conversation.id)
-  for (const id of fixtures) await window.api.conversationsRemove(id)
+  for (const id of fixtures) {
+    await window.api.conversationsRemove(id)
+    await window.api.conversationsEffacerDefinitivement(id)
+  }
   return fixtures
 })()`)
 

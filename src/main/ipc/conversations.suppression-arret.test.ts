@@ -12,7 +12,10 @@
  * le run est coupé. Une version fausse laisse la suppression en attente ; le test le voit au bout de
  * 300 ms au lieu de pendre.
  */
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ConversationStore } from '../store/conversations'
 import { ActiveChatTurns } from '../chat/active-chat-turns'
 
@@ -23,41 +26,36 @@ vi.mock('electron', () => ({
   }
 }))
 vi.mock('./ipc-senders', () => ({ assertTrustedRendererSender: () => undefined }))
-// Les satellites disque ne sont pas le sujet : rien ne doit être effacé hors du test.
-vi.mock('../store/chat-artifact-store', () => ({ removeConversationArtifacts: () => undefined }))
-vi.mock('../runs/turn-journal', () => ({ removeConversationTurnJournals: () => true }))
-const genesOubliees: string[] = []
-vi.mock('../runs/genes-store', () => ({
-  oublierGenes: (id: string) => void genesOubliees.push(id)
-}))
-vi.mock('../activity/conv-activity', () => ({ removeConvActivity: () => undefined }))
-vi.mock('../activity/prompt-observability', () => ({ deletePromptCalls: () => undefined }))
 
 import { registerConversationsIpc } from './conversations'
+import { CorbeilleDesConversations } from '../store/corbeille-conversations'
 
 const store = new ConversationStore(() => 1)
 const tours = new ActiveChatTurns()
 /** Les runs en vol, par fil : ce que tient `AppCommandBus.activeOrchestrations`. */
 const runs = new Map<string, AbortController>()
 const coupes: Array<{ id: string; motif: string }> = []
-/** Les fils dont les RUN.md légers ont été retirés. */
-const fichesRetirees: string[] = []
+/** Les fils dont les fichiers ont été effacés pour de bon : aucun, tant qu'ils sont en corbeille. */
+const effaces: string[] = []
+const dossier = mkdtempSync(join(tmpdir(), 'aos-arret-'))
+const corbeille = new CorbeilleDesConversations({
+  store,
+  path: join(dossier, 'conversations.json'),
+  effacerFichiers: (id) => void effaces.push(id)
+})
+afterAll(() => rmSync(dossier, { recursive: true, force: true }))
 
 beforeAll(() => {
   registerConversationsIpc({
     os: { conversations: store } as never,
     activeChatTurns: tours,
-    causalTrace: { deleteConversation: () => undefined } as never,
-    turnJournalRoot: 'inutilise',
+    corbeille,
     broadcast: () => undefined,
     couperLeRun: (id: string, motif: string) => {
       coupes.push({ id, motif })
       const run = runs.get(id)
       run?.abort(motif)
       return Boolean(run)
-    },
-    retirerLesFiches: async (id: string) => {
-      fichesRetirees.push(id)
     }
   } as never)
 })
@@ -67,8 +65,7 @@ afterEach(() => {
   for (const run of runs.values()) run.abort('fin du test')
   runs.clear()
   coupes.length = 0
-  fichesRetirees.length = 0
-  genesOubliees.length = 0
+  effaces.length = 0
 })
 
 const appeler = (canal: string, ...args: unknown[]): Promise<unknown> => {
@@ -112,8 +109,9 @@ describe('supprimer un fil arrête son run, comme le bouton Stop', () => {
     expect(store.get(id)).toBeUndefined()
     // Un arrêt voulu : la fin rouge du run coupé ne doit pas devenir un incident.
     expect(tours.wasDeliberatelyStopped(id)).toBe(true)
-    expect(fichesRetirees).toEqual([id])
-    expect(genesOubliees).toEqual([id])
+    expect(effaces).toEqual([])
+    expect(await appeler('os:conversations:restaurer', id)).toEqual({ ok: true })
+    expect(store.get(id)?.title).toBe('run en cours')
   })
 
   it('os:conversations:removeMany coupe le run de CHAQUE fil du lot, et seulement eux', async () => {
@@ -131,9 +129,26 @@ describe('supprimer un fil arrête son run, comme le bouton Stop', () => {
     expect(temoin.run.signal.aborted).toBe(false)
     expect(temoin.tour.signal.aborted).toBe(false)
     expect(store.get(temoin.id)).toBeDefined()
-    expect(fichesRetirees).toEqual([a.id, b.id])
-    expect(genesOubliees).toEqual([a.id, b.id])
+    expect(effaces).toEqual([])
+    const { fils } = (await appeler('os:conversations:corbeille')) as { fils: { id: string }[] }
+    expect(fils.map((fil) => fil.id).sort()).toEqual([a.id, b.id].sort())
   })
+
+  it.each([[undefined], [null], [42], [{}]])(
+    'un identifiant mal typé (%j) est refusé sur chaque canal',
+    async (id) => {
+      const avant = store.list().length
+      for (const canal of ['remove', 'restaurer', 'effacerDefinitivement'])
+        await expect(
+          (async () => appeler(`os:conversations:${canal}`, id))(),
+          canal
+        ).rejects.toThrow(/string attendue/)
+      await expect(appeler('os:conversations:removeMany', ['conv-1', id])).rejects.toThrow()
+      await expect(appeler('os:conversations:removeMany', id)).rejects.toThrow(/tableau/)
+      expect(coupes).toEqual([])
+      expect(store.list().length).toBe(avant)
+    }
+  )
 
   it('un lot trop grand est refusé AVANT de couper quoi que ce soit', async () => {
     const { id, run } = filAvecRunEnCours('refus du lot')

@@ -80,6 +80,27 @@ describe('filsVivants', () => {
   })
 })
 
+describe("corbeille de l'app", () => {
+  it('un fil supprimé mais encore restaurable compte comme vivant, avec ses fichiers', () => {
+    poser('autowin-os/conversations.json.corbeille/conv-4.json', 2, '{}')
+    for (const s of ['activity/conv-4.jsonl', 'chat-artifacts/conv-4/t/image.png'])
+      poser(`autowin-os/${s}`, 20)
+    poser('autowin-os/activity/conv-9.jsonl', 20)
+    const fils = filsVivants(ao)
+    expect(fils.corbeille).toBe(1)
+    const { candidats } = jugerDonnees({
+      donnees,
+      maintenant: MAINTENANT,
+      vivants: fils.ids,
+      runs: null,
+      travaux: []
+    })
+    const chemins = candidats.map((c) => c.chemin.replaceAll('\\', '/')).join('\n')
+    expect(chemins).not.toContain('conv-4')
+    expect(chemins).toContain('activity/conv-9.jsonl')
+  })
+})
+
 describe('jugerDonnees', () => {
   const juger = (surcharge = {}) => {
     const runs = sessionsAGarder(

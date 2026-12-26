@@ -263,7 +263,10 @@ console.log(
 )
 console.log(`\n→ ${sortie}`)
 
-if (convId && !garder) await ev(`window.api.conversationsRemove(${json(convId)})`).catch(() => {})
+if (convId && !garder)
+  await ev(
+    `window.api.conversationsRemove(${json(convId)}).then(() => window.api.conversationsEffacerDefinitivement(${json(convId)}))`
+  ).catch(() => {})
 ws.close()
 
 /*

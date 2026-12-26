@@ -88,6 +88,9 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     'os:profiles:save',
     'os:profiles:delete',
     'os:conversations:remove',
+    'os:conversations:removeMany',
+    'os:conversations:restaurer',
+    'os:conversations:effacerDefinitivement',
     'os:conversations:rename',
     'os:openFolder',
     'os:revealFile',
@@ -996,7 +999,11 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     // 2026-12-25 — 337 → 338 : un ajout, `os:moteur:redemarrer` (`ipc/chat-modeles-et-topologie.ts`),
     //   gardé « Redémarrage du moteur » dès sa PREMIÈRE ligne. Deux gestes admis, tout autre refusé ; il
     //   ne coupe aucun agent : il met en file un redémarrage qui attend leur fin, ou relâche l'attente.
-    expect(handlers).toHaveLength(338)
+    // 2026-12-25 (2) — 338 → 341 : trois ajouts, `os:conversations:corbeille`, `:restaurer` et
+    //   `:effacerDefinitivement` (`ipc/conversations.ts`), gardés dès leur PREMIÈRE ligne. L'écran ne
+    //   donne qu'un identifiant (`guardString`), filtré avant de servir de nom de fichier
+    //   (`ID_ARCHIVABLE`, `store/corbeille-conversations.ts`) : rien ne sort du dossier de la corbeille.
+    expect(handlers).toHaveLength(341)
     expect(unguarded).toEqual([])
   })
 

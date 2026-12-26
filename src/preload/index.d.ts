@@ -1,3 +1,8 @@
+import type {
+  ContenuDeLaCorbeille,
+  IssueMiseEnCorbeille,
+  IssueRestauration
+} from '../shared/corbeille-conversations'
 import type { ReponseServeursMcp, ServeurMcpUtilisateur } from '../main/providers/mcp-servers'
 import type { EtatCoffre, ReponseGesteCoffre } from '../main/app/coffre-cles'
 import type { InventaireDisque } from '../main/store/inventaire-disque'
@@ -852,8 +857,13 @@ interface ChatApi {
     project: string
   }) => Promise<{ id: string; title: string; messageCount: number; projectPath?: string }>
   conversationsRemove: (id: string) => Promise<boolean>
-  /** Purge en lot. Rend les ids RÉELLEMENT supprimés (inconnus ignorés). */
-  conversationsRemoveMany: (ids: readonly string[]) => Promise<string[]>
+  /** Suppression en lot : les ids RÉELLEMENT supprimés (inconnus ignorés) et ceux qui ont échoué. */
+  conversationsRemoveMany: (ids: readonly string[]) => Promise<IssueMiseEnCorbeille>
+  /** Les fils supprimés depuis moins de 30 jours. */
+  conversationsCorbeille: () => Promise<ContenuDeLaCorbeille>
+  conversationsRestaurer: (id: string) => Promise<IssueRestauration>
+  /** Efface un fil de la corbeille pour de bon, avec ses images et ses journaux. */
+  conversationsEffacerDefinitivement: (id: string) => Promise<boolean>
   readChatArtifact: (
     conversationId: string,
     turnId: string,

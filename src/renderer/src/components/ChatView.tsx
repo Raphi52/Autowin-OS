@@ -41,6 +41,7 @@ import {
   lireBrouillonsComplets,
   lireConseilsActifs,
   lireSuitesCouncil,
+  memoriserBrouillon,
   memoriserConseilActif,
   memoriserSuitesCouncil,
   retirerEnvoiCouncil
@@ -104,6 +105,8 @@ import * as gestesMosaique from './chat-view-gestes-mosaique'
 import * as recus from './chat-view-recus'
 import * as fileAttente from './chat-view-file-attente'
 import * as brouillons from './chat-view-brouillons'
+import { CorbeilleConversations } from './CorbeilleConversations'
+import { useCorbeilleDuChat } from './corbeille-du-chat'
 import * as passageFil from './chat-view-passage'
 import * as modeleFil from './chat-view-modele'
 import * as panneauRuns from './chat-view-panneau-runs'
@@ -1282,6 +1285,21 @@ export function ChatView({
   function fermerToutesFenetresMosaique(): void {
     return gestesMosaique.fermerToutesFenetresMosaique(ctxGestesMosaique())
   }
+  const corbeille = useCorbeilleDuChat(async (fils) => {
+    for (const { id, brouillon } of fils) {
+      // Un texte tapé depuis dans ce fil gagne sur celui d'avant la suppression.
+      if (!brouillon || getComposerDraft(id).input) continue
+      composerDraftsRef.current.set(id, brouillon)
+      memoriserBrouillon(id, brouillon)
+    }
+    await refreshConvs()
+    const ouvert = fils.find((fil) => fil.etaitOuvert)
+    // Rouvert seulement si rien d'autre n'a été ouvert entre-temps.
+    if (ouvert && activeRef.current === null) {
+      const fil = (await window.api.conversation(ouvert.id)) as Conv | undefined
+      if (fil) await loadConv(fil)
+    }
+  })
   function newConv(): void {
     return gestesMosaique.newConv(ctxGestesMosaique())
   }
@@ -1317,7 +1335,9 @@ export function ChatView({
   function ctxGestesListe(): gestesListe.GestesListeCtx {
     return {
       activeId,
+      annoncerSuppression: corbeille.annoncer,
       composerDraftsRef,
+      convs,
       oublierBrouillons: conseilsEnAttente.oublier,
       conversationsPaneWidth,
       deleteCandidate,
@@ -1870,6 +1890,7 @@ export function ChatView({
         mosaicIdsRef={mosaicIdsRef}
         newConv={newConv}
         nouvelleFenetreMosaique={nouvelleFenetreMosaique}
+        ouvrirCorbeille={corbeille.ouvrir}
         ouvrirDansMosaique={ouvrirDansMosaique}
         quitterModeSelection={quitterModeSelection}
         rendreLignesListe={rendreLignesListe}
@@ -2205,6 +2226,7 @@ export function ChatView({
           />,
           document.body
         )}
+        <CorbeilleConversations corbeille={corbeille} onRestaure={refreshConvs} />
       </div>
     </CatalogueModelesContext.Provider>
   )

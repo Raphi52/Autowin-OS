@@ -2,39 +2,52 @@ import { describe, expect, it } from 'vitest'
 import { AppCommandBus } from './commands'
 
 /**
- * Supprimer une conversation depuis le CHAT doit emporter ses satellites disque (artefacts, trace
- * causale, appels de prompt), comme le fait le canal IPC de l'interface. Avant ce test, la commande
- * agent retirait la conversation seule et laissait ces fichiers derrière elle.
+ * Supprimer une conversation depuis le CHAT passe par la même corbeille que l'écran. Avant, la
+ * commande agent retirait la conversation elle-même et en effaçait aussitôt les fichiers.
  */
 describe('remove_conversation', () => {
-  it('nettoie les satellites et rafraîchit la liste', async () => {
-    const conversations = new Map([['conv-1', { id: 'conv-1' }]])
+  const busAvec = (jeter: (id: string) => Promise<boolean>) => {
+    const events: unknown[] = []
     const os = {
       conversations: {
-        get: (id: string) => conversations.get(id),
-        remove: (id: string) => conversations.delete(id)
+        remove: () => {
+          throw new Error('retrait direct, sans corbeille')
+        }
       }
     } as never
-    const events: unknown[] = []
     const bus = new AppCommandBus(os, (e) => events.push(e))
-    const nettoyes: string[] = []
-    bus.onConversationRemoved = (id) => nettoyes.push(id)
+    bus.corbeille = { jeter, jeterLot: async () => ({ removed: [], echecs: [] }) }
+    return { bus, events }
+  }
+
+  it('met le fil à la corbeille et rafraîchit la liste', async () => {
+    const jetes: string[] = []
+    const { bus, events } = busAvec(async (id) => jetes.push(id) > 0)
 
     const res = await bus.exec('remove_conversation', { id: 'conv-1' })
 
     expect(res).toMatchObject({ ok: true, data: { removed: true } })
-    expect(nettoyes).toEqual(['conv-1'])
+    expect(jetes).toEqual(['conv-1'])
     expect(events).toContainEqual({ type: 'refresh', scope: 'conversations' })
   })
 
-  it('ne nettoie rien quand la conversation n’existait pas', async () => {
-    const os = { conversations: { get: () => undefined, remove: () => false } } as never
-    const bus = new AppCommandBus(os, () => {})
-    const nettoyes: string[] = []
-    bus.onConversationRemoved = (id) => nettoyes.push(id)
+  it('ne rafraîchit rien quand la conversation n’existait pas', async () => {
+    const { bus, events } = busAvec(async () => false)
+    const res = await bus.exec('remove_conversation', { id: 'absente' })
+    expect(res).toMatchObject({ ok: true, data: { removed: false } })
+    expect(events).not.toContainEqual({ type: 'refresh', scope: 'conversations' })
+  })
 
-    await bus.exec('remove_conversation', { id: 'absente' })
+  it('une copie impossible remonte en échec', async () => {
+    const { bus } = busAvec(async () => {
+      throw new Error('disque plein')
+    })
+    expect(await bus.exec('remove_conversation', { id: 'conv-1' })).toMatchObject({ ok: false })
+  })
 
-    expect(nettoyes).toEqual([])
+  it('sans corbeille branchée, refuse au lieu d’effacer', async () => {
+    const { bus } = busAvec(async () => true)
+    bus.corbeille = undefined
+    expect(await bus.exec('remove_conversation', { id: 'conv-1' })).toMatchObject({ ok: false })
   })
 })

@@ -180,7 +180,10 @@ writeFileSync(sortie, JSON.stringify({ ...rapport, events }, null, 2))
 console.log(JSON.stringify(rapport, null, 2))
 console.log(`\n→ ${sortie}`)
 
-if (convId && !garder) await ev(`window.api.conversationsRemove(${json(convId)})`).catch(() => {})
+if (convId && !garder)
+  await ev(
+    `window.api.conversationsRemove(${json(convId)}).then(() => window.api.conversationsEffacerDefinitivement(${json(convId)}))`
+  ).catch(() => {})
 ws.close()
 // Le défaut EST l'écart entre les deux : persisté sans être livré au fil live.
 process.exit(rapport.clotureDansLeFilLive ? 0 : 1)

@@ -119,6 +119,9 @@ collègues. Chaque commande ci-dessous se lance donc avec le dépôt comme dossi
      journal DANS L'ORDRE sur le fichier (`upsert` ajoute `conversation.id`, `delete` retire `id`).
      Mesuré le 16/10 : 73 fils dans le fichier, 785 en archive — sans les archives, leurs satellites
      passaient pour orphelins.
+     Un fil supprimé dans l'app reste restaurable 30 jours : sa copie est dans
+     `conversations.json.corbeille/<id>.json`. Le compter VIVANT (`idsEnCorbeille`, même module) : ses
+     images et ses journaux restent. L'app les efface elle-même au bout des 30 jours.
    - **Runs bloqués = scan complet, jamais `runsBlocked` de `get_state`** (une fenêtre de 24 RUN.md :
      les passes des 02 et 03/10 ont mis 42 runs rouges en corbeille sur la foi d'une liste vide).
      L'outil ci-dessous fait ce scan (`scanRuns` sans borne, puis `isBlocked`).

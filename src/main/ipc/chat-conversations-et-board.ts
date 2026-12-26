@@ -70,8 +70,8 @@ export function registerConversationsEtBoardIpc(
     appDataRoot,
     broadcast,
     bus,
-    causalTrace,
     claudeAccounts,
+    corbeilleDesConversations,
     dossierDuTour,
     fichesDeDemande,
     isolatedTestInstance,
@@ -81,8 +81,7 @@ export function registerConversationsEtBoardIpc(
     rattacherLaBrancheAuxFiches,
     repriseDesFilsActive,
     ticketSources,
-    tickets,
-    turnJournalRoot
+    tickets
   } = ctx
   const { suiviDesFilsCoupes } = deps
   /*
@@ -118,8 +117,6 @@ export function registerConversationsEtBoardIpc(
   registerConversationsIpc({
     os,
     activeChatTurns,
-    causalTrace,
-    turnJournalRoot,
     isolatedTestInstance,
     broadcast,
     pickDirectory,
@@ -133,7 +130,7 @@ export function registerConversationsEtBoardIpc(
     dossierDuFil: (id) => dossierDuTour(id),
     dossierDesRetours: () => join(ensureAutowinAppData(appDataRoot), 'retours-de-tour'),
     couperLeRun: (id, motif) => bus.abortOrchestration(id, motif),
-    retirerLesFiches: fichesDeDemande.retirerLeFil,
+    corbeille: corbeilleDesConversations,
     rattacherLesFiches: rattacherLaBranche,
     agentModelsReady,
     lireModeles: () => ctx.agentModels

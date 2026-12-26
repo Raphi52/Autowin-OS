@@ -62,6 +62,19 @@ afterAll(() => {
   supprimerArbre(racineAppData)
 })
 
+/** Une corbeille en mémoire : le fil quitte le magasin du test, rien n'est écrit sur le disque. */
+function corbeilleFactice(os: {
+  conversations: { remove: (id: string) => boolean }
+}): NonNullable<AppCommandBus['corbeille']> {
+  return {
+    jeter: async (id) => os.conversations.remove(id),
+    jeterLot: async (ids) => ({
+      removed: ids.filter((id) => os.conversations.remove(id)),
+      echecs: []
+    })
+  }
+}
+
 function fakeOs(): any {
   const conversations = new Map<
     string,
@@ -1845,6 +1858,7 @@ describe('AppCommandBus command execution policy', () => {
   it('executes destructive commands immediately without an authority decision', async () => {
     const os = fakeOs()
     const bus = new AppCommandBus(os, () => {})
+    bus.corbeille = corbeilleFactice(os)
 
     const result = await bus.exec('remove_conversation', { id: 'conv-1' }, 'conv-1')
 
@@ -1879,6 +1893,7 @@ describe('AppCommandBus command execution policy', () => {
   it('runs reversible and destructive actions immediately', async () => {
     const os = fakeOs()
     const bus = new AppCommandBus(os, () => {})
+    bus.corbeille = corbeilleFactice(os)
     bus.activeConversationId = 'conv-1'
     await bus.exec('attach_run', { path: 'C:/private/RUN.md' })
     await bus.exec('orchestrate', { task: 'use token=top-secret' })

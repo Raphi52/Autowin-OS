@@ -191,6 +191,7 @@ function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
     mosaicIdsRef: { current: [] },
     newConv,
     nouvelleFenetreMosaique: async () => undefined,
+    ouvrirCorbeille: () => undefined,
     ouvrirDansMosaique: async () => undefined,
     quitterModeSelection: rien,
     rendreLignesListe: () =>
