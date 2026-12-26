@@ -14,8 +14,10 @@ import { RelaisEntreTours, estLaisseAuSuivant } from '../chat/relais-entre-tours
 import {
   arreteParLaPersonne,
   decisionDeReparation,
+  estUneReparationDuRefus,
   lancerLaReparationDuRefus
 } from '../chat/reparation-du-refus'
+import { annonceEnvoiRegle } from '../chat/annonce-commit-local'
 import { TOUR_SUIVANT_ARRETE } from '../../shared/echec-publication'
 import { relireLeGrosTour, type DependancesDeRelecture } from '../chat/relecture-gros-tour'
 import { lireLesCommitsDuLot } from '../chat/commits-du-lot'
@@ -475,6 +477,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
               seraRepare: (rapport) =>
                 Boolean(reparationDuRefus.envoyerTour) &&
                 decisionDeReparation(tourRefuse(rapport)).lancer,
+              departsRetenus: () => activeChatTurns.departs.active,
               reprise,
               attendre: reprise
                 ? undefined
@@ -526,6 +529,17 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
                   typer: typeurTsc(process.execPath)
                 })
             })
+            // Le travail refusé plus tôt est parti : un envoi réussi ne pose rien d'autre dans le fil, et
+            // le refus dépassé en resterait le dernier mot.
+            void rapportDuTour
+              .then((rapport) => {
+                const enCopie = Boolean(os.conversations.get(conversationId)?.copieDuFil)
+                // Hors copie, seul le tour de réparation reprend le travail refusé ; un autre publie le sien.
+                if (!enCopie && !estUneReparationDuRefus(demandeDuTour)) return
+                if (annonceEnvoiRegle(os.conversations, conversationId, rapport?.project, enCopie))
+                  broadcast({ type: 'refresh', scope: 'chat', convId: conversationId })
+              })
+              .catch((error) => console.warn('[reparation du refus] résultat non annoncé :', error))
             void rapportDuTour
               // Ce que l'enchaînement n'a pas pu rendre à son fil : `/git` s'en charge, si
               // l'utilisateur l'a accordé (voir git-apres-fil.ts).

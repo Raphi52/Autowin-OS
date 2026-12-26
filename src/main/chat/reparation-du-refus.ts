@@ -2,11 +2,11 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { racineDeLApplication } from '../profil/identite-entreprise'
 import {
+  DEBUT_DE_REPARATION,
   estUnTravailCoupe,
   SUITE_NOUVEL_ESSAI,
   type ObstaclesDeLEnvoi
 } from '../../shared/echec-publication'
-import { ENTETE_REPRISE_AUTOMATIQUE } from './relance-taches-de-fond'
 
 /**
  * LE TOUR DE RÉPARATION APRÈS UN ENVOI REFUSÉ. Quand le travail d'un fil ne part pas, quelle qu'en soit
@@ -18,9 +18,6 @@ import { ENTETE_REPRISE_AUTOMATIQUE } from './relance-taches-de-fond'
  * Le message s'ouvre par l'en-tête des reprises automatiques : il est écrit par Autowin, jamais au nom
  * de l'utilisateur, et les contrôles comme l'interface le reconnaissent à cet en-tête.
  */
-
-/** Suit l'en-tête : distingue cette reprise des autres et porte son rang, `(essai k/N)`. */
-const MARQUE = 'Envoi refusé, réparation lancée par Autowin'
 
 /**
  * Réparations enchaînées pour une même demande. Une seule ne suffisait pas : le 2026-12-18 (conv-2771), la
@@ -52,18 +49,18 @@ const GESTE_DU_DOSSIER_PARTAGE =
 
 /** Ce message est-il le tour de réparation composé ici ? */
 export function estUneReparationDuRefus(message: string | undefined): boolean {
-  return (message ?? '').trimStart().startsWith(`${ENTETE_REPRISE_AUTOMATIQUE} ${MARQUE}`)
+  return (message ?? '').trimStart().startsWith(DEBUT_DE_REPARATION)
 }
 
 /** Le rang de ce tour de réparation (1 pour le premier, ou un message sans rang) ; 0 hors réparation. */
 export function rangDeLaReparation(message: string | undefined): number {
   if (!estUneReparationDuRefus(message)) return 0
-  const suite = (message ?? '').trimStart().slice(`${ENTETE_REPRISE_AUTOMATIQUE} ${MARQUE}`.length)
+  const suite = (message ?? '').trimStart().slice(DEBUT_DE_REPARATION.length)
   return Number(RE_ESSAI.exec(suite.trimStart())?.[1] ?? 1)
 }
 
 function entete(rang: number): string {
-  return `${ENTETE_REPRISE_AUTOMATIQUE} ${MARQUE} (essai ${rang}/${REPARATIONS_MAX}) : le travail de ton tour précédent n’est pas entré dans main.`
+  return `${DEBUT_DE_REPARATION} (essai ${rang}/${REPARATIONS_MAX}) : le travail de ton tour précédent n’est pas entré dans main.`
 }
 
 /** Le script qui rejoue la porte sans rien écrire ; absent d'un Autowin installé sans ses scripts. */

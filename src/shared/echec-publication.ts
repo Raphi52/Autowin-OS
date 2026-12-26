@@ -259,6 +259,8 @@ export function refusDePublication(
   options: {
     /** Un tour de réparation part maintenant. */
     reparation?: boolean
+    /** Un redémarrage en file retient ce tour : il ne partira qu'après. */
+    apresRedemarrage?: boolean
     /** Le commit est fait : la file des envois le renvoie seule, puis répare ce qui bloque. */
     renvoi?: boolean
   } = {}
@@ -269,8 +271,9 @@ export function refusDePublication(
     return {
       titre: 'Envoi en réparation',
       raison: refus.raison,
-      action:
-        'Autowin lance lui-même un tour dans ce fil pour régler la cause puis envoyer : rien à faire de ton côté.'
+      action: `Ton travail est gardé, mais pas encore envoyé. Autowin règle la cause puis refait l’envoi ${
+        options.apresRedemarrage ? 'juste après son redémarrage, déjà prévu' : 'tout seul'
+      } : rien à faire de ton côté.`
     }
   if (options.renvoi)
     return {
@@ -370,6 +373,55 @@ const LIGNE_DU_REFUS = /^⛔ (?:Envoi refusé|Envoi échoué) : [^\r\n]*/mu
  */
 export function phraseDuRefusDans(texte: string): string | undefined {
   return LIGNE_DU_REFUS.exec(texte)?.[0]
+}
+
+/** Le début du message par lequel l'app lance un tour de réparation ; l'écran le reconnaît aussi. */
+export const DEBUT_DE_REPARATION =
+  '[Reprise automatique] Envoi refusé, réparation lancée par Autowin'
+
+const REPARATION_ANNONCEE = `${SIGNE['Envoi en réparation']} Envoi en réparation : `
+const ENVOI_REGLE = '✅ Envoi réglé : '
+
+export function annonceUneReparation(texte: string): boolean {
+  return texte.startsWith(REPARATION_ANNONCEE)
+}
+
+/** Un travail pas encore parti, que son entrée règle ; « Rien n’est envoyé » attend un accord, pas une issue. */
+export function annonceUnTravailRetenu(texte: string): boolean {
+  return issueDUnAvis(texte) === 'refusee' && !proposeDePublier(texte)
+}
+
+/** Ce que dit un avis d'envoi de l'app : l'envoi réglé, ou un travail pas encore parti. */
+export function issueDUnAvis(texte: string): 'reglee' | 'refusee' | undefined {
+  if (texte.startsWith(ENVOI_REGLE)) return 'reglee'
+  return Object.entries(SIGNE).some(([titre, signe]) => texte.startsWith(`${signe} ${titre} : `))
+    ? 'refusee'
+    : undefined
+}
+
+/**
+ * L'issue heureuse d'un envoi refusé ou en réparation. Un envoi qui part ne disait rien dans le fil :
+ * le refus dépassé en restait le dernier mot, et invitait encore à relancer /git. `undefined` : rien ne prouve que le travail est parti.
+ */
+export function phraseDeLEnvoiRegle(
+  resultat: unknown,
+  /** Le contrôle a comparé toute la copie du fil : sans compte rendu, il n'y restait plus rien à envoyer. */
+  copieComparee: boolean
+): string | undefined {
+  if (resultat === undefined)
+    return copieComparee
+      ? `${ENVOI_REGLE}il ne reste rien à envoyer, la copie de ce fil ne contient plus aucun travail en attente.`
+      : undefined
+  const { status, branch, mode } = (resultat ?? {}) as {
+    status?: unknown
+    branch?: unknown
+    mode?: unknown
+  }
+  if (status === 'committed') return `${ENVOI_REGLE}ton travail est entré dans main.`
+  if (status !== 'pushed') return undefined
+  return mode === 'direct'
+    ? `${ENVOI_REGLE}ton travail est en ligne, sur ${String(branch)}.`
+    : `${ENVOI_REGLE}ton travail est en ligne, sur la branche à part ${String(branch)}.`
 }
 
 /** Vrai si le texte porte l'avis « la publication automatique n'est pas activée » (`phraseDuRefus`). */

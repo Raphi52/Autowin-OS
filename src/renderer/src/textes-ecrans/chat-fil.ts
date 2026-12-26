@@ -241,6 +241,17 @@ export const TEXTES_FR = {
     'Publication auto activée pour tous tes projets : chaque tour réussi est commité et envoyé.',
   'publicationAuto.erreur': 'Impossible de conserver ce réglage sur le disque.',
 
+  // SuiviReparation.tsx
+  'reparation.attente': '⏳ Réparation pas encore commencée. Le résultat s’affichera ici.',
+  'reparation.en-cours':
+    '🔧 Réparation en cours plus bas dans ce fil. Le résultat s’affichera ici.',
+  'reparation.terminee':
+    'Réparation terminée : son compte rendu est plus bas. Si un nouvel envoi est en contrôle, son résultat s’affichera ici.',
+  'reparation.arretee':
+    'La réparation s’est arrêtée avant la fin : ton travail est gardé, mais pas envoyé.',
+  'reparation.refusee':
+    'Cet essai n’a pas suffi : la suite est dans le prochain avis d’envoi, plus bas.',
+
   // ChatMessageRow.tsx
   'message.copier.titre': 'Copier ce message dans le presse-papier',
   'message.copier': 'Copier ce message',
@@ -995,6 +1006,14 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'publicationAuto.activee':
     'Auto-publish is on for all your projects: each successful turn is committed and pushed.',
   'publicationAuto.erreur': 'This setting could not be saved to disk.',
+
+  'reparation.attente': '⏳ Repair not started yet. The result will show here.',
+  'reparation.en-cours': '🔧 Repair running further down this thread. The result will show here.',
+  'reparation.terminee':
+    'Repair finished: its report is further down. If a new push is being checked, its result will show here.',
+  'reparation.arretee': 'The repair stopped before the end: your work is kept, but not pushed.',
+  'reparation.refusee':
+    'This attempt was not enough: what follows is in the next push notice, further down.',
 
   // ChatMessageRow.tsx
   'message.copier.titre': 'Copy this message to the clipboard',

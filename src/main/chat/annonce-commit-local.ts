@@ -1,9 +1,12 @@
 import { bandeauPublie } from '../git/git-apres-fil'
 import { messageCommitAgent } from '../store/worktree-manager'
 import {
+  annonceUnTravailRetenu,
   avertissementDePublication,
   DEJA_UNE_PUBLICATION,
   estUnMotifDeReglage,
+  issueDUnAvis,
+  phraseDeLEnvoiRegle,
   phraseDuRefus,
   porteLAvisDuReglage,
   proposeDePublier,
@@ -177,7 +180,7 @@ export function annonceRefusDuProjet(
   fil: FilDuRefus,
   conversationId: string,
   projet: unknown,
-  options: { reparation?: boolean } = {}
+  options: { reparation?: boolean; apresRedemarrage?: boolean } = {}
 ): boolean {
   // fix-ok: cause mesurée — un envoi parti avec une réserve (profil mal formé, rattachement refusé) ne
   // laissait aucune trace dans le fil : `refusDePublication` ne rend rien pour un envoi parti.
@@ -185,4 +188,22 @@ export function annonceRefusDuProjet(
   if (refus) return annonceRefusAuFil(fil, conversationId, refus)
   const avertissement = avertissementDePublication(projet)
   return avertissement ? annonceAuFil(fil, conversationId, avertissement) : false
+}
+
+/**
+ * Le travail d'un refus ou d'une réparation est parti : le fil l'apprend. `false` : aucun avis n'attend, ou
+ * rien ne prouve que son travail est parti.
+ */
+export function annonceEnvoiRegle(
+  fil: FilDuRefus,
+  conversationId: string,
+  projet: unknown,
+  copieComparee: boolean
+): boolean {
+  const avis = (fil.get(conversationId)?.messages ?? []).findLast(
+    (m) => m.role === 'assistant' && issueDUnAvis(m.content)
+  )
+  if (!avis || !annonceUnTravailRetenu(avis.content)) return false
+  const phrase = phraseDeLEnvoiRegle(projet, copieComparee)
+  return phrase ? annonceAuFil(fil, conversationId, phrase) : false
 }

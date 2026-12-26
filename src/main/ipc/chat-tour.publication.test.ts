@@ -10,6 +10,7 @@ import {
   vi
 } from 'vitest'
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import type { AutoCloseReport } from '../runs/run-autoclose'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { FileParCle } from '../git/file-par-projet'
@@ -99,6 +100,8 @@ async function fin(
   options: {
     demande?: string
     avant?: string
+    /** Un avis d'envoi de l'app, posé dans le fil avant ce tour. */
+    avis?: string
     chef?: string
     fond?: boolean
     reprise?: boolean
@@ -132,6 +135,7 @@ async function fin(
         ]
   const messages = [
     ...(options.avant ? [{ role: 'user', content: options.avant }] : []),
+    ...(options.avis ? [{ role: 'assistant', content: options.avis }] : []),
     { role: 'user', content: demande, messageId: 'question' },
     // beginTurn porte la provenance du tour sur la réponse, même quand son texte est encore vide.
     ...(options.depuisLeChat === undefined
@@ -193,7 +197,8 @@ async function fin(
     activeChatTurns: {
       trackPreparation: (_: string, f: () => unknown) => f(),
       inFlightConversations: () => [],
-      isInFlight: () => false
+      isInFlight: () => false,
+      departs: { active: false }
     },
     journalDesBesoins: { noterTour: async () => null },
     mascotteDuBureau: { finDeTour: vi.fn() },
@@ -611,7 +616,7 @@ describe('fin de tour réelle, Git simulé', () => {
 
     const premier = await dit({ envoyerTour })
     expect(premier).toContain('src/facture.ts est modifié mais pas commité')
-    expect(premier).toContain('Autowin lance lui-même un tour')
+    expect(premier).toContain('Autowin règle la cause puis refait l’envoi')
     const reparation = composerPromptDeReparation(
       'Conflit avec main : src/facture.ts.',
       null,
@@ -626,6 +631,44 @@ describe('fin de tour réelle, Git simulé', () => {
       expect(texte).toContain('src/facture.ts est modifié mais pas commité')
       expect(texte).not.toContain('lance lui-même')
     }
+  })
+
+  // Vécu le 26/12/2026 : le travail refusé était entré depuis, et le fil affichait toujours le refus.
+  it.each<[string, unknown, string | undefined]>([
+    ['🔧 Envoi en réparation : a. b', { status: 'committed' }, 'est entré dans main'],
+    ['⛔ Envoi refusé : a. b', { status: 'committed' }, 'est entré dans main'],
+    ['⛔ Envoi refusé : a. b', undefined, 'rien à envoyer'],
+    ['✅ Envoi réglé : a.', { status: 'committed' }, undefined],
+    ['Une réponse.', { status: 'committed' }, undefined]
+  ])('après « %s », un envoi %j referme l’avis : %s', async (avis, project, attendu) => {
+    doubles.direct.mockResolvedValue(
+      project
+        ? ({ runId: 'fil', branch: 'main', at: '2026-12-26', project } as AutoCloseReport)
+        : undefined
+    )
+    const { append } = await fin({ avis })
+    await new Promise((suite) => setTimeout(suite, 20))
+    const regle = append.mock.calls
+      .map(([, message]) => String(message.content))
+      .filter((texte) => texte.startsWith('✅ Envoi réglé'))
+    expect(regle).toEqual(attendu ? [expect.stringContaining(attendu)] : [])
+  })
+
+  it('hors copie, seul le tour de réparation referme l’avis', async () => {
+    doubles.direct.mockResolvedValue({
+      runId: 'fil',
+      branch: 'main',
+      at: '2026-12-26',
+      project: { status: 'pushed', branch: 'main', files: 1, mode: 'direct' }
+    })
+    const avis = '🔧 Envoi en réparation : a. b'
+    const regle = async (demande: string): Promise<boolean> => {
+      const { append } = await fin({ avant: 'Corrige la facture', avis, demande, partage: true })
+      await new Promise((suite) => setTimeout(suite, 20))
+      return append.mock.calls.some(([, m]) => String(m.content).startsWith('✅ Envoi réglé'))
+    }
+    expect(await regle('Ajoute le titre')).toBe(false)
+    expect(await regle(composerPromptDeReparation('tests rouges'))).toBe(true)
   })
 
   it('des tests rouges : le fil nomme le test et reçoit des tours de réparation, jusqu’à la borne', async () => {

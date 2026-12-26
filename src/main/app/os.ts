@@ -1251,9 +1251,17 @@ export class AutowinOS {
       autresToursEnCours?: () => readonly string[]
       /** Ce refus lancera-t-il un tour de réparation ? Le fil ne l'annonce que s'il part. */
       seraRepare?: (rapport: AutoCloseReport) => boolean
+      /** Un redémarrage en file retient les nouveaux tours, celui de la réparation compris. */
+      departsRetenus?: () => boolean
     } & ControlesDuTour
   ): Promise<AutoCloseReport | undefined> {
-    const { autresToursEnCours, seraRepare, lancePar = input.request, ...parametres } = input
+    const {
+      autresToursEnCours,
+      seraRepare,
+      departsRetenus,
+      lancePar = input.request,
+      ...parametres
+    } = input
     const accord = (): ReturnType<typeof autorisationDuFil> =>
       autorisationDuFil(this, input.conversationId, { demande: lancePar })
     const refusDePublication = (): string | undefined =>
@@ -1332,7 +1340,7 @@ export class AutowinOS {
           this.conversations,
           tour.conversationId,
           envoi ? rapportDeRefus(tour, envoi).project : rendu.project,
-          { reparation: seraRepare?.(rendu) }
+          { reparation: seraRepare?.(rendu), apresRedemarrage: departsRetenus?.() }
         )
         // Le panneau ne garde que le DERNIER rapport : le journal garde chaque issue, motif compris.
         const laisses = (rendu.exclus ?? []).map((e) => `${e.path} (${e.motif})`).join(', ')

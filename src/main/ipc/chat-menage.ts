@@ -18,7 +18,7 @@ import {
 import { cleDuProjet } from '../git/file-par-projet'
 import { defaultGitRunner } from '../runs/run-autoclose'
 import { typerCeQuiPart, typeurTsc } from '../verify/typage-avant-publication'
-import { annonceRefusDuProjet } from '../chat/annonce-commit-local'
+import { annonceEnvoiRegle, annonceRefusDuProjet } from '../chat/annonce-commit-local'
 import { arreteParLaPersonne, lancerLaReparationDuRefus } from '../chat/reparation-du-refus'
 import { APP_FERMEE_AVANT } from '../../shared/echec-publication'
 import { jouerPasseDeRetention } from '../store/balayage-retention'
@@ -252,10 +252,12 @@ export function demarrerLeMenageDuChat(
             },
             // Refusé ou coupé, le fil l'attendait : il apprend que c'est entré.
             annoncerLaReprise: (tache) => {
-              os.conversations.append(tache, {
-                role: 'assistant',
-                content: 'Le travail resté en attente à la fin du tour est entré dans main.'
-              })
+              const entre = { status: 'committed' }
+              if (!annonceEnvoiRegle(os.conversations, tache, entre, true))
+                os.conversations.append(tache, {
+                  role: 'assistant',
+                  content: 'Le travail resté en attente à la fin du tour est entré dans main.'
+                })
               broadcast({ type: 'refresh', scope: 'chat', convId: tache })
             },
             ...menage

@@ -59,6 +59,8 @@ import { AmorceDuFil } from './AmorceDuFil'
 import {
   messageKey,
   askReponseDuFil,
+  suiviDeLaReparation,
+  type SuiviReparation,
   tourDuMessageEnCours,
   finDuRaisonnementRelaye,
   lastUserPromptBefore
@@ -185,6 +187,7 @@ interface CacheLigneMessage {
   index: number
   activeId: string | null
   askReponse: string | undefined
+  suiviReparation: SuiviReparation | undefined
   retryPrompt: string | undefined
   tourEnCours: boolean | undefined
   filOccupe: boolean | undefined
@@ -289,6 +292,7 @@ function construireFilRendu(params: {
         })
       }
     }
+    const suiviReparation = suiviDeLaReparation(messages, index)
     let retryPrompt: string | undefined
     if (estAssistant && dernierUtilisateur) {
       if (CACHE_PROMPT_PRECEDENT.has(dernierUtilisateur)) {
@@ -320,6 +324,7 @@ function construireFilRendu(params: {
       enCacheLigne.index === index &&
       enCacheLigne.activeId === activeId &&
       enCacheLigne.askReponse === askReponse &&
+      enCacheLigne.suiviReparation === suiviReparation &&
       enCacheLigne.retryPrompt === retryPrompt &&
       enCacheLigne.tourEnCours === tourEnCours &&
       enCacheLigne.filOccupe === filOccupe &&
@@ -343,6 +348,7 @@ function construireFilRendu(params: {
              Se fermer sur n'importe quel message posterieur avalait le clic. Le TEXTE
              de la reponse dit aussi au bloc quelle ligne encadrer. */
           askReponse={askReponse}
+          suiviReparation={suiviReparation}
           message={message}
           tourEnCours={tourEnCours}
           filOccupe={filOccupe}
@@ -375,6 +381,7 @@ function construireFilRendu(params: {
       index,
       activeId,
       askReponse,
+      suiviReparation,
       retryPrompt,
       tourEnCours,
       filOccupe,

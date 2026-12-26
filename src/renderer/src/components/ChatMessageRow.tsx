@@ -53,6 +53,8 @@ import type { AttachmentMeta, DirectiveReceipt, Msg } from './chat-view-types'
 import type { InspectTurnTarget } from '../observatory-focus'
 import type { ChatArtifact } from '../../../shared/artifacts'
 import type { SelectionAPlanifier } from '../../../shared/plan-de-lots'
+import { SuiviReparation } from './SuiviReparation'
+import type { SuiviReparation as Suivi } from './chat-message-keys'
 import { porteLAvisDuReglage, proposeDePublier } from '../../../shared/echec-publication'
 import { ceQuiAEteCompris } from '../../../shared/lecture-retenue'
 import { Spinner } from './Spinner'
@@ -485,6 +487,7 @@ const LigneDuFil = memo(
     onRefineResume,
     onLogin,
     askReponse,
+    suiviReparation,
     autoLancerCandidats,
     onAnswerAsk,
     tourEnCours,
@@ -541,6 +544,8 @@ const LigneDuFil = memo(
      * `undefined` tant qu'elle est ouverte. Il ferme le bloc ET dit quelle reponse mettre en evidence.
      */
     askReponse?: string
+    /** Où en est la réparation que ce message annonce (`suiviDeLaReparation`). */
+    suiviReparation?: Suivi
     /**
      * Reponse a une question `ask`. Chemin DEDIE, jamais celui des suggestions : une reponse a une
      * question est un message ORDINAIRE, pas une orientation en vol (pastille « ✓ Orienté »).
@@ -1003,6 +1008,7 @@ const LigneDuFil = memo(
               onPublier={onAnswerAsk}
             />
           )}
+        {suiviReparation && <SuiviReparation suivi={suiviReparation} />}
         {/* Statuts terminaux MUETS : un tour annulé, interrompu ou EN ÉCHEC ne poussait aucune
             action — la bulle restait une impasse. `failed` rejoint le bloc : sans lui, un tour
             raté n'offrait qu'un `⚠️ …` inerte, indistinguable d'un contenu modèle. */}
@@ -1107,6 +1113,7 @@ const LigneDuFil = memo(
     prev.conversationId === next.conversationId &&
     prev.retryPrompt === next.retryPrompt &&
     prev.askReponse === next.askReponse &&
+    prev.suiviReparation === next.suiviReparation &&
     prev.directiveReceipts === next.directiveReceipts &&
     prev.tourEnCours === next.tourEnCours &&
     prev.filOccupe === next.filOccupe &&

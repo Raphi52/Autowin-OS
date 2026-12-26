@@ -6,7 +6,14 @@ import type { Msg } from './chat-view-types'
 import { questionCouncil } from '../../../shared/council'
 import { groupAssistantActivity, type ChatPart } from './chat-view-model'
 import { optionsRepondues, parseAskDecision, type AskDecision } from './ask-choices'
-import { estUnePublicationDemandee, proposeDePublier } from '../../../shared/echec-publication'
+import {
+  annonceUneReparation,
+  annonceUnTravailRetenu,
+  DEBUT_DE_REPARATION,
+  estUnePublicationDemandee,
+  issueDUnAvis,
+  proposeDePublier
+} from '../../../shared/echec-publication'
 import { normaliserPrompt, promptsDesBoutons } from './bouton-prompt-html'
 
 export function messageKey(message: Msg, index: number): string {
@@ -176,4 +183,45 @@ export function askEnAttente(messages: Msg[]): boolean {
     if (blocs.some((bloc) => bloc.kind === 'ask-decision')) return true
   }
   return false
+}
+
+/** Où en est la réparation annoncée ; `resultat:` porte la phrase écrite par l'app à son issue. */
+export type SuiviReparation =
+  'attente' | 'en-cours' | 'terminee' | 'arretee' | 'refusee' | `resultat:${string}`
+
+function texteDeTete(message: Msg): string {
+  if (message.role === 'user') return message.content ?? ''
+  const premiere = message.parts[0]
+  return premiere?.kind === 'text' ? premiere.text : ''
+}
+
+/**
+ * La suite de l'avis d'envoi du message `index`, lue dans le fil : il reste affiché bien après, et ne
+ * disait jamais que le travail était parti. Un refus sans réparation ne dit que son règlement ; encore
+ * vrai, il se suffit. `undefined` : rien à ajouter.
+ */
+export function suiviDeLaReparation(
+  messages: readonly Msg[],
+  index: number
+): SuiviReparation | undefined {
+  const message = messages[index]
+  if (message?.role !== 'assistant') return undefined
+  const avis = texteDeTete(message)
+  if (!annonceUnTravailRetenu(avis)) return undefined
+  const enReparation = annonceUneReparation(avis)
+  let etat: SuiviReparation = 'attente'
+  for (const suivant of messages.slice(index + 1)) {
+    const texte = texteDeTete(suivant)
+    if (suivant.role === 'user') {
+      if (texte.startsWith(DEBUT_DE_REPARATION)) etat = 'en-cours'
+      continue
+    }
+    const issue = issueDUnAvis(texte)
+    if (issue === 'reglee') return `resultat:${texte}`
+    if (issue === 'refusee' && enReparation) return 'refusee'
+    // Les avis de l'app n'ont pas de tour : seule la réponse de la réparation dit qu'elle est finie.
+    if (etat === 'en-cours' && suivant.turnId && suivant.done)
+      etat = suivant.status === 'completed' ? 'terminee' : 'arretee'
+  }
+  return enReparation ? etat : undefined
 }

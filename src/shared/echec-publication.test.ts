@@ -5,6 +5,7 @@ import {
   estUnRefusDePublication,
   PUBLICATION_INTERDITE,
   PublicationARejouer,
+  phraseDeLEnvoiRegle,
   phraseDuRefus,
   refusDePublication,
   SUITE_NOUVEL_ESSAI,
@@ -111,6 +112,25 @@ describe('refusDePublication', () => {
     expect(phrase).toContain('coupé avant la fin')
     expect(phrase).not.toMatch(/sont rouges|Corrige les tests/u)
     expect(phrase).toContain('rien à faire de ton côté')
+  })
+
+  it('une réparation retenue par un redémarrage le dit', () => {
+    const projet = { status: 'skipped', reason: 'tests-rouges' }
+    const dit = (apresRedemarrage: boolean): string =>
+      phraseDuRefus(refusDePublication(projet, { reparation: true, apresRedemarrage })!)
+    expect(dit(true)).toContain('après son redémarrage')
+    expect(dit(false)).not.toContain('redémarrage')
+    expect(dit(false)).toContain('pas encore envoyé')
+  })
+
+  it('un envoi réparé ne se dit que sur preuve', () => {
+    const pousse = { status: 'pushed', branch: 'main', mode: 'direct' }
+    expect(phraseDeLEnvoiRegle(pousse, false)).toContain('en ligne, sur main')
+    expect(phraseDeLEnvoiRegle({ status: 'committed' }, true)).toContain('entré dans main')
+    expect(phraseDeLEnvoiRegle(undefined, true)).toContain('rien à envoyer')
+    // Hors copie, l'absence de compte rendu ne prouve rien.
+    expect(phraseDeLEnvoiRegle(undefined, false)).toBeUndefined()
+    expect(phraseDeLEnvoiRegle({ status: 'skipped', reason: 'x' }, true)).toBeUndefined()
   })
 
   it('un typage rouge : la première erreur est nommée, le nombre des autres aussi', () => {
@@ -242,7 +262,7 @@ describe('porte d’un fil en copie (tour de chat)', () => {
     expect(promis?.raison).toBe(
       'src/main/git/git-apres-fil.ts est modifié mais pas commité dans le dossier partagé'
     )
-    expect(promis?.action).toMatch(/^Autowin lance lui-même/u)
+    expect(promis?.action).toMatch(/Autowin règle la cause puis refait l’envoi/u)
     const dernier = refusDePublication(refus, { reparation: false })
     expect(dernier?.raison).toBe(promis?.raison)
     expect(dernier?.action).not.toMatch(/lance lui-même/u)
