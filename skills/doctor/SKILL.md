@@ -109,6 +109,13 @@ règle est là (son commentaire, `git log -S`) ; ne touche ni à ce qui protège
 secrets, écran de l'utilisateur, données prises pour des ordres), ni aux formats lus par le code. Après :
 `node --no-warnings scripts/consigne-servie.mjs --baisser` abaisse le plafond, qui ne remonte jamais.
 
+Dresse le tableau des retraits en dernier, après la dernière retouche et avant de publier, jamais de
+mémoire : chaque texte que cette commande liste y a sa ligne (raison, preuve, ce qui tient encore la règle).
+
+```
+node --no-warnings scripts/consigne-servie.mjs --retraits <commit de départ>
+```
+
 Puis lis la cible : `AGENTS.md` et `skills/*/SKILL.md`, ou le seul chemin donné. Pour les consignes
 permanentes, va à leur source unique : `src/main/consignes/constitution.ts`, `src/main/consignes/chat-pilotage-prompt.ts`,
 `src/main/consignes/phase-briefs.ts`. Garde trois sortes de constats :
