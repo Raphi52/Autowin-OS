@@ -1,6 +1,6 @@
 /**
- * LES AGENTS DANS LA VILLE : les personnages de l'Accueil, avec l'animal et la tenue de chacun, au pied
- * de l'immeuble où ils écrivent. Seules deux rangées de leur planche servent ici ; elles sont découpées
+ * LES PERSONNAGES DE LA VILLE : ceux de l'Accueil, avec l'animal et la tenue de chacun, un par demande,
+ * debout sur son nuage. Seules deux rangées de leur planche servent ici ; elles sont découpées
  * à part, pour ne pas envoyer la planche entière (3 024 × 9 520) à la carte graphique.
  */
 import { CanvasTexture, SRGBColorSpace } from 'three'
@@ -22,8 +22,8 @@ export const COLONNES = 12
 const LARGEUR = donnees.an.cw
 const HAUTEUR = donnees.an.ch
 export const PROPORTION_AGENT = LARGEUR / HAUTEUR
-/** Le geste d'un agent qui écrit (le maillet), et celui d'un agent qui lit ou réfléchit. */
-export const GESTES = { ecrit: donnees.gestes.ma.r, lit: donnees.gestes.li.r } as const
+/** Le geste d'une demande en cours (le maillet), et celui d'une demande finie (les bras ouverts). */
+export const GESTES = { ecrit: donnees.gestes.ma.r, salue: donnees.gestes.su.r } as const
 export type GesteDAgent = keyof typeof GESTES
 
 const planches = new Map<string, Promise<CanvasTexture>>()

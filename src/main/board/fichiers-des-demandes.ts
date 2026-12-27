@@ -23,6 +23,8 @@ import { cheminDansLeProjet } from '../../shared/ville'
 export interface EcritureDuTour {
   racine: string
   chemins: string[]
+  /** Les empreintes courtes des lignes écrites, par chemin ; absentes quand l'outil ne les dit pas. */
+  lignes?: Record<string, number[]>
 }
 
 export type EcrituresParTour = ReadonlyMap<string, readonly EcritureDuTour[]>
@@ -31,6 +33,11 @@ export type EcrituresParTour = ReadonlyMap<string, readonly EcritureDuTour[]>
 export const FICHIERS_MAX_PAR_DEMANDE = 200
 const JOURNAUX = ['events.archive.jsonl', 'events.previous.jsonl', 'events.jsonl']
 const LIGNES_PAR_PAQUET = 200
+
+/** Une empreinte de ligne tient dans un nombre exact : le journal en garde des centaines de milliers. */
+export function empreinteCourte(sha256: string): number {
+  return Number.parseInt(sha256.slice(0, 12), 16)
+}
 
 export function cleDuTour(conversationId: string, turnId: string): string {
   return `${conversationId}\0${turnId}`
@@ -75,7 +82,14 @@ export function creerLecteurDesEcritures(deps: {
       if (!trace.turnId || !trace.workspaceRoot || !Array.isArray(trace.paths)) continue
       if (!ecritureProuvee(trace)) continue
       const cle = cleDuTour(trace.conversationId, trace.turnId)
-      const ecriture = { racine: trace.workspaceRoot, chemins: trace.paths }
+      const empreintesParChemin = Object.entries(trace.pathLineFingerprints ?? {}).map(
+        ([chemin, empreintes]) => [chemin, empreintes.map(empreinteCourte)] as const
+      )
+      const ecriture: EcritureDuTour = {
+        racine: trace.workspaceRoot,
+        chemins: trace.paths,
+        ...(empreintesParChemin.length ? { lignes: Object.fromEntries(empreintesParChemin) } : {})
+      }
       const deja = tours.get(cle)
       if (deja) deja.push(ecriture)
       else tours.set(cle, [ecriture])
@@ -95,33 +109,65 @@ export function creerLecteurDesEcritures(deps: {
   }
 }
 
+interface FilLu {
+  id: string
+  messages: readonly { role: string; orientation?: boolean; turnId?: string }[]
+}
+
+/** Chaque écriture de la demande au rang `rang` dans le projet, dans l'ordre. */
+function* ecrituresDeLaDemande(
+  conversation: FilLu,
+  rang: number,
+  ecritures: EcrituresParTour,
+  projet: string
+): Generator<{ chemin: string; lignes?: readonly number[] }> {
+  for (let i = rang + 1; i < conversation.messages.length; i += 1) {
+    const message = conversation.messages[i]
+    // Une consigne envoyée pendant le tour ne ferme pas la demande.
+    if (message.role === 'user' && !message.orientation) return
+    if (!message.turnId) continue
+    for (const { racine, chemins, lignes } of ecritures.get(
+      cleDuTour(conversation.id, message.turnId)
+    ) ?? [])
+      for (const brut of chemins) {
+        const chemin = cheminDansLeProjet(racine, brut, projet)
+        if (chemin) yield { chemin, ...(lignes?.[brut] ? { lignes: lignes[brut] } : {}) }
+      }
+  }
+}
+
 /** Les fichiers du projet que la demande au rang `rang` a écrits, sans doublon, dans l'ordre. */
 export function fichiersDeLaDemande(
-  conversation: {
-    id: string
-    messages: readonly { role: string; orientation?: boolean; turnId?: string }[]
-  },
+  conversation: FilLu,
   rang: number,
   ecritures: EcrituresParTour,
   projet: string
 ): string[] {
   const fichiers = new Map<string, string>()
-  for (let i = rang + 1; i < conversation.messages.length; i += 1) {
-    const message = conversation.messages[i]
-    // Une consigne envoyée pendant le tour ne ferme pas la demande.
-    if (message.role === 'user' && !message.orientation) break
-    if (!message.turnId) continue
-    for (const { racine, chemins } of ecritures.get(cleDuTour(conversation.id, message.turnId)) ??
-      [])
-      for (const chemin of chemins) {
-        const dansLeProjet = cheminDansLeProjet(racine, chemin, projet)
-        // Windows ne distingue pas la casse : `App.tsx` et `app.tsx` sont le même immeuble.
-        if (dansLeProjet && !fichiers.has(dansLeProjet.toLowerCase()))
-          fichiers.set(dansLeProjet.toLowerCase(), dansLeProjet)
-        if (fichiers.size >= FICHIERS_MAX_PAR_DEMANDE) return [...fichiers.values()]
-      }
+  for (const { chemin } of ecrituresDeLaDemande(conversation, rang, ecritures, projet)) {
+    // Windows ne distingue pas la casse : `App.tsx` et `app.tsx` sont le même immeuble.
+    if (!fichiers.has(chemin.toLowerCase())) fichiers.set(chemin.toLowerCase(), chemin)
+    if (fichiers.size >= FICHIERS_MAX_PAR_DEMANDE) break
   }
   return [...fichiers.values()]
+}
+
+/** Les empreintes des lignes que la demande a écrites, par fichier (chemin en minuscules). */
+export function lignesDeLaDemande(
+  conversation: FilLu,
+  rang: number,
+  ecritures: EcrituresParTour,
+  projet: string
+): Map<string, Set<number>> {
+  const lignes = new Map<string, Set<number>>()
+  for (const ecriture of ecrituresDeLaDemande(conversation, rang, ecritures, projet)) {
+    if (!ecriture.lignes) continue
+    const cle = ecriture.chemin.toLowerCase()
+    const deja = lignes.get(cle) ?? new Set()
+    for (const empreinte of ecriture.lignes) deja.add(empreinte)
+    lignes.set(cle, deja)
+  }
+  return lignes
 }
 
 const PRESENCE_MS = 60_000

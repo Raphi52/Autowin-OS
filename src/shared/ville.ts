@@ -1,8 +1,8 @@
 /**
  * LA VILLE DE L'ACCUEIL — ce que le processus principal en dit à la vue.
  *
- * Une ville par projet. Un immeuble est un FICHIER du projet, un étage est une DEMANDE qui l'a écrit :
- * on voit donc quelle demande, et quelle personne, a posé quelle brique. Rien n'est créé pour elle : les
+ * Une ville par projet. Un bâtiment est un FICHIER, un étage une classe ou une fonction, un tanuki une
+ * DEMANDE : la montrer allume, dans chaque bâtiment, la part des lignes qui vient d'elle. Rien n'est créé pour elle : les
  * demandes viennent de la carte des besoins, les fichiers du journal des écritures.
  */
 import type { StatutDemande } from './carte-des-besoins'
@@ -13,7 +13,14 @@ export interface PersonneDeVille {
   nom: string
 }
 
-/** Une demande qui a écrit au moins un fichier du projet. */
+/** Un fichier du projet, mesuré : ses lignes qui disent quelque chose, et les blocs qui le composent. */
+export interface BatimentDeVille {
+  lignes: number
+  /** Au plus cinq, dans l'ordre du fichier : une classe, une fonction, ou plusieurs petites réunies. */
+  blocs: { nom: string; lignes: number }[]
+}
+
+/** Une demande faite dans le projet, qu'elle ait écrit des fichiers ou non. */
 export interface DemandeDeVille {
   /** Unique dans la ville : le fil et le message, préfixés du poste pour celle d'un collègue. */
   cle: string
@@ -25,6 +32,13 @@ export interface DemandeDeVille {
   personne: PersonneDeVille
   /** Relatifs au projet, avec des `/`. */
   fichiers: string[]
+  /**
+   * Les lignes de chaque fichier (chemin en minuscules) qui viennent d'elle et y sont encore, bloc par
+   * bloc. Un fichier absent d'ici n'est pas « zéro » : le journal ne dit pas quelles lignes elle y a mises.
+   */
+  ecrites?: Record<string, number[]>
+  /** Les relances écrites par l'app qui l'ont poursuivie, nommées comme `cle` : leur travail est le sien. */
+  suites?: string[]
   /** Le poste du collègue dont vient la demande, lue dans le dossier partagé du Board. */
   collegue?: string
 }
@@ -34,6 +48,8 @@ export interface ProjetDeVille {
   nom: string
   /** De la plus ancienne à la plus récente : l'ordre dans lequel la ville s'est bâtie. */
   demandes: DemandeDeVille[]
+  /** Les fichiers mesurés, par chemin en minuscules. */
+  batiments?: Record<string, BatimentDeVille>
 }
 
 export interface VilleDuPoste {

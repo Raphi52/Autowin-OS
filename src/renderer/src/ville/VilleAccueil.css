@@ -6,7 +6,7 @@
   z-index: 2;
   overflow: hidden;
   /* prettier-ignore */
-  background: linear-gradient(180deg, #6fbbe8 0%, #cfeaf5 46%, #8fd3d3 100%); /* couleur-fixe: ciel et baie de la maquette */
+  background: linear-gradient(180deg, #a9cdf0 0%, #fbe3e8 34%, #4db4c6 100%); /* couleur-fixe: ciel et mer de la scène */
 }
 .ville__toile {
   display: block;
@@ -37,7 +37,7 @@
   visibility: hidden;
   max-width: 190px;
   padding: 1px 9px 2px;
-  border-radius: 4px;
+  border-radius: 6px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -45,15 +45,17 @@
 }
 /* L'enseigne d'un quartier : une planche de bois, comme celles des widgets du village. */
 .ville__quartier {
-  background: linear-gradient(180deg, #d9a769, #b27d41); /* couleur-fixe: bois de la maquette */
-  border: 1px solid #7c5226; /* couleur-fixe: bois de la maquette */
-  color: #33221a; /* couleur-fixe: encre sur le bois */
+  background: #5b3423; /* couleur-fixe: bois de la scène */
+  color: #fff0d6; /* couleur-fixe: papier de la scène */
   font-weight: 600;
 }
-.ville__agent {
-  background: #fbf4e6; /* couleur-fixe: papier de la maquette */
-  border: 1px solid #c8452f; /* couleur-fixe: vermillon du torii */
-  color: #33221a; /* couleur-fixe: encre sur le papier */
+.ville__ile,
+.ville__part {
+  background: #fffaf2; /* couleur-fixe: papier de la scène */
+  color: #3a2620; /* couleur-fixe: encre sur le papier */
+}
+.ville__ile {
+  font-weight: 600;
 }
 .ville__bulle,
 .ville__volet,
@@ -81,6 +83,7 @@
 .ville__bulle[data-visible='true'] {
   visibility: visible;
 }
+.ville__bulle small,
 .ville__bulle span {
   color: var(--text-dim);
 }
@@ -96,7 +99,7 @@
 .ville__volet {
   top: 16px;
   right: 18px;
-  bottom: 84px;
+  max-height: calc(100% - 100px);
   z-index: 1;
   display: flex;
   flex-direction: column;
@@ -218,7 +221,11 @@
   overflow-wrap: anywhere;
   color: var(--text);
 }
+.ville__fiche li b {
+  color: var(--gold);
+}
 .ville__fiche button,
+.ville__dernier,
 .ville__temps button {
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -227,6 +234,11 @@
   font: inherit;
   font-size: 12px;
   cursor: pointer;
+}
+/* Le volet laisse passer la souris, ses enfants la prennent : le bouton ne s'étire pas sur la largeur. */
+.ville__dernier {
+  align-self: flex-start;
+  padding: 4px 12px;
 }
 .ville__fiche button {
   margin: 7px 6px 0 0;
@@ -247,6 +259,10 @@
   flex: none;
   padding: 4px 12px;
 }
+.ville__temps button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .ville__temps svg {
   display: block;
   width: 14px;
@@ -255,20 +271,30 @@
   stroke: currentColor;
   stroke-width: 1.6;
 }
-.ville__temps input {
-  flex: 1 1 120px;
-  min-width: 60px;
-  accent-color: var(--gold);
+.ville__jours {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
-.ville__moment {
-  flex: 0 1 34%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* Peu de jours : ils se rangent à droite, à côté d'aujourd'hui. */
+.ville__jours > :first-child {
+  margin-left: auto;
+}
+.ville__temps .ville__jours button {
+  color: var(--text);
   white-space: nowrap;
-  font-size: 12.5px;
 }
-.ville__moment small {
-  margin-left: 8px;
+.ville__temps .ville__jours button[aria-pressed='true'] {
+  border-color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 18%, transparent);
+  color: var(--gold);
+}
+.ville__jours small {
+  margin-left: 6px;
   color: var(--text-dim);
   font-size: 11px;
 }

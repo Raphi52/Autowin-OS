@@ -28,6 +28,7 @@ import { assertTrustedRendererSender } from './ipc-senders'
 import { creerCalculateurDeCarte, type ConversationPourLaCarte } from '../board/carte-des-besoins'
 import { creerLecteurDesEcritures, creerTriDesPresents } from '../board/fichiers-des-demandes'
 import { villeDuPoste } from '../board/ville'
+import { creerMesureDeVille } from '../board/lignes-de-ville'
 import type { VilleDuPoste } from '../../shared/ville'
 import { arriveesDuPoste } from '../board/arrivees-du-poste'
 import { creerIdentitesEnCache, type EntreeDuJournal } from '../board/journal-des-besoins'
@@ -172,6 +173,8 @@ export function registerCarteDesBesoinsIpc({
       return etatVide()
     }
   }
+  const ecritures = racineDuPoste ? creerLecteurDesEcritures({ racine: racineDuPoste }) : null
+  const mesurerLaVille = racineDuPoste ? creerMesureDeVille({ racine: racineDuPoste }) : null
   const calculateur = creerCalculateurDeCarte({
     arrivee: () => arriveesDuPoste(() => os.executionWorkspace),
     lireConversations,
@@ -192,9 +195,7 @@ export function registerCarteDesBesoinsIpc({
       : {}),
     lireLiens,
     ...(lireFiches ? { lireFiches } : {}),
-    ...(racineDuPoste
-      ? { lireEcritures: creerLecteurDesEcritures({ racine: racineDuPoste }).lire }
-      : {}),
+    ...(ecritures ? { lireEcritures: ecritures.lire } : {}),
     identiteDuDossier
   })
   // Le Board ne montre que les dossiers du Chat, plus ceux que le Chat propose toujours
@@ -326,15 +327,23 @@ export function registerCarteDesBesoinsIpc({
     return collegues ? collegues.lire() : Promise.resolve({ collegues: [] })
   })
 
-  // La ville de l'Accueil : la même carte que le Board, réduite aux demandes qui ont écrit des
-  // fichiers, avec celles des collègues. Un partage injoignable ne prive pas de sa propre ville.
+  // La ville de l'Accueil : la même carte que le Board, avec les demandes des collègues et la
+  // part de chaque fichier que chacune a écrite. Un partage injoignable, ou une mesure ratée, ne prive
+  // pas de sa propre ville.
   ipcMain.handle('os:ville', async (event): Promise<VilleDuPoste> => {
     assertTrustedRendererSender(event, 'Ville de l’Accueil')
     const [carte, autres] = await Promise.all([
       calculerLeBoard(),
       collegues ? collegues.lire().catch(() => ({ collegues: [] })) : { collegues: [] }
     ])
-    return villeDuPoste(carte, autres.collegues)
+    const ville = villeDuPoste(carte, autres.collegues)
+    if (!ecritures || !mesurerLaVille) return ville
+    try {
+      return await mesurerLaVille(ville, lireConversations(), await ecritures.lire())
+    } catch (erreur) {
+      console.warn('[ville] lignes écrites non mesurées :', erreur)
+      return ville
+    }
   })
 
   // Le RUN.md d'un post-it de collègue, lu dans le dossier réglé sur CE poste.

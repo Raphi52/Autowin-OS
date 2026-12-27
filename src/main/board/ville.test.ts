@@ -21,12 +21,13 @@ const projet = (libelle: string, demandes: unknown[]): unknown => ({
 })
 
 describe('villeDuPoste', () => {
-  it('une ville par dépôt : copies et collègues réunis, dossiers d’essai et demandes sans fichier dehors', () => {
+  it('une ville par dépôt : copies et collègues réunis, dossiers d’essai et projets sans écriture dehors', () => {
     const carte = {
       projets: [
         projet('Autowin-OS', [demande('a', 30, ['x.ts']), demande('muette', 40)]),
         projet('Autowin-OS-git-conv-12', [demande('b', 10, ['y.ts'])]),
         projet('essai-conv-3', [demande('c', 50, ['z.ts'])]),
+        projet('Bavardage', [demande('e', 95)]),
         projet('Boutique', [demande('d', 90, ['b.ts'])])
       ]
     } as unknown as CarteDesBesoins
@@ -46,9 +47,35 @@ describe('villeDuPoste', () => {
     const ville = villeDuPoste(carte, [collegue])
     expect(ville.projets.map((p) => p.nom)).toEqual(['Boutique', 'Autowin-OS'])
     const [, autowin] = ville.projets
-    expect(autowin.demandes.map((d) => d.fichiers[0])).toEqual(['y.ts', 'l.ts', 'x.ts'])
+    expect(autowin.demandes.map((d) => d.fichiers[0])).toEqual(['y.ts', 'l.ts', 'x.ts', undefined])
     expect(autowin.demandes[1]).toMatchObject({ personne: { nom: 'Léa' }, collegue: 'PC2' })
-    expect(new Set(autowin.demandes.map((d) => d.cle)).size).toBe(3)
+    expect(new Set(autowin.demandes.map((d) => d.cle)).size).toBe(4)
     expect(ville.fils.muette).toMatchObject({ projet: autowin.cle, dossier: 'C:/dev/Autowin-OS' })
+  })
+
+  it('une relance écrite par l’app n’est pas une demande : son travail revient à celle qu’elle poursuit', () => {
+    const dans = (messageId: string, debut: number, titre: string, d: object): unknown => ({
+      ...demande('a', debut, ['x.ts']),
+      messageId,
+      titre,
+      ...d
+    })
+    const carte = {
+      projets: [
+        projet('Boutique', [
+          dans('m1', 10, 'Un vrai besoin', { statut: 'refuse' }),
+          { ...demande('b', 15, ['b.ts']), titre: '[Reprise automatique] sans rien avant' },
+          dans('m2', 20, '[Reprise automatique] Envoi refusé', { fichiers: ['X.ts', 'y.ts'] }),
+          dans('m3', 30, 'Un autre besoin', {})
+        ])
+      ]
+    } as unknown as CarteDesBesoins
+    const [{ demandes }] = villeDuPoste(carte).projets
+    expect(demandes.map((d) => d.cle)).toEqual(['a/m1', 'b/m-b', 'a/m3'])
+    expect(demandes[0]).toMatchObject({
+      statut: 'prouve',
+      fichiers: ['x.ts', 'y.ts'],
+      suites: ['a/m2']
+    })
   })
 })

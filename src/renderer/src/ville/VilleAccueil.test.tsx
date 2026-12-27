@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * LE MODE VILLE : choisir un projet, une personne, une demande ; suivre un tour en direct.
+ * LE MODE VILLE : un tanuki par demande du jour ; choisir un projet, un jour, une personne, une demande.
  * La 3D demande une carte graphique : sa scène est simulée ici, et se prouve par capture de l'app.
  */
 import { act, createElement, StrictMode } from 'react'
@@ -10,11 +10,8 @@ import type { DemandeDeVille, VilleDuPoste } from '../../../shared/ville'
 
 const scene = vi.hoisted(() => ({
   poser: vi.fn(),
-  montrer: vi.fn(),
+  demandes: vi.fn(),
   marges: vi.fn(),
-  isoler: vi.fn(),
-  survoler: vi.fn(),
-  agents: vi.fn(),
   cibleSous: vi.fn(),
   recadrer: vi.fn(),
   activer: vi.fn(),
@@ -40,6 +37,13 @@ import { reinitialiserModeAccueil } from './mode-accueil'
 import VilleAccueil from './VilleAccueil'
 import { noterEvenement, reinitialiserLeDirect } from './ville-en-direct'
 
+const HIER = new Date()
+HIER.setDate(HIER.getDate() - 1)
+/** L'ordre des demandes d'un même jour, sans jamais passer minuit. */
+const midi = (jour: Date, rang: number): number =>
+  new Date(jour.getFullYear(), jour.getMonth(), jour.getDate(), 12, rang).getTime()
+const aujourdhui = (rang: number): number => midi(new Date(), rang)
+
 const demande = (id: string, d: Partial<DemandeDeVille> = {}): DemandeDeVille => ({
   cle: `${id}/m`,
   conversationId: id,
@@ -56,12 +60,18 @@ const VILLE: VilleDuPoste = {
       cle: 'boutique',
       nom: 'Boutique',
       demandes: [
-        demande('c1'),
-        demande('c9', { personne: { cle: 'collegue:pc2', nom: 'Léa' }, collegue: 'PC2' }),
-        demande('c2')
-      ]
+        demande('vieille', { debut: midi(HIER, 0) }),
+        demande('c1', { debut: aujourdhui(1), ecrites: { 'src/a.ts': [25] } }),
+        demande('c9', {
+          debut: aujourdhui(2),
+          personne: { cle: 'collegue:pc2', nom: 'Léa' },
+          collegue: 'PC2'
+        }),
+        demande('c2', { debut: aujourdhui(3), fichiers: [] })
+      ],
+      batiments: { 'src/a.ts': { lignes: 100, blocs: [{ nom: 'a', lignes: 100 }] } }
     },
-    { cle: 'jeu', nom: 'Jeu', demandes: [demande('c3')] }
+    { cle: 'jeu', nom: 'Jeu', demandes: [demande('c3', { debut: midi(HIER, 1) })] }
   ],
   fils: { c1: { projet: 'boutique', dossier: 'C:/dev/boutique', titre: 'Fil c1' } }
 }
@@ -74,6 +84,26 @@ const trouver = <T extends HTMLElement>(id: string): T =>
 const lignes = (): HTMLButtonElement[] => [
   ...hote.querySelectorAll<HTMLButtonElement>('.ville__demandes > li > button')
 ]
+/** Ce que la scène montre : les demandes qui ont leur tanuki, et celle dont la ville s'allume. */
+const enScene = (): { cle: string; titre: string }[] => scene.demandes.mock.lastCall?.[0] ?? []
+const tanukis = (): string[] => enScene().map((d) => d.titre.replace('Demande ', ''))
+const allumee = (): string | null => {
+  const cle = scene.demandes.mock.lastCall?.[1]
+  return (
+    enScene()
+      .find((d) => d.cle === cle)
+      ?.titre.replace('Demande ', '') ?? null
+  )
+}
+const jours = (): HTMLButtonElement[] => [
+  ...hote.querySelectorAll<HTMLButtonElement>('.ville__jours button')
+]
+const cliquer = (cible: unknown): Promise<void> =>
+  act(async () => {
+    scene.cibleSous.mockReturnValue(cible)
+    for (const type of ['pointerdown', 'pointerup'])
+      trouver('ville-toile').dispatchEvent(new PointerEvent(type, { bubbles: true }))
+  })
 async function changer(id: string, valeur: string): Promise<void> {
   await act(async () => {
     const liste = trouver<HTMLSelectElement>(id)
@@ -129,23 +159,81 @@ describe('le mode Ville', () => {
       'Demande c1'
     ])
     await changer('ville-projet', 'jeu')
-    expect(lignes()).toHaveLength(1)
+    expect(lignes()).toHaveLength(0)
     await act(async () => racine?.unmount())
     hote.remove()
     await monter()
     expect(trouver<HTMLSelectElement>('ville-projet').value).toBe('jeu')
   })
 
-  it('une personne, puis une demande : seules leurs briques gardent leur couleur', async () => {
+  it('un tanuki par demande d’aujourd’hui, et un autre jour montre les siens', async () => {
+    await monter()
+    expect(tanukis()).toEqual(['c1', 'c9', 'c2'])
+    expect(jours().map((j) => j.getAttribute('aria-pressed'))).toEqual(['false', 'true'])
+    await act(async () => jours()[0].click())
+    expect(tanukis()).toEqual(['vieille'])
+    expect(lignes()).toHaveLength(1)
+    await act(async () => jours()[1].click())
+    expect(tanukis()).toHaveLength(3)
+  })
+
+  it('sans demande aujourd’hui, le dernier jour bâti est à un clic', async () => {
+    await monter()
+    await changer('ville-projet', 'jeu')
+    expect(tanukis()).toEqual([])
+    await act(async () => hote.querySelector<HTMLButtonElement>('.ville__dernier')?.click())
+    expect(tanukis()).toEqual(['c3'])
+  })
+
+  it('une personne filtre les tanukis, une demande allume ses bâtiments et ouvre son fil', async () => {
     await monter()
     await changer('ville-personne', 'collegue:pc2')
-    expect(scene.isoler).toHaveBeenLastCalledWith(new Set([1]))
+    expect(tanukis()).toEqual(['c9'])
     expect(lignes()).toHaveLength(1)
     await changer('ville-personne', '')
     await act(async () => lignes()[2].click())
-    expect(scene.isoler).toHaveBeenLastCalledWith(new Set([0]))
+    expect(allumee()).toBe('c1')
+    expect(hote.querySelector('.ville__fiche')?.textContent).toMatch(/25\s?%/)
     await act(async () => trouver('ville-ouvrir-fil').click())
     expect(ouvrir).toHaveBeenCalledWith('c1')
+  })
+
+  it('une personne choisie : les jours et « au travail » comptent ses demandes, comme les tanukis', async () => {
+    const lea = { personne: { cle: 'collegue:pc2', nom: 'Léa' }, collegue: 'PC2' }
+    const demandes = [
+      demande('hier', { debut: midi(HIER, 0), ...lea }),
+      demande('moi', { debut: aujourdhui(1), statut: 'en-cours' })
+    ]
+    const ville = { projets: [{ cle: 'p', nom: 'P', demandes }], fils: {} }
+    Object.assign(window, { api: { ville: vi.fn(async () => ville) } })
+    await monter()
+    const nombres = (): (string | undefined)[] =>
+      jours().map((j) => /\d+$/.exec(j.textContent)?.[0])
+    const bilan = (): string => hote.querySelector('.ville__bilan')?.textContent ?? ''
+    expect(nombres()).toEqual(['1', '1'])
+    expect(bilan()).toContain('1 au travail')
+    await changer('ville-personne', 'collegue:pc2')
+    expect(nombres()[0]).toBe('1')
+    expect(nombres()[1]).not.toBe('1')
+    expect(bilan()).not.toContain('au travail')
+    // « Voir hier » mène à sa demande à elle, sans oublier qui est choisi.
+    await act(async () => hote.querySelector<HTMLButtonElement>('.ville__dernier')?.click())
+    expect(tanukis()).toEqual(['hier'])
+    expect(trouver<HTMLSelectElement>('ville-personne').value).toBe('collegue:pc2')
+    expect(bilan()).not.toContain('au travail')
+  })
+
+  it('dans la scène : un tanuki garde sa demande, le vide la lâche, une île change de ville', async () => {
+    await monter()
+    await cliquer({ demande: enScene()[0].cle })
+    expect(allumee()).toBe('c1')
+    await cliquer(null)
+    expect(allumee()).toBeNull()
+    // Un bâtiment mène à la demande qui y a mis le plus de lignes.
+    await cliquer({ fichier: 'src/a.ts' })
+    expect(allumee()).toBe('c1')
+    await cliquer({ projet: 'jeu' })
+    expect(trouver<HTMLSelectElement>('ville-projet').value).toBe('jeu')
   })
 
   it('le fil d’un collègue non partagé se dit, et n’ouvre jamais un des miens', async () => {
@@ -156,7 +244,7 @@ describe('le mode Ville', () => {
     expect(hote.textContent).toContain('Léa ne partage pas ce fil')
   })
 
-  it('un fichier écrit pendant un tour monte aussitôt en étage « En cours »', async () => {
+  it('un fichier écrit pendant un tour amène aussitôt son tanuki « En cours »', async () => {
     await monter()
     await act(async () =>
       noterEvenement({
@@ -167,24 +255,24 @@ describe('le mode Ville', () => {
     )
     expect(lignes()).toHaveLength(4)
     expect(lignes()[0].textContent).toContain('En cours')
-    expect(scene.montrer).toHaveBeenLastCalledWith(4, true)
+    expect(tanukis()).toHaveLength(4)
   })
 
-  it('revenir en arrière : le bilan compte ce qui est bâti à ce moment, et le début se nomme', async () => {
+  it('« Revoir le jour » passe d’une demande à la suivante, puis s’arrête', async () => {
     await monter()
-    const bilan = (): string => hote.querySelector('.ville__bilan')?.textContent ?? ''
-    const moment = (): string => hote.querySelector('.ville__moment')?.textContent ?? ''
-    const reculer = (n: string): Promise<void> =>
-      act(async () => {
-        const barre = trouver<HTMLInputElement>('ville-temps')
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(barre, n)
-        barre.dispatchEvent(new Event('input', { bubbles: true }))
-      })
-    expect([bilan(), moment()]).toEqual(['3 demandes · 1 fichiers', 'Maintenant'])
-    await reculer('1')
-    expect([bilan(), moment()]).toEqual(['1 demandes · 1 fichiers', 'Demande c1'])
-    await reculer('0')
-    expect([bilan(), moment()]).toEqual(['0 demandes · 0 fichiers', 'Avant la première demande'])
+    vi.useFakeTimers()
+    try {
+      const vues: (string | null)[] = []
+      await act(async () => trouver('ville-lire').click())
+      vues.push(allumee())
+      for (let i = 0; i < 3; i += 1) {
+        await act(async () => vi.advanceTimersByTimeAsync(5_000))
+        vues.push(allumee())
+      }
+      expect(vues).toEqual(['c1', 'c9', 'c2', null])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('un pont d’avant redémarrage le dit au lieu de charger sans fin', async () => {

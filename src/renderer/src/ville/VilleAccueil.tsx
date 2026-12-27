@@ -1,8 +1,8 @@
 /**
  * LE MODE VILLE DE L'ACCUEIL — un projet est une ville que les demandes bâtissent.
  *
- * La scène (`ville-scene.ts`) dessine ; ce composant choisit le projet, la personne, le moment et la
- * demande regardés. La liste des demandes dit la même chose que la 3D : elle sert de légende, et de
+ * La scène (`ville-scene.ts`) dessine ; ce composant choisit le projet, la personne, le jour et la
+ * demande regardés. Un tanuki est une demande du jour choisi, aujourd'hui pour commencer. La liste des demandes dit la même chose que la 3D : elle sert de légende, et de
  * chemin au clavier.
  */
 import {
@@ -15,7 +15,6 @@ import {
   type PointerEvent
 } from 'react'
 import type { DemandeDeVille, ProjetDeVille, VilleDuPoste } from '../../../shared/ville'
-import { cheminDuGeste } from '../../../shared/ville'
 import {
   compteQuiPartageLeFil,
   lireCollegueChoisi,
@@ -33,7 +32,8 @@ import { useMaTenue, useMonAnimal } from '../quartier/mon-animal'
 import { autowinStorageKey } from '../storage-keys'
 import { useTextesVille, type CleVille } from '../textes-ecrans/ville'
 import { signalerSceneSousLaBarre } from '../theme-mode'
-import { nomsDesQuartiers, planDeVille, teinteDeLaDemande } from './plan-de-ville'
+import { cleDuJour, joursDesDemandes, joursDeVille } from './jours-de-ville'
+import { couleurDeLaDemande, partEcrite, pourcent, quartiersDeVille } from './plan-de-ville'
 import {
   abonnerAuDirect,
   auxFinsDeTour,
@@ -44,8 +44,8 @@ import {
 } from './ville-en-direct'
 import {
   creerSceneDeVille,
-  type AgentEnVille,
   type CibleDeVille,
+  type DemandeEnScene,
   type SceneDeVille
 } from './ville-scene'
 import './VilleAccueil.css'
@@ -54,14 +54,11 @@ const CLE_PROJET = autowinStorageKey('home.ville.projet.v1')
 /** Le journal des écritures s'écrit juste après la fin du tour ; les collègues publient à leur rythme. */
 const APRES_UN_TOUR_MS = 2_500
 const RELECTURE_MS = 60_000
-/** Revoir toute la construction tient dans ce temps, quel que soit l'âge du projet. */
-const FILM_MS = 26_000
-const LIGNES_MAX = 120
+/** En lecture, chaque demande du jour se montre ce temps-là. */
+const PAS_DE_LECTURE_MS = 2_600
+const ILES_MAX = 8
 const FICHIERS_MONTRES = 12
 const VIDE: ProjetDeVille = { cle: '', nom: '', demandes: [] }
-
-const couleurDe = (rang: number): string =>
-  `hsl(${Math.round(teinteDeLaDemande(rang) * 360)} 62% 62%)`
 
 function projetRetenu(): string | null {
   try {
@@ -71,9 +68,25 @@ function projetRetenu(): string | null {
   }
 }
 
+function filsAuTravail(): Set<string> {
+  return new Set(
+    lireAgentsQuartier().flatMap((a) =>
+      a.phase === 'travail' || a.phase === 'reflexion' ? [a.id] : []
+    )
+  )
+}
+
 /** Lit la ville, puis la relit après chaque tour et à intervalle, tant qu'elle est à l'écran. */
-function useVille(actif: boolean): { ville: VilleDuPoste | null; erreur: string | null } {
-  const [ville, setVille] = useState<VilleDuPoste | null>(null)
+function useVille(actif: boolean): {
+  ville: VilleDuPoste | null
+  /** Quand elle a été lue : c'est ce qui dit quel jour on est. */
+  lueLe: number
+  erreur: string | null
+} {
+  const [{ ville, lueLe }, setVille] = useState<{ ville: VilleDuPoste | null; lueLe: number }>({
+    ville: null,
+    lueLe: 0
+  })
   const [erreur, setErreur] = useState<string | null>(null)
   useEffect(() => {
     if (!actif) return
@@ -89,15 +102,11 @@ function useVille(actif: boolean): { ville: VilleDuPoste | null; erreur: string 
         return
       }
       enCours = true
-      const auTravail = new Set(
-        lireAgentsQuartier().flatMap((a) =>
-          a.phase === 'travail' || a.phase === 'reflexion' ? [a.id] : []
-        )
-      )
+      const auTravail = filsAuTravail()
       try {
         const lue = await lire()
         if (!vivant) return
-        setVille(lue)
+        setVille({ ville: lue, lueLe: Date.now() })
         setErreur(null)
         oublierLesEcritures(auTravail)
       } catch (e) {
@@ -111,19 +120,28 @@ function useVille(actif: boolean): { ville: VilleDuPoste | null; erreur: string 
       }
     }
     void relire()
-    const finir = auxFinsDeTour(() => {
+    const bientot = (): void => {
       clearTimeout(attente)
       attente = setTimeout(() => void relire(), APRES_UN_TOUR_MS)
+    }
+    const finir = auxFinsDeTour(bientot)
+    // Une demande qui commence amène son tanuki sans attendre la prochaine relecture.
+    let connus = filsAuTravail()
+    const partir = abonnerAgentsQuartier(() => {
+      const maintenant = filsAuTravail()
+      if ([...maintenant].some((id) => !connus.has(id))) bientot()
+      connus = maintenant
     })
     const minuterie = setInterval(() => void relire(), RELECTURE_MS)
     return () => {
       vivant = false
       finir()
+      partir()
       clearTimeout(attente)
       clearInterval(minuterie)
     }
   }, [actif])
-  return { ville, erreur }
+  return { ville, lueLe, erreur }
 }
 
 export default function VilleAccueil({
@@ -136,9 +154,8 @@ export default function VilleAccueil({
   onNavigate?: (vue: string) => void
 }): React.JSX.Element {
   const { t } = useTextesVille()
-  const { ville, erreur } = useVille(actif)
+  const { ville, lueLe, erreur } = useVille(actif)
   const direct = useSyncExternalStore(abonnerAuDirect, lireLeDirect, lireLeDirect)
-  const miens = useSyncExternalStore(abonnerAgentsQuartier, lireAgentsQuartier, lireAgentsQuartier)
   const collegues = useSyncExternalStore(
     abonnerAgentsCollegues,
     lireAgentsCollegues,
@@ -150,102 +167,112 @@ export default function VilleAccueil({
   const [choixProjet, setChoixProjet] = useState<string | null>(projetRetenu)
   const [personne, setPersonne] = useState('')
   const [choisie, setChoisie] = useState<string | null>(null)
-  /** Combien de demandes sont bâties ; `null` = toutes, et la ville suit le direct. */
-  const [moment, setMoment] = useState<number | null>(null)
+  /** `null` = aujourd'hui, et la ville suit le direct. */
+  const [jourChoisi, setJourChoisi] = useState<string | null>(null)
   const [joue, setJoue] = useState(false)
   const [avis, setAvis] = useState<string | null>(null)
   const [sans3d, setSans3d] = useState(false)
   const [survol, setSurvol] = useState<CibleDeVille | null>(null)
+  /** La demande que la souris montre dans la liste. */
+  const [designee, setDesignee] = useState<string | null>(null)
 
   const projet = ville?.projets.find((p) => p.cle === choixProjet) ?? ville?.projets[0] ?? VIDE
   const demandes = useMemo(
     () => (ville ? demandesAvecLeDirect(projet, ville, direct) : []),
     [projet, ville, direct]
   )
-  const plan = useMemo(() => planDeVille(demandes), [demandes])
   const cles = useMemo(() => clesDEtage(demandes), [demandes])
-  const noms = useMemo(
-    () =>
-      nomsDesQuartiers(plan.quartiers, { racine: t('ville.racine'), autres: t('ville.autres') }),
-    [plan, t]
-  )
   const personnes = useMemo(
     () => [...new Map(demandes.map((d) => [d.personne.cle, d.personne])).values()],
     [demandes]
   )
   // Une personne choisie dans un autre projet n'est pas forcément dans celui-ci.
   const personneLue = personnes.some((p) => p.cle === personne) ? personne : ''
-  const bati = Math.min(moment ?? demandes.length, demandes.length)
-  const rangChoisi = choisie === null ? -1 : cles.indexOf(choisie)
 
-  const isoles = useMemo(() => {
-    if (rangChoisi >= 0) return new Set([rangChoisi])
-    if (!personneLue) return null
-    return new Set(demandes.flatMap((d, i) => (d.personne.cle === personneLue ? [i] : [])))
-  }, [rangChoisi, personneLue, demandes])
+  const aujourdhui = lueLe ? cleDuJour(lueLe) : ''
+  const jour = jourChoisi ?? aujourdhui
+  // Les jours comptent ce que la ville montre : les demandes de la personne choisie.
+  const jours = useMemo(
+    () =>
+      lueLe
+        ? joursDeVille(demandes, lueLe, (d) => !personneLue || d.personne.cle === personneLue)
+        : [],
+    [demandes, personneLue, lueLe]
+  )
+  /** Les demandes du jour, une par tanuki : la couleur tient au rang, pas à la personne filtrée. */
+  const duJour = useMemo(() => {
+    const leurJour = joursDesDemandes(demandes)
+    return demandes
+      .map((d, i) => ({ d, cle: cles[i], jour: leurJour[i] }))
+      .filter((x) => x.jour === jour)
+      .map((x, rang) => ({ d: x.d, cle: x.cle, couleur: couleurDeLaDemande(rang) }))
+      .filter((x) => !personneLue || x.d.personne.cle === personneLue)
+  }, [demandes, cles, jour, personneLue])
+  const choisieLue = duJour.some((x) => x.cle === choisie) ? choisie : null
+  const survolee = survol && 'demande' in survol ? survol.demande : designee
+  const montree = duJour.some((x) => x.cle === survolee) ? survolee : choisieLue
 
-  const agents = useMemo((): (AgentEnVille & { titre: string })[] => {
-    if (!ville) return []
-    const dernierFichier = (id: string, poste?: string): string | null =>
-      demandes
-        .findLast((d) => d.conversationId === id && d.collegue?.toLowerCase() === poste)
-        ?.fichiers.at(-1) ?? null
-    const presents = miens.flatMap((a) => {
-      const fil = ville.fils[a.id]
-      if (fil?.projet !== projet.cle || a.phase === 'fini' || a.phase === 'plante') return []
-      const geste = direct.get(a.id)?.dernier
-      const ici = geste ? cheminDuGeste(geste.chemin, fil.dossier) : null
-      return [
-        {
-          id: a.id,
-          titre: a.titre,
-          chemin: ici ?? dernierFichier(a.id),
-          geste:
-            ici && geste?.ecrit && a.phase !== 'attente' ? ('ecrit' as const) : ('lit' as const),
-          animal,
-          tenue
+  const enScene = useMemo(
+    (): DemandeEnScene[] =>
+      duJour.map(({ d, cle, couleur }) => {
+        const auteur = d.collegue
+          ? collegues.find((a) => a.collegue.poste.toLowerCase() === d.collegue?.toLowerCase())
+              ?.collegue
+          : { animal, tenue }
+        return {
+          cle,
+          titre: d.titre,
+          couleur,
+          enCours: d.statut === 'en-cours',
+          animal: auteur?.animal ?? 'tanuki',
+          tenue: auteur?.tenue ?? null,
+          fichiers: new Map(
+            d.fichiers.map((f) => [f.toLowerCase(), d.ecrites?.[f.toLowerCase()] ?? null])
+          )
         }
-      ]
-    })
-    // L'agent d'un collègue ne dit pas son projet : son fil, déjà dans cette ville, le dit pour lui.
-    const autres = collegues.flatMap((a) => {
-      const chemin = dernierFichier(a.collegue.idFil, a.collegue.poste.toLowerCase())
-      if (!chemin || a.phase === 'fini' || a.phase === 'plante') return []
-      return [
-        {
-          id: a.id,
-          titre: `${a.collegue.prenom} · ${a.titre}`,
-          chemin,
-          geste: a.phase === 'travail' ? ('ecrit' as const) : ('lit' as const),
-          animal: a.collegue.animal,
-          tenue: a.collegue.tenue
-        }
-      ]
-    })
-    return [...presents, ...autres]
-  }, [ville, demandes, miens, collegues, direct, projet, animal, tenue])
+      }),
+    [duJour, collegues, animal, tenue]
+  )
+  const quartiers = useMemo(
+    () =>
+      quartiersDeVille(
+        projet,
+        duJour.map((x) => x.d),
+        { racine: t('ville.racine'), autres: t('ville.autres') }
+      ),
+    [projet, duJour, t]
+  )
+  const voisines = useMemo(
+    () =>
+      (ville?.projets ?? [])
+        .filter((p) => p.cle !== projet.cle)
+        .slice(0, ILES_MAX)
+        .map((p) => {
+          const n = joursDesDemandes(p.demandes).filter((j) => j === jour).length
+          return {
+            cle: p.cle,
+            fichiers: Object.keys(p.batiments ?? {}).length,
+            libelle: n ? `${p.nom} · ${n}` : p.nom
+          }
+        }),
+    [ville, projet.cle, jour]
+  )
 
   /* ---- La scène : montée une fois, puis tenue à jour ---- */
   const toileRef = useRef<HTMLDivElement | null>(null)
-  const quartiersRef = useRef<HTMLDivElement | null>(null)
-  const agentsRef = useRef<HTMLDivElement | null>(null)
+  const reperesRef = useRef<HTMLDivElement | null>(null)
   const sceneRef = useRef<SceneDeVille | null>(null)
-  /** Le projet déjà montré : le premier dessin d'une ville la pose entière, sans pluie d'étages. */
-  const dejaMontre = useRef<string | null>(null)
 
   useEffect(() => {
     const cadre = toileRef.current
-    if (!cadre || !quartiersRef.current || !agentsRef.current) return
+    if (!cadre || !reperesRef.current) return
     // Une toile neuve à chaque montage : libérer la scène détruit pour de bon le contexte WebGL de la
     // sienne, et `<StrictMode>` (main.tsx) remonte aussitôt cet effet.
     const toile = document.createElement('canvas')
     toile.style.cssText = 'display: block; width: 100%; height: 100%'
     cadre.replaceChildren(toile)
     try {
-      sceneRef.current = creerSceneDeVille(toile, {
-        quartiers: quartiersRef.current,
-        agents: agentsRef.current
-      })
+      sceneRef.current = creerSceneDeVille(toile, reperesRef.current)
     } catch (e) {
       console.warn('[ville] vue 3D indisponible :', e)
       queueMicrotask(() => setSans3d(true))
@@ -253,12 +280,11 @@ export default function VilleAccueil({
     return () => {
       sceneRef.current?.liberer()
       sceneRef.current = null
-      dejaMontre.current = null
       toile.remove()
     }
   }, [])
 
-  // La place du volet et de la barre du temps, mesurée : la ville se centre dans ce qu'ils laissent.
+  // La place du volet et de la barre des jours, mesurée : la ville se centre dans ce qu'ils laissent.
   const voletRef = useRef<HTMLElement | null>(null)
   const aDesDemandes = demandes.length > 0
   useEffect(() => {
@@ -270,7 +296,7 @@ export default function VilleAccueil({
       sceneRef.current?.marges({
         haut: 70,
         droite: volet.offsetWidth + 18,
-        bas: aDesDemandes ? 70 : 0
+        bas: aDesDemandes ? 78 : 0
       })
     })
     observateur.observe(volet)
@@ -284,46 +310,27 @@ export default function VilleAccueil({
   }, [actif])
   useEffect(() => (actif ? suivreAgentsCollegues() : undefined), [actif])
 
-  useEffect(() => {
-    sceneRef.current?.poser(
-      plan,
-      demandes.map((d, i) => ({ cle: cles[i], statut: d.statut }))
-    )
-  }, [plan, demandes, cles])
-  useEffect(() => {
-    sceneRef.current?.montrer(bati, dejaMontre.current === projet.cle)
-    if (ville) dejaMontre.current = projet.cle
-  }, [bati, plan, demandes, projet.cle, ville])
-  useEffect(() => sceneRef.current?.isoler(isoles), [isoles, plan])
-  useEffect(() => sceneRef.current?.agents(agents), [agents, plan])
-  useEffect(() => sceneRef.current?.survoler(survol), [survol, plan])
+  useEffect(() => sceneRef.current?.poser(quartiers, voisines), [quartiers, voisines])
+  useEffect(() => sceneRef.current?.demandes(enScene, montree), [enScene, montree])
 
-  /* ---- Revoir la construction ---- */
-  const total = demandes.length
+  /* ---- Revoir le jour, une demande après l'autre ---- */
   useEffect(() => {
     if (!joue || !actif) return
-    const pas = Math.min(900, Math.max(90, FILM_MS / Math.max(1, total)))
-    const minuterie = setInterval(() => setMoment((m) => (m ?? 0) + 1), pas)
-    return () => clearInterval(minuterie)
-  }, [joue, actif, total])
-  // Arrivé au bout, le film s'arrête et la ville reprend le direct.
-  if (joue && moment !== null && moment >= total) {
-    setJoue(false)
-    setMoment(null)
-  }
-
+    const minuterie = setTimeout(() => {
+      const suivante = duJour[duJour.findIndex((x) => x.cle === choisieLue) + 1]
+      setChoisie(suivante?.cle ?? null)
+      if (!suivante) setJoue(false)
+    }, PAS_DE_LECTURE_MS)
+    return () => clearTimeout(minuterie)
+  }, [joue, actif, duJour, choisieLue])
   const jouer = (): void => {
-    setChoisie(null)
-    if (!joue && moment === null) {
-      dejaMontre.current = projet.cle
-      setMoment(0)
-    }
+    if (!joue && !choisieLue) setChoisie(duJour[0]?.cle ?? null)
     setJoue(!joue)
   }
+
   const changerDeProjet = (cle: string): void => {
     setChoixProjet(cle)
     setChoisie(null)
-    setMoment(null)
     setJoue(false)
     setSurvol(null)
     setAvis(null)
@@ -333,9 +340,16 @@ export default function VilleAccueil({
       // Pas d'écriture possible : le choix vaut pour la session.
     }
   }
-  const choisir = (rang: number): void => {
+  const changerDeJour = (cle: string): void => {
+    setJourChoisi(cle === aujourdhui ? null : cle)
+    setChoisie(null)
+    setJoue(false)
     setAvis(null)
-    setChoisie((avant) => (avant === cles[rang] ? null : cles[rang]))
+  }
+  const choisir = (cle: string): void => {
+    setAvis(null)
+    setJoue(false)
+    setChoisie((avant) => (avant === cle ? null : cle))
   }
 
   const ouvrirLeFil = useCallback(
@@ -369,37 +383,76 @@ export default function VilleAccueil({
     appui.current = null
     if (!debut || Math.hypot(e.clientX - debut.x, e.clientY - debut.y) > 5) return
     const cible = sceneRef.current?.cibleSous(e.clientX, e.clientY)
-    if (!cible) return setChoisie(null)
-    if ('rang' in cible) return choisir(cible.rang)
-    if (!collegues.some((a) => a.id === cible.agent)) ouvrirConversation(cible.agent)
+    if (!cible) {
+      setJoue(false)
+      return setChoisie(null)
+    }
+    if ('projet' in cible) return changerDeProjet(cible.projet)
+    if ('demande' in cible) return choisir(cible.demande)
+    const [auteur] = auteursDe(cible.fichier)
+    if (auteur) choisir(auteur.cle)
+  }
+  /** Les demandes du jour qui ont touché ce fichier, celle qui y a mis le plus de lignes d'abord. */
+  const auteursDe = (
+    fichier: string
+  ): { cle: string; titre: string; couleur: string; part: number | null }[] => {
+    const total = projet.batiments?.[fichier]?.lignes
+    return duJour
+      .filter(({ d }) => d.fichiers.some((f) => f.toLowerCase() === fichier))
+      .map(({ d, cle, couleur }) => {
+        const lignes = d.ecrites?.[fichier]?.reduce((s, n) => s + n, 0)
+        const part = total && lignes !== undefined ? lignes / total : null
+        return { cle, titre: d.titre, couleur, part }
+      })
+      .sort((a, b) => (b.part ?? -1) - (a.part ?? -1))
   }
 
-  const visibles = useMemo(
-    () =>
-      demandes
-        .map((d, rang) => ({ d, rang }))
-        .slice(0, bati)
-        .filter(
-          ({ d, rang }) => !personneLue || d.personne.cle === personneLue || rang === rangChoisi
-        )
-        .reverse(),
-    [demandes, bati, personneLue, rangChoisi]
-  )
   const choisieRef = useRef<HTMLLIElement | null>(null)
   useEffect(() => {
     choisieRef.current?.scrollIntoView({ block: 'nearest' })
   }, [choisie])
+  const jourRef = useRef<HTMLButtonElement | null>(null)
+  const nombreDeJours = jours.length
+  useEffect(() => {
+    jourRef.current?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [jour, nombreDeJours])
 
   const nomDe = (d: DemandeDeVille): string => d.personne.nom || t('ville.moi')
-  const enTete = moment === null ? null : demandes[bati - 1]
-  const fichiersBatis = useMemo(
-    () => plan.immeubles.filter((i) => i.etages.some((rang) => rang < bati)).length,
-    [plan, bati]
-  )
-  const survolee = survol && 'rang' in survol ? demandes[survol.rang] : null
-  const lignes = visibles.slice(0, LIGNES_MAX)
-  if (rangChoisi >= 0 && !lignes.some((l) => l.rang === rangChoisi) && rangChoisi < bati)
-    lignes.push({ d: demandes[rangChoisi], rang: rangChoisi })
+  /** « 26 % du code touché · 765 lignes sur 2 997 », ou pourquoi on ne peut pas le dire. */
+  const bilanDe = (d: DemandeDeVille): string => {
+    if (!d.fichiers.length) return t('ville.sansFichier')
+    const part = partEcrite(d, projet.batiments)
+    if (!part) return t('ville.partInconnue')
+    const { lignes, total } = part
+    return t('ville.part', { part: pourcent(lignes / total), lignes, total })
+  }
+  /** Ce que la souris montre, en mots. */
+  const bulle = ((): {
+    titre: string
+    note?: string
+    auteurs: ReturnType<typeof auteursDe>
+  } | null => {
+    if (!survol || 'projet' in survol) return null
+    if ('fichier' in survol) {
+      const batiment = projet.batiments?.[survol.fichier]
+      const auteurs = auteursDe(survol.fichier)
+      const chemin = quartiers
+        .flatMap((q) => q.fichiers)
+        .find((f) => f.cle === survol.fichier)?.chemin
+      return {
+        titre: chemin ?? survol.fichier,
+        note: batiment ? t('ville.lignes', { n: batiment.lignes }) : t('ville.tailleInconnue'),
+        auteurs: auteurs.slice(0, 3)
+      }
+    }
+    const x = duJour.find((y) => y.cle === survol.demande)
+    return x ? { titre: x.d.titre, note: bilanDe(x.d), auteurs: [] } : null
+  })()
+  const auTravail = duJour.filter(({ d }) => d.statut === 'en-cours').length
+  const ecrits = new Set(duJour.flatMap(({ d }) => d.fichiers.map((f) => f.toLowerCase()))).size
+  const dernierJour = jours.findLast((j) => j.demandes > 0)
+  const dire = (moment: number, options: Intl.DateTimeFormatOptions): string =>
+    formaterDate(moment, options)
 
   return (
     <div
@@ -421,33 +474,23 @@ export default function VilleAccueil({
         onPointerUp={auRelache}
         onPointerLeave={() => setSurvol(null)}
       />
-      <div className="ville__reperes" ref={quartiersRef} aria-hidden="true">
-        {plan.quartiers.map((q, i) => (
-          <span key={q.dossier ?? '\0'} className="ville__quartier">
-            {noms[i]}
-          </span>
-        ))}
-      </div>
-      <div className="ville__reperes" ref={agentsRef} aria-hidden="true">
-        {agents.map((a) => (
-          <span key={a.id} data-agent={a.id} className="ville__agent">
-            {a.titre}
-          </span>
-        ))}
-      </div>
+      <div className="ville__reperes" ref={reperesRef} aria-hidden="true" />
       <div
         className="ville__bulle"
         ref={bulleRef}
-        data-visible={survolee ? 'true' : undefined}
+        data-visible={bulle ? 'true' : undefined}
         aria-hidden="true"
       >
-        {survolee && survol && 'rang' in survol ? (
+        {bulle ? (
           <>
-            <b>{plan.immeubles[survol.immeuble]?.chemin}</b>
-            <span>
-              <i style={{ background: couleurDe(survol.rang) }} />
-              {survolee.titre}
-            </span>
+            <b>{bulle.titre}</b>
+            {bulle.note ? <small>{bulle.note}</small> : null}
+            {bulle.auteurs.map((a) => (
+              <span key={a.cle}>
+                <i style={{ background: a.couleur }} />
+                {a.part === null ? '?' : pourcent(a.part)} · {a.titre}
+              </span>
+            ))}
           </>
         ) : null}
       </div>
@@ -500,30 +543,45 @@ export default function VilleAccueil({
           erreur === null ? (
             <p className="ville__note">{t('ville.lecture')}</p>
           ) : null
-        ) : !total ? (
+        ) : !demandes.length ? (
           <p className="ville__note">{t('ville.vide')}</p>
         ) : (
           <>
             <p className="ville__bilan">
-              {t('ville.bilan', { demandes: bati, fichiers: fichiersBatis })}
-              {agents.length ? <b>{t('ville.auTravail', { n: agents.length })}</b> : null}
+              {duJour.length
+                ? t('ville.bilan', { demandes: duJour.length, fichiers: ecrits })
+                : t(jour === aujourdhui ? 'ville.rienAujourdhui' : 'ville.rienCeJour')}
+              {auTravail ? <b>{t('ville.auTravail', { n: auTravail })}</b> : null}
             </p>
+            {!duJour.length && dernierJour ? (
+              <button
+                type="button"
+                className="ville__dernier"
+                onClick={() => changerDeJour(dernierJour.cle)}
+              >
+                {t('ville.dernierJour', {
+                  jour: dire(dernierJour.moment, { weekday: 'long', day: 'numeric', month: 'long' })
+                })}
+              </button>
+            ) : null}
             {avis ? (
               <p className="ville__note" role="status">
                 {avis}
               </p>
             ) : null}
             <ul className="ville__demandes" data-testid="ville-demandes">
-              {lignes.map(({ d, rang }) => {
-                const ouverte = rang === rangChoisi
+              {[...duJour].reverse().map(({ d, cle, couleur }) => {
+                const ouverte = cle === choisieLue
                 return (
                   <li
-                    key={cles[rang]}
+                    key={cle}
                     ref={ouverte ? choisieRef : undefined}
                     data-ouverte={ouverte || undefined}
+                    onPointerEnter={() => setDesignee(cle)}
+                    onPointerLeave={() => setDesignee(null)}
                   >
-                    <button type="button" aria-expanded={ouverte} onClick={() => choisir(rang)}>
-                      <i style={{ background: couleurDe(rang) }} data-statut={d.statut} />
+                    <button type="button" aria-expanded={ouverte} onClick={() => choisir(cle)}>
+                      <i style={{ background: couleur }} data-statut={d.statut} />
                       <span className="ville__titre">{d.titre}</span>
                       <span className="ville__detail">
                         {personnes.length > 1 ? `${nomDe(d)} · ` : ''}
@@ -535,7 +593,7 @@ export default function VilleAccueil({
                         ·{' '}
                         {d.fichiers.length > 1
                           ? t('ville.fichiers', { n: d.fichiers.length })
-                          : t('ville.fichier')}
+                          : t(d.fichiers.length ? 'ville.fichier' : 'ville.sansFichier')}
                       </span>
                     </button>
                     {ouverte ? (
@@ -546,10 +604,26 @@ export default function VilleAccueil({
                             ? ` · ${formaterDate(d.debut, { dateStyle: 'medium', timeStyle: 'short' })}`
                             : ''}
                         </p>
+                        {d.fichiers.length ? <p>{bilanDe(d)}</p> : null}
                         <ul>
-                          {d.fichiers.slice(0, FICHIERS_MONTRES).map((f) => (
-                            <li key={f}>{f}</li>
-                          ))}
+                          {d.fichiers.slice(0, FICHIERS_MONTRES).map((f) => {
+                            const part = partEcrite(
+                              {
+                                ...d,
+                                ecrites: Object.fromEntries(
+                                  Object.entries(d.ecrites ?? {}).filter(
+                                    ([c]) => c === f.toLowerCase()
+                                  )
+                                )
+                              },
+                              projet.batiments
+                            )
+                            return (
+                              <li key={f}>
+                                <b>{part ? pourcent(part.lignes / part.total) : '?'}</b> {f}
+                              </li>
+                            )
+                          })}
                           {d.fichiers.length > FICHIERS_MONTRES ? (
                             <li>{t('ville.reste', { n: d.fichiers.length - FICHIERS_MONTRES })}</li>
                           ) : null}
@@ -569,40 +643,34 @@ export default function VilleAccueil({
                   </li>
                 )
               })}
-              {visibles.length > LIGNES_MAX ? (
-                <li className="ville__note">
-                  {t('ville.autresDemandes', { n: visibles.length - LIGNES_MAX })}
-                </li>
-              ) : null}
             </ul>
           </>
         )}
       </aside>
 
-      {total ? (
+      {demandes.length ? (
         <div className="ville__temps">
-          <button type="button" onClick={jouer} data-testid="ville-lire">
+          <button type="button" onClick={jouer} disabled={!duJour.length} data-testid="ville-lire">
             {t(joue ? 'ville.pause' : 'ville.lire')}
           </button>
-          <input
-            type="range"
-            min={0}
-            max={total}
-            value={bati}
-            aria-label={t('ville.temps')}
-            data-testid="ville-temps"
-            onChange={(e) => {
-              const n = Number(e.target.value)
-              setJoue(false)
-              setMoment(n >= total ? null : n)
-            }}
-          />
-          <span className="ville__moment">
-            {enTete ? enTete.titre : t(moment === null ? 'ville.maintenant' : 'ville.debut')}
-            {enTete?.debut ? (
-              <small>{formaterDate(enTete.debut, { dateStyle: 'medium' })}</small>
-            ) : null}
-          </span>
+          <div className="ville__jours" role="group" aria-label={t('ville.jours')}>
+            {jours.map((j) => (
+              <button
+                key={j.cle}
+                ref={j.cle === jour ? jourRef : undefined}
+                type="button"
+                aria-pressed={j.cle === jour}
+                data-jour={j.cle}
+                title={dire(j.moment, { dateStyle: 'full' })}
+                onClick={() => changerDeJour(j.cle)}
+              >
+                {j.cle === aujourdhui
+                  ? t('ville.aujourdhui')
+                  : dire(j.moment, { weekday: 'short', day: 'numeric', month: 'short' })}
+                <small>{j.demandes}</small>
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             onClick={() => sceneRef.current?.recadrer()}
