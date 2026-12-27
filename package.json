@@ -137,7 +137,7 @@
   "scripts": {
     "format": "prettier --write .",
     "publier:main": "set ALLOW_MAIN_PUSH=1&& git push origin main",
-    "lint": "eslint --cache .",
+    "lint": "node scripts/lint.mjs",
     "typecheck:node": "node scripts/typecheck.mjs node",
     "typecheck:web": "node scripts/typecheck.mjs web",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",

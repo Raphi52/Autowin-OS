@@ -10,6 +10,7 @@ export interface FicheDeLancement {
 }
 
 export const ATTENTE_MAX_MS: number
+export const FILE_DU_TYPAGE: { dossier: string; tuyau: string; places: number }
 export function lireLaFile(dossier?: string, maintenant?: number): FicheDeLancement[]
 export function combienDevant(
   id: string,
@@ -20,6 +21,7 @@ export function prendreUnePlace(options: {
   env?: NodeJS.ProcessEnv
   dossier?: string
   tuyau?: string
+  places?: number
   attenteMaxMs?: number
   dire?: (texte: string) => void
 }): Promise<{ place?: number; attenteMs: number; liberer: () => Promise<void> }>

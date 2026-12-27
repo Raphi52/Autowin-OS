@@ -65,6 +65,8 @@ artifacts/preuve-*.png
 # famille que `.autowin-preuve/` : ils servent pendant un tour, pas dans l historique partage.
 # Les 9 fichiers deja suivis le restent (un ignore ne retire rien de l index).
 /.autowin-tmp/
+# Une compilation d essai posee a cote (`.autowin-tmp-<nom>/`) etait recopiee dans chaque copie de travail.
+/.autowin-tmp-*/
 # Moteur compile garde pour le prochain lancement, et ses compilations en cours (`compilerLeMoteur`,
 # src/main/providers/relance-auto-moteur.ts). A la racine : les cartes de sources l'exigent.
 /.autowin-moteur/

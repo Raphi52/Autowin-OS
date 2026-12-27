@@ -43,7 +43,8 @@ const RACINE_DONNEES_TESTS = join(tmpdir(), 'autowin-tests-appdata')
  * Le pool `forks` de Vitest 3.2.7 laisse ici un appel RPC `onTaskUpdate` sans réponse jusqu'à son
  * timeout interne de 60 s, même lorsque toutes les assertions passent. Le pool `threads` conserve
  * l'isolation par fichier mais remplace le canal `child_process` fautif par un `MessagePort`.
- * Quatre workers bornent en plus la contention des tests qui créent de vrais dépôts et worktrees Git,
+ * Trois workers laissent des cœurs libres (2 à 14 % plus lents que quatre, mesuré sur `src/shared`) et bornent
+ * la contention des tests qui créent de vrais dépôts et worktrees Git,
  * y compris quand plusieurs worktrees Autowin valident leurs chantiers en même temps. Cette borne vaut par
  * lancement ; celle du poste entier, pour les gros lancements, est la file de `scripts/places-de-tests.mjs`.
  */
@@ -211,7 +212,7 @@ export default defineConfig({
      * rangement reste donc au teardown global ci-dessus, qui ne borne que par horodatage de run.
      */
     pool: 'threads',
-    maxWorkers: 4,
+    maxWorkers: 3,
     sequence: { sequencer: SuitesLonguesDAbord },
     testTimeout: 20_000,
     hookTimeout: 20_000,

@@ -1,5 +1,6 @@
 /**
- * PLACES DE TESTS DU POSTE — file d'attente commune aux GROS lancements de tests (vitest) de toutes les copies de travail.
+ * PLACES DE TESTS DU POSTE — file d'attente commune aux GROS lancements de tests (vitest), au lint complet et au typage
+ * de toutes les copies de travail.
  *
  *     node scripts/places-de-tests.mjs      qui tient une place, qui attend, depuis quand
  *
@@ -9,6 +10,9 @@
  * LES PETITS LANCEMENTS NE FONT PAS LA QUEUE (`tests/place-de-tests.ts` les reconnaît). MESURÉ le 2026-12-26,
  * 6 gros lancements puis 6 petits, trois passages : un petit prend 134 s sans file, 76 s quand seuls les gros
  * attendent, 375 s quand tout le monde fait la queue. Les gros gardent leur moyenne (305 puis 294 s).
+ *
+ * LE TYPAGE A SA PROPRE FILE, d'une seule place : seul il prend 6 s, 3 cœurs et 1,1 Go ; en concurrence, 197 s en
+ * médiane sur trois jours (185 lancements). Derrière une suite de tests, il attendrait des minutes pour rien.
  *
  * LA PLACE EST UN TUYAU NOMMÉ DE WINDOWS, pas un fichier : un seul processus peut l'ouvrir, et le système
  * la rend dès qu'il meurt, même tué de force. Un verrou sur disque resterait à deviner périmé.
@@ -24,7 +28,7 @@ import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-/** 2 lancements de 4 fils occupent les 8 cœurs ; les petits se glissent à côté. */
+/** 2 lancements de 3 fils laissent 2 des 8 cœurs à la fenêtre ; les petits se glissent à côté. */
 const PLACES = 2
 /** Sous les 20 min laissées à une commande d'agent : le lancement garde du temps pour finir. */
 export const ATTENTE_MAX_MS = 10 * 60_000
@@ -34,6 +38,13 @@ const VARIABLE_DU_PORTEUR = 'AUTOWIN_PLACE_DE_TEST'
 
 /** Dans le registre des suites : le ménage des tests l'épargne déjà, même celui des copies plus anciennes. */
 const DOSSIER_DES_FICHES = join(tmpdir(), 'autowin-suites-vitest-en-cours', 'places')
+
+/** La file du typage : ses fiches sous celles des tests, que le ménage des tests épargne. */
+export const FILE_DU_TYPAGE = {
+  dossier: join(DOSSIER_DES_FICHES, 'typage'),
+  tuyau: '\\\\.\\pipe\\autowin-place-de-typage-',
+  places: 1
+}
 
 function vivant(pid) {
   try {
@@ -125,12 +136,15 @@ export async function prendreUnePlace({
   env = process.env,
   dossier = DOSSIER_DES_FICHES,
   tuyau = '\\\\.\\pipe\\autowin-place-de-test-',
+  places = PLACES,
   attenteMaxMs = ATTENTE_MAX_MS,
   dire = (texte) => process.stderr.write(`${texte}\n`)
 }) {
   const sansPlace = { place: undefined, attenteMs: 0, liberer: async () => {} }
   const regle = env.AUTOWIN_PLACES_DE_TESTS ?? ''
-  const total = /^\d+$/u.test(regle) ? Number(regle) : PLACES
+  // Le réglage compte les places de tests ; pour les autres files, il ne sert qu'à éteindre (0).
+  const total =
+    /^\d+$/u.test(regle) && (places === PLACES || regle === '0') ? Number(regle) : places
   if (total === 0 || process.platform !== 'win32') return sansPlace
   // Lancé PAR un test qui tient déjà une place : attendre la sienne bloquerait les deux.
   const porteur = Number(env[VARIABLE_DU_PORTEUR])
@@ -239,7 +253,7 @@ export function attenteDeLaCommande(
 }
 
 function afficherLaFile() {
-  const file = lireLaFile()
+  const file = [...lireLaFile(), ...lireLaFile(FILE_DU_TYPAGE.dossier)]
   if (file.length === 0) console.log('Aucun lancement ne tient ni n’attend de place.')
   for (const { place, depuis, fil, cibles } of file) {
     const etat = place ? `place ${place}` : 'en attente'

@@ -27,7 +27,9 @@
 - Test ciblé : `npx vitest run <fichier.test.ts>` ; `x.ts` a son test `x.test.ts` à côté.
 - Plus de 3 fichiers de test, `vitest related` ou la suite entière : le lancement fait la queue (2 à la fois sur tout le poste,
   10 min au plus) ; jusqu'à 3 fichiers, il part tout de suite. État de la file : `node scripts/places-de-tests.mjs`.
-- Lint : `npm run lint`.
+- Le typage passe un à la fois sur le poste, dans sa propre file (6 s seul, 197 s en médiane quand plusieurs se gênaient).
+- Lint : `npm run lint` (`scripts/lint.mjs`) : tout le dépôt, erreurs seules, une place dans la file des gros tests ;
+  sur tes fichiers, `npx eslint <fichiers>` part tout de suite et montre aussi la mise en forme.
 - Coût mesuré, poste chargé (12 suites en même temps) : test ciblé 1 min, typage du seul `src/main` 9 min. Le typage
   n'apprend rien quand aucun type, import ni signature n'a changé.
 - `npm test` = typage + TOUTE la suite + lint : long. L'app joue toute la suite chaque nuit à 3 h

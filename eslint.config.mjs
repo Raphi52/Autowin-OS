@@ -38,7 +38,9 @@ export default defineConfig(
       // Brouillons de session et maquettes, hors suivi git (.gitignore:10 et :71, ajoute le
       // 2026-10-10) : 3734 erreurs de lint le 2026-10-11, dont 0 dans src/. Les 9 fichiers deja
       // suivis sous .autowin-tmp/ sont des PNG/HTML/JSON/CSS, qu'eslint ne lit pas.
-      '.autowin-tmp/**',
+      // `.autowin-tmp-<nom>/` : une compilation d'essai oubliée (un fichier de 7,5 Mo) faisait durer le
+      // lint complet plus de 20 min et sortait 830 erreurs sur du code généré.
+      '.autowin-tmp*/**',
       'artifacts/**',
       // Copie de la config qu'electron-vite écrit à chaque chargement puis efface, sauf chargement
       // interrompu (déjà ignorée par .gitignore:106). Deux restes du 2026-10-31 rendaient le lint

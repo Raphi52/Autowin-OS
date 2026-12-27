@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ATTENTE_MAX_MS,
+  FILE_DU_TYPAGE,
   attenteDansLaSortie,
   attenteDeLaCommande,
   combienDevant,
@@ -84,6 +85,24 @@ describe('sorties de l’attente', () => {
 })
 
 describe.runIf(process.platform === 'win32')('places réelles', { timeout: 90_000 }, () => {
+  it('la file d’une seule place (typage) fait passer un lancement à la fois, sans prendre celles des tests', async () => {
+    expect(FILE_DU_TYPAGE.places).toBe(1)
+    const tests = [await demander(), await demander()]
+    const typage = { dossier: join(dossier, 'typage'), tuyau: `${tuyau}typage-`, places: 1 }
+    const premier = await demander(typage)
+    expect(premier.place).toBe(1)
+    let parti = false
+    const second = demander(typage).then((place) => {
+      parti = true
+      return place
+    })
+    await new Promise((r) => setTimeout(r, 1_200))
+    expect(parti).toBe(false)
+    await premier.liberer()
+    expect((await second).place).toBe(1)
+    for (const prise of [...tests, await second]) await prise.liberer()
+  })
+
   it('deux lancements passent, le troisième attend, le dit, et part dès qu’une place se libère', async () => {
     const prises = [await demander(), await demander()]
     expect(prises.map((p) => p.place).sort()).toEqual([1, 2])

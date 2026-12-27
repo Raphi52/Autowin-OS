@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { commandeDeTypage, PROJETS } from './typecheck.mjs'
+import { commandeDeTypage, environnementDeTypage, PROJETS } from './typecheck.mjs'
 
 const racine = resolve(import.meta.dirname, '..')
 const natif = join(racine, 'node_modules', 'typescript-7', 'bin', 'tsc')
@@ -19,6 +19,11 @@ describe('contrôle des types', () => {
     expect(args[0]).toBe('--max-old-space-size=6144')
     expect(args[1]).toBe(join(racine, 'node_modules', 'typescript', 'bin', 'tsc'))
     expect(args).toContain('tsconfig.node.json')
+  })
+
+  it('laisse des cœurs à la fenêtre, sans écraser un réglage déjà posé', () => {
+    expect(environnementDeTypage({ A: '1' })).toEqual({ A: '1', GOMAXPROCS: '3' })
+    expect(environnementDeTypage({ GOMAXPROCS: '8' }).GOMAXPROCS).toBe('8')
   })
 
   it('refuse un projet inconnu au lieu de ne rien contrôler', () => {

@@ -17,7 +17,7 @@ import { supprimerArbre } from '../fichiers/fs-supprimer'
  * - `worktree-manager.concurrence` SEUL : 237 s pour 21 tests, pire test 48,7 s.
  * - les QUATRE fichiers `worktree-manager.*` dans la suite complete : 413 s, 427 s, 444 s, 449 s.
  *   Soit un facteur 1,74 de ralentissement par contention.
- * - `maxWorkers: 4` (vitest.config.ts) et ces quatre fichiers sont les quatre plus lourds de la
+ * - `maxWorkers: 3` (vitest.config.ts) et ces quatre fichiers sont les quatre plus lourds de la
  *   suite : ils occupent donc TOUS les workers en meme temps et se ralentissent mutuellement.
  *
  * 48,7 s x 1,74 = 85 s, pour un budget de 90 s : la marge etait de 5 s, d'ou un rouge marginal sur
