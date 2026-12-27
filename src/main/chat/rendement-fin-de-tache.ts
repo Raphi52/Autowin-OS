@@ -239,7 +239,12 @@ export function decisionDePassage(
         !ouverts.some((l) => l.cause === cause && effetDuLevier(l, releves).verdict === 'a-l-essai')
     )
     .map((cause) => {
-      const tours = recents.filter((r) => r.causes.includes(cause))
+      // Les tours d'avant un levier gagnant sont déjà réglés par lui : les recompter paierait un passage pour rien.
+      const regleDepuis = Math.max(
+        0,
+        ...leviers.filter((l) => l.cause === cause && l.verdict === 'gagne').map((l) => l.depuis)
+      )
+      const tours = recents.filter((r) => r.causes.includes(cause) && r.ts > regleDepuis)
       return { cause, tours, usd: tours.reduce((somme, t) => somme + t.usd, 0) }
     })
     .filter(({ tours, usd }) => tours.length >= REPETITIONS_MIN && usd >= ENJEU_MIN_USD)

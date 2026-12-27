@@ -148,6 +148,21 @@ describe('la décision de payer un passage', () => {
     expect(decisionDePassage(longs, [levier()], [], T0)).toBeUndefined()
   })
 
+  it('un levier gagnant ne répond que des tours qui le suivent', () => {
+    const gagnant = levier({ depuis: T0 - JOUR / 2, verdict: 'gagne', clos: 'gardé : gain mesuré' })
+    expect(decisionDePassage(longs, [gagnant], [], T0)).toBeUndefined()
+    // Une autre cause, ou la même qui revient malgré lui, mérite toujours un passage.
+    expect(decisionDePassage(longs, [{ ...gagnant, cause: 'tour-echoue' }], [], T0)).toMatchObject({
+      cause: 'fil-trop-long'
+    })
+    const revenus = serie(5, T0 - JOUR / 4, { causes: ['fil-trop-long'] })
+    expect(decisionDePassage([...longs, ...revenus], [gagnant], [], T0)).toMatchObject({
+      type: 'pousser',
+      cause: 'fil-trop-long',
+      usd: 25
+    })
+  })
+
   it('un levier sans effet passe avant une cause neuve', () => {
     const releves = [
       ...serie(30, T0 - 6 * JOUR),
