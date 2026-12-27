@@ -69,7 +69,7 @@ export interface WatchdogOccurrenceLike {
   taskId: string
   scheduledFor: number
   status: string
-  trigger?: 'schedule' | 'manual' | 'watchdog'
+  trigger?: 'schedule' | 'manual' | 'watchdog' | 'rattrapage'
   outcome?: WatchdogOutcome
   watchdog?: { context: string; depth: number; source: string }
 }

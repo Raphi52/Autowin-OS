@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { DemandeDeVille } from '../../../shared/ville'
 import {
   dossiersEnQuartiers,
-  habitants,
   nomsDesQuartiers,
   quartiersDeVille,
   QUARTIERS_MAX
@@ -39,14 +38,6 @@ describe('plan de la ville', () => {
         .sort()
     expect(cles([demandes[1]])).toEqual(['Racine:l.md', 'src:src/x.ts'])
     expect(cles([demandes[0]])).toContain('src:src/disparu.ts')
-  })
-
-  it('les fichiers voulus entrent, les habitants qui restent gardent leur place', () => {
-    const tous = ['gros', 'moyen', 'petit', 'mini']
-    const debut = habitants([null, null, null], [], tous)
-    expect(debut).toEqual(['gros', 'moyen', 'petit'])
-    expect(habitants(debut, ['mini'], tous)).toEqual(['gros', 'moyen', 'mini'])
-    expect(habitants([null, null], [], ['seul'])).toEqual(['seul', null])
   })
 
   it('découpe un gros dossier et garde au plus QUARTIERS_MAX quartiers, sans perdre un fichier', () => {

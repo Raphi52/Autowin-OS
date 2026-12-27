@@ -145,7 +145,8 @@ export function creerCiel(rendu: WebGLRenderer, volume: Data3DTexture): Mesh {
 void main(){vec3 q=normalize(d);gl_FragColor=vec4(texture2D(uCiel,vec2(atan(q.x,-q.z)/2.7+.5,(q.y/length(q.xz)+.01)/.46)).rgb,1.);}`
     })
   )
-  voute.renderOrder = -10
+  // En dernier : il est au fond, et ne peint alors que ce que rien ne couvre.
+  voute.renderOrder = 20
   voute.frustumCulled = false
   voute.material.addEventListener('dispose', () => ciel.dispose())
   return voute
@@ -166,7 +167,8 @@ export function creerMer(
   image: ImageDeVille
 ): Mesh<PlaneGeometry, ShaderMaterial> {
   const mer = new Mesh(
-    new PlaneGeometry(2600, 1700).rotateX(-Math.PI / 2).translate(0, 0, -750),
+    // 600 unités vers nous : dans une fenêtre étroite, la caméra recule bien au-delà de la ville.
+    new PlaneGeometry(2600, 2200).rotateX(-Math.PI / 2).translate(0, 0, -500),
     new ShaderMaterial({
       uniforms: {
         uTemps: temps.uTemps,
@@ -203,6 +205,8 @@ void main(){
     })
   )
   mer.position.y = MER
+  // Après le village : son calcul est lourd, et la montagne la cache en partie.
+  mer.renderOrder = 10
   mer.frustumCulled = false
   return mer
 }

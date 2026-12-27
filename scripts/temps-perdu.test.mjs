@@ -6,6 +6,7 @@ import {
   causeDuRate,
   causeDuTravail,
   classer,
+  gestesDuTour,
   lireLesPertes,
   pertesDuTour
 } from './temps-perdu.mjs'
@@ -22,6 +23,32 @@ const outil = (at, fin, name, ok, data) => [
 ]
 
 describe('temps perdu : ce qui compte, ce qui ne compte pas', () => {
+  it('une fin sans durée ferme son geste : le suivant ne prend pas son heure de départ', () => {
+    const gestes = gestesDuTour([
+      statut(0, 'Bash · ls', 'ls'),
+      statut(400, 'Bash terminé'),
+      statut(600_000, 'Bash · git log', 'git log'),
+      statut(602_000, 'Bash terminé - 2 s')
+    ])
+    expect(gestes.map(({ cible, de, a }) => [cible, a - de])).toEqual([
+      ['ls', 400],
+      ['git log', 2_000]
+    ])
+  })
+
+  it('deux commandes ensemble : la durée écrite retrouve la bonne, même finie en premier', () => {
+    const gestes = gestesDuTour([
+      statut(0, 'Bash · npm test', 'npm test'),
+      statut(10_000, 'Bash · ls', 'ls'),
+      statut(11_000, 'Bash terminé - 1 s'),
+      statut(90_000, 'Bash terminé - 1 min 30 s')
+    ])
+    expect(gestes.map(({ cible, de, a }) => [cible, a - de])).toEqual([
+      ['npm test', 90_000],
+      ['ls', 1_000]
+    ])
+  })
+
   it('un geste refusé coûte sa durée et le temps jusqu’au geste suivant', () => {
     const pertes = pertesDuTour([
       statut(0, 'Bash · python', 'python - <<E'),

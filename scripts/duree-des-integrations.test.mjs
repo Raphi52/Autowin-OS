@@ -1,10 +1,11 @@
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import {
-  controlees,
-  quantile,
-  reconstituer,
-  resumerLesPassages
-} from './duree-des-integrations.mjs'
+import { controlees, quantile, reconstituer } from './duree-des-integrations.mjs'
+import { resumerLesPassages } from './temps-des-tours.mjs'
 
 const MIN = 60_000
 const fins = (objet) =>
@@ -12,6 +13,43 @@ const fins = (objet) =>
 const issue = (fil, a, sorte = 'entre') => ({ fil, a: a * MIN, sorte })
 const enMinutes = (lignes) =>
   lignes.map((l) => [l.fil, l.attente / MIN, l.controles / MIN, l.reprise])
+
+/**
+ * La VRAIE commande : vitest lit le TypeScript lui-même et resterait vert alors que le Node 20 du terminal refuse un
+ * `.ts` importé. Le refus n'existe que dans les parties du message : le lire traverse `src/shared/chat-turn.ts`.
+ */
+describe('node scripts/duree-des-integrations.mjs', () => {
+  it('relève un refus écrit dans les parties d’un message, quel que soit le Node installé', () => {
+    const donnees = mkdtempSync(join(tmpdir(), 'aos-duree-integrations-'))
+    try {
+      const fin = Date.now() - 10 * MIN
+      const parts = [{ kind: 'text', text: '⛔ Envoi refusé : tests rouges' }]
+      const messages = [{ role: 'assistant', content: '', parts, ts: fin + 5 * MIN }]
+      writeFileSync(
+        join(donnees, 'conversations.json'),
+        JSON.stringify([{ id: 'conv-1', messages }])
+      )
+      writeFileSync(join(donnees, 'demarrages.jsonl'), '')
+      mkdirSync(join(donnees, 'turn-journals', 'conv-1'), { recursive: true })
+      writeFileSync(
+        join(donnees, 'turn-journals', 'conv-1', 'tour.jsonl'),
+        JSON.stringify({ kind: 'done', at: fin })
+      )
+      const script = fileURLToPath(new URL('./duree-des-integrations.mjs', import.meta.url))
+      const r = spawnSync(process.execPath, [script, '--donnees', donnees, '--json'], {
+        encoding: 'utf8',
+        timeout: 60_000
+      })
+      expect(r.stderr).toBe('')
+      expect(r.status).toBe(0)
+      expect(JSON.parse(r.stdout)).toMatchObject([
+        { fil: 'conv-1', sorte: 'refuse', controles: 5 * MIN }
+      ])
+    } finally {
+      rmSync(donnees, { recursive: true, force: true })
+    }
+  }, 90_000)
+})
 
 describe('durée des intégrations', () => {
   it('seule dans la file : tout le temps est du contrôle', () => {
@@ -86,8 +124,8 @@ describe('durée des intégrations', () => {
       '{"ts":"2026-12-2'
     ].join('\n')
     expect(resumerLesPassages(texte, Date.parse('2026-12-10'))).toEqual([
-      { depot: 'A', passage: 'tests', durees: [10], reutilises: 1 },
-      { depot: 'A', passage: 'typage', durees: [5], reutilises: 0 }
+      { depot: 'A', passage: 'tests', durees: [10], coupes: [], reutilises: 1 },
+      { depot: 'A', passage: 'typage', durees: [5], coupes: [], reutilises: 0 }
     ])
   })
 

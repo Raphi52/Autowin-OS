@@ -33,7 +33,10 @@
 - Coût mesuré, poste chargé (12 suites en même temps) : test ciblé 1 min, typage du seul `src/main` 9 min. Le typage
   n'apprend rien quand aucun type, import ni signature n'a changé.
 - `npm test` = typage + TOUTE la suite + lint : long. L'app joue toute la suite chaque nuit à 3 h
-  (`src/main/task-manager/suite-de-nuit.ts`) et n'ouvre un fil que si elle échoue.
+  (`src/main/task-manager/suite-de-nuit.ts`) et n'ouvre un fil que si elle échoue ; manquée, elle est
+  rattrapée une fois, 3 min après la réouverture de l'app.
+- La suite entière est refusée aux agents, sauf bornée à 2 min (`timeout 120 …`) ou demandée par
+  l'utilisateur dans son dernier message (`src/shared/garde-suite-entiere-scout.ts`).
 - Avant un envoi, l'app joue le typage et les seuls tests propres aux fichiers touchés (`x.test.ts`, `x.*.test.ts` ;
   au-delà de 20, `x.test.ts` seul) ;
   les fichiers sensibles (`envoiAllege` dans `package.json`) gardent tous les tests liés (`src/main/verify/envoi-allege.ts`).

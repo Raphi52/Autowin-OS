@@ -113,6 +113,7 @@ export function registerConversationsEtBoardIpc(
    */
   const dossierDesCopiesDeFil = (): string =>
     join(ensureAutowinAppData(appDataRoot), DOSSIER_DES_COPIES_DE_FIL)
+  os.filEnCorbeille = (fil) => corbeilleDesConversations.lire(fil)
   // Les canaux des conversations vivent dans src/main/ipc/conversations.ts.
   registerConversationsIpc({
     os,

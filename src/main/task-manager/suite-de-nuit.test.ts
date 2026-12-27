@@ -10,7 +10,8 @@ const store = (): TaskStore => {
   let n = 0
   return new TaskStore({ now: () => Date.parse('2026-12-26T15:00:00Z'), id: () => `t${++n}` })
 }
-const occurrence = { id: 'o1' } as TaskOccurrence
+const NUIT = Date.parse('2026-12-27T02:00:00Z')
+const occurrence = { id: 'o1', scheduledFor: NUIT } as TaskOccurrence
 
 describe('seedSuiteDeNuit', () => {
   it('pose une tâche chaque nuit à 3 h, une seule fois, même supprimée', () => {
@@ -42,13 +43,23 @@ describe('dispatcherAvecSuiteDeNuit', () => {
   }
   const monter = (
     jouer: () => Promise<IssueDeSuiteComplete>
-  ): { d: TaskDispatcher; run: ReturnType<typeof vi.fn<TaskDispatcher['run']>> } => {
+  ): {
+    d: TaskDispatcher
+    run: ReturnType<typeof vi.fn<TaskDispatcher['run']>>
+    envoisDepuis: ReturnType<typeof vi.fn<(depuis: number) => Promise<string>>>
+  } => {
     const run = vi.fn<TaskDispatcher['run']>(async () => ({
       status: 'completed',
       conversationId: 'conv-1'
     }))
-    const envoisDuJour = async (): Promise<string> => 'abc123 fix(git): x'
-    return { d: dispatcherAvecSuiteDeNuit({ suivant: { run }, jouer, envoisDuJour }), run }
+    const envoisDepuis = vi.fn<(depuis: number) => Promise<string>>(
+      async () => 'abc123 fix(git): x'
+    )
+    return {
+      d: dispatcherAvecSuiteDeNuit({ suivant: { run }, jouer, envoisDepuis }),
+      run,
+      envoisDepuis
+    }
   }
 
   it('verte : aucun fil', async () => {
@@ -73,6 +84,12 @@ describe('dispatcherAvecSuiteDeNuit', () => {
       expect(prompt).toContain(nuit.prompt)
     }
   )
+
+  it('rattrapée plus tard : les envois partent toujours de la veille de la nuit manquée', async () => {
+    const { d, envoisDepuis } = monter(async () => ({ etat: 'rouge', detail: 'x' }))
+    await d.run(nuit, occurrence)
+    expect(envoisDepuis).toHaveBeenCalledWith(NUIT - 86_400_000)
+  })
 
   it('laisse passer toute autre tâche, inchangée', async () => {
     const jouer = vi.fn<() => Promise<IssueDeSuiteComplete>>()

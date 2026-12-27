@@ -6,8 +6,8 @@
  *
  * 1. Le `content` d'un message à parties est écrit VIDE : il est dérivé de ses `parts` par
  *    `flattenChatParts`. `texteDuMessage` le reconstruit avec la MÊME fonction, importée de la
- *    source (Node 24 lit le TypeScript directement, comme `scripts/live-claude.mjs`) — aucune copie
- *    de la règle ne peut diverger.
+ *    source — aucune copie de la règle ne peut diverger. Le `require` de tsx la charge : un `import`
+ *    direct du `.ts` plante sous le Node 20 du terminal.
  * 2. Les conversations inactives depuis 14 jours quittent le snapshot pour
  *    `conversations.json.archive/<id>.json`. Un script qui ne lit que le snapshot ne les voit plus ;
  *    pire, un ménage qui croirait leurs satellites orphelins les détruirait.
@@ -16,7 +16,9 @@
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { flattenChatParts } from '../src/shared/chat-turn.ts'
+import { require as exiger } from 'tsx/cjs/api'
+
+const { flattenChatParts } = exiger('../src/shared/chat-turn.ts', import.meta.url)
 
 /** Le texte lisible d'un message, qu'il soit écrit en entier ou dérivé de ses parties. */
 export function texteDuMessage(message) {

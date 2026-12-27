@@ -6,7 +6,7 @@
   z-index: 2;
   overflow: hidden;
   /* prettier-ignore */
-  background: linear-gradient(180deg, #a9cdf0 0%, #fbe3e8 34%, #4db4c6 100%); /* couleur-fixe: ciel et mer de la scène */
+  background: linear-gradient(180deg, #5fb2ee 0%, #cfeafa 34%, #35b3cc 100%); /* couleur-fixe: ciel et mer de la scène */
 }
 .ville__toile {
   display: block;
@@ -43,11 +43,15 @@
   white-space: nowrap;
   font-size: 11.5px;
 }
-/* L'enseigne d'un quartier : une planche de bois, comme celles des widgets du village. */
+/* La pastille d'un quartier et le filet d'une part portent la couleur que la scène leur donne. */
 .ville__quartier {
-  background: #5b3423; /* couleur-fixe: bois de la scène */
-  color: #fff0d6; /* couleur-fixe: papier de la scène */
+  background: var(--teinte);
+  box-shadow: 0 0 0 2px #fff; /* couleur-fixe: liseré sur la mer de la scène */
+  color: #fff; /* couleur-fixe: texte sur une pastille sombre de la scène */
   font-weight: 600;
+}
+.ville__part {
+  border-left: 5px solid var(--teinte);
 }
 .ville__ile,
 .ville__part {

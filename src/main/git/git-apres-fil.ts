@@ -256,8 +256,14 @@ interface SourcePublication {
   gitApresFilActif(): boolean
   contextePublication?: (fil: string) => { chef?: string; deFond?: boolean }
   conversations: {
-    get(fil: string): { messages: readonly MessageDuFil[] } | undefined
+    get(fil: string): FilRelu | undefined
   }
+  /** Un fil supprimé, encore dans la corbeille. Absent = la corbeille n'est pas consultée. */
+  filEnCorbeille?: (fil: string) => FilRelu | undefined
+}
+
+interface FilRelu {
+  messages: readonly MessageDuFil[]
 }
 
 interface ParolesDuFil {
@@ -390,8 +396,11 @@ export function tourDeLaPersonne(os: SourcePublication, fil: string, tour: strin
   return rang >= 0 && repondALaPersonne(historique, rang, auteursDuFil(fil, historique).humains)
 }
 
-function parolesDuFil(os: SourcePublication, fil: string, courante?: string): ParolesDuFil {
-  const historique = os.conversations.get(fil)?.messages
+function parolesDuFil(
+  fil: string,
+  historique: readonly MessageDuFil[] | undefined,
+  courante?: string
+): ParolesDuFil {
   if (!historique) return { humaines: [], tours: [] }
   const { tours, humaines, humains } = auteursDuFil(fil, historique, courante)
   return { tours, humaines, declare: refusDeclare(historique, humains) }
@@ -458,10 +467,17 @@ export function autorisationDuFil(
   options: { demande?: string; deFond?: boolean } = {}
 ): AutorisationDuFil {
   const contexte = os.contextePublication?.(fil)
-  const locales = parolesDuFil(os, fil, options.demande)
+  const locales = parolesDuFil(fil, os.conversations.get(fil)?.messages, options.demande)
   const idChef = contexte?.chef
   // Le texte de mission d'un lot est rédigé par le modèle, la demande vient du chef.
-  const chef = idChef && idChef !== fil ? parolesDuFil(os, idChef) : undefined
+  // Le supprimer ne retire ni son accord ni ses interdictions : il se relit alors dans la corbeille.
+  const chef =
+    idChef && idChef !== fil
+      ? parolesDuFil(
+          idChef,
+          (os.conversations.get(idChef) ?? os.filEnCorbeille?.(idChef))?.messages
+        )
+      : undefined
   const { humaines } = chef ?? locales
   const demandesDuFil = [...(chef?.humaines ?? []), ...locales.humaines]
   const lancePar =
