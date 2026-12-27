@@ -21,6 +21,7 @@ import {
   PREFIXE_ENTREE_EN_ATTENTE,
   reprendreLesSuppressionsCoupees,
   retirerLaCopieDeTache,
+  solderUneEntreeSansObjet,
   tourDeLEnvoiEngage,
   uneEntreeEstEnAttente
 } from '../copies/copie-de-tache'
@@ -508,7 +509,22 @@ export async function menageDesCopiesDeTaches(
         continue
       }
     }
-    if (auRepos && uneEntreeEstEnAttente(entree.dossierDeDonnees, nom)) {
+    let enAttente = auRepos && uneEntreeEstEnAttente(entree.dossierDeDonnees, nom)
+    if (enAttente) {
+      try {
+        enAttente = !(await solderUneEntreeSansObjet({
+          dossierDeDonnees: entree.dossierDeDonnees,
+          depot: entree.depot,
+          tache: nom,
+          sansDistant: true,
+          runGit: entree.runGit
+        }))
+      } catch (erreur) {
+        bilan.echecs.push({ chemin, raison: `attente non relue : ${message(erreur)}` })
+        continue
+      }
+    }
+    if (enAttente) {
       const titre = entree.titreDuCommit
       const finir = entree.suivreLaReprise?.(nom)
       try {

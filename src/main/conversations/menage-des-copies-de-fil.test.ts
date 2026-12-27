@@ -831,6 +831,79 @@ describe('menageDesCopiesDeTaches — copies sous la racine unique, par la primi
     expect(uneEntreeEstEnAttente(dossierDeDonnees, 'conv-7')).toBe(true)
   })
 
+  /**
+   * Le travail refusé est entré par une autre voie (un `/git`, un autre fil) et la copie a été posée sur ce
+   * commit ; main a ensuite réécrit les mêmes lignes. La base du fil, elle, est restée à l'ancien départ.
+   */
+  async function travailEntreParUneAutreVoie(): Promise<{
+    repo: string
+    dossierDeDonnees: string
+    copie: string
+    avant: string
+  }> {
+    const { repo, dossierDeDonnees, copie } = await travailRefuseParUnFichierVise()
+    writeFileSync(join(repo, 'b.txt'), 'UN\ndeux\nTROIS\n')
+    await git(repo, 'commit', '-am', 'travail du fil, publié par un autre')
+    await git(copie, 'checkout', '--force', '--detach', await git(repo, 'rev-parse', 'HEAD'))
+    writeFileSync(join(repo, 'b.txt'), 'UN, réécrit depuis\ndeux\nTROIS\n')
+    await git(repo, 'commit', '-am', 'suite')
+    return { repo, dossierDeDonnees, copie, avant: await git(repo, 'rev-parse', 'HEAD') }
+  }
+
+  async function passerSurLaCopie(
+    depot: string,
+    dossierDeDonnees: string,
+    copie: string
+  ): Promise<{ preparations: number; annonces: string[]; echecs: unknown[] }> {
+    let preparations = 0
+    const annonces: string[] = []
+    const { echecs } = await menageDesCopiesDeTaches({
+      preparerReprise: async () => {
+        preparations++
+        return { controler: async () => undefined }
+      },
+      dossierDeDonnees,
+      depot,
+      lireFils: () => [
+        fil({
+          id: 'conv-7',
+          updatedAt: MAINTENANT,
+          projectPath: copie,
+          copieDuFil: { chemin: copie }
+        })
+      ],
+      tourEnCours: () => false,
+      decrocher: () => {},
+      maintenant: () => MAINTENANT,
+      annoncerLaReprise: (tache) => annonces.push(tache)
+    })
+    return { preparations, annonces, echecs }
+  }
+
+  it('la passe horaire solde une attente dont le travail est déjà dans main, sans rien refaire entrer', async () => {
+    const { repo, dossierDeDonnees, copie, avant } = await travailEntreParUneAutreVoie()
+
+    const premiere = await passerSurLaCopie(repo, dossierDeDonnees, copie)
+    const seconde = await passerSurLaCopie(repo, dossierDeDonnees, copie)
+
+    expect(uneEntreeEstEnAttente(dossierDeDonnees, 'conv-7')).toBe(false)
+    expect(premiere).toEqual({ preparations: 0, annonces: [], echecs: [] })
+    expect(seconde).toEqual({ preparations: 0, annonces: [], echecs: [] })
+    expect(await git(repo, 'rev-parse', 'HEAD')).toBe(avant)
+  })
+
+  it('la passe horaire garde l’attente d’une copie posée sur main qui porte encore du travail', async () => {
+    const { repo, dossierDeDonnees, copie, avant } = await travailEntreParUneAutreVoie()
+    writeFileSync(join(copie, 'neuf.txt'), 'pas encore publié\n')
+
+    const passe = await passerSurLaCopie(repo, dossierDeDonnees, copie)
+
+    expect(passe).toMatchObject({ preparations: 1, annonces: [] })
+    expect(uneEntreeEstEnAttente(dossierDeDonnees, 'conv-7')).toBe(true)
+    expect(readFileSync(join(copie, 'neuf.txt'), 'utf8')).toBe('pas encore publié\n')
+    expect(await git(repo, 'rev-parse', 'HEAD')).toBe(avant)
+  })
+
   it('la passe horaire ne fait pas entrer ce travail pendant qu’un tour du fil tourne', async () => {
     const { repo, dossierDeDonnees, copie, avant } = await travailRefuseParUnFichierVise()
 

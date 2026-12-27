@@ -50,6 +50,7 @@ import {
   type PhotoDuCode
 } from '../git/photo-du-code'
 import { controleDeSeparation, type ResultatDeSeparation } from '../git/controle-de-separation'
+import { recalerLaBaseSurLaCopie } from '../git/copie-du-fil-a-jour'
 import type { EntreeEnGroupe, TravailPose } from '../git/entree-groupee'
 import { cleDuProjet, entreesParProjet, FileParCle } from '../git/file-par-projet'
 import { arbreDeLaCopie } from '../orchestration/garder-un-essai'
@@ -76,7 +77,8 @@ export const PREFIXE_EN_CREATION = 'en-creation__'
 /**
  * La fiche d'une entrée refusée parce qu'un fichier visé était modifié dans le dossier partagé. La passe horaire du
  * ménage ne refait QUE cette entrée-là, dès que le fil ne tourne plus : un travail jamais refusé n'entre pas tout seul.
- * La fiche s'efface quand l'entrée passe, quand la copie part, et quand une copie neuve s'ouvre.
+ * La fiche s'efface quand l'entrée passe, quand la copie n'a plus rien à faire entrer, quand elle part, et quand une
+ * copie neuve s'ouvre.
  */
 export const PREFIXE_ENTREE_EN_ATTENTE = 'entree-en-attente__'
 
@@ -1466,6 +1468,28 @@ export function mettreLEnvoiCoupeEnAttente(entree: EntreeDeCopie): Promise<void>
         await arbreDeLaCopie(copie, await gitDeLaPrimitive(entree))
       )
     oublierLEnvoiEngage(dossierDeDonnees, tache)
+  })
+}
+
+/**
+ * Efface la fiche d'une copie qui n'a plus rien à faire entrer ; rend `true` si c'est le cas. Un travail publié par une
+ * autre voie laisse la copie posée sur main, avec une base restée à l'ancien départ : la reprise relisait alors tout ce
+ * que main avait reçu depuis comme le travail du fil, butait sur un faux conflit et recommençait à chaque passe.
+ */
+export function solderUneEntreeSansObjet(entree: EntreeDeCopie): Promise<boolean> {
+  return enFile(entree.dossierDeDonnees, async () => {
+    const { dossierDeDonnees, depot, tache } = entree
+    const copie = emplacementDeLaCopie(dossierDeDonnees, tache)
+    if (!copie || !existsSync(copie)) return false
+    // Une copie à moitié créée se lirait comme des suppressions : l'entrée la refuse en disant pourquoi.
+    if (existsSync(ficheDeCreation(dossierDeDonnees, tache))) return false
+    const git = await gitDeLaPrimitive(entree)
+    if (await raisonSiPasLaCopie(copie, git)) return false
+    await recalerLaBaseSurLaCopie({ copie, conversationId: tache, depot, runGit: git })
+    const base = await lireLaBaseDuFil({ dossier: copie, conversationId: tache, runGit: git })
+    if (!base || (await ecartDeLaCopie(copie, base, git)).fichiers.length > 0) return false
+    effacerLaFicheEntreeEnAttente(dossierDeDonnees, tache)
+    return true
   })
 }
 
