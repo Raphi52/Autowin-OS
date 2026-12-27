@@ -13,6 +13,7 @@ const scene = vi.hoisted(() => ({
   demandes: vi.fn(),
   marges: vi.fn(),
   cibleSous: vi.fn(),
+  approcher: vi.fn(),
   recadrer: vi.fn(),
   activer: vi.fn(),
   liberer: vi.fn()
@@ -234,6 +235,16 @@ describe('le mode Ville', () => {
     expect(allumee()).toBe('c1')
     await cliquer({ projet: 'jeu' })
     expect(trouver<HTMLSelectElement>('ville-projet').value).toBe('jeu')
+  })
+
+  it('un nuage ou un quartier s’approche ; choisir une demande ramène à toute la ville', async () => {
+    await monter()
+    await cliquer({ lieu: 'nuage', rang: 0 })
+    expect(scene.approcher).toHaveBeenLastCalledWith({ lieu: 'nuage', rang: 0 })
+    expect(allumee()).toBeNull()
+    await cliquer({ demande: enScene()[0].cle })
+    expect(scene.approcher).toHaveBeenLastCalledWith(null)
+    expect(allumee()).toBe('c1')
   })
 
   it('le fil d’un collègue non partagé se dit, et n’ouvre jamais un des miens', async () => {

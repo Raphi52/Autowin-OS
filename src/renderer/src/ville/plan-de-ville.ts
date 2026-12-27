@@ -1,5 +1,5 @@
 /**
- * LE PLAN DE LA VILLE — calcul pur : quel fichier va dans quel quartier, et qui occupe les places.
+ * LE PLAN DE LA VILLE — calcul pur : quel fichier va dans quel quartier.
  *
  * Un quartier est un DOSSIER du projet, un bâtiment un FICHIER. Un gros dossier se découpe en ses
  * sous-dossiers, sinon la moitié des projets tiendrait en un seul quartier `src`.
@@ -93,29 +93,6 @@ export function quartiersDeVille(
       .map((chemin) => parChemin.get(chemin) as FichierEnVille)
       .sort((x, y) => (y.mesure?.lignes ?? 0) - (x.mesure?.lignes ?? 0) || (x.cle < y.cle ? -1 : 1))
   }))
-}
-
-/**
- * Qui habite les places d'un quartier : d'abord les fichiers voulus, dans leur ordre, puis ceux qui y
- * étaient déjà, puis les plus gros. Un habitant qui reste garde SA place : rien ne saute sous les yeux.
- */
-export function habitants(
-  avant: readonly (string | null)[],
-  voulus: readonly string[],
-  tous: readonly string[]
-): (string | null)[] {
-  const places = avant.length
-  const presents = new Set(tous)
-  const ici = new Set(voulus)
-  const elus = new Set([
-    ...voulus.filter((c) => presents.has(c)).slice(0, places),
-    ...avant.filter((c): c is string => c !== null && presents.has(c) && !ici.has(c)),
-    ...tous
-  ])
-  const gardes = new Set([...elus].slice(0, places))
-  const apres = avant.map((c) => (c !== null && gardes.delete(c) ? c : null))
-  const entrants = [...gardes]
-  return apres.map((c) => c ?? entrants.shift() ?? null)
 }
 
 /** Le nom court d'un quartier : le dernier dossier, et son parent quand deux quartiers se confondent. */

@@ -2,8 +2,9 @@
  * LE MODE VILLE DE L'ACCUEIL — un projet est une ville que les demandes bâtissent.
  *
  * La scène (`ville-scene.ts`) dessine ; ce composant choisit le projet, la personne, le jour et la
- * demande regardés. Un tanuki est une demande du jour choisi, aujourd'hui pour commencer. La liste des demandes dit la même chose que la 3D : elle sert de légende, et de
- * chemin au clavier.
+ * demande regardés. Un animal est une demande du jour choisi,
+ * aujourd'hui pour commencer. La liste des demandes dit la même chose que la 3D : elle sert de légende,
+ * et de chemin au clavier.
  */
 import {
   useCallback,
@@ -28,7 +29,7 @@ import {
   suivreAgentsCollegues
 } from '../quartier/agents-collegues'
 import { abonnerAgentsQuartier, lireAgentsQuartier } from '../quartier/agents-quartier'
-import { useMaTenue, useMonAnimal } from '../quartier/mon-animal'
+import { useMonAnimal } from '../quartier/mon-animal'
 import { autowinStorageKey } from '../storage-keys'
 import { useTextesVille, type CleVille } from '../textes-ecrans/ville'
 import { signalerSceneSousLaBarre } from '../theme-mode'
@@ -162,7 +163,6 @@ export default function VilleAccueil({
     lireAgentsCollegues
   )
   const animal = useMonAnimal()
-  const tenue = useMaTenue()
 
   const [choixProjet, setChoixProjet] = useState<string | null>(projetRetenu)
   const [personne, setPersonne] = useState('')
@@ -218,20 +218,19 @@ export default function VilleAccueil({
         const auteur = d.collegue
           ? collegues.find((a) => a.collegue.poste.toLowerCase() === d.collegue?.toLowerCase())
               ?.collegue
-          : { animal, tenue }
+          : { animal }
         return {
           cle,
           titre: d.titre,
           couleur,
           enCours: d.statut === 'en-cours',
           animal: auteur?.animal ?? 'tanuki',
-          tenue: auteur?.tenue ?? null,
           fichiers: new Map(
             d.fichiers.map((f) => [f.toLowerCase(), d.ecrites?.[f.toLowerCase()] ?? null])
           )
         }
       }),
-    [duJour, collegues, animal, tenue]
+    [duJour, collegues, animal]
   )
   const quartiers = useMemo(
     () =>
@@ -349,6 +348,7 @@ export default function VilleAccueil({
   const choisir = (cle: string): void => {
     setAvis(null)
     setJoue(false)
+    sceneRef.current?.approcher(null)
     setChoisie((avant) => (avant === cle ? null : cle))
   }
 
@@ -385,7 +385,13 @@ export default function VilleAccueil({
     const cible = sceneRef.current?.cibleSous(e.clientX, e.clientY)
     if (!cible) {
       setJoue(false)
+      sceneRef.current?.approcher(null)
       return setChoisie(null)
+    }
+    if ('lieu' in cible) {
+      setJoue(false)
+      setChoisie(null)
+      return sceneRef.current?.approcher(cible)
     }
     if ('projet' in cible) return changerDeProjet(cible.projet)
     if ('demande' in cible) return choisir(cible.demande)
@@ -432,7 +438,7 @@ export default function VilleAccueil({
     note?: string
     auteurs: ReturnType<typeof auteursDe>
   } | null => {
-    if (!survol || 'projet' in survol) return null
+    if (!survol || 'projet' in survol || 'lieu' in survol) return null
     if ('fichier' in survol) {
       const batiment = projet.batiments?.[survol.fichier]
       const auteurs = auteursDe(survol.fichier)

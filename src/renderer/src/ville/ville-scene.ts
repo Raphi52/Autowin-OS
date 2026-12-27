@@ -1,502 +1,474 @@
 /**
- * LA VILLE EN 3D — des cerisiers en fleurs, une ville en terrasses, et un tanuki par demande du jour.
+ * LA VILLE EN 3D — un village de montagne : son lac d'en haut, ses cascades, et un archipel autour.
  *
- * Chaque tanuki attend sur son nuage. Tant qu'aucun n'est montré, toutes les demandes du jour sont
- * allumées à leur couleur ; en montrer un n'allume que ses bâtiments, à hauteur de ce qu'il y a écrit.
+ * Une maison est un fichier, d'autant plus grande qu'il est long ; les plus grandes sont en haut. Chaque
+ * demande du jour est un animal sur le nuage du quartier où elle a le plus écrit. Tant qu'aucune n'est
+ * montrée, toutes allument leurs maisons ; en montrer une n'allume que les siennes, à hauteur de sa part.
  *
  * La boucle s'arrête quand la ville n'est pas à l'écran, ralentit quand rien ne bouge, et baisse la
  * finesse de l'image si la carte graphique ne suit pas : l'app reste fluide derrière.
  */
-import {
-  Color,
-  DirectionalLight,
-  Fog,
-  Group,
-  HemisphereLight,
-  InstancedMesh,
-  Mesh,
-  MeshBasicMaterial,
-  NoToneMapping,
-  Object3D,
-  PCFShadowMap,
-  PerspectiveCamera,
-  PlaneGeometry,
-  Raycaster,
-  Scene,
-  SphereGeometry,
-  SRGBColorSpace,
-  TextureLoader,
-  Vector2,
-  Vector3,
-  WebGLRenderer,
-  type CanvasTexture,
-  type ShaderMaterial
-} from 'three'
-import type { AnimalAgent, TenueAgent } from '../../../shared/quartier-presence'
-import urlAgent from '../assets/quartier/batiments/agent.webp'
-import urlBesoins from '../assets/quartier/batiments/besoins.webp'
-import urlCaisses from '../assets/quartier/batiments/caisses.webp'
-import urlLunette from '../assets/quartier/batiments/observatory.webp'
-import urlTache from '../assets/quartier/batiments/task.webp'
-import urlTorii from '../assets/quartier/batiments/t_torii.webp'
-import urlChat from '../assets/quartier/batiments/chat.webp'
-import urlAtelier from '../assets/quartier/batiments/worktree.webp'
+import * as T from 'three'
 import { creerCadence } from '../components/decor-cadence'
 import { libererMoteur3d } from '../components/moteur-3d-liberation'
+import { formaterNombre } from '../langue'
 import { pourcent, type QuartierEnVille } from './plan-de-ville'
-import { COLONNES, plancheDeLAgent, PROPORTION_AGENT, type GesteDAgent } from './ville-agents'
-import { dans, QuartiersEn3d, type Batiment, type BatimentAllume } from './ville-batiments'
-import { creerCiel, creerMer, ImageDeVille } from './ville-image'
 import {
-  COUCHE_SANS_REFLET,
-  creerBruits,
-  doux,
-  liberer,
-  MER,
-  PALETTE,
-  vecteur,
-  type Temps
-} from './ville-monde'
-import { creerNuages, Paysage, type VilleVoisine } from './ville-paysage'
+  bord,
+  dedans,
+  fichiersMontres,
+  placerLesMaisons,
+  planDuVillage,
+  tailleDIle,
+  type Maison,
+  type PlanDuVillage
+} from './plan-du-village'
+import { creerCiel, creerMer, ImageDeVille } from './ville-image'
+import { MaisonsEn3d, type MaisonAllumee } from './ville-maisons'
+import { COUCHE_SANS_REFLET, creerBruits, liberer, MER, vecteur, type Temps } from './ville-monde'
+import { Nuages, type DemandeSurNuage, type SurNuage } from './ville-nuages'
+import { gabaritsDesModeles } from './ville-pieces'
+import {
+  creerMatieres,
+  creerRelief,
+  creerVerdure,
+  type Relief,
+  type VilleVoisine
+} from './ville-relief'
 
-export interface DemandeEnScene {
-  cle: string
+export interface DemandeEnScene extends DemandeSurNuage {
   titre: string
-  /** Une couleur CSS : celle de sa ligne dans la liste. */
-  couleur: string
-  enCours: boolean
-  animal: AnimalAgent
-  tenue: TenueAgent | null
-  /** Par fichier (chemin en minuscules), ses lignes bloc par bloc ; `null` si nul ne le sait. */
-  fichiers: ReadonlyMap<string, readonly number[] | null>
 }
-
 export interface VoisineEnScene extends VilleVoisine {
-  /** L'écriteau de son île. */
+  /** L'écriteau de ses îles. */
   libelle: string
 }
-
-export type CibleDeVille = { demande: string } | { fichier: string } | { projet: string }
+/** Ce dont on peut s'approcher : un nuage pour lire ses demandes, un quartier pour lire ses fichiers. */
+export interface Lieu {
+  lieu: 'nuage' | 'quartier'
+  /** Le rang du quartier ; `null` : le nuage des demandes sans fichier. */
+  rang: number | null
+}
+export type CibleDeVille = { demande: string } | { fichier: string } | { projet: string } | Lieu
 
 export interface SceneDeVille {
   /** La ville du projet et ses voisines ; le décor n'est refait que s'il change vraiment. */
   poser(quartiers: readonly QuartierEnVille[], voisines: readonly VoisineEnScene[]): void
-  /** Les demandes du jour, une par tanuki, et celle qu'on montre seule (`null` = toutes). */
+  /** Les demandes du jour, une par animal, et celle qu'on montre seule (`null` = toutes). */
   demandes(liste: readonly DemandeEnScene[], montree: string | null): void
   /** Ce que les panneaux couvrent, en pixels : la ville se cadre dans le reste. */
   marges(m: { haut: number; droite: number; bas: number }): void
   cibleSous(clientX: number, clientY: number): CibleDeVille | null
+  /** Va près d'un lieu, et en repart si on y est déjà ; `null` : revient à toute la ville. */
+  approcher(lieu: Lieu | null): void
   recadrer(): void
   activer(oui: boolean): void
   liberer(): void
 }
 
-/** Le repère de chaque quartier : les objets peints du village, et leur hauteur. */
-const REPERES: readonly [string, number][] = [
-  [urlChat, 2.6],
-  [urlBesoins, 1.9],
-  [urlAtelier, 1.7],
-  [urlTache, 1.9],
-  [urlLunette, 2.1],
-  [urlAgent, 2.5],
-  [urlTorii, 2.1],
-  [urlCaisses, 0.95]
-]
-const HAUTEUR_TANUKI = 1.75
-const NUAGES_MAX = 240
-const PERLES_MAX = 700
-const ETIQUETTES_MAX = 5
-/** Sans geste depuis ce temps, la moitié des images suffit. */
+/** Les pastilles des quartiers : assez sombres pour leur texte blanc. */
+const PASTILLES = [
+  0xc5301f, 0x2560a8, 0x8a6500, 0x1b7a55, 0x6a35b0, 0xb4500f, 0xb83a70, 0x0d7575
+] as const
+const PERLES_MAX = 4_000
+const PARTS_MAX = 8
+const NOMS_PRES_MAX = 24
+/** Sans geste depuis ce temps, la moitié des images suffit, et la vue se met à dériver. */
 const CALME_MS = 4_000
+const DERIVE = 0.3
 const FINESSES = [1.25, 1, 0.8, 0.65] as const
-
-interface Tanuki {
-  d: DemandeEnScene
-  corps: Mesh<PlaneGeometry, MeshBasicMaterial>
-  texture: CanvasTexture | null
-  geste: string
-  place: Vector3
-  position: Vector3
-  taille: number
-}
-
-/**
- * Où flotte chaque tanuki : en ronde devant la ville, puis dans le ciel quand il y en a beaucoup. Plus
- * ils sont nombreux, plus ils sont petits : tous restent à l'image.
- */
-export function placesDesTanukis(
-  n: number,
-  ville: { centre: number; demi: number; devant: number; sommet: number }
-): { taille: number; places: Vector3[] } {
-  const taille = n <= 9 ? 0.95 : n <= 24 ? 0.78 : n <= 60 ? 0.6 : 0.48
-  const large = 2 * (ville.demi + 3)
-  const parRang = Math.max(3, Math.floor(large / (3.3 * taille)))
-  const places: Vector3[] = []
-  for (let reste = n, rang = 0; reste > 0; reste -= parRang, rang += 1) {
-    const ici = Math.min(parRang, reste)
-    for (let i = 0; i < ici; i += 1) {
-      const u = ici === 1 ? 0 : ((i / (ici - 1)) * 2 - 1) * Math.min(1, 0.35 + ici / parRang)
-      const pas = i % 2
-      if (rang === 0) {
-        const t = Math.PI * (0.5 - u * 0.56)
-        const y = 0.6 + (1 - Math.sin(t)) * 6.4 + pas * 0.4
-        const x = ville.centre + Math.cos(t) * (ville.demi + 1.9)
-        places.push(vecteur(x, y, ville.devant - 3 + Math.sin(t) * 7.6))
-      } else {
-        const x = ville.centre + u * (ville.demi + 1)
-        const y = ville.sommet + 3.4 - u * u * 2.6 + pas * 0.45 + (rang - 1) * 2.5 * taille
-        places.push(vecteur(x, y, ville.devant - 5))
-      }
-    }
-  }
-  return { taille, places }
-}
+const TANGAGE = 0.2
+const VUE = 32
+const DEMI_VUE = Math.tan((VUE * Math.PI) / 360)
 
 export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement): SceneDeVille {
-  const rendu = new WebGLRenderer({
+  const rendu = new T.WebGLRenderer({
     canvas: toile,
     antialias: false,
     powerPreference: 'high-performance'
   })
   rendu.shadowMap.enabled = true
-  rendu.shadowMap.type = PCFShadowMap
+  rendu.shadowMap.type = T.PCFShadowMap
   rendu.shadowMap.autoUpdate = false
-  rendu.toneMapping = NoToneMapping
+  rendu.toneMapping = T.NoToneMapping
   const image = new ImageDeVille(rendu)
   const bruits = creerBruits()
   const temps: Temps = { uTemps: { value: 0 }, uAllume: { value: 9 } }
+  const matieres = creerMatieres(temps, bruits.volume)
+  const gabarits = gabaritsDesModeles()
 
-  const scene = new Scene()
-  const brume = (scene.fog = new Fog(PALETTE.horizon, 100, 400))
-  const camera = new PerspectiveCamera(32, 1, 3, 1900)
+  const scene = new T.Scene()
+  // Chaque image se dessine deux fois, reflet compris : les places se calculent une fois, dans `boucle`.
+  scene.matrixWorldAutoUpdate = false
+  const camera = new T.PerspectiveCamera(VUE, 1, 1, 1900)
   camera.layers.enable(COUCHE_SANS_REFLET)
-  const soleil = new DirectionalLight(PALETTE.lumiere, 2.8)
+  const soleil = new T.DirectionalLight(0xfff1da, 3.5)
+  soleil.position.set(-38, 62, 44)
+  soleil.target.position.set(0, 4, -8)
   soleil.castShadow = true
-  soleil.shadow.mapSize.set(2560, 2560)
-  soleil.shadow.bias = -0.0005
+  soleil.shadow.mapSize.set(3072, 3072)
+  Object.assign(soleil.shadow.camera, {
+    left: -46,
+    right: 46,
+    top: 40,
+    bottom: -40,
+    near: 5,
+    far: 170
+  })
+  soleil.shadow.bias = -0.0006
   soleil.shadow.normalBias = 0.05
-  soleil.shadow.radius = 3
   const ciel = creerCiel(rendu, bruits.volume)
-  scene.add(new HemisphereLight(PALETTE.ciel, PALETTE.sol, 1.75), soleil, soleil.target, ciel)
+  scene.add(new T.HemisphereLight(0xcfe6ff, 0xd8b48c, 2.5), soleil, soleil.target, ciel)
 
-  const nuages = creerNuages(NUAGES_MAX)
-  const perles = new InstancedMesh(
-    new SphereGeometry(1, 10, 8),
-    new MeshBasicMaterial({ transparent: true }),
+  const nuages = new Nuages(matieres, () => (aRanger = true))
+  const perles = new T.InstancedMesh(
+    new T.IcosahedronGeometry(1, 1),
+    new T.MeshBasicMaterial(),
     PERLES_MAX
   )
-  perles.setColorAt(0, new Color())
+  perles.setColorAt(0, new T.Color())
   perles.count = 0
   perles.frustumCulled = false
-  perles.renderOrder = 5
   perles.layers.set(COUCHE_SANS_REFLET)
-  scene.add(nuages, perles)
-  const feuilleDeTanuki = new PlaneGeometry(1, 1).translate(0, 0.32, 0)
+  scene.add(nuages.groupe, perles)
 
-  let ville: QuartiersEn3d | null = null
-  let pays: Paysage | null = null
-  let mer: Mesh<PlaneGeometry, ShaderMaterial> | null = null
-  let decor = new Group()
-  let signature = ''
-  let debout: Mesh[] = []
+  let quartiers: readonly QuartierEnVille[] = []
+  let quartierDe = new Map<string, number>()
   let voisines: readonly VoisineEnScene[] = []
   let liste: readonly DemandeEnScene[] = []
   let montree: string | null = null
-  let tanukis: Tanuki[] = []
-  let allumes: BatimentAllume[] = []
+  let lieu: Lieu | null = null
+
+  let plan: PlanDuVillage | null = null
+  let relief: Relief | null = null
+  let mer: T.Mesh<T.PlaneGeometry, T.ShaderMaterial> | null = null
+  let village: MaisonsEn3d | null = null
+  let plantations: T.Group | null = null
+  let signature = ''
+  let logis = ''
+  let allumees: MaisonAllumee[] = []
+  let traits: { t: SurNuage; but: T.Vector3 }[] = []
 
   /* ---- Les étiquettes : des mots posés sur l'image, qui s'effacent plutôt que de se recouvrir ---- */
   interface Etiquette {
     el: HTMLElement
-    ou: () => Vector3
+    ou: (vers: T.Vector3) => T.Vector3
     ecarts: readonly number[]
     projet?: string
+    /** Un nom de la ville passe derrière la montagne avec elle. */
+    cache: boolean
     large: number
-    cadre: [number, number, number, number] | null
+    cadre: [x: number, y: number, large: number, haut: number] | null
   }
-  let etiquettes: Etiquette[] = []
+  let parts: Etiquette[] = []
   let ecriteaux: Etiquette[] = []
   function etiquette(
     classe: string,
     texte: string,
-    ou: () => Vector3,
+    ou: T.Vector3 | Etiquette['ou'],
     ecarts: readonly number[],
-    projet?: string
+    couleur?: string
   ): Etiquette {
     const el = document.createElement('span')
     el.className = classe
     el.textContent = texte
+    if (couleur) el.style.setProperty('--teinte', couleur)
     reperes.append(el)
-    return { el, ou, ecarts, projet, large: 0, cadre: null }
+    const lire = ou instanceof T.Vector3 ? (vers: T.Vector3): T.Vector3 => vers.copy(ou) : ou
+    return { el, ou: lire, ecarts, cache: false, large: 0, cadre: null }
   }
 
-  /* ---- La caméra ---- */
+  /* ---- La caméra : elle tourne autour d'un point, au centre de la place laissée libre ---- */
   let largeur = 0
   let hauteur = 0
   let bords = { haut: 0, droite: 0, bas: 0 }
-  let lacet = 0
-  let tangage = 0
   let zoom = 1
-  let cadre: { cible: Vector3; distance: number } | null = null
-  const position = vecteur(0, 0, 60)
-  const regard = vecteur(0, 0, 0)
+  /** Où va la vue, et où elle en est. */
+  const but = { c: vecteur(0, 6, -5), d: 70, lacet: 0, tangage: TANGAGE }
+  const vue = { c: vecteur(0, 6, -5), d: 70, lacet: 0, tangage: TANGAGE }
+  let aCadrer = true
   let sauter = true
-  /** Les étiquettes ne se recalculent que si l'image a bougé. */
+  /** Un tour de caméra à la main arrête la dérive jusqu'au prochain recadrage. */
+  let libre = true
+  let derive = 0
+  /** Les étiquettes ne se rangent que si l'image a bougé. */
   let aRanger = true
-  const essai = new PerspectiveCamera(32, 1, 3, 1900)
-  const v = new Vector3()
-  const w = new Vector3()
+  const v = new T.Vector3()
+  const w = new T.Vector3()
+  const essai = new T.PerspectiveCamera(VUE, 1, 1, 1900)
 
-  const direction = (): Vector3 => {
-    const e = Math.min(1.2, Math.max(0.05, 0.12 + tangage))
-    return vecteur(Math.sin(lacet) * Math.cos(e), Math.sin(e), Math.cos(lacet) * Math.cos(e))
+  const placer = (c: T.Camera, p: typeof vue, lacet = p.lacet): void => {
+    c.position.set(
+      p.c.x + Math.sin(lacet) * Math.cos(p.tangage) * p.d,
+      Math.max(1.2, p.c.y + Math.sin(p.tangage) * p.d),
+      p.c.z + Math.cos(lacet) * Math.cos(p.tangage) * p.d
+    )
+    c.lookAt(p.c)
+    c.updateMatrixWorld()
   }
-  /** La distance et le point regardé qui font tenir toute la ville dans la place laissée libre. */
+  /** La part de l'image que les panneaux laissent, en largeur et en hauteur. */
+  const place = (): { l: number; h: number } => ({
+    l: Math.max(0.35, 1 - bords.droite / largeur),
+    h: Math.max(0.4, 1 - (bords.haut + bords.bas) / hauteur)
+  })
+  function decentrer(): void {
+    camera.aspect = largeur / hauteur
+    camera.setViewOffset(
+      largeur,
+      hauteur,
+      bords.droite / 2,
+      (bords.bas - bords.haut) / 2,
+      largeur,
+      hauteur
+    )
+  }
+  /** La distance et la hauteur du regard qui font tenir toute la ville dans la place libre. */
   function cadrer(): void {
-    cadre = null
-    if (!ville || !pays || !largeur) return
-    const libre = Math.max(0.35, 1 - bords.droite / largeur)
-    const x0 = 0.13 * libre
-    const x1 = 0.87 * libre
-    const y0 = Math.min(0.4, (bords.haut + 14) / hauteur)
-    const y1 = Math.max(0.6, 1 - (bords.bas + 26) / hauteur)
-    const avant = pays.devant + 3.2
+    if (!plan || !largeur) return
+    aCadrer = false
+    aRanger = true
+    const { l, h } = place()
+    if (lieu) return viser(lieu, l, h)
     const points = [
-      ...ville.bornes,
-      ...ville.bornes.map((p) => vecteur(p.x, MER, avant)),
-      ...tanukis.flatMap(({ place: p, taille }) => [
-        vecteur(p.x - taille, p.y - 0.6 * taille, p.z),
-        vecteur(p.x + taille, p.y + 2 * taille, p.z)
+      ...plan.terrasses.flatMap((p) => [
+        vecteur(p.x - p.rx, MER, p.z),
+        vecteur(p.x + p.rx, MER, p.z),
+        vecteur(p.x, MER, p.z + p.rz)
+      ]),
+      ...plan.pics.map((p) => vecteur(p.x, p.h + 1, p.z)),
+      ...nuages.liste.flatMap(({ base, demi, sommet }) => [
+        vecteur(base.x - demi, base.y, base.z),
+        vecteur(base.x + demi, base.y + sommet, base.z)
       ])
     ]
-    const cible = points
-      .reduce((s, p) => s.add(p), new Vector3())
-      .divideScalar(Math.max(1, points.length))
-    const sens = direction()
-    essai.aspect = camera.aspect
+    essai.aspect = largeur / hauteur
     essai.updateProjectionMatrix()
-    let distance = 60
-    for (let tour = 0; tour < 9; tour += 1) {
-      essai.position.copy(cible).addScaledVector(sens, distance)
-      essai.lookAt(cible)
-      essai.updateMatrixWorld()
-      let [gauche, droite, bas, haut] = [9, -9, 9, -9]
+    Object.assign(but, { d: 60, lacet: 0, tangage: TANGAGE })
+    but.c.set(0, 6, -5)
+    for (let tour = 0; tour < 10; tour += 1) {
+      placer(essai, but)
+      let [cote, bas, haut] = [0, 9, -9]
       for (const p of points) {
         v.copy(p).project(essai)
-        gauche = Math.min(gauche, v.x)
-        droite = Math.max(droite, v.x)
+        cote = Math.max(cote, Math.abs(v.x))
         bas = Math.min(bas, v.y)
         haut = Math.max(haut, v.y)
       }
-      const demi = Math.tan((camera.fov * Math.PI) / 360) * distance
-      cible.addScaledVector(
-        v.setFromMatrixColumn(essai.matrixWorld, 0),
-        ((gauche + droite) / 2 - (x0 + x1 - 1)) * demi * camera.aspect
-      )
-      cible.addScaledVector(
-        v.setFromMatrixColumn(essai.matrixWorld, 1),
-        ((bas + haut) / 2 - (1 - y0 - y1)) * demi
-      )
-      distance *= Math.max((droite - gauche) / ((x1 - x0) * 2), (haut - bas) / ((y1 - y0) * 2))
+      but.c.y += ((haut + bas) / 2) * DEMI_VUE * but.d
+      but.d *= Math.max(cote / l, (haut - bas) / 2 / h) * 1.03
     }
-    cadre = { cible, distance }
-    aRanger = true
+  }
+  function viser({ lieu: quoi, rang }: Lieu, l: number, h: number): void {
+    const nuage = quoi === 'nuage' ? nuages.liste.find((n) => n.quartier === rang) : undefined
+    const siennes =
+      quoi === 'quartier' ? (village?.maisons.filter((m) => m.quartier === rang) ?? []) : []
+    if (!nuage && !siennes.length) return approcher(null)
+    let [large, haut] = [0, 0]
+    if (nuage) {
+      but.c.copy(nuage.base).setY(nuage.base.y + nuage.sommet / 2 - 0.4)
+      ;[large, haut] = [nuage.demi + 1, nuage.sommet / 2 + 1.6]
+    } else {
+      const boite = new T.Box3()
+      for (const m of siennes) {
+        boite.expandByPoint(v.set(m.x - m.rayon, m.y, m.z))
+        boite.expandByPoint(v.set(m.x + m.rayon, m.y + m.hauteur, m.z))
+      }
+      boite.getCenter(but.c)
+      ;[large, haut] = [(boite.max.x - boite.min.x) / 2 + 1, (boite.max.y - boite.min.y) / 2 + 2.5]
+    }
+    but.d = Math.max(9, large / (DEMI_VUE * (largeur / hauteur) * l), haut / (DEMI_VUE * h)) + 3
   }
 
-  /* ---- Refaire le décor ---- */
-  function batirLeDecor(quartiers: readonly QuartierEnVille[]): void {
-    liberer(decor)
-    pays?.rivage.profondeur.dispose()
-    decor = new Group()
-    ville = pays = mer = null
-    debout = []
+  /* ---- Bâtir ---- */
+  function batirLeDecor(): void {
+    const ancien = { relief, mer, village, plantations }
     for (const e of ecriteaux) e.el.remove()
     ecriteaux = []
-    scene.add(decor)
-    if (!quartiers.length) return
-    const neuve = (ville = new QuartiersEn3d(quartiers, temps))
-    const autour = (pays = new Paysage(
-      neuve.quartiers,
-      neuve.bosquets,
-      voisines,
-      temps,
-      bruits.volume
-    ))
-    mer = creerMer(temps, bruits.plan, autour.rivage, image)
-    decor.add(neuve.groupe, autour.groupe, mer)
-    for (const q of neuve.quartiers) {
-      const [url, h] = REPERES[q.rang % REPERES.length]
-      const objet = new Mesh(
-        new PlaneGeometry(1, 1).translate(0, 0.5, 0),
-        new MeshBasicMaterial({ alphaTest: 0.08, transparent: true, visible: false })
-      )
-      objet.position.copy(dans(q, q.cote * (q.l / 2 - 1.05), -0.25))
-      new TextureLoader().load(url, (texture) => {
-        texture.colorSpace = SRGBColorSpace
-        texture.anisotropy = 8
-        const { width, height } = texture.image as { width: number; height: number }
-        objet.scale.set((h * width) / height, h, 1)
-        objet.material.map = texture
-        objet.material.visible = true
-        objet.material.needsUpdate = true
+    plan = relief = mer = village = plantations = null
+    logis = ''
+    if (quartiers.length) {
+      plan = planDuVillage(quartiers)
+      relief = creerRelief(plan, voisines, matieres)
+      mer = creerMer(temps, bruits.plan, relief.rivage, image)
+      scene.add(relief.groupe, mer)
+      quartiers.forEach((_, rang) => {
+        const [bas] = (plan as PlanDuVillage).terrasses.filter((p) => p.quartier === rang)
+        const pied = bord(bas, Math.PI / 2, 1.2)
+        const couleur = `#${PASTILLES[rang % PASTILLES.length].toString(16).padStart(6, '0')}`
+        const ou = vecteur(pied.x, MER + 0.2, pied.z)
+        ecriteaux.push(etiquette('ville__quartier', '', ou, [0, 18, -18, 34, -34, 50], couleur))
       })
-      debout.push(objet)
-      decor.add(objet)
-      const pied = dans(q, 0, q.p / 2 + 0.05, -0.32)
-      ecriteaux.push(etiquette('ville__quartier', q.nom, () => pied, [2, 12]))
+      for (const { cle, centre } of relief.voisines) {
+        const ou = vecteur(centre.x, MER + 0.2, centre.z + 7)
+        const e = etiquette('ville__ile', '', ou, [2, -20, 20, -40, 38])
+        e.projet = cle
+        ecriteaux.push(e)
+      }
     }
-    for (const ile of autour.iles) {
-      const pied = ile.centre.clone().add(vecteur(0, 0, ile.rayon * 1.12))
-      ecriteaux.push(etiquette('ville__ile', '', () => pied, [2, 18, -26, -48], ile.cle))
-    }
-    const { centre, diametre } = neuve
-    const r = diametre * 0.72
-    soleil.target.position.copy(centre)
-    soleil.position.copy(centre).add(vecteur(-42, 56, 47.6))
-    Object.assign(soleil.shadow.camera, {
-      left: -r,
-      right: r,
-      top: r,
-      bottom: -r,
-      near: 1,
-      far: 180
-    })
-    soleil.shadow.camera.updateProjectionMatrix()
+    // L'ancien décor part après l'arrivée du neuf : la carte graphique garde ses programmes.
+    for (const g of [ancien.relief?.groupe, ancien.mer, ancien.village?.groupe, ancien.plantations])
+      if (g) liberer(g)
+    ancien.relief?.rivage.profondeur.dispose()
   }
 
-  /* ---- Les tanukis ---- */
-  function habiller(t: Tanuki): void {
-    const geste: GesteDAgent = t.d.enCours ? 'ecrit' : 'salue'
-    const cle = `${t.d.animal}|${t.d.tenue ?? ''}|${geste}`
-    if (t.geste === cle) return
-    t.geste = cle
-    plancheDeLAgent(t.d.animal, t.d.tenue, geste).then(
-      (planche) => {
-        if (t.geste !== cle || !tanukis.includes(t)) return
-        t.texture?.dispose()
-        // Chacun avance à son rythme : la même image, mais son propre décalage.
-        t.texture = planche.clone()
-        t.texture.repeat.set(1 / COLONNES, 1)
-        t.corps.material.map = t.texture
-        t.corps.material.visible = true
-        t.corps.material.needsUpdate = true
-      },
-      (e) => console.warn('[ville] personnage indisponible :', e)
-    )
-  }
-  function retirer(t: Tanuki): void {
-    t.texture?.dispose()
-    t.corps.material.dispose()
-    t.corps.removeFromParent()
-  }
-  function asseoir(): void {
-    const avant = new Map(tanukis.map((t) => [t.d.cle, t]))
-    const { places, taille } = pays
-      ? placesDesTanukis(Math.min(liste.length, NUAGES_MAX), pays)
-      : { places: [], taille: 1 }
-    tanukis = places.map((place, i) => {
-      const d = liste[i]
-      const connu = avant.get(d.cle)
-      avant.delete(d.cle)
-      if (connu) {
-        Object.assign(connu, { d, place })
-        return connu
-      }
-      const corps = new Mesh(
-        feuilleDeTanuki,
-        new MeshBasicMaterial({ transparent: true, alphaTest: 0.3, visible: false, fog: false })
+  /** Ce que chaque demande a écrit pèse : les fichiers les plus travaillés sont sûrs d'avoir leur maison. */
+  function voulus(): string[] {
+    const poids = new Map<string, number>()
+    for (const d of liste)
+      for (const [cle, n] of d.fichiers)
+        poids.set(cle, (poids.get(cle) ?? 0) + (n?.reduce((s, x) => s + x, 0) ?? 0.5))
+    const seule = liste.find((d) => d.cle === montree)
+    return [...poids]
+      .sort(
+        (a, b) =>
+          Number(seule?.fichiers.has(b[0]) ?? 0) - Number(seule?.fichiers.has(a[0]) ?? 0) ||
+          b[1] - a[1]
       )
-      scene.add(corps)
-      return { d, corps, texture: null, geste: '', place, position: place.clone(), taille }
-    })
-    avant.forEach(retirer)
-    tanukis.forEach(habiller)
-    nuages.count = tanukis.length
-    const couleur = new Color()
-    tanukis.forEach((t, i) => nuages.setColorAt(i, couleur.set(t.d.couleur)))
-    if (nuages.instanceColor) nuages.instanceColor.needsUpdate = true
+      .map(([cle]) => cle)
+  }
+  function loger(): void {
+    if (!plan) return
+    const cles = voulus()
+    const montres = quartiers.map((q, rang) => fichiersMontres(q, rang, cles))
+    const neuf = montres
+      .map((l) =>
+        l
+          .map((f) => `${f.cle}:${f.mesure?.lignes ?? '?'}`)
+          .sort()
+          .join()
+      )
+      .join('|')
+    if (neuf === logis) return
+    logis = neuf
+    const avant = village
+    const vertes = plantations
+    const maisons = placerLesMaisons(plan, quartiers, cles, gabarits, avant?.maisons)
+    village = new MaisonsEn3d(maisons, matieres)
+    plantations = creerVerdure(plan, maisons, matieres)
+    scene.add(village.groupe, plantations)
+    if (avant) liberer(avant.groupe)
+    if (vertes) liberer(vertes)
+    rendu.shadowMap.needsUpdate = true
   }
 
-  /** Une étiquette par étage le plus rempli : le pourcentage écrit, et la classe ou la fonction. */
-  function nommer(): void {
-    for (const e of etiquettes) e.el.remove()
-    etiquettes = []
-    if (montree === null) return
-    const mieux = [...allumes].sort((a, b) => b.lignes - a.lignes)
-    const parTour = mieux.length < 3 ? 3 : 1
-    for (const { batiment: b, connu, part, etages } of mieux) {
-      const haut = (y: number): Vector3 => b.pied.clone().setY(b.pied.y + y)
-      const nom = b.fichier.chemin.slice(b.fichier.chemin.lastIndexOf('/') + 1)
-      const poser = (p: string, mot: string, y: number): void => {
-        const point = haut(y)
-        const e = etiquette('ville__part', ` ${mot}`, () => point, [-9, -28, 11, -47, 31, 51])
-        const fort = document.createElement('b')
-        fort.textContent = p
-        e.el.prepend(fort)
-        etiquettes.push(e)
-      }
-      const parBloc = b.etages.map((e, i) => ({ e, part: etages[i] })).filter((x) => x.part > 0)
-      if (!connu) poser('?', nom, b.hauteur + 0.6)
-      else if (b.etages[0].bloc === null || !parBloc.length)
-        poser(pourcent(part), nom, b.hauteur + 0.6)
-      else
-        parBloc
-          .sort((x, y) => y.part * y.e.lignes - x.part * x.e.lignes)
-          .slice(0, parTour)
-          .forEach(({ e, part: p }) => poser(pourcent(p), e.nom || nom, e.y + e.h / 2))
+  /* ---- Dire ce qu'on voit ---- */
+  const nomDe = (m: Maison): string => m.fichier.chemin.slice(m.fichier.chemin.lastIndexOf('/') + 1)
+  const toit = (m: Maison): T.Vector3 => vecteur(m.x, m.y + m.hauteur, m.z)
+  function dire(
+    fort: string,
+    mot: string,
+    ou: Parameters<typeof etiquette>[2],
+    couleur: string
+  ): void {
+    const e = etiquette('ville__part', ` ${mot}`, ou, [-24, -46, -2, -68, 20, 42], couleur)
+    if (fort) {
+      const b = document.createElement('b')
+      b.textContent = fort
+      e.el.prepend(b)
     }
-    for (const e of etiquettes.splice(ETIQUETTES_MAX)) e.el.remove()
+    parts.push(e)
+  }
+  function nommer(): void {
+    for (const e of parts) e.el.remove()
+    parts = []
+    traits = []
+    aRanger = true
+    const seule = montree === null ? null : liste.find((d) => d.cle === montree)
+    if (seule) {
+      const t = nuages.animaux.find((x) => x.d.cle === montree)
+      for (const { maison, part } of allumees) {
+        if (parts.length < PARTS_MAX)
+          dire(part === null ? '?' : pourcent(part), nomDe(maison), toit(maison), seule.couleur)
+        if (t) traits.push({ t, but: toit(maison) })
+      }
+    } else if (lieu?.lieu === 'nuage') {
+      const titres = new Map(liste.map((d) => [d.cle, d.titre]))
+      for (const x of nuages.animaux
+        .filter((a) => a.nuage.quartier === lieu?.rang)
+        .slice(0, NOMS_PRES_MAX))
+        dire('', titres.get(x.d.cle) ?? '', (vers) => nuages.tete(x, vers, 0.25), x.d.couleur)
+    } else if (lieu) {
+      const siennes = village?.maisons.filter((m) => m.quartier === lieu?.rang) ?? []
+      const couleur = ecriteaux[lieu.rang ?? 0]?.el.style.getPropertyValue('--teinte') ?? ''
+      for (const m of siennes.slice(0, NOMS_PRES_MAX))
+        dire(
+          m.fichier.mesure ? formaterNombre(m.fichier.mesure.lignes) : '?',
+          nomDe(m),
+          toit(m),
+          couleur
+        )
+    }
+  }
+  function ecrire(e: Etiquette | undefined, texte: string): void {
+    if (!e || e.el.textContent === texte) return
+    e.el.textContent = texte
+    e.large = 0
+    aRanger = true
   }
 
   function eclairer(): void {
-    if (!ville) return
-    const lueurs = liste
-      .filter((d) => montree === null || d.cle === montree)
-      .map((d) => ({ cle: d.cle, couleur: new Color(d.couleur), fichiers: d.fichiers }))
-    const poids = (n: readonly number[] | null): number => n?.reduce((s, x) => s + x, 0) ?? 0.5
-    const parPoids = (d: DemandeEnScene): string[] =>
-      [...d.fichiers].sort((a, b) => poids(b[1]) - poids(a[1])).map(([cle]) => cle)
-    // La demande montrée d'abord, puis les autres du jour : ce qu'elles ont écrit habite la ville.
-    const ordre = [...liste].sort((a, b) => Number(b.cle === montree) - Number(a.cle === montree))
-    ville.habiter([...new Set(ordre.flatMap(parPoids))])
-    allumes = ville.allumer(lueurs)
+    if (!plan) return
+    loger()
+    if (nuages.poser(liste, plan, village?.maisons ?? [], quartierDe)) {
+      if (lieu?.lieu === 'nuage') lieu = null
+      aCadrer = true
+    }
+    allumees =
+      village?.allumer(
+        liste
+          .filter((d) => montree === null || d.cle === montree)
+          .map((d) => ({ couleur: new T.Color(d.couleur), fichiers: d.fichiers })),
+        montree !== null
+      ) ?? []
     temps.uAllume.value = 0
-    rendu.shadowMap.needsUpdate = true
+    quartiers.forEach((q, rang) => {
+      const n = nuages.animaux.filter((x) => x.nuage.quartier === rang).length
+      ecrire(ecriteaux[rang], n ? `${q.nom} · ${n}` : q.nom)
+    })
     nommer()
-    aRanger = true
+  }
+  function approcher(vers: Lieu | null): void {
+    const meme = vers && lieu?.lieu === vers.lieu && lieu.rang === vers.rang
+    if (!vers && !lieu) return
+    lieu = meme ? null : vers
+    zoom = 1
+    aCadrer = true
+    dernierGeste = performance.now()
+    nommer()
   }
 
-  /* ---- L'arc de lumière du tanuki montré vers chacun de ses bâtiments ---- */
-  const objet = new Object3D()
-  const teinte = new Color()
-  const pixel = (p: Vector3): number =>
-    (2 * Math.tan((camera.fov * Math.PI) / 360) * p.distanceTo(camera.position)) / hauteur
-  function arcs(): void {
+  /* ---- Les perles de lumière, de l'animal montré vers chacune de ses maisons ---- */
+  const objet = new T.Object3D()
+  const teinte = new T.Color()
+  const VIF = new T.Color(1.4, 1.35, 1.2)
+  const pixel = (p: T.Vector3): number => (2 * DEMI_VUE * p.distanceTo(camera.position)) / hauteur
+  function perler(): void {
     perles.count = 0
     const s = temps.uAllume.value
-    const t = montree === null ? undefined : tanukis.find((x) => x.d.cle === montree)
-    if (!t || s > 3.4) return
-    const depart = t.position.clone().setY(t.position.y + 0.2 * t.taille)
-    for (const x of [...allumes].sort((a, b) => b.lignes - a.lignes).slice(0, 9)) {
-      const avance = doux((s - x.depart + 0.35) / 0.4)
-      const but = x.batiment.pied.clone()
-      but.y += x.batiment.hauteur * Math.max(0.12, x.part)
-      but.z += 0.6
-      const sommet = depart.clone().lerp(but, 0.5)
-      sommet.y += depart.distanceTo(but) * 0.28 + 0.6
-      for (let j = 0; j <= 30 && j / 30 <= avance && perles.count < PERLES_MAX; j += 1) {
-        const u = j / 30
+    for (const { t, but: arrivee } of traits) {
+      const depart = t.groupe.localToWorld(vecteur(0, 0.7 * t.taille, 0))
+      const long = depart.distanceTo(arrivee)
+      const milieu = depart.clone().lerp(arrivee, 0.5)
+      milieu.y = Math.max(depart.y, arrivee.y) + 0.6
+      // Le trait s'écarte de la montagne quand elle est sur sa route.
+      const ecart = Math.hypot(milieu.x, milieu.z + 6)
+      if (ecart > 0.1 && ecart < 13 && long > 14) {
+        milieu.x *= 13 / ecart
+        milieu.z = -6 + (milieu.z + 6) * (13 / ecart)
+      }
+      const n = Math.max(10, Math.ceil(long / 0.36))
+      for (let j = 0; j <= n && j / n <= s / 0.7 && perles.count < PERLES_MAX; j += 1) {
+        const u = j / n
+        const vif = immobile ? 0 : Math.max(0, 1 - Math.abs(((s * 0.45) % 1.15) - u) * 9)
         objet.position
           .set(0, 0, 0)
           .addScaledVector(depart, (1 - u) ** 2)
-          .addScaledVector(sommet, 2 * u * (1 - u))
-          .addScaledVector(but, u * u)
-        const vif = Math.max(0, 1 - Math.abs(((s * 0.7) % 1) - u) * 6)
-        objet.quaternion.identity()
-        objet.scale.setScalar(pixel(objet.position) * (1.5 + 1.8 * vif))
+          .addScaledVector(milieu, 2 * u * (1 - u))
+          .addScaledVector(arrivee, u * u)
+        objet.scale.setScalar(pixel(objet.position) * (1 + 0.8 * vif))
         objet.updateMatrix()
         perles.setMatrixAt(perles.count, objet.matrix)
-        perles.setColorAt(perles.count, teinte.set(vif > 0.3 ? 0xfffbe0 : t.d.couleur))
+        perles.setColorAt(perles.count, teinte.set(t.d.couleur).lerp(VIF, vif * 0.8))
         perles.count += 1
       }
     }
@@ -504,79 +476,53 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
     if (perles.instanceColor) perles.instanceColor.needsUpdate = true
   }
 
-  const immobile = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-  function animer(dt: number): void {
-    const s = temps.uTemps.value
-    const taille = pays ? placesDesTanukis(tanukis.length, pays).taille : 1
-    tanukis.forEach((t, i) => {
-      const seul = t.d.cle === montree
-      v.copy(t.place)
-      if (!immobile) {
-        v.x += Math.sin(s * 0.35 + i * 1.7) * 0.16 * taille
-        v.y += Math.sin(s * 0.9 + i * 1.3) * 0.13 * taille
-      }
-      t.position.lerp(v, 1 - Math.exp(-dt * 7))
-      t.taille += (taille * (seul ? 1.3 : 1) - t.taille) * Math.min(1, dt * 9)
-      objet.position.copy(t.position)
-      objet.quaternion.copy(camera.quaternion)
-      objet.scale.setScalar(0.92 * t.taille)
-      objet.updateMatrix()
-      nuages.setMatrixAt(i, objet.matrix)
-      const saut = seul && !immobile ? Math.abs(Math.sin(s * 4.2)) * 0.16 : 0
-      const h = HAUTEUR_TANUKI * t.taille
-      t.corps.position
-        .set(0, (0.2 + saut) * t.taille, 0.75 * t.taille)
-        .applyQuaternion(camera.quaternion)
-        .add(t.position)
-      t.corps.quaternion.copy(camera.quaternion)
-      t.corps.scale.set(h * PROPORTION_AGENT, h, 1)
-      const vit = !immobile && (t.d.enCours || seul)
-      if (t.texture)
-        t.texture.offset.x = vit
-          ? (Math.floor(s * (t.d.enCours ? 13 : 9)) % COLONNES) / COLONNES
-          : 0
-    })
-    nuages.instanceMatrix.needsUpdate = true
+  /* ---- Ranger les mots ---- */
+  const visee = new T.Raycaster()
+  const souris = new T.Vector2()
+  const ecran = (p: T.Vector3): { x: number; y: number; devant: boolean } => {
+    p.project(camera)
+    return { x: (p.x * 0.5 + 0.5) * largeur, y: (0.5 - p.y * 0.5) * hauteur, devant: p.z < 1 }
   }
-
-  const ecran = (p: Vector3): { x: number; y: number; devant: boolean } => {
-    w.copy(p).project(camera)
-    return {
-      x: (w.x * 0.5 + 0.5) * largeur,
-      y: (0.5 - w.y * 0.5) * hauteur,
-      devant: w.z < 1
+  /** Le rectangle qu'un animal occupe à l'écran. */
+  function boite(x: SurNuage): [number, number, number, number] {
+    const haut = nuages.tete(x, v)
+    const k = 1 / pixel(haut)
+    const a = ecran(haut)
+    const b = ecran(w.setFromMatrixPosition(x.groupe.matrixWorld))
+    const demi = 0.6 * x.taille * x.nuage.groupe.scale.x * k
+    return [a.x - demi, a.y, demi * 2, Math.max(4, b.y - a.y)]
+  }
+  /** Un nom passe derrière la montagne quand son quartier est caché. */
+  function cacher(): void {
+    if (!relief) return
+    for (const e of ecriteaux) {
+      v.copy(e.ou(w)).setY(1.5).sub(camera.position)
+      const loin = v.length()
+      visee.set(camera.position, v.normalize())
+      visee.far = loin - 1.5
+      e.cache = visee.intersectObject(relief.roc, false).length > 0
     }
-  }
-  /** Le rectangle qu'un tanuki et son nuage occupent à l'écran. */
-  function boite(t: Tanuki): [number, number, number, number] {
-    const p = ecran(t.position)
-    const k = t.taille / pixel(t.position)
-    return [p.x - k * 0.85, p.y - k * 1.7, k * 1.7, k * 2.2]
+    visee.far = Infinity
   }
   function ranger(): void {
-    const pris = tanukis.map(boite)
-    const libre = largeur - bords.droite
-    // Les noms des quartiers passent en dernier : ils s'effacent devant les parts et les autres villes.
-    const parRang = [
-      ...etiquettes,
-      ...ecriteaux.filter((x) => x.projet),
-      ...ecriteaux.filter((x) => !x.projet)
-    ]
-    for (const e of parRang) {
+    const pris: [number, number, number, number][] = []
+    const droite = largeur - bords.droite
+    for (const e of [...parts, ...ecriteaux]) {
+      // Un nom de lieu ne passe jamais devant un animal.
+      if (e === ecriteaux[0]) pris.push(...nuages.animaux.map(boite))
       e.cadre = null
       e.large ||= e.el.offsetWidth
-      const p = ecran(e.ou())
-      const x = Math.max(4, Math.min(libre - e.large - 4, p.x - e.large / 2))
-      if (p.devant && p.x > -20 && p.x < libre + 20)
+      const p = ecran(e.ou(w))
+      const x = Math.max(4, Math.min(droite - e.large - 4, p.x - e.large / 2))
+      if (!e.cache && p.devant && p.x > -20 && p.x < droite + 20)
         for (const ecart of e.ecarts) {
           const y = p.y + ecart
-          const dedans = y > bords.haut * 0.7 && y < hauteur - bords.bas - 20
+          const visible = y > 4 && y < hauteur - bords.bas - 22
           const seul = pris.every(
-            ([a, b, l, h]) =>
-              x >= a + l + 3 || x + e.large + 3 <= a || y >= b + h + 1 || y + 20 <= b
+            ([a, b, l, h]) => x >= a + l + 4 || x + e.large + 4 <= a || y >= b + h || y + 21 <= b
           )
-          if (!dedans || !seul) continue
-          e.cadre = [x, y, e.large, 20]
+          if (!visible || !seul) continue
+          e.cadre = [x, y, e.large, 21]
           break
         }
       e.el.style.visibility = e.cadre ? 'visible' : 'hidden'
@@ -587,6 +533,7 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
   }
 
   /* ---- La boucle ---- */
+  const immobile = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
   const vive = creerCadence()
   const calme = creerCadence(30)
   let actif = false
@@ -613,51 +560,56 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
     }
     images = lentes = 0
   }
+  function suivre(dt: number, maintenant: number): void {
+    if (aCadrer) cadrer()
+    if (libre && !immobile && maintenant - dernierGeste > CALME_MS) derive += dt
+    const lacet = but.lacet + (libre ? DERIVE * Math.sin(derive * 0.09) : 0)
+    const k = sauter ? 1 : 1 - Math.exp(-dt * 3.2)
+    const kTour = sauter ? 1 : 1 - Math.exp(-dt * (libre ? 2.4 : 9))
+    const d = but.d * zoom
+    const bouge =
+      Math.abs(vue.lacet - lacet) + Math.abs(vue.tangage - but.tangage) > 0.0004 ||
+      Math.abs(vue.d - d) > 0.02 ||
+      vue.c.distanceToSquared(but.c) > 0.0004
+    vue.lacet += (lacet - vue.lacet) * kTour
+    vue.tangage += (but.tangage - vue.tangage) * kTour
+    vue.d += (d - vue.d) * k
+    vue.c.lerp(but.c, k)
+    sauter = false
+    placer(camera, vue)
+    // Près d'un nuage, les mots suivent les animaux qui flottent.
+    if (bouge || lieu?.lieu === 'nuage') aRanger = true
+  }
 
+  let tic = 0
   function boucle(maintenant: number): void {
     if (!actif) return
     prochaine = requestAnimationFrame(boucle)
     const reveille = maintenant - dernierGeste < CALME_MS || temps.uAllume.value < 2
     const alors = vive.doitDessiner(maintenant)
     const repos = calme.doitDessiner(maintenant)
-    if (document.hidden || !largeur || !ville || !pays || !mer || !(reveille ? alors : repos))
-      return
+    if (document.hidden || !largeur || !relief || !mer || !(reveille ? alors : repos)) return
     const dt = Math.min(0.1, (maintenant - derniere) / 1000)
     derniere = maintenant
     if (reveille) surveiller(dt)
     const debut = performance.now()
-    temps.uTemps.value += dt
+    const s = (temps.uTemps.value += dt)
     temps.uAllume.value += dt
-    if (!cadre) cadrer()
-    if (!cadre) return
-    const suivre = sauter ? 1 : 1 - Math.exp(-dt * 6)
-    v.copy(cadre.cible).addScaledVector(direction(), cadre.distance * zoom)
-    if (
-      sauter ||
-      position.distanceToSquared(v) > 0.0004 ||
-      regard.distanceToSquared(cadre.cible) > 0.0004
-    )
-      // prettier-ignore
-      aRanger = true
-    position.lerp(v, suivre)
-    regard.lerp(cadre.cible, suivre)
-    sauter = false
-    camera.position.copy(position)
-    camera.lookAt(regard)
-    camera.updateMatrixWorld()
-    const distance = position.distanceTo(regard)
-    brume.near = distance + 15
-    brume.far = distance + 270
-    ;(mer.material.uniforms.uBrume.value as Vector2).set(distance + 96, 1500)
-    for (const o of debout)
-      o.rotation.y = Math.atan2(camera.position.x - o.position.x, camera.position.z - o.position.z)
-    animer(dt)
-    arcs()
+    suivre(dt, maintenant)
+    mer.rotation.y = vue.lacet
+    ciel.rotation.y = vue.lacet * 0.6
+    ;(mer.material.uniforms.uBrume.value as T.Vector2).set(vue.d + 60, 1100)
+    relief.animer(immobile ? 0 : s)
+    nuages.animer(s, dt, vue.lacet, montree, immobile)
+    scene.updateMatrixWorld()
+    nuages.suivre()
+    perler()
     if (aRanger) {
       aRanger = false
+      if (tic++ % 8 === 0) cacher()
       ranger()
     }
-    image.dessiner(scene, camera, regard, mer, ciel)
+    image.dessiner(scene, camera, vue.c, mer, ciel)
     const cout = performance.now() - debut
     vive.noterCout(cout)
     calme.noterCout(cout)
@@ -669,131 +621,143 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
     if (!l || !h || (l === largeur && h === hauteur)) return
     largeur = l
     hauteur = h
-    camera.aspect = l / h
-    camera.updateProjectionMatrix()
+    decentrer()
     dimensionner()
-    cadrer()
-    sauter = true
+    aCadrer = sauter = true
   }
   const observateur = new ResizeObserver(mesurer)
   observateur.observe(toile)
 
   /* ---- Tourner en glissant, s'approcher à la molette ---- */
   const ecoute = new AbortController()
+  const { signal } = ecoute
   let prise: { x: number; y: number; lacet: number; tangage: number } | null = null
   toile.addEventListener(
     'pointerdown',
     (e) => {
-      prise = { x: e.clientX, y: e.clientY, lacet, tangage }
+      prise = { x: e.clientX, y: e.clientY, lacet: vue.lacet, tangage: vue.tangage }
       toile.setPointerCapture(e.pointerId)
     },
-    { signal: ecoute.signal }
+    { signal }
   )
   toile.addEventListener(
     'pointermove',
     (e) => {
       dernierGeste = performance.now()
       if (!prise || !e.buttons) return
-      lacet = Math.max(-0.75, Math.min(0.75, prise.lacet - (e.clientX - prise.x) * 0.005))
-      tangage = Math.max(-0.05, Math.min(0.6, prise.tangage + (e.clientY - prise.y) * 0.004))
+      const [dx, dy] = [e.clientX - prise.x, e.clientY - prise.y]
+      if (libre && Math.hypot(dx, dy) < 5) return
+      libre = false
+      but.lacet = prise.lacet - dx * 0.0065
+      but.tangage = Math.max(0.06, Math.min(1.15, prise.tangage + dy * 0.005))
     },
-    { signal: ecoute.signal }
+    { signal }
   )
-  toile.addEventListener('pointerup', () => (prise = null), { signal: ecoute.signal })
+  toile.addEventListener('pointerup', () => (prise = null), { signal })
   toile.addEventListener(
     'wheel',
     (e) => {
       e.preventDefault()
       dernierGeste = performance.now()
       const avant = zoom
-      zoom = Math.max(0.3, Math.min(1.35, zoom * Math.exp(e.deltaY * 0.0011)))
+      zoom = Math.max(0.2, Math.min(1.35, zoom * Math.exp(e.deltaY * 0.0011)))
       // On s'approche de ce que la souris montre, et on revient au centre en reculant.
-      if (!cadre || !ville || zoom === avant) return
-      if (zoom >= 1) return cadrer()
-      const r = toile.getBoundingClientRect()
-      souris.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2)
-      visee.setFromCamera(souris, camera)
-      const touche = visee.intersectObject(ville.touchable, false)[0]?.point
-      if (touche && zoom < avant) cadre.cible.lerp(touche, 1 - zoom / avant)
+      if (zoom >= 1 && avant < 1) aCadrer = true
+      if (zoom >= avant) return
+      viserSouris(e.clientX, e.clientY)
+      const touche = terrain()
+      if (touche) but.c.lerp(touche.point, 1 - zoom / avant)
     },
-    { signal: ecoute.signal, passive: false }
+    { signal, passive: false }
   )
-
-  const visee = new Raycaster()
-  const souris = new Vector2()
+  function viserSouris(clientX: number, clientY: number): { x: number; y: number } {
+    const r = toile.getBoundingClientRect()
+    const [x, y] = [clientX - r.left, clientY - r.top]
+    souris.set((x / largeur) * 2 - 1, 1 - (y / hauteur) * 2)
+    visee.setFromCamera(souris, camera)
+    return { x, y }
+  }
+  /** La roche ou le sol sous le rayon. */
+  const terrain = (): T.Intersection | undefined =>
+    relief ? visee.intersectObjects([relief.roc, relief.sol], false)[0] : undefined
 
   return {
-    poser(quartiers, autour) {
+    poser(neufs, autour) {
+      quartiers = neufs
       voisines = autour
+      quartierDe = new Map(neufs.flatMap((q, rang) => q.fichiers.map((f) => [f.cle, rang])))
       const neuve = JSON.stringify([
-        quartiers.map((q) => [q.nom, Math.round(Math.sqrt(q.fichiers.length) * 0.6)]),
-        autour.map((x) => x.cle)
+        neufs.map((q, rang) => [q.nom, rang < 2 ? 0 : tailleDIle(q)]),
+        autour.map((x) => [x.cle, Math.round(Math.log2(1 + x.fichiers))])
       ])
       if (neuve !== signature) {
         signature = neuve
-        batirLeDecor(quartiers)
-        asseoir()
-        cadre = null
-        sauter = true
-      } else ville?.quartiers.forEach((q, i) => (q.fichiers = quartiers[i].fichiers))
-      for (const e of ecriteaux) {
-        const voisine = autour.find((x) => x.cle === e.projet)
-        if (!voisine || e.el.textContent === voisine.libelle) continue
-        e.el.textContent = voisine.libelle
-        e.large = 0
+        batirLeDecor()
+        lieu = null
+        aCadrer = sauter = libre = true
+        derive = 0
       }
+      for (const e of ecriteaux)
+        if (e.projet) ecrire(e, autour.find((x) => x.cle === e.projet)?.libelle ?? '')
       eclairer()
     },
     demandes(nouvelles, seule) {
-      const memes =
-        nouvelles.length === liste.length && nouvelles.every((d, i) => d.cle === liste[i].cle)
       liste = nouvelles
       montree = seule
-      asseoir()
-      if (!memes) cadre = null
       dernierGeste = performance.now()
       eclairer()
     },
     marges(m) {
       bords = m
-      cadre = null
+      if (largeur) decentrer()
+      aCadrer = true
     },
     cibleSous(clientX, clientY) {
-      if (!ville || !pays || !largeur) return null
-      const r = toile.getBoundingClientRect()
-      const x = clientX - r.left
-      const y = clientY - r.top
-      const dedans = ([a, b, l, h]: readonly number[]): boolean =>
+      if (!relief || !plan || !village || !largeur) return null
+      const { x, y } = viserSouris(clientX, clientY)
+      const sous = ([a, b, l, h]: readonly number[]): boolean =>
         x >= a && x <= a + l && y >= b && y <= b + h
-      const ecriteau = ecriteaux.find((e) => e.projet && e.cadre && dedans(e.cadre))
-      if (ecriteau?.projet) return { projet: ecriteau.projet }
-      const [proche] = tanukis
-        .filter((t) => dedans(boite(t)))
-        .sort((a, b) => {
-          const loin = (t: Tanuki): number => Math.abs(ecran(t.position).x - x)
-          return loin(a) - loin(b)
-        })
-      if (proche) return { demande: proche.d.cle }
-      souris.set((x / largeur) * 2 - 1, 1 - (y / hauteur) * 2)
-      visee.setFromCamera(souris, camera)
-      const touche = visee.intersectObject(ville.touchable, false)[0]
-      const tour: Batiment | null =
-        touche?.instanceId === undefined ? null : ville.batimentDe(touche.instanceId)
-      if (tour) return { fichier: tour.fichier.cle }
-      const [ile] = pays.iles
-        .map((i) => ({
-          cle: i.cle,
-          loin:
-            visee.ray.distanceToPoint(v.copy(i.centre).setY(i.centre.y + i.hauteur * 0.4)) / i.rayon
-        }))
-        .filter((i) => i.loin < 1)
+      const mot = ecriteaux.findIndex((e) => e.cadre && sous(e.cadre))
+      if (mot >= 0) {
+        const { projet } = ecriteaux[mot]
+        return projet ? { projet } : { lieu: 'quartier', rang: mot }
+      }
+      const loin = (a: SurNuage): number => a.groupe.getWorldPosition(v).distanceTo(camera.position)
+      const [animal] = nuages.animaux
+        .filter((a) => sous(boite(a)))
+        .sort((a, b) => loin(a) - loin(b))
+      if (animal) return { demande: animal.d.cle }
+      const sol = terrain()
+      const maison = village.sous(visee)
+      const [masse] = visee.intersectObjects(
+        nuages.liste.map((n) => n.masse),
+        false
+      )
+      const devant = Math.min(sol?.distance ?? Infinity, maison?.distance ?? Infinity)
+      if (masse && masse.distance < devant) {
+        const nuage = nuages.liste.find((n) => n.masse === masse.object)
+        return { lieu: 'nuage', rang: nuage?.quartier ?? null }
+      }
+      if (maison && maison.distance <= devant) return { fichier: maison.maison.fichier.cle }
+      if (sol) {
+        const { point } = sol
+        const [socle] = plan.terrasses
+          .filter((p) => p.h > point.y - 0.6 && dedans(p, point.x, point.z, 1.25))
+          .sort((a, b) => a.h - b.h)
+        if (typeof socle?.quartier === 'number') return { lieu: 'quartier', rang: socle.quartier }
+      }
+      const [grappe] = relief.voisines
+        .map((g) => ({ cle: g.cle, loin: visee.ray.distanceToPoint(g.centre) / g.rayon }))
+        .filter((g) => g.loin < 1)
         .sort((a, b) => a.loin - b.loin)
-      return ile ? { projet: ile.cle } : null
+      return grappe && !sousLaVille(sol) ? { projet: grappe.cle } : null
     },
+    approcher,
     recadrer() {
-      lacet = tangage = 0
+      approcher(null)
       zoom = 1
-      cadre = null
+      derive = 0
+      aCadrer = libre = true
       dernierGeste = performance.now()
     },
     activer(oui) {
@@ -810,11 +774,11 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
       cancelAnimationFrame(prochaine)
       observateur.disconnect()
       ecoute.abort()
-      tanukis.forEach(retirer)
-      tanukis = []
-      pays?.rivage.profondeur.dispose()
-      for (const g of [decor, nuages, perles, ciel]) liberer(g)
-      feuilleDeTanuki.dispose()
+      nuages.liberer()
+      relief?.rivage.profondeur.dispose()
+      for (const g of [relief?.groupe, mer, village?.groupe, plantations, perles, ciel])
+        if (g) liberer(g)
+      for (const m of Object.values(matieres)) m.dispose()
       bruits.plan.dispose()
       bruits.volume.dispose()
       image.liberer()
@@ -822,5 +786,10 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
       reperes.replaceChildren()
       libererMoteur3d(rendu)
     }
+  }
+
+  /** Un clic arrêté par la montagne ne traverse pas jusqu'aux villes du large. */
+  function sousLaVille(touche: T.Intersection | undefined): boolean {
+    return touche !== undefined && Math.hypot(touche.point.x, touche.point.z) < 50
   }
 }
