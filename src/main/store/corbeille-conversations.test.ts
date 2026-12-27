@@ -30,7 +30,11 @@ const JOUR = 24 * 60 * 60 * 1000
 const DEPART = Date.parse('2026-12-25T12:00:00Z')
 const IMAGE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 255, 1, 2, 3])
 const racine = mkdtempSync(join(tmpdir(), 'aos-corbeille-'))
-afterAll(() => rmSync(racine, { recursive: true, force: true }))
+// Une écriture encore en route recréerait un fichier pendant l'effacement du dossier.
+afterAll(async () => {
+  await attendreEcrituresConversations()
+  rmSync(racine, { recursive: true, force: true })
+})
 let cas = 0
 
 interface Poste {

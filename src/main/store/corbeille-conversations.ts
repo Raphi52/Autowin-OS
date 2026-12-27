@@ -11,6 +11,7 @@
  * - LE FIL DE LA LISTE GAGNE. Présent des deux côtés, il n'est pas écrasé, et effacer sa copie ne
  *   touche pas à ses fichiers (images, journaux), qu'il utilise encore.
  */
+import { readFileSync, statSync } from 'node:fs'
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isRecord } from '../../shared/is-record'
@@ -88,6 +89,8 @@ export class CorbeilleDesConversations {
     string,
     { marque: string; fil: Omit<FilEnCorbeille, 'joursRestants'> | undefined }
   >()
+  /** Les derniers fils relus par `lire`, valables tant que leur fichier n'a pas changé. */
+  private readonly relus = new Map<string, { marque: string; fil: Conversation | undefined }>()
 
   constructor(options: OptionsDeCorbeille) {
     this.store = options.store
@@ -279,6 +282,27 @@ export class CorbeilleDesConversations {
     } catch (erreur) {
       if (absent(erreur)) return false
       throw erreur
+    }
+  }
+
+  /**
+   * Le fil jeté, sans le restaurer : l'accord d'envoi d'un lot se lit dans son fil chef, même supprimé.
+   * Synchrone, car cet accord est relu juste avant chaque envoi. `undefined` : absent, illisible, ou
+   * encore connu du magasin, dont la version gagne.
+   */
+  lire(id: string): Conversation | undefined {
+    if (!ID_ARCHIVABLE.test(id) || this.store.connait(id)) return undefined
+    try {
+      const { mtimeMs, size } = statSync(this.chemin(id))
+      const marque = `${mtimeMs}:${size}`
+      const connu = this.relus.get(id)
+      if (connu?.marque === marque) return connu.fil
+      const fil = lireFichier(readFileSync(this.chemin(id), 'utf8'), id)?.conversation
+      this.relus.set(id, { marque, fil })
+      return fil
+    } catch {
+      this.relus.delete(id)
+      return undefined
     }
   }
 

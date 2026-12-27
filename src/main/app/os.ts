@@ -72,7 +72,7 @@ import {
   type RunEntry
 } from '../dashboards/runs-scan'
 import { convRunsRoot } from '../runs/conv-runs'
-import { ConversationStore } from '../store/conversations'
+import { ConversationStore, type Conversation } from '../store/conversations'
 import { TrustLedger } from '../trust/ledger'
 import {
   Orchestrator,
@@ -1182,6 +1182,8 @@ export class AutowinOS {
   }
 
   contextePublication?: (fil: string) => { chef?: string; deFond?: boolean }
+  /** Câblé avec la corbeille : l'accord d'envoi d'un lot se relit dans son fil chef supprimé. */
+  filEnCorbeille?: (fil: string) => Conversation | undefined
 
   /**
    * Un commit entré dans la branche locale malgré un « sans push » de son fil ne part pas sous le
