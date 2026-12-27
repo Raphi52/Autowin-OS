@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AgentPilot, type PilotEvent } from './agent-pilot'
-import { configureAutowinAppDataBase } from '../app/app-data'
+import { configureAutowinAppDataBase, ensureAutowinAppData } from '../app/app-data'
 import { enregistrerBilanGrow } from '../chat/grow-avant-travail'
+import { fichiersDeRendement } from '../chat/rendement-fin-de-tache'
 import { FAMILLES_GROW } from '../../shared/garde-grow-avant-travail'
 import type { PromptSnapshot } from '../commands/commands'
 import { createChatTurn, reduceChatTurn, type ChatTurnEvent } from '../../shared/chat-turn'
@@ -125,6 +126,17 @@ describe('lignes de fin dans une réponse du chat', () => {
     expect(fil).toContain(
       '1. Bouton corrigé.\n2. Grow — ajout : un test rejouable\n3. Rendement — 0,50 $ · moins d’une minute\n\n📍 Maintenant'
     )
+  })
+
+  it('le résultat d’un passage en coulisses arrive dans la ligne Rendement', async () => {
+    const { passages } = fichiersDeRendement(ensureAutowinAppData())
+    mkdirSync(join(passages, '..'), { recursive: true })
+    writeFileSync(
+      passages,
+      JSON.stringify([{ ts: 1, motif: 'fil-trop-long', fil: 'conv-9', issue: 'levier posé : X' }])
+    )
+    const { fil } = await jouer([REPONSE])
+    expect(fil).toContain('moins d’une minute · en coulisses : levier posé : X\n')
   })
 
   it('hors surface de chat soignée, rien n’est ajouté', async () => {

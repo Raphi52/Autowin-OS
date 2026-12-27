@@ -48,6 +48,7 @@
  * bordure prenait 8 % du temps de ce fil et reveillait la page entiere 30 fois par seconde, pendant la
  * frappe et le defilement (2026-12-22).
  */
+import { abonnerAuRepos, fenetreAuRepos } from '../repos-fenetre'
 import urlDeLaTexture from '../assets/anneau-du-pin.webp'
 
 /** Images de la video, et leur cadence. */
@@ -822,6 +823,7 @@ type Bloc = {
   /** Ses canvas ont ete remis au peintre : un canvas confie a un travailleur ne se reprend pas. */
   pose: boolean
   taille: { l: number; h: number; dpr: number } | null
+  visible: boolean
 }
 
 const blocs = new WeakMap<Element, Bloc>()
@@ -830,6 +832,16 @@ let dernierId = 0
 let observateurDeChamp: IntersectionObserver | null = null
 let observateurDeTaille: ResizeObserver | null = null
 let observateurDeTheme: MutationObserver | null = null
+let desabonnerDuRepos: (() => void) | null = null
+
+const PREMIERE_IMAGE_MS = 500
+
+/** Fenetre au repos : les bordures gardent leur derniere image, plus rien n'est peint. */
+function figerAuRepos(): void {
+  if (!fenetreAuRepos()) return
+  for (const b of branches)
+    if (b.visible) ordonner(b, { quoi: 'montrer', id: b.id, visible: false })
+}
 
 function ordonner(bloc: Bloc, ordre: OrdreAuPeintre): void {
   void ouvrirLePeintre().then((ouvert) => {
@@ -903,7 +915,8 @@ export function brancherLeReflet(conteneur: HTMLElement): () => void {
     lumiere,
     anneau,
     pose: false,
-    taille: null
+    taille: null,
+    visible: false
   }
   blocs.set(conteneur, bloc)
   branches.add(bloc)
@@ -911,8 +924,17 @@ export function brancherLeReflet(conteneur: HTMLElement): () => void {
   observateurDeChamp ??= new IntersectionObserver((entrees) => {
     for (const entree of entrees) {
       const b = blocs.get(entree.target)
-      if (b) ordonner(b, { quoi: 'montrer', id: b.id, visible: entree.isIntersecting })
+      if (!b) continue
+      b.visible = entree.isIntersecting
+      ordonner(b, { quoi: 'montrer', id: b.id, visible: b.visible })
+      // Apparu pendant le repos : le temps de peindre sa premiere image, puis il se fige.
+      if (b.visible && fenetreAuRepos()) setTimeout(figerAuRepos, PREMIERE_IMAGE_MS)
     }
+  })
+  desabonnerDuRepos ??= abonnerAuRepos((repos) => {
+    if (repos) return figerAuRepos()
+    for (const b of branches)
+      if (b.visible) ordonner(b, { quoi: 'montrer', id: b.id, visible: true })
   })
   observateurDeTaille ??= new ResizeObserver((entrees) => {
     for (const entree of entrees) {
@@ -941,6 +963,7 @@ export function brancherLeReflet(conteneur: HTMLElement): () => void {
     observateurDeChamp?.unobserve(conteneur)
     observateurDeTaille?.unobserve(conteneur)
     branches.delete(bloc)
+    bloc.visible = false
     ordonner(bloc, { quoi: 'montrer', id: bloc.id, visible: false })
     setTimeout(() => {
       if (conteneur.isConnected) return

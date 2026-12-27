@@ -108,6 +108,7 @@ async function fin(
     depuisLeChat?: boolean
     auto?: boolean
     partage?: boolean
+    enCoulisses?: true
     /** Copie ouverte pendant le tour sans passer par l'app : rien ne la note sur le fil. */
     copieAPart?: string
     apres?: boolean
@@ -184,7 +185,7 @@ async function fin(
                 ...reponse('mission', options.chefDit)
               ]
             }
-          : { messages, copieDuFil },
+          : { messages, copieDuFil, enCoulisses: options.enCoulisses },
       append
     }
   })
@@ -236,7 +237,7 @@ async function fin(
   const finies = (): Promise<unknown> =>
     Promise.allSettled(publier.mock.results.map((appel) => appel.value))
   await finies()
-  return { publier, ajouter, retour, append, os, finies }
+  return { publier, ajouter, retour, append, os, finies, ctx, deps }
 }
 
 describe('fin de tour réelle, Git simulé', () => {
@@ -255,6 +256,15 @@ describe('fin de tour réelle, Git simulé', () => {
       .mockResolvedValue({ publies: [], nonPublies: [], fichiers: [], controlables: true })
   })
   afterEach(() => reprisesDePublication.annuler('fil'))
+
+  it('un fil en coulisses finit sans notification ni mascotte, un fil ordinaire les garde', async () => {
+    const cache = await fin({ enCoulisses: true })
+    expect(cache.deps.notifierFinDeTour).not.toHaveBeenCalled()
+    expect(cache.ctx.mascotteDuBureau.finDeTour).not.toHaveBeenCalled()
+    const vu = await fin()
+    expect(vu.deps.notifierFinDeTour).toHaveBeenCalledOnce()
+    expect(vu.ctx.mascotteDuBureau.finDeTour).toHaveBeenCalledOnce()
+  })
 
   it('chaque fin de tour est proposée à la relecture, avec ce qui permet de l’écarter', async () => {
     const { retour } = await fin({ fond: true })

@@ -137,10 +137,17 @@ describe('la bordure lumineuse — hors du fil de l’affichage', () => {
     demarre = false
     const { brancherLeReflet } = await import('./reflet-du-pin')
     const conteneur = bloc()
-    brancherLeReflet(conteneur)
+    const debrancher = brancherLeReflet(conteneur)
     paraitre(conteneur)
     await vi.waitFor(() => expect(dessins).toHaveBeenCalled())
     expect(transferer).not.toHaveBeenCalled()
     expect(travailleurs[0].termine).toBe(true)
+    // Débranchée, elle cesse de peindre ; sinon sa boucle survivrait au test et casserait la suite.
+    debrancher()
+    conteneur.remove()
+    await attendre(100)
+    dessins.mockClear()
+    await attendre(100)
+    expect(dessins).not.toHaveBeenCalled()
   })
 })

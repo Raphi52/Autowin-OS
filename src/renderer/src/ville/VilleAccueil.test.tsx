@@ -33,6 +33,7 @@ vi.mock('./ville-scene', () => ({
   }
 }))
 
+import { DECOR_VEILLE_MS } from '../components/decor-veille'
 import { HomeView } from '../components/HomeView'
 import { reinitialiserModeAccueil } from './mode-accueil'
 import VilleAccueil from './VilleAccueil'
@@ -150,6 +151,30 @@ describe('le mode Ville', () => {
     expect(scene.liberer).toHaveBeenCalledTimes(1)
     expect(trouver('ville-toile').hidden).toBe(false)
     expect(trouver('ville-toile').querySelectorAll('canvas')).toHaveLength(1)
+  })
+
+  it('loin de l’Accueil, la 3D rend sa mémoire ; au retour elle revient, le projet choisi avec', async () => {
+    const vue = (actif: boolean): React.JSX.Element =>
+      createElement(VilleAccueil, { actif, ouvrirConversation: ouvrir })
+    await monter(vue(true))
+    await changer('ville-projet', 'jeu')
+    vi.useFakeTimers()
+    try {
+      await act(async () => racine?.render(vue(false)))
+      await act(async () => vi.advanceTimersByTime(DECOR_VEILLE_MS - 1_000))
+      expect(scene.liberer).not.toHaveBeenCalled()
+      await act(async () => vi.advanceTimersByTime(2_000))
+      expect(scene.liberer).toHaveBeenCalledTimes(1)
+      expect(trouver('ville-toile').querySelector('canvas')).toBeNull()
+      scene.poser.mockClear()
+      await act(async () => racine?.render(vue(true)))
+      expect(trouver('ville-toile').querySelectorAll('canvas')).toHaveLength(1)
+      expect(scene.poser).toHaveBeenCalled()
+      expect(scene.activer).toHaveBeenLastCalledWith(true)
+      expect(trouver<HTMLSelectElement>('ville-projet').value).toBe('jeu')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('un projet = une ville : on choisit laquelle, et le choix est retenu', async () => {

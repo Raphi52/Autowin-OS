@@ -106,6 +106,8 @@ import {
   type ChatTurnStart
 } from '../chat/chat-turn-publication'
 import { autorisationDuFil, filsDuCommit } from '../git/git-apres-fil'
+import { creerHistoriqueLocal } from '../git/historique-local'
+import { isMutationTask } from '../orchestration/task-mutation-classifier'
 import { cleDuProjet, entreesParProjet, FileParCle } from '../git/file-par-projet'
 import { estUnPassageDePorte } from '../orchestration/garder-un-essai'
 import { sharedBrainRoot } from '../brain/brain-context'
@@ -1785,6 +1787,35 @@ export class AutowinOS {
     return this.roles.all()
   }
 
+  /**
+   * UN DOSSIER SANS GIT REÇOIT SON HISTORIQUE AU LANCEMENT, sans attendre de clic : un lot de plan part
+   * seul, et personne n'est devant le bouton. Le premier commit est aussi la sauvegarde d'avant l'agent.
+   * Le préfixe « Isolation bloquée » fait reprendre la demande par le modèle du fil (`lancementBloque`).
+   */
+  private async donnerUnHistoriqueLocal(
+    workspace: string | undefined,
+    onDelta?: (step: 'exec' | 'judge', delta: string) => void
+  ): Promise<void> {
+    const dossier = workspace ?? this.executionWorkspace
+    try {
+      const { dejaLa, fichiers, exclus } = await creerHistoriqueLocal(dossier)
+      if (dejaLa) return
+      const dehors = exclus.filter((exclu) => exclu.raison !== 'dependances')
+      onDelta?.(
+        'exec',
+        `Historique local créé dans ${dossier} : ${fichiers} fichier(s) enregistré(s), rien d’envoyé.` +
+          (dehors.length
+            ? ` Laissés dehors : ${dehors.map(({ chemin, raison }) => `${chemin} (${raison})`).join(', ')}.`
+            : '') +
+          '\n'
+      )
+    } catch (erreur) {
+      throw new Error(
+        `Isolation bloquée : ${erreur instanceof Error ? erreur.message : String(erreur)}`
+      )
+    }
+  }
+
   // --- Orchestration disciplinée (le cœur) ---
   async runTask(
     task: string,
@@ -1875,15 +1906,22 @@ export class AutowinOS {
                   await this.poseConversationWorkflow(conversationId, task),
                   task
                 ))
+          const commitInterdit = (): boolean =>
+            conversationId !== undefined &&
+            autorisationDuFil(this, conversationId).interdit === 'commit'
+          // Avant l'orchestrateur : c'est lui qui prend le gestionnaire de copies du dossier.
+          if (
+            (isMutationTask(task) || runOptions.publication === 'hold') &&
+            !this.coordinateurDuDepot(runOptions.workspace) &&
+            !commitInterdit()
+          )
+            await this.donnerUnHistoriqueLocal(runOptions.workspace, onDelta)
           const orchestrator = this.orchestrateurPour(
             workflowDuRun,
             task,
             runOptions.workspace,
             conversationId
           )
-          const commitInterdit = (): boolean =>
-            conversationId !== undefined &&
-            autorisationDuFil(this, conversationId).interdit === 'commit'
           const result = await orchestrator.run(
             task,
             onStep,

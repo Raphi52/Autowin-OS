@@ -33,6 +33,9 @@ Trois grandeurs mesurables, jamais une impression :
 
 À la fin de « ✅ Fait », l'app écrit elle-même « Rendement — coût · durée · à surveiller »
 (`src/main/chat/lignes-de-fin-de-tache.ts`) : ne l'écris pas.
+Un passage tourne dans un fil en coulisses, absent de la liste : son issue s'ajoute une fois à cette ligne, à la fin de la
+tâche suivante (« en coulisses : levier posé : … »). Elle se lit dans le levier NOTÉ ; du code non envoyé s'y dit « à valider
+dans conv-N ».
 `npm run rendement` montre les causes et chaque levier avant/après. La skill éteinte dans Réglages › Skills arrête tout.
 « Membre » = ce que grow, kaizen ou toi avez ajouté : skill, workflow, réglage, consigne, garde, script.
 

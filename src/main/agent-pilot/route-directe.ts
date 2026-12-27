@@ -10,6 +10,7 @@ import {
 } from '../../shared/orchestration-outcome'
 import { pagesHtmlEnTexte } from '../../shared/pages-html-pour-le-modele'
 import { tacheAvecLectureRetenue } from '../chat/deux-lectures'
+import { estLancementBloque } from '../orchestration/classe-terminale-echec'
 import { avecAvisEnTete, avisOrientationsTardives } from '../conversations/orientations-tardives'
 import { bornerResultatDeCommande } from '../chat/resultat-de-commande-borne'
 import type { ExecutionDeCommande } from './commandes-du-tour'
@@ -56,10 +57,7 @@ export interface RepriseApresArret {
  * pas sous git, le « /build » du lot s'y closait sur ce refus sans que le modèle lise la demande.
  */
 export function lancementBloque(erreur: string | undefined): boolean {
-  return (
-    erreur !== undefined &&
-    /^\s*(?:Error:\s*)?(?:Lancement bloqué|Isolation bloquée)\s*:/i.test(erreur)
-  )
+  return erreur !== undefined && estLancementBloque(erreur)
 }
 
 /** Ce que le chat lit quand la tâche séparée n'a pas pu démarrer : faire la demande lui-même. */

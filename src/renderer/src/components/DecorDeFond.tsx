@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react'
-import { creerCadence, estAuRepos } from './decor-cadence'
+import { creerCadence } from './decor-cadence'
 import { doitRedimensionner } from './decor-redimension'
 import { creerSceneQuartier, type SceneQuartier } from '../quartier/quartier-scene'
 import { signalerSceneSousLaBarre } from '../theme-mode'
+import { fenetreAuRepos } from '../repos-fenetre'
 
 /**
  * LE FOND DE L'APPLICATION : LE QUARTIER.
@@ -116,20 +117,6 @@ function monterDecor(host: HTMLDivElement, estActif: () => boolean): DecorMonte 
   observer?.observe(host)
   window.addEventListener('resize', fit)
 
-  /**
-   * LE REPOS : fenetre sans le focus, ou aucun geste depuis `REPOS_APRES_MS` → la cadence
-   * passe a `IMAGES_PAR_SECONDE_REPOS`. Le premier geste (ou le retour du focus) la remonte.
-   * Mesure qui le motive : 34 ms de calcul par image dans le fil du decor, soit les trois quarts d'un
-   * coeur a 30 images/s, pour un Accueil qui reste ouvert des heures sans qu'on y touche.
-   */
-  let dernierGeste = performance.now()
-  const geste = (): void => {
-    dernierGeste = performance.now()
-  }
-  const GESTES = ['pointermove', 'pointerdown', 'keydown', 'wheel'] as const
-  GESTES.forEach((nom) => window.addEventListener(nom, geste, { passive: true }))
-  window.addEventListener('focus', geste)
-
   let frame = 0
   let enBoucle = false
   // 30 images/s sur tous les ecrans, et jamais plus de la moitie du fil de l'interface : voir
@@ -145,13 +132,7 @@ function monterDecor(host: HTMLDivElement, estActif: () => boolean): DecorMonte 
     // Suspendu quand le document est CACHE : dessiner pour une fenetre que personne ne regarde
     // coute pour rien.
     if (typeof document !== 'undefined' && document.hidden) return
-    cadence.repos(
-      estAuRepos(
-        time,
-        dernierGeste,
-        typeof document.hasFocus === 'function' ? document.hasFocus() : true
-      )
-    )
+    cadence.repos(fenetreAuRepos())
     if (!cadence.doitDessiner(time)) return
     /*
      * LE TEMPS DU DECOR EST L'HORLOGE REELLE, « mouvement reduit » ou non (2026-10-19).
@@ -186,8 +167,6 @@ function monterDecor(host: HTMLDivElement, estActif: () => boolean): DecorMonte 
     arreter() {
       cancelAnimationFrame(frame)
       enBoucle = false
-      GESTES.forEach((nom) => window.removeEventListener(nom, geste))
-      window.removeEventListener('focus', geste)
       window.removeEventListener('resize', fit)
       observer?.disconnect()
       scene.dispose()

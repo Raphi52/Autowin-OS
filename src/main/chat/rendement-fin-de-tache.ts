@@ -206,6 +206,41 @@ export interface PassageDeRendement {
   ts: number
   motif: CauseDeCout | `levier:${string}`
   fil?: string
+  /** Leviers notés avant le départ : ceux d'après sont l'œuvre du passage. */
+  leviersAvant?: number
+  /** Ce que le passage a fait, écrit à la fin de son tour. */
+  issue?: string
+  /** L'utilisateur l'a vue dans la ligne « Rendement » d'une de ses tâches. */
+  dite?: true
+}
+
+/** Annonce, dans la ligne « Rendement », le résultat du dernier passage. */
+export const EN_COULISSES = 'en coulisses : '
+const EN_COULISSES_AFFICHE = new RegExp(`Rendement — .* · ${EN_COULISSES}`, 'u')
+
+/** Une ligne de fin de tâche reste une « petite ligne ». */
+export function couperAuMot(texte: string, max = 160): string {
+  const ligne = texte.replace(/\s+/gu, ' ').trim()
+  return ligne.length <= max ? ligne : `${ligne.slice(0, max).replace(/\s+\S*$/u, '')}…`
+}
+
+/** Lue dans les leviers notés et non dans le compte rendu du modèle : elle dit ce qui a été posé. */
+function issueDuPassage(
+  passage: PassageDeRendement,
+  leviers: readonly Levier[],
+  fini: { ok: boolean; travailRetenu: boolean }
+): string {
+  const juge = leviers.find((l) => `levier:${l.id}` === passage.motif)
+  const poses = leviers.slice(passage.leviersAvant ?? leviers.length)
+  const sujet = juge?.membre ?? LIBELLE_DES_CAUSES[passage.motif as CauseDeCout] ?? passage.motif
+  const issue = !fini.ok
+    ? `analyse interrompue : ${sujet}`
+    : juge?.clos
+      ? `${juge.clos} (${juge.membre})`
+      : poses.length
+        ? `levier ${fini.travailRetenu ? 'prêt' : 'posé'} : ${poses.map((l) => l.membre).join(', ')}`
+        : `${juge ? 'levier laissé en place' : 'aucun levier posé'} : ${sujet}`
+  return `${couperAuMot(issue)}${fini.travailRetenu ? ` · code à valider dans ${passage.fil}` : ''}`
 }
 
 export type DecisionDePassage =
@@ -239,7 +274,12 @@ export function decisionDePassage(
         !ouverts.some((l) => l.cause === cause && effetDuLevier(l, releves).verdict === 'a-l-essai')
     )
     .map((cause) => {
-      const tours = recents.filter((r) => r.causes.includes(cause))
+      // Les tours d'avant un levier gagnant sont déjà réglés par lui : les recompter paierait un passage pour rien.
+      const regleDepuis = Math.max(
+        0,
+        ...leviers.filter((l) => l.cause === cause && l.verdict === 'gagne').map((l) => l.depuis)
+      )
+      const tours = recents.filter((r) => r.causes.includes(cause) && r.ts > regleDepuis)
       return { cause, tours, usd: tours.reduce((somme, t) => somme + t.usd, 0) }
     })
     .filter(({ tours, usd }) => tours.length >= REPETITIONS_MIN && usd >= ENJEU_MIN_USD)
@@ -271,6 +311,7 @@ export function promptDePassage(decision: DecisionDePassage): string {
     `${ENTETE_REPRISE_AUTOMATIQUE} Passage de rendement lancé par Autowin en fin de tâche.`,
     `Charge la procédure \`rendement\` (skill_charger) et applique sa section « ${decision.type === 'couper' ? 'Couper' : 'Pousser'} » à ce seul sujet.`,
     ...faits,
+    'Ce fil est hors de la liste de l’utilisateur : il n’en verra qu’une ligne, tirée du levier noté. Finis par trois phrases au plus, sans question.',
     'Un seul levier, réversible, noté avec `npm run rendement -- noter`. Aucun commit ni envoi : personne ne l’a demandé.'
   ].join('\n')
 }
@@ -322,6 +363,16 @@ export const lireLeviers = (donnees: string): Promise<Levier[]> =>
 export const lirePassages = (donnees: string): Promise<PassageDeRendement[]> =>
   lireListe<PassageDeRendement>(fichiersDeRendement(donnees).passages)
 
+/** Ce que la prochaine réponse doit dire du dernier passage ; rien dans le fil d'un passage, que personne ne lit. */
+export async function annonceDuPassage(
+  donnees: string,
+  fil: string | undefined
+): Promise<string | undefined> {
+  const passages = await lirePassages(donnees)
+  if (passages.some((p) => p.fil === fil)) return undefined
+  return passages.findLast((p) => p.issue && !p.dite)?.issue
+}
+
 export async function ajouterReleves(donnees: string, releves: ReleveDuTour[]): Promise<void> {
   if (!releves.length) return
   const { releves: fichier } = fichiersDeRendement(donnees)
@@ -343,6 +394,10 @@ export interface TacheFinie {
   ok: boolean
   annule: boolean
   demande: string | undefined
+  /** La réponse affichée : dit si l'annonce d'un passage a été montrée. */
+  reponse?: string
+  /** Ce tour laisse-t-il du code que l'app n'enverra pas sans accord ? */
+  travailRetenu?: () => Promise<boolean>
 }
 
 export interface DependancesDuRendement {
@@ -350,7 +405,7 @@ export interface DependancesDuRendement {
   /** L'interrupteur : la skill `rendement`, dans Réglages › Skills. */
   actif: () => boolean
   activite: (fil: string) => Promise<readonly LigneDActivite[]>
-  /** Ouvre un fil rangé dans le dépôt d'Autowin et rend son identifiant. */
+  /** Ouvre un fil en coulisses, rangé dans le dépôt d'Autowin, et rend son identifiant. */
   ouvrirUnFil: (titre: string) => string | undefined
   envoyerTour: ((fil: string, prompt: string) => Promise<unknown>) | undefined
   maintenant?: () => number
@@ -375,9 +430,23 @@ async function mesurerPuisDecider(
 ): Promise<string | undefined> {
   if (!deps.actif() || tache.annule) return undefined
   const { donnees } = deps
-  const passages = await lirePassages(donnees)
-  // Son propre travail ne se mesure pas : il deviendrait la cause du passage suivant.
-  if (passages.some((p) => p.fil === tache.conversationId)) return undefined
+  let passages = await lirePassages(donnees)
+  const sien = passages.find((p) => p.fil === tache.conversationId)
+  if (sien) {
+    // Son propre travail ne se mesure pas : il deviendrait la cause du passage suivant.
+    if (sien.dite) return undefined
+    const fini = { ok: tache.ok, travailRetenu: (await tache.travailRetenu?.()) ?? false }
+    const issue = issueDuPassage(sien, await lireLeviers(donnees), fini)
+    await ecrireListe(
+      fichiersDeRendement(donnees).passages,
+      passages.map((p) => (p === sien ? { ...p, issue } : p))
+    )
+    return undefined
+  }
+  if (EN_COULISSES_AFFICHE.test(tache.reponse ?? '')) {
+    passages = passages.map((p) => (p.issue ? { ...p, dite: true as const } : p))
+    await ecrireListe(fichiersDeRendement(donnees).passages, passages)
+  }
   const releve = relevesDuFil(
     tache.conversationId,
     await deps.activite(tache.conversationId),
@@ -410,9 +479,13 @@ async function mesurerPuisDecider(
     {
       ts: maintenant,
       motif: decision.type === 'couper' ? `levier:${decision.levier.id}` : decision.cause,
-      fil
+      fil,
+      leviersAvant: juges.length
     } satisfies PassageDeRendement
   ])
-  await deps.envoyerTour(fil, promptDePassage(decision))
+  // Pas attendu : la file resterait prise tout le passage, et son propre tour s'y mesure à la fin.
+  void deps
+    .envoyerTour(fil, promptDePassage(decision))
+    .catch((error) => console.warn('[rendement] passage non lancé :', error))
   return fil
 }

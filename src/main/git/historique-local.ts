@@ -12,7 +12,8 @@ import { detectSecret } from '../runs/run-autoclose'
 import { racineGitSurDisque } from './depot-git'
 
 /**
- * CRÉER L'HISTORIQUE LOCAL D'UN DOSSIER SANS GIT, au clic de l'utilisateur et jamais autrement.
+ * CRÉER L'HISTORIQUE LOCAL D'UN DOSSIER SANS GIT : au lancement d'un agent qui doit y écrire
+ * (`runTask`, `src/main/app/os.ts`), ou au clic. Jamais d'office si l'utilisateur a refusé tout commit.
  *
  * Sans dépôt, aucun agent ne peut démarrer (« Isolation bloquée ») et un fichier réservé par un fil
  * n'est jamais vu comme enregistré : il reste bloqué 30 min. Un `git init` et un premier

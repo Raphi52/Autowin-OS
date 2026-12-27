@@ -2,6 +2,8 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import { glypheDuHalo, TAILLE_GLYPHE } from '../../../shared/glyphe-du-halo'
 import { attenteDuCran } from '../animations-par-crans'
 import { avancerLesPistes, prendreLaMain, type Piste } from './accueil-cadence'
+import { PAS_AU_REPOS_MS } from '../animations-hors-champ'
+import { fenetreAuRepos } from '../repos-fenetre'
 import type { UsageDeSkill } from './chat-home-suggestions'
 import { PhraseTapee } from './PhraseTapee'
 import { TeaserAccueil } from './TeaserAccueil'
@@ -257,9 +259,10 @@ function Mascotte({
     let image = 0
     let avant = performance.now()
     const avancer = (maintenant: number): void => {
+      image = requestAnimationFrame(avancer)
+      if (fenetreAuRepos() && maintenant - avant < PAS_AU_REPOS_MS) return
       avancerLesPistes(pistes.current, maintenant, Math.max(0, maintenant - avant))
       avant = maintenant
-      image = requestAnimationFrame(avancer)
     }
     image = requestAnimationFrame(avancer)
     return () => cancelAnimationFrame(image)

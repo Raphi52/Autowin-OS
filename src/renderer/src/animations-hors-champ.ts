@@ -17,12 +17,22 @@
  *
  * Les animations FINIES (entrées, atterrissages) ne sont jamais touchées : plusieurs vues attendent
  * leur `animationend` pour avancer (entree-cascade.ts, anneau-activite.tsx, TestsView.tsx).
+ *
+ * AU REPOS (`repos-fenetre.ts` : personne ne se sert de la fenêtre), les animations restées dans le champ
+ * n'avancent plus que par pas de `PAS_AU_REPOS_MS`, tous au même instant : l'indicateur dit encore « ça
+ * travaille », et la fenêtre ne se recompose que cinq fois par seconde.
  */
+
+import { abonnerAuRepos, fenetreAuRepos } from './repos-fenetre'
+
+/** L'écart entre deux images des animations continues quand la fenêtre est au repos. */
+export const PAS_AU_REPOS_MS = 200
 
 /** Ce qu'on lit et pilote d'une animation : sa cible, sa durée de vie, sa lecture et son départ. */
 export type AnimationPilotable = {
   playState: string
   startTime: CSSNumberish | null
+  currentTime: CSSNumberish | null
   effect: { target?: Element | null; getTiming?: () => { iterations?: number } } | null
   pause: () => void
   play: () => void
@@ -59,7 +69,45 @@ export function installerPauseHorsChamp(cible: Document = document): () => void 
   const suivis = new Set<Element>()
   let ajoutsDepuisBalayage = 0
 
+  /** Animations du champ que le repos fait avancer par pas, avec leur départ d'origine. */
+  const parPas = new Map<AnimationPilotable, number>()
+  let minuteur: ReturnType<typeof setInterval> | undefined
+
+  const ralentir = (element: Element): void => {
+    for (const animation of animationsContinuesDe(element)) {
+      // Départ pas encore fixé : elle tourne jusqu'au pas suivant, qui la reprend.
+      if (animation.playState !== 'running' || typeof animation.startTime !== 'number') continue
+      parPas.set(animation, animation.startTime)
+      animation.pause()
+    }
+  }
+  const unPas = (): void => {
+    const maintenant = cible.timeline?.currentTime
+    if (cible.hidden || typeof maintenant !== 'number') return
+    for (const [animation, depart] of parPas) {
+      if (animation.playState === 'paused') animation.currentTime = maintenant - depart
+      else parPas.delete(animation)
+    }
+    for (const element of suivis) if (!horsChamp.has(element)) ralentir(element)
+  }
+  const accelerer = (animation: AnimationPilotable, depart: number): void => {
+    parPas.delete(animation)
+    if (animation.playState !== 'paused') return
+    animation.play()
+    animation.startTime = depart
+  }
+  const changerDeRepos = (repos: boolean): void => {
+    clearInterval(minuteur)
+    if (repos) {
+      unPas()
+      minuteur = setInterval(unPas, PAS_AU_REPOS_MS)
+    } else for (const [animation, depart] of parPas) accelerer(animation, depart)
+  }
+
   const suspendre = (element: Element): void => {
+    // Celles que le repos tient repartent d'abord : une seule raison de pause à la fois.
+    for (const [animation, depart] of parPas)
+      if (animation.effect?.target === element) accelerer(animation, depart)
     const liste = enPause.get(element) ?? []
     for (const animation of animationsContinuesDe(element)) {
       if (animation.playState !== 'running') continue
@@ -120,7 +168,11 @@ export function installerPauseHorsChamp(cible: Document = document): () => void 
   }
   // En capture : un `stopPropagation` posé plus bas ne doit pas laisser tourner une animation cachée.
   cible.addEventListener('animationstart', auDemarrage, true)
+  const desabonner = abonnerAuRepos(changerDeRepos)
+  if (fenetreAuRepos()) changerDeRepos(true)
   return () => {
+    desabonner()
+    changerDeRepos(false)
     cible.removeEventListener('animationstart', auDemarrage, true)
     observateur.disconnect()
     for (const element of suivis) reprendre(element)

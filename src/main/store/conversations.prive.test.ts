@@ -41,6 +41,20 @@ describe('ConversationStore — le fil privé (D6, conv-1429)', () => {
     expect(store.get(id)?.updatedAt).toBe(avant)
   })
 
+  it('un fil en coulisses est hors de la liste et non partagé, mais se lit et survit au disque', async () => {
+    const fichier = join(dir, 'coulisses.json')
+    const a = new ConversationStore(() => 1000)
+    persistConversations(a, fichier)
+    const { id } = a.create({ title: 'Rendement', provider: 'claude', enCoulisses: true })
+    await attendreEcrituresConversations()
+    const b = new ConversationStore(() => 2000)
+    persistConversations(b, fichier)
+    expect(b.listSummaries()).toHaveLength(0)
+    expect(b.listResumes()).toHaveLength(1)
+    expect(b.get(id)).toMatchObject({ enCoulisses: true, prive: true })
+    await attendreEcrituresConversations()
+  })
+
   it('id inconnu : `undefined`, rien de créé', () => {
     const store = new ConversationStore(() => 1000)
     expect(store.marquerPrive('conv-inconnue', true)).toBeUndefined()

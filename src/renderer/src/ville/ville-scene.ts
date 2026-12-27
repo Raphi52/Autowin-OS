@@ -9,6 +9,7 @@
  * finesse de l'image si la carte graphique ne suit pas : l'app reste fluide derrière.
  */
 import * as T from 'three'
+import { fenetreAuRepos } from '../repos-fenetre'
 import { creerCadence } from '../components/decor-cadence'
 import { libererMoteur3d } from '../components/moteur-3d-liberation'
 import { formaterNombre } from '../langue'
@@ -536,6 +537,8 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
   const immobile = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
   const vive = creerCadence()
   const calme = creerCadence(30)
+  /** Personne ne se sert de la fenêtre : `dt` est borné à 0,1 s, en dessous la ville ralentirait. */
+  const absent = creerCadence(10)
   let actif = false
   let prochaine = 0
   let derniere = 0
@@ -588,7 +591,9 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
     const reveille = maintenant - dernierGeste < CALME_MS || temps.uAllume.value < 2
     const alors = vive.doitDessiner(maintenant)
     const repos = calme.doitDessiner(maintenant)
-    if (document.hidden || !largeur || !relief || !mer || !(reveille ? alors : repos)) return
+    const seul = absent.doitDessiner(maintenant)
+    const du = fenetreAuRepos() ? seul : reveille ? alors : repos
+    if (document.hidden || !largeur || !relief || !mer || !du) return
     const dt = Math.min(0.1, (maintenant - derniere) / 1000)
     derniere = maintenant
     if (reveille) surveiller(dt)

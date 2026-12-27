@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { installerPauseHorsChamp, type AnimationPilotable } from './animations-hors-champ'
+import {
+  installerPauseHorsChamp,
+  PAS_AU_REPOS_MS,
+  type AnimationPilotable
+} from './animations-hors-champ'
+import { installerReposFenetre, REPOS_SANS_FOCUS_MS } from './repos-fenetre'
 
 /**
  * CE QUI N'EST PAS À L'ÉCRAN NE S'ANIME PAS (2026-11-05 : « Garde la fluidité, mais
@@ -46,6 +51,7 @@ function fausseAnimation(
   const a = {
     playState: 'running',
     startTime: depart as CSSNumberish | null,
+    currentTime: 0 as CSSNumberish | null,
     effect: { target: cible, getTiming: () => ({ iterations }) },
     pauses: 0,
     pause() {
@@ -170,5 +176,63 @@ describe('animations hors champ — en pause tant qu’on ne les voit pas', () =
     demarrer(autre)
     expect(FauxObservateur.dernier!.suivis.size).toBe(0)
     desinstaller = () => undefined
+  })
+})
+
+describe('au repos, ce qui reste visible avance par pas', () => {
+  const nettoyages: (() => void)[] = []
+  let horloge = 0
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.stubGlobal('IntersectionObserver', FauxObservateur)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    horloge = 5_000
+    Object.defineProperty(document, 'timeline', {
+      configurable: true,
+      value: {
+        get currentTime() {
+          return horloge
+        }
+      }
+    })
+    nettoyages.push(installerPauseHorsChamp(document), installerReposFenetre())
+  })
+  afterEach(() => {
+    for (const n of nettoyages.splice(0)) n()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    Reflect.deleteProperty(document, 'timeline')
+    document.body.innerHTML = ''
+  })
+  const suivre = (): { element: HTMLElement; lave: AnimationPilotable } => {
+    const element = elementAnime([])
+    const lave = fausseAnimation(element, Infinity, 1_000)
+    Object.defineProperty(element, 'getAnimations', { configurable: true, value: () => [lave] })
+    demarrer(element)
+    return { element, lave }
+  }
+
+  it('se fige entre deux pas, avance à chaque pas, et reprend sa phase au premier geste', () => {
+    const { lave } = suivre()
+    vi.advanceTimersByTime(REPOS_SANS_FOCUS_MS + 1_000)
+    expect(lave.playState).toBe('paused')
+    horloge = 9_000
+    vi.advanceTimersByTime(PAS_AU_REPOS_MS)
+    expect(lave.currentTime).toBe(8_000)
+    window.dispatchEvent(new Event('pointermove'))
+    expect(lave.playState).toBe('running')
+    expect(lave.startTime).toBe(1_000)
+  })
+
+  it('sortie du champ pendant le repos, elle reste en pause au réveil', () => {
+    const { element, lave } = suivre()
+    vi.advanceTimersByTime(REPOS_SANS_FOCUS_MS + 1_000)
+    FauxObservateur.dernier!.signaler(element, false)
+    window.dispatchEvent(new Event('pointermove'))
+    expect(lave.playState).toBe('paused')
+    FauxObservateur.dernier!.signaler(element, true)
+    expect(lave.playState).toBe('running')
+    expect(lave.startTime).toBe(1_000)
   })
 })

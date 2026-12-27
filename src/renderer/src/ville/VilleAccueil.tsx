@@ -22,6 +22,7 @@ import {
   lireLesFilsDesCollegues,
   ouvrirChezLeCollegue
 } from '../components/chat-collegue-choisi'
+import { useDecorEnVeille } from '../components/decor-veille'
 import { formaterDate } from '../langue'
 import {
   abonnerAgentsCollegues,
@@ -258,13 +259,16 @@ export default function VilleAccueil({
   )
 
   /* ---- La scène : montée une fois, puis tenue à jour ---- */
+  // Loin de l'Accueil assez longtemps, elle rend sa mémoire à la carte graphique ; les choix faits
+  // (projet, jour, personne) restent, et y revenir la rebâtit.
+  const montee = useDecorEnVeille(actif)
   const toileRef = useRef<HTMLDivElement | null>(null)
   const reperesRef = useRef<HTMLDivElement | null>(null)
   const sceneRef = useRef<SceneDeVille | null>(null)
 
   useEffect(() => {
     const cadre = toileRef.current
-    if (!cadre || !reperesRef.current) return
+    if (!montee || !cadre || !reperesRef.current) return
     // Une toile neuve à chaque montage : libérer la scène détruit pour de bon le contexte WebGL de la
     // sienne, et `<StrictMode>` (main.tsx) remonte aussitôt cet effet.
     const toile = document.createElement('canvas')
@@ -281,7 +285,7 @@ export default function VilleAccueil({
       sceneRef.current = null
       toile.remove()
     }
-  }, [])
+  }, [montee])
 
   // La place du volet et de la barre des jours, mesurée : la ville se centre dans ce qu'ils laissent.
   const voletRef = useRef<HTMLElement | null>(null)
@@ -300,8 +304,8 @@ export default function VilleAccueil({
     })
     observateur.observe(volet)
     return () => observateur.disconnect()
-  }, [aDesDemandes])
-  useEffect(() => sceneRef.current?.activer(actif), [actif])
+  }, [aDesDemandes, montee])
+  useEffect(() => sceneRef.current?.activer(actif), [actif, montee])
   useEffect(() => {
     if (!actif) return
     signalerSceneSousLaBarre(true)
@@ -309,8 +313,8 @@ export default function VilleAccueil({
   }, [actif])
   useEffect(() => (actif ? suivreAgentsCollegues() : undefined), [actif])
 
-  useEffect(() => sceneRef.current?.poser(quartiers, voisines), [quartiers, voisines])
-  useEffect(() => sceneRef.current?.demandes(enScene, montree), [enScene, montree])
+  useEffect(() => sceneRef.current?.poser(quartiers, voisines), [quartiers, voisines, montee])
+  useEffect(() => sceneRef.current?.demandes(enScene, montree), [enScene, montree, montee])
 
   /* ---- Revoir le jour, une demande après l'autre ---- */
   useEffect(() => {

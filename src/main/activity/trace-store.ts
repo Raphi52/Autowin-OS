@@ -79,6 +79,15 @@ const DESCRIPTEURS_MAX = 32
 const CACHE_RELECTURE_MAX = 32
 
 /**
+ * Une trace que personne n'a relue depuis ce delai quitte la memoire ; le fichier la rend au besoin.
+ * Sans cela, un fil ouvert une fois gardait la sienne (74 Mo sur disque pour le plus gros) toute la session.
+ */
+export const RELECTURE_INUTILISEE_MS = 30 * 60_000
+
+/** En dessous, partager un texte couterait plus de comptabilite qu'il ne rend de memoire. */
+const TEXTE_A_PARTAGER_MIN = 1_024
+
+/**
  * Fenêtre de QUEUE lue pour retrouver le dernier numéro d'événement (voir `warmSequenceCursor`).
  *
  * 64 Ko : trois ordres de grandeur au-dessus d'une ligne d'événement typique (quelques centaines
@@ -94,6 +103,25 @@ const TAILLE_FENETRE_QUEUE = 64 * 1024
  * pollue silencieusement toutes les lectures suivantes de tous les appelants. Le gel transforme ce
  * faux vert en TypeError immediate, a l'endroit de la faute.
  */
+/**
+ * Allege un evenement relu : les pieces jointes binaires ecrites avant leur filtre s'en vont, et chaque
+ * long texte deja vu dans cette trace est remplace par son premier exemplaire.
+ */
+function allegerCharges(event: TraceEventV1, textes: Map<string, string>): TraceEventV1 {
+  for (const charge of event.payloads) {
+    if (typeof charge.content !== 'string') continue
+    const contenu = remplacerContenuJoint.call(charge, 'content', charge.content) as string
+    if (contenu.length < TEXTE_A_PARTAGER_MIN) {
+      charge.content = contenu
+      continue
+    }
+    const connu = textes.get(contenu)
+    if (connu === undefined) textes.set(contenu, contenu)
+    charge.content = connu ?? contenu
+  }
+  return event
+}
+
 function gelerProfond<T>(valeur: T): T {
   if (valeur === null || typeof valeur !== 'object' || Object.isFrozen(valeur)) return valeur
   for (const enfant of Object.values(valeur as Record<string, unknown>)) gelerProfond(enfant)
@@ -162,6 +190,8 @@ interface CurseurDeLecture {
   mtimeMs: number
   ligne: number
   events: TraceEventV1[]
+  /** Un seul exemplaire de chaque long texte : la meme consigne de 75 Ko revient a chaque appel. */
+  textes: Map<string, string>
 }
 
 /** D'ou reprendre la lecture : le fichier raccourci, ou reecrit a taille egale, se relit en entier. */
@@ -173,7 +203,7 @@ function repriseDeLecture(
     stats.size >= precedent.offset &&
     (stats.size > precedent.offset || stats.mtimeMs === precedent.mtimeMs)
     ? precedent
-    : { offset: 0, mtimeMs: 0, ligne: 0, events: [] }
+    : { offset: 0, mtimeMs: 0, ligne: 0, events: [], textes: new Map() }
 }
 
 /** `fs.open` en promesse : un descripteur NUMÉRIQUE, comme `openSync` (jamais un FileHandle, que le
@@ -228,6 +258,8 @@ export class TraceStore {
   counterReads = 0
   private readonly readCursorsStrict = new Map<string, CurseurDeLecture>()
   private readonly readCursorsVue = new Map<string, CurseurDeLecture>()
+  private readonly derniereRelecture = new Map<string, number>()
+  private menagePrevu: ReturnType<typeof setTimeout> | undefined
   private scannedReadBytes = 0
 
   constructor(private readonly root: string) {}
@@ -502,6 +534,7 @@ export class TraceStore {
   private lireIncremental(conversationId: string, strict: boolean): TraceEventV1[] {
     const cache = strict ? this.readCursorsStrict : this.readCursorsVue
     const path = this.path(conversationId)
+    this.noterRelecture(conversationId)
     if (!existsSync(path)) {
       cache.delete(conversationId)
       return []
@@ -529,6 +562,7 @@ export class TraceStore {
   async lireDAvance(conversationId: string): Promise<void> {
     try {
       const path = this.path(conversationId)
+      this.noterRelecture(conversationId)
       const stats = await statAsync(path)
       const precedent = this.readCursorsStrict.get(conversationId)
       const reprise = repriseDeLecture(precedent, stats)
@@ -551,6 +585,44 @@ export class TraceStore {
     }
   }
 
+  /** Conversations dont la trace est tenue en memoire — sonde, lue par les tests. */
+  get tracesEnMemoire(): number {
+    return new Set([...this.readCursorsStrict.keys(), ...this.readCursorsVue.keys()]).size
+  }
+
+  private noterRelecture(conversationId: string): void {
+    this.derniereRelecture.set(conversationId, Date.now())
+    this.prevoirMenage(RELECTURE_INUTILISEE_MS)
+  }
+
+  /**
+   * Un seul minuteur, qui n'empeche pas le processus de finir et s'arrete quand rien n'est tenu. Il ne
+   * connait le store que par une reference faible : un store ouvert le temps d'un comptage
+   * (`tool-usage.ts`) doit partir aussitot, avec ses traces.
+   */
+  private prevoirMenage(delai: number): void {
+    if (this.menagePrevu) return
+    const store = new WeakRef(this)
+    this.menagePrevu = setTimeout(() => store.deref()?.oublierLesInutilisees(), delai)
+    this.menagePrevu.unref()
+  }
+
+  private oublierLesInutilisees(): void {
+    this.menagePrevu = undefined
+    const limite = Date.now() - RELECTURE_INUTILISEE_MS
+    let plusAncienne = Infinity
+    for (const [id, quand] of this.derniereRelecture) {
+      if (quand > limite) {
+        plusAncienne = Math.min(plusAncienne, quand)
+        continue
+      }
+      this.derniereRelecture.delete(id)
+      this.readCursorsStrict.delete(id)
+      this.readCursorsVue.delete(id)
+    }
+    if (plusAncienne !== Infinity) this.prevoirMenage(plusAncienne - limite)
+  }
+
   /** Ajoute au cache de relecture les lignes d'un suffixe, et rend toute la trace. */
   private integrerSuffixe(
     conversationId: string,
@@ -569,6 +641,7 @@ export class TraceStore {
     const events = [...reprise.events]
     let offset = reprise.offset
     let ligne = reprise.ligne
+    const { textes } = reprise
     for (const [rang, brute] of lignesCompletes.entries()) {
       const derniereDuFichier = !reste && rang === lignesCompletes.length - 1
       const consommes = Buffer.byteLength(brute, 'utf8') + 1
@@ -580,18 +653,18 @@ export class TraceStore {
       }
       const event = this.parseLigne(texte, conversationId, ligne + 1, strict, derniereDuFichier)
       if (event === 'tolere') break
-      if (event) events.push(event)
+      if (event) events.push(gelerProfond(allegerCharges(event, textes)))
       offset += consommes
       ligne += 1
     }
     if (reste) {
       const texte = reste.endsWith('\r') ? reste.slice(0, -1) : reste
       const event = texte ? this.parseLigne(texte, conversationId, ligne + 1, strict, true) : null
-      if (event && event !== 'tolere') events.push(event)
+      if (event && event !== 'tolere') events.push(gelerProfond(allegerCharges(event, textes)))
     }
 
     cache.delete(conversationId)
-    cache.set(conversationId, { offset, mtimeMs, ligne, events })
+    cache.set(conversationId, { offset, mtimeMs, ligne, events, textes })
     while (cache.size > CACHE_RELECTURE_MAX) cache.delete(cache.keys().next().value as string)
     return [...events].sort((a, b) => a.sequence - b.sequence)
   }
@@ -606,7 +679,7 @@ export class TraceStore {
   ): TraceEventV1 | null | 'tolere' {
     try {
       const event = assertTraceEvent(JSON.parse(texte) as TraceEventV1)
-      return event.conversationId === conversationId ? gelerProfond(event) : null
+      return event.conversationId === conversationId ? event : null
     } catch (error) {
       if (!strict) return null
       if (derniereDuFichier && error instanceof SyntaxError) return 'tolere'
@@ -865,6 +938,7 @@ export class TraceStore {
     this.sequenceCursors.delete(conversationId)
     this.readCursorsStrict.delete(conversationId)
     this.readCursorsVue.delete(conversationId)
+    this.derniereRelecture.delete(conversationId)
     allocatedSequences.delete(this.sequenceKey(conversationId))
     reservedSequences.delete(this.sequenceKey(conversationId))
     rmSync(join(this.root, `.${conversationId}.sequence`), { force: true })

@@ -61,6 +61,13 @@ describe('lignes de fin de tâche', () => {
     )
   })
 
+  it('ajoute ce qu’un passage a fait en coulisses', () => {
+    const base = { usd: 3.2, minutes: 12.4, contexte: 1000, executionLancee: false }
+    expect(ligneDeRendement(base, 'levier posé : résumé')).toBe(
+      'Rendement — 3,20 $ · 12 min · en coulisses : levier posé : résumé'
+    )
+  })
+
   it('grow : ajout court, aucun ajout, ou pas de ligne', () => {
     expect(ligneDeGrow('un test\n rejouable')).toBe('Grow — ajout : un test rejouable')
     expect(ligneDeGrow('aucun : tout existe')).toBe('Grow — aucun ajout')
