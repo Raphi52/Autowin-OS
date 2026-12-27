@@ -30,20 +30,10 @@
 export const IMAGES_PAR_SECONDE_DECOR = 60 // plafond 30 levé le 2026-11-04 (« ca pas smooth »)
 
 /**
- * LA CADENCE AU REPOS (2026-10-19) : fenêtre sans le focus, ou aucun geste depuis
- * `REPOS_APRES_MS`. Mesuré au banc de décor (retiré) : 34 ms de calcul par image dans
- * le fil du décor — à 30 images/s, les trois quarts d'un cœur, pour un Accueil qui reste ouvert des
- * heures sans qu'on y touche. Au repos, la moitié. Le premier geste ramène la cadence visée.
+ * LA CADENCE AU REPOS (`repos-fenetre.ts` : on travaille ailleurs, ou plus aucun geste). Le décor bouge
+ * encore, pour le quart du calcul ; le premier geste ramène la cadence visée.
  */
-export const IMAGES_PAR_SECONDE_REPOS = 60 // repos à 15 levé ; fenêtre cachée = aucune image (rAF)
-
-/** Sans geste (souris, clavier, molette) depuis ce délai, en ms, le décor passe au repos. */
-export const REPOS_APRES_MS = 90_000
-
-/** Le décor est-il au repos ? `maintenant` et `dernierGeste` sur la même horloge, en ms. */
-export function estAuRepos(maintenant: number, dernierGeste: number, aLeFocus: boolean): boolean {
-  return !aLeFocus || maintenant - dernierGeste >= REPOS_APRES_MS
-}
+export const IMAGES_PAR_SECONDE_REPOS = 15
 
 /** Part maximale du fil principal que le décor peut occuper en moyenne. */
 export const PART_MAX_DU_FIL = 0.5

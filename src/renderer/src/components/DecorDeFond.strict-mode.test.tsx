@@ -32,6 +32,10 @@ interface FausseScene {
 }
 const creees: FausseScene[] = []
 
+/** Ce que dit `repos-fenetre.ts` (ses délais ont leur propre test). */
+let auRepos = false
+vi.mock('../repos-fenetre', () => ({ fenetreAuRepos: () => auRepos }))
+
 vi.mock('../quartier/quartier-scene', () => ({
   creerSceneQuartier: vi.fn(() => {
     const canvas = document.createElement('canvas')
@@ -152,9 +156,9 @@ describe('le Quartier n est construit qu une fois, même sous StrictMode', () =>
     expect(creees).toHaveLength(1)
   })
 
-  it('AU REPOS quand la fenêtre perd le focus, de retour à la cadence visée quand elle le retrouve', async () => {
+  it('ralentit quand la fenêtre est au repos, et revient à la cadence visée au réveil', async () => {
     // 34 ms de calcul par image, des heures durant, pour un Accueil qu'on ne regarde pas.
-    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    auRepos = true
     try {
       await monter()
       appelsRepos.length = 0
@@ -163,8 +167,7 @@ describe('le Quartier n est construit qu une fois, même sous StrictMode', () =>
       })
       expect(appelsRepos.length).toBeGreaterThan(0)
       expect(appelsRepos.every((r) => r === true)).toBe(true)
-      focus.mockReturnValue(true)
-      window.dispatchEvent(new Event('focus'))
+      auRepos = false
       appelsRepos.length = 0
       await act(async () => {
         await new Promise((r) => setTimeout(r, 120))
@@ -172,7 +175,7 @@ describe('le Quartier n est construit qu une fois, même sous StrictMode', () =>
       expect(appelsRepos.length).toBeGreaterThan(0)
       expect(appelsRepos.every((r) => r === false)).toBe(true)
     } finally {
-      focus.mockRestore()
+      auRepos = false
     }
   })
 

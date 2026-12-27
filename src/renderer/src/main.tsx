@@ -13,6 +13,7 @@ import { appliquerLangue, lireLangue, transmettreLangueAuMoteur } from './langue
 import { installerCopiePropre } from './copie-propre'
 import { installerAnimationsParCrans } from './animations-par-crans'
 import { installerPauseHorsChamp } from './animations-hors-champ'
+import { installerReposFenetre } from './repos-fenetre'
 import { installerModaliteSaisie } from './modalite-saisie'
 import { installerMesuresReactSansRetenue } from './mesures-react'
 import { demarrerAgentsQuartier } from './quartier/agents-quartier'
@@ -58,6 +59,12 @@ installerAnimationsParCrans()
  * animations fluides tournaient aussi hors de vue, 101 % d'un cœur pour la fenêtre.
  */
 installerPauseHorsChamp()
+
+/*
+ * Pendant qu'on travaille dans un autre logiciel, tout ce qui bouge ici passe en économie ; le premier
+ * geste ou le retour sur la fenêtre rend la pleine fluidité.
+ */
+installerReposFenetre()
 
 /*
  * Le contour de focus d'un bouton ne s'allume qu'en naviguant au clavier : Chromium

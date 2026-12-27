@@ -15,7 +15,11 @@ export function remplacerContenuJoint(this: unknown, cle: string, valeur: unknow
   if (cle !== 'content' || typeof valeur !== 'string' || valeur.length <= CONTENU_JOINT_MAX)
     return valeur
   const porteur = this as Record<string, unknown> | null
-  const type = porteur && typeof porteur.mimeType === 'string' ? porteur.mimeType : undefined
+  // Le journal causal nomme ce champ `mediaType`, mais aussi sur des appels d'outils, à garder entiers :
+  // il ne vaut que sur une charge « attachment ».
+  const champ =
+    porteur?.mimeType ?? (porteur?.kind === 'attachment' ? porteur.mediaType : undefined)
+  const type = typeof champ === 'string' ? champ : undefined
   if (!type || type.startsWith('text/')) return valeur
   return `[piece jointe non journalisee : ${valeur.length} caracteres, ${type}]`
 }

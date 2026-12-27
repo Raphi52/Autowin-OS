@@ -7,6 +7,7 @@
  * La boucle s'arrête quand la ville n'est pas à l'écran, ralentit quand rien ne bouge, et baisse la
  * finesse de l'image si la carte graphique ne suit pas : l'app reste fluide derrière.
  */
+import { fenetreAuRepos } from '../repos-fenetre'
 import {
   Color,
   DirectionalLight,
@@ -589,6 +590,8 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
   /* ---- La boucle ---- */
   const vive = creerCadence()
   const calme = creerCadence(30)
+  /** Personne ne se sert de la fenêtre : `dt` est borné à 0,1 s, en dessous la ville ralentirait. */
+  const absent = creerCadence(10)
   let actif = false
   let prochaine = 0
   let derniere = 0
@@ -620,8 +623,9 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
     const reveille = maintenant - dernierGeste < CALME_MS || temps.uAllume.value < 2
     const alors = vive.doitDessiner(maintenant)
     const repos = calme.doitDessiner(maintenant)
-    if (document.hidden || !largeur || !ville || !pays || !mer || !(reveille ? alors : repos))
-      return
+    const seul = absent.doitDessiner(maintenant)
+    const du = fenetreAuRepos() ? seul : reveille ? alors : repos
+    if (document.hidden || !largeur || !ville || !pays || !mer || !du) return
     const dt = Math.min(0.1, (maintenant - derniere) / 1000)
     derniere = maintenant
     if (reveille) surveiller(dt)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { creerCadence, estAuRepos, IMAGES_PAR_SECONDE_REPOS, REPOS_APRES_MS } from './decor-cadence'
+import { creerCadence, IMAGES_PAR_SECONDE_REPOS } from './decor-cadence'
 
 /** Les battements d'un écran à `hz`, pendant `secondes`, avec un léger tremblement de l'horloge. */
 function battements(hz: number, secondes: number): number[] {
@@ -89,15 +89,15 @@ describe('une cadence RÉGULIÈRE sur tout écran (conv-1643)', () => {
 })
 
 describe('la cadence au repos (conv-337)', () => {
-  it('plus de cadence réduite au repos (conv-1512) : 60 images/s, au repos comme hors repos', () => {
+  it('au repos, le décor ne dessine plus qu’une image sur quatre', () => {
     const c = creerCadence()
     let n = 0
     for (const b of battements(60, 10)) {
       c.repos(true)
       if (c.doitDessiner(b)) n++
     }
-    expect(IMAGES_PAR_SECONDE_REPOS).toBe(60)
-    expect(Math.abs(n / 10 - 60)).toBeLessThan(1)
+    expect(IMAGES_PAR_SECONDE_REPOS).toBe(15)
+    expect(Math.abs(n / 10 - 15)).toBeLessThan(1)
   })
 
   it('le premier geste ramène la cadence visée tout de suite, sans finir un intervalle de repos', () => {
@@ -107,13 +107,5 @@ describe('la cadence au repos (conv-337)', () => {
     c.repos(false)
     // l'image suivante tombe un intervalle normal après la précédente (33 ms), pas 67 ms
     expect(c.doitDessiner(1000 / 30)).toBe(true)
-  })
-
-  it('repos = fenêtre sans le focus, ou aucun geste depuis REPOS_APRES_MS', () => {
-    expect(estAuRepos(1000, 0, false)).toBe(true)
-    expect(estAuRepos(REPOS_APRES_MS - 1, 0, true)).toBe(false)
-    expect(estAuRepos(REPOS_APRES_MS, 0, true)).toBe(true)
-    // assez long pour ne pas ralentir quelqu'un qui regarde l'Accueil un instant
-    expect(REPOS_APRES_MS).toBeGreaterThanOrEqual(60_000)
   })
 })
