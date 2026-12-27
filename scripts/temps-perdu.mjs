@@ -70,31 +70,38 @@ export function causeDuTravail(raisons) {
   return undefined
 }
 
-/** Un tour, lu dans les événements de son journal : ses pertes `{ cause, ms, a }`. */
-export function pertesDuTour(evenements) {
-  const pertes = []
+/** Les gestes d'un tour, outils de l'app et outils du modèle : `{ nom, cible, de, a, ok, erreur }`, dans l'ordre. */
+export function gestesDuTour(evenements) {
   const gestes = []
   const ouverts = new Map()
   const commandes = new Map()
-  let repris = false
   for (const e of evenements) {
     if (e.kind === 'command') commandes.set(e.actionId, e)
     else if (e.kind === 'result') {
       const debut = commandes.get(e.actionId)?.at ?? e.at
       const brut = typeof e.data === 'string' ? e.data : JSON.stringify(e.data ?? '')
       const nom = commandes.get(e.actionId)?.name ?? e.name
-      if (nom === 'orchestrate') {
-        const cause = causeDuTravail(brut)
-        if (cause) pertes.push({ cause, ms: e.at - debut, a: e.at })
-      }
       gestes.push({ nom, de: debut, a: e.at, ok: e.ok !== false, erreur: brut })
-    } else if (e.kind === 'resumed') repris = true
+    } else if (e.kind === 'provider-status') lireStatut(e, gestes, ouverts)
+  }
+  return gestes.sort((x, y) => x.de - y.de)
+}
+
+/** Un tour, lu dans les événements de son journal : ses pertes `{ cause, ms, a }`. */
+export function pertesDuTour(evenements) {
+  const pertes = []
+  let repris = false
+  for (const e of evenements) {
+    if (e.kind === 'resumed') repris = true
     else if (e.kind === 'failed' && repris && /Reprise du worktree/.test(e.error ?? ''))
       pertes.push({ cause: 'reprise au démarrage d’un travail déjà fini', ms: 0, a: e.at })
-    else if (e.kind === 'provider-status') lireStatut(e, gestes, ouverts)
   }
-  gestes.sort((x, y) => x.de - y.de)
+  const gestes = gestesDuTour(evenements)
   for (const g of gestes) {
+    if (g.nom === 'orchestrate') {
+      const cause = causeDuTravail(g.erreur ?? '')
+      if (cause) pertes.push({ cause, ms: g.a - g.de, a: g.a })
+    }
     if (TERMINAL.test(g.nom) && PAUSE_FIXE.test(g.cible ?? '') && !EN_BOUCLE.test(g.cible))
       pertes.push({ cause: 'pause fixe de 2 min ou plus', ms: g.a - g.de, a: g.a })
     if (g.ok) continue
@@ -108,17 +115,33 @@ export function pertesDuTour(evenements) {
   return pertes
 }
 
+/** « 1 h 2 min 3 s » en millisecondes, ou `undefined` : une fin immédiate n'écrit pas sa durée. */
+function dureeEcrite(texte = '') {
+  const [, h, min, s] = /^(?:(\d+) h)? ?(?:(\d+) min)? ?(?:(\d+) s)?/.exec(texte)
+  if (!h && !min && !s) return undefined
+  return ((Number(h ?? 0) * 60 + Number(min ?? 0)) * 60 + Number(s ?? 0)) * 1_000
+}
+
+/** Le geste ouvert qui a commencé au plus près de l'heure attendue : deux commandes simultanées portent le même nom. */
+function retirerLePlusProche(ouverts, debutAttendu) {
+  if (!ouverts?.length) return undefined
+  const ecart = (o) => Math.abs(o.at - debutAttendu)
+  const choisi = ouverts.reduce((m, o) => (ecart(o) < ecart(m) ? o : m))
+  return ouverts.splice(ouverts.indexOf(choisi), 1)[0]
+}
+
 /** Un outil natif n'a que des lignes d'état : « Bash · cible », « Bash échoué - 3 s », « Bash erreur - … ». */
 function lireStatut(e, gestes, ouverts) {
   const texte = e.text ?? ''
-  const fin = /^(\S+) (terminé|échoué) - /.exec(texte)
+  const fin = /^(\S+) (terminé|échoué)(?: - (.*))?$/.exec(texte)
   if (fin) {
-    const debut = ouverts.get(fin[1])?.shift()
+    const duree = dureeEcrite(fin[3])
+    const debut = retirerLePlusProche(ouverts.get(fin[1]), e.at - (duree ?? 0))
     const nom = fin[1].replace(/_\d+$/, '')
     gestes.push({
       nom,
       cible: debut?.cible,
-      de: debut?.at ?? e.at,
+      de: duree === undefined ? (debut?.at ?? e.at) : e.at - duree,
       a: e.at,
       ok: fin[2] === 'terminé'
     })
@@ -158,11 +181,10 @@ export function classer(pertes) {
     .sort((a, b) => b.minutes - a.minutes || b.fois - a.fois)
 }
 
-/** Les pertes de tous les journaux écrits depuis `depuis`. */
-export function lireLesPertes(donnees, depuis) {
+/** Les tours dont le journal a été écrit depuis `depuis` : `{ fil, tour, evenements }`, un par un. */
+export function* lireLesTours(donnees, depuis) {
   const racine = join(donnees, 'turn-journals')
-  const pertes = []
-  if (!existsSync(racine)) return pertes
+  if (!existsSync(racine)) return
   for (const fil of readdirSync(racine)) {
     for (const nom of readdirSync(join(racine, fil))) {
       const chemin = join(racine, fil, nom)
@@ -178,9 +200,16 @@ export function lireLesPertes(donnees, depuis) {
             return []
           }
         })
-      for (const p of pertesDuTour(evenements)) if (p.a >= depuis) pertes.push({ ...p, fil })
+      yield { fil, tour: nom.slice(0, -'.jsonl'.length), evenements }
     }
   }
+}
+
+/** Les pertes de tous les journaux écrits depuis `depuis`. */
+export function lireLesPertes(donnees, depuis) {
+  const pertes = []
+  for (const { fil, evenements } of lireLesTours(donnees, depuis))
+    for (const p of pertesDuTour(evenements)) if (p.a >= depuis) pertes.push({ ...p, fil })
   return pertes
 }
 
