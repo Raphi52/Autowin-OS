@@ -131,6 +131,8 @@ function moteur(
   const os = Object.create(AutowinOS.prototype) as AutowinOS
   Object.assign(os, {
     executionSupervisor,
+    // Le dossier a déjà ses copies de travail, comme le moteur ci-dessus.
+    worktrees: makeTestWorktrees('C:\\base'),
     liveOrchestrationRunIds: new Set<string>(),
     poseConversationWorkflow: choisirWorkflow,
     orchestrateurPour: () => orch

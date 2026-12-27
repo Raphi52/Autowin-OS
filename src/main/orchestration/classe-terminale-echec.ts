@@ -18,7 +18,8 @@ import type { RunInterruption } from '../../shared/run-execution'
  * - le mur de quota d'abonnement (`estMurDeQuota`, vocabulaire partagé avec le disjoncteur) ;
  * - une panne du fournisseur (`isUpstreamOutage`, LA définition partagée de « c'est en face ») ;
  * - une session d'authentification expirée (`estRefusDeConnexion`, celle des chiens de garde), ou le
- *   refus d'Autowin quand un fournisseur n'est pas connecté (« codex non authentifié — lance … »).
+ *   refus d'Autowin quand un fournisseur n'est pas connecté (« codex non authentifié — lance … ») ;
+ * - un lancement refusé avant le premier appel (`estLancementBloque`) : aucun travail n'a été jugé.
  *
  * Tout le reste reste `defect` : un classement trop large ferait taire de vrais défauts. Les
  * détecteurs de REJEU (`isTransientOverload`, `classifyProviderFailure`) ne sont donc PAS repris :
@@ -27,6 +28,11 @@ import type { RunInterruption } from '../../shared/run-execution'
  * panne, « surcharg » attrape une « surcharge de style », « non authentifi » le nom d'un test.
  */
 const FOURNISSEUR_NON_CONNECTE = /\bnon authentifi[ée] — lance npm run \S+:login\b/i
+
+/** « Lancement bloqué : … » ou « Isolation bloquée : … » : la copie de travail n'a pas pu être préparée. */
+export function estLancementBloque(message: string): boolean {
+  return /^\s*(?:Error:\s*)?(?:Lancement bloqué|Isolation bloquée)\s*:/i.test(message)
+}
 
 /** Le vocabulaire historique du contrôle final (ex-ternaire en ligne de `commands.ts`). */
 const RAISON_HORS_DU_TRAVAIL = /quota|rate.?limit|annul|cancel|canary|flaky|timeout|provider/iu
@@ -55,6 +61,7 @@ export function classeTerminaleDEchec(erreur: unknown, annule: boolean): 'extern
   if (annule) return 'external'
   const message = erreur instanceof Error ? erreur.message : String(erreur ?? '')
   if (!message.trim()) return 'defect'
+  if (estLancementBloque(message)) return 'external'
   if (estMurDeQuota(message)) return 'external'
   if (isUpstreamOutage(message, '')) return 'external'
   if (estRefusDeConnexion(message) || FOURNISSEUR_NON_CONNECTE.test(message)) return 'external'

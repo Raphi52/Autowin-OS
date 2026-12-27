@@ -12,7 +12,8 @@ import type {
 } from '../providers/types'
 
 /**
- * « UN AGENT DÉMARRE DANS UN DOSSIER NEUF APRÈS UN CLIC ».
+ * « UN AGENT DÉMARRE DANS UN DOSSIER NEUF », sans clic : un lot de plan part seul, personne n'y clique.
+ * Seul un « sans commit » garde le refus et son bouton.
  *
  * Tout est réel : l'app, git, et les deux canaux que le clic enchaîne (`historique-local:creer` puis
  * `os:orchestrate`). Seuls Electron et le modèle sont simulés. Le dossier n'a ni git ni distant.
@@ -88,7 +89,7 @@ class ProviderQuiEcrit implements ProviderAdapter {
   }
 }
 
-describe('e2e — un clic dans un dossier sans git, et l’agent démarre', () => {
+describe('e2e — un dossier sans git, et l’agent démarre', () => {
   let jetable: DepotJetable | undefined
   let osCourant: Awaited<ReturnType<typeof monterOsReel>> | undefined
   afterEach(async () => {
@@ -101,13 +102,27 @@ describe('e2e — un clic dans un dossier sans git, et l’agent démarre', () =
   })
 
   it.each([
-    { cas: 'le dossier du fil', principal: false, premierPassage: 'test' },
-    { cas: 'le dossier principal de l’app', principal: true, premierPassage: 'test' },
+    {
+      cas: 'le dossier du fil : travail entré, aucun distant',
+      principal: false,
+      premierPassage: 'test'
+    },
+    {
+      cas: 'fil « sans commit » : refusé, dossier intact',
+      principal: false,
+      premierPassage: 'test',
+      sansCommit: true
+    },
+    {
+      cas: 'le dossier principal de l’app, sans redémarrer',
+      principal: true,
+      premierPassage: 'test'
+    },
     // Vécu le 25/12/2026 : une retouche relue mais jamais testée, puis un vrai test au passage suivant.
     { cas: 'relecture seule, puis node --test', principal: false, premierPassage: 'relecture' }
   ] as const)(
-    '$cas : refusé, puis créé et lancé sans redémarrer, travail entré, aucun distant',
-    async ({ principal, premierPassage }) => {
+    '$cas',
+    async ({ principal, premierPassage, ...options }) => {
       jetable = creerDepotJetable('autre.txt', 'x\n')
       const neuf = join(jetable.racine, 'Dossier neuf')
       mkdirSync(neuf)
@@ -149,12 +164,17 @@ describe('e2e — un clic dans un dossier sans git, et l’agent démarre', () =
       const appeler = (canal: string, ...args: unknown[]): Promise<Record<string, unknown>> =>
         ipc.canaux.get(canal)!({}, ...args) as Promise<Record<string, unknown>>
 
-      const refus = await appeler('os:orchestrate', TACHE, fil.id)
-      expect(refus).toMatchObject({ ok: false, error: expect.stringMatching(/^Isolation bloquée/) })
-      expect(provider.dossiers).toEqual([])
-
-      expect(await appeler('historique-local:creer', fil.id)).toMatchObject({ fichiers: 1 })
-      const depart = git('rev-parse', 'HEAD')
+      if ('sansCommit' in options) {
+        os.conversations.append(fil.id, { role: 'user', content: 'sans commit' })
+        const refus = await appeler('os:orchestrate', TACHE, fil.id)
+        expect(refus).toMatchObject({
+          ok: false,
+          error: expect.stringMatching(/^Isolation bloquée/)
+        })
+        expect(provider.dossiers).toEqual([])
+        expect(existsSync(join(neuf, '.git'))).toBe(false)
+        return
+      }
       const lance = await appeler('os:orchestrate', TACHE, fil.id)
 
       expect(lance.error).toBeUndefined()
@@ -172,6 +192,9 @@ describe('e2e — un clic dans un dossier sans git, et l’agent démarre', () =
       expect(provider.dossiers.every((d) => d.toLowerCase() !== neuf.toLowerCase())).toBe(true)
       // `trim` : git rend les fins de ligne du poste.
       expect(readFileSync(join(neuf, CIBLE), 'utf8').trim()).toBe('APRES')
+      // La sauvegarde d'avant l'agent est le premier commit : le fichier d'origine s'y retrouve.
+      const depart = git('rev-list', '--max-parents=0', 'HEAD')
+      expect(git('show', `${depart}:${CIBLE}`)).toBe('AVANT')
       expect(git('rev-parse', 'HEAD')).not.toBe(depart)
       expect(git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('main')
       expect(git('remote')).toBe('')

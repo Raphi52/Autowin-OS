@@ -32,9 +32,7 @@ describe('classeTerminaleDEchec', () => {
     expect(classeTerminaleDEchec(new Error('API Error: 529 Overloaded'), false)).toBe('external')
     expect(
       classeTerminaleDEchec(
-        new Error(
-          '401 OAuth access token has expired. Re-authenticate to continue'
-        ),
+        new Error('401 OAuth access token has expired. Re-authenticate to continue'),
         false
       )
     ).toBe('external')
@@ -204,6 +202,16 @@ describe('causeDInterruption', () => {
     expect(causeDInterruption(new Error(MUR_DU_13_10), false)).toBe('quota')
     expect(causeDInterruption(new Error(MUR_FAN_OUT), false)).toBe('quota')
     expect(causeDInterruption(new Error('API Error: 529 Overloaded'), false)).toBe('externe')
+  })
+
+  it('un lancement refusé avant le premier appel n’est pas un travail rouge ; un texte qui le cite, si', () => {
+    const refus =
+      'Isolation bloquée : le moteur de bureaux workspace est indisponible pour ce projet.'
+    expect(causeDInterruption(new Error(refus), false)).toBe('externe')
+    expect(causeDInterruption(new Error('Lancement bloqué : origin absent.'), false)).toBe(
+      'externe'
+    )
+    expect(causeDInterruption(new Error(`test rouge : « ${refus} »`), false)).toBeUndefined()
   })
 
   it('ne dit rien d’un vrai échec : refus du juge sans exception, ou erreur du travail', () => {

@@ -159,6 +159,8 @@ function monter(
   const os = Object.create(AutowinOS.prototype) as AutowinOS
   Object.assign(os, {
     executionSupervisor,
+    // Le gestionnaire de copies du dépôt, que la vraie app possède dès qu'un dossier est sous git.
+    worktrees: co,
     liveOrchestrationRunIds: new Set<string>(),
     poseConversationWorkflow: async () => undefined,
     orchestrateurPour: () => orch
