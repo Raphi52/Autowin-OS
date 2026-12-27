@@ -280,7 +280,7 @@ export interface TaskOccurrence {
   /** Dernière échéance couverte par un retard agrégé. */
   lastMissedFor?: number
   /** Absent sur les occurrences historiques : elles sont toutes horaires. */
-  trigger?: 'schedule' | 'manual' | 'watchdog'
+  trigger?: 'schedule' | 'manual' | 'watchdog' | 'rattrapage'
   /** Present seulement sur un reveil evenementiel. */
   watchdog?: WatchdogSignal
   /** Le tri rendu par l'agent, quand il a pu etre lu dans sa reponse. */

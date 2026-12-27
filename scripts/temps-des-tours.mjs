@@ -11,6 +11,8 @@
  *   - « modèle » est le reste : réflexion, rédaction et attente du service, que le journal ne sépare pas ;
  *   - la taille se lit au temps passé par le modèle (« courte » : moins de 3 min) : un tour long dont le
  *     modèle a peu travaillé est un tour qui a attendu. Le journal ne liste pas tous les fichiers écrits ;
+ *   - un tour fini puis rouvert des heures après (reprise au démarrage) : l'écart n'est ni compté ni une coupure ;
+ *   - un contrôle coupé n'a pas de durée utile : sa médiane est séparée de celle des contrôles terminés ;
  *   - les contrôles d'après le tour sont à part : leur journal ne nomme pas le tour.
  */
 import { existsSync, readFileSync } from 'node:fs'
@@ -21,7 +23,11 @@ import { gestesDuTour, lireLesTours } from './temps-perdu.mjs'
 const TESTS =
   /\b(vitest|playwright test|pytest|npm (test|run (test|typecheck|lint|build))|tsc|eslint|ui-capture)\b|test[-_]?\w*\.(gd|ps1|py)\b/
 const ATTENTE = /(^|[;&|(\s])(sleep|Start-Sleep)\s|attendre-fin/
+// Le tour était fini : ni une attente de l'utilisateur, ni une coupure.
+const FIN_DE_TOUR = /^(done|failed|cancelled)$/
+const HORS_TOUR = 'hors tour'
 const PRIORITE = [
+  HORS_TOUR,
   'coupure',
   'travail séparé',
   'tests',
@@ -55,8 +61,12 @@ export function repartir(evenements, demandeLe) {
   const depart = demandeLe > 0 && demandeLe < debut ? demandeLe : debut
   const gestes = gestesDuTour(evenements)
   const plages = gestes.map((g) => ({ poste: posteDuGeste(g), de: g.de, a: g.a }))
+  let fini = false
   dates.forEach((e, i) => {
-    if (e.kind === 'resumed' && i) plages.push({ poste: 'coupure', de: dates[i - 1].at, a: e.at })
+    if (e.kind === 'resumed' && i)
+      plages.push({ poste: fini ? HORS_TOUR : 'coupure', de: dates[i - 1].at, a: e.at })
+    if (FIN_DE_TOUR.test(e.kind)) fini = true
+    else if (e.kind === 'resumed') fini = false
   })
   const postes = {}
   const ajouter = (poste, ms) => {
@@ -71,6 +81,8 @@ export function repartir(evenements, demandeLe) {
     const actifs = new Set(plages.filter((p) => p.de <= de && p.a >= a).map((p) => p.poste))
     ajouter(PRIORITE.find((p) => actifs.has(p)) ?? 'modèle', a - de)
   }
+  const horsTour = postes[HORS_TOUR] ?? 0
+  delete postes[HORS_TOUR]
   const modele = postes['modèle'] ?? 0
   const taille = gestes.some((g) => g.nom === 'orchestrate')
     ? 'travail séparé'
@@ -79,7 +91,7 @@ export function repartir(evenements, demandeLe) {
       : modele <= LONGUE_MS
         ? 'moyenne'
         : 'longue'
-  return { depart, duree: fin - depart, gestes: gestes.length, taille, postes }
+  return { depart, duree: fin - depart - horsTour, gestes: gestes.length, taille, postes }
 }
 
 const minutes = (ms) => Math.round(ms / 6_000) / 10
@@ -120,6 +132,59 @@ export function resumer(tours) {
   })
 }
 
+/**
+ * Les passages notés par l'app, par dépôt puis par nom ; une ligne coupée est ignorée. Un passage arrêté sans
+ * résultat va dans `coupes` : mêlé aux autres, il fait dire à la médiane la limite de temps, pas la durée.
+ */
+export function resumerLesPassages(texte, depuis, fil) {
+  const groupes = new Map()
+  // L'étape entière est notée juste après ses passages : elle est coupée si l'un d'eux l'a été.
+  const coupesDuFil = new Set()
+  for (const ligne of texte.split('\n')) {
+    let note
+    try {
+      note = JSON.parse(ligne)
+    } catch {
+      continue
+    }
+    if (!(Date.parse(note.ts) >= depuis) || (fil && note.fil !== fil)) continue
+    const etape = /^(typage|tests)$/.test(note.passage)
+    const coupe =
+      note.issue === 'sans code de sortie' ||
+      (etape && note.issue !== 'vert' && coupesDuFil.has(note.fil))
+    if (etape) coupesDuFil.delete(note.fil)
+    else if (coupe) coupesDuFil.add(note.fil)
+    const cle = JSON.stringify([note.depot, note.passage])
+    const groupe = groupes.get(cle) ?? {
+      depot: note.depot,
+      passage: note.passage,
+      durees: [],
+      coupes: [],
+      reutilises: 0
+    }
+    if (note.reutilise) groupe.reutilises++
+    else groupe[coupe ? 'coupes' : 'durees'].push(note.dureeMs)
+    groupes.set(cle, groupe)
+  }
+  return [...groupes.values()].sort((a, b) => a.depot.localeCompare(b.depot))
+}
+
+/** Une ligne par contrôle, du plus coûteux au moins coûteux. */
+export function resumerLesControles(texte, depuis, fil) {
+  const mediane = (durees) => (durees.length ? minutes(rang(durees, 0.5)) : null)
+  return resumerLesPassages(texte, depuis, fil)
+    .map(({ depot, passage, durees, coupes }) => ({
+      depot,
+      passage,
+      termines: durees.length,
+      medianeTerminesMin: mediane(durees),
+      coupes: coupes.length,
+      medianeCoupesMin: mediane(coupes),
+      minutes: Math.round(somme([...durees, ...coupes]) / 60_000)
+    }))
+    .sort((a, b) => b.minutes - a.minutes)
+}
+
 function lireJsonl(chemin) {
   if (!existsSync(chemin)) return []
   return readFileSync(chemin, 'utf8')
@@ -151,19 +216,10 @@ function principal(argv) {
     const t = repartir(evenements, demandes.get(tour))
     if (t && t.depart >= depuis) tours.push({ fil, tour, ...t })
   }
-  const passages = new Map()
-  for (const p of lireJsonl(join(donnees, 'passages-de-controle.jsonl'))) {
-    if (Date.parse(p.ts) < depuis || (seul && p.fil !== seul)) continue
-    passages.set(p.passage, [...(passages.get(p.passage) ?? []), p.dureeMs])
-  }
-  const controles = [...passages]
-    .map(([passage, durees]) => ({
-      passage,
-      fois: durees.length,
-      medianeMin: minutes(rang(durees, 0.5)),
-      minutes: Math.round(somme(durees) / 60_000)
-    }))
-    .sort((a, b) => b.minutes - a.minutes)
+  const journal = join(donnees, 'passages-de-controle.jsonl')
+  const controles = existsSync(journal)
+    ? resumerLesControles(readFileSync(journal, 'utf8'), depuis, seul)
+    : []
   const lents = tours
     .filter((t) => t.taille === 'courte')
     .sort((a, b) => b.duree - a.duree)
@@ -184,7 +240,7 @@ function principal(argv) {
   console.log('\nContrôles joués après les tours (un passage peut en contenir un autre)')
   for (const c of controles)
     console.log(
-      `  ${String(c.minutes).padStart(5)} min  ${c.passage} : ${c.fois} fois, médiane ${c.medianeMin} min`
+      `  ${String(c.minutes).padStart(5)} min  ${c.depot} · ${c.passage} : ${c.termines} terminés, médiane ${c.medianeTerminesMin ?? '—'} min · ${c.coupes} coupés, médiane ${c.medianeCoupesMin ?? '—'} min`
     )
   console.log('\nDemandes courtes pour le modèle, les plus longues à l’horloge')
   for (const t of lents) {

@@ -54,8 +54,8 @@ export interface SuiteDeNuitDeps {
   /** Reçoit toute autre tâche telle quelle, et l'échec de la nuit pour ouvrir son fil. */
   suivant: TaskDispatcher
   jouer: () => Promise<IssueDeSuiteComplete>
-  /** Une ligne par commit des dernières 24 h. */
-  envoisDuJour: () => Promise<string>
+  /** Une ligne par commit fait depuis cette date (ms). */
+  envoisDepuis: (depuis: number) => Promise<string>
 }
 
 const messageDe = (erreur: unknown): string =>
@@ -63,15 +63,16 @@ const messageDe = (erreur: unknown): string =>
 
 export function dispatcherAvecSuiteDeNuit(deps: SuiteDeNuitDeps): TaskDispatcher {
   return {
-    async run(task, ...reste) {
-      if (task.action !== 'suite-complete') return deps.suivant.run(task, ...reste)
+    async run(task, occurrence, ...reste) {
+      if (task.action !== 'suite-complete') return deps.suivant.run(task, occurrence, ...reste)
       const issue = await deps.jouer().catch((erreur: unknown): IssueDeSuiteComplete => ({
         etat: 'indisponible',
         detail: messageDe(erreur)
       }))
       if (issue.etat === 'verte' || issue.etat === 'sans-objet') return { status: 'completed' }
       const envois = await deps
-        .envoisDuJour()
+        // Depuis l'échéance, pas depuis maintenant : un rattrapage couvre aussi les nuits manquées.
+        .envoisDepuis(occurrence.scheduledFor - 24 * 3_600_000)
         .catch((erreur: unknown) => `liste illisible : ${messageDe(erreur)}`)
       const prompt = [
         issue.etat === 'rouge'
@@ -81,10 +82,10 @@ export function dispatcherAvecSuiteDeNuit(deps: SuiteDeNuitDeps): TaskDispatcher
         '',
         task.prompt,
         '',
-        'Envois des dernières 24 h :',
+        'Envois depuis la veille de cette nuit :',
         envois || 'aucun'
       ].join('\n')
-      return deps.suivant.run({ ...task, prompt }, ...reste)
+      return deps.suivant.run({ ...task, prompt }, occurrence, ...reste)
     }
   }
 }

@@ -5,7 +5,7 @@ import { refusRechercheRecursive } from './garde-recherche-recursive'
 import { decouperHeredocs, sansHeredocsDeDonnees } from './heredocs'
 import { refusArretHote, refusBoucle } from './garde-hote-et-boucle'
 import { refusTacheWindows } from './garde-tache-windows'
-import { refusSuiteEntiereDuScout } from './garde-suite-entiere-scout'
+import { refusSuiteEntiere, suiteDemandeeParLUtilisateur } from './garde-suite-entiere-scout'
 import { refusEcritureModAutowin } from './garde-mod-autowin'
 import {
   MOTIF_BILAN_GROW,
@@ -352,10 +352,10 @@ export const GARDES_DU_HOOK: readonly { fn: string; label: string; description: 
       'Refuse un grep récursif lancé sur toute la racine : il lit aussi les copies de travail des autres fils et dure plusieurs minutes. La voie est git grep, 1 à 2 secondes.'
   },
   {
-    fn: 'refusSuiteEntiereDuScout',
-    label: 'Suite entière lancée par un scout',
+    fn: 'refusSuiteEntiere',
+    label: 'Suite de tests entière',
     description:
-      'Refuse à un scout la suite de tests entière et le lint de tout le dépôt, longs de plusieurs minutes. La voie est de viser un fichier, ou de borner la commande à 2 minutes. Les autres étapes et le chat gardent leur suite entière.'
+      "Refuse à un agent la suite de tests entière, et à un scout le lint de tout le dépôt : plusieurs minutes d'attente à chaque fois. La voie est de viser un fichier, ou de borner la commande à 2 minutes. Une suite demandée par l'utilisateur passe, comme les contrôles de l'app."
   },
   {
     fn: 'refusTacheWindows',
@@ -450,7 +450,8 @@ const refusEcriturePythonCrlf = ${refusEcriturePythonCrlf.toString()};
 const refusArretHote = ${refusArretHote.toString()};
 const refusBoucle = ${refusBoucle.toString()};
 const refusTacheWindows = ${refusTacheWindows.toString()};
-const refusSuiteEntiereDuScout = ${refusSuiteEntiereDuScout.toString()};
+const refusSuiteEntiere = ${refusSuiteEntiere.toString()};
+const suiteDemandeeParLUtilisateur = ${suiteDemandeeParLUtilisateur.toString()};
 const refusReglageProd = ${refusReglageProd.toString()};
 const refusSqlAgent = ${refusSqlAgent ? refusSqlAgent.toString() : '() => undefined'};
 const basesNonProd = ${JSON.stringify(basesNonProd)};
@@ -665,6 +666,17 @@ const copieALaDemande = (j, chemin, shell) => {
     );
   } catch { return undefined; }
 };
+// LA SUITE ENTIÈRE DEMANDÉE PAR L'UTILISATEUR (shared/garde-suite-entiere-scout.ts) : lue dans son dernier
+// message de ce fil. Journal ou fil absent = pas de demande connue.
+const suiteDemandee = () => {
+  try {
+    const conf = confReservation();
+    if (!conf) return false;
+    const fs = process.getBuiltinModule('node:fs');
+    const path = process.getBuiltinModule('node:path');
+    return suiteDemandeeParLUtilisateur(fs.readFileSync(path.join(path.dirname(conf.registre), 'saisies-utilisateur.jsonl'), 'utf8'), conf.fil);
+  } catch { return false; }
+};
 // GROW D'ABORD (shared/garde-grow-avant-travail.ts) : tant que l'app attend le balayage de ce fil, son
 // agent de chat ne modifie rien. Une étape de run porte le fil dans AUTOWIN_CONVERSATION_ID et n'a pas
 // l'outil grow_bilan : jamais bloquée. Toute panne = l'appel passe.
@@ -730,7 +742,7 @@ export function controlerAppel(j, fichiers, confirme) {
   } catch {}
   const cible = chemin => fichiers ? { ...j, tool_name: 'Edit', tool_input: { file_path: chemin } } : j;
   const motifDuChemin = chemin => refusReglageProd(chemin) || refusEcritureModAutowin({ outil: String(cible(chemin).tool_name || ''), chemin, shell, cwd: String(j.cwd || process.cwd()), estUnRun: !!process.env.AUTOWIN_HDESK_ID }, dossierModProtege);
-  let motif = motifBoucle || refusArretHote(shell) || refusGitDestructeur(shell) || refusTacheWindows(shell) || refusEcriturePythonCrlf(cmd, decouperHeredocs) || refusReglageProd(shell) || refusSuiteEntiereDuScout(shell, process.env.AUTOWIN_PHASE);
+  let motif = motifBoucle || refusArretHote(shell) || refusGitDestructeur(shell) || refusTacheWindows(shell) || refusEcriturePythonCrlf(cmd, decouperHeredocs) || refusReglageProd(shell) || refusSuiteEntiere(shell, process.env.AUTOWIN_PHASE, suiteDemandee);
   for (const chemin of chemins) {
     motif ||= motifDuChemin(chemin);
     if (motif) break;

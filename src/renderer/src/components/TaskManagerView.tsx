@@ -114,7 +114,7 @@ interface TaskOccurrence {
   resolvedModel?: string
   /** Nombre d'échéances représentées par cette occurrence agrégée (absent = une seule). */
   missedCount?: number
-  trigger?: 'schedule' | 'manual' | 'watchdog'
+  trigger?: 'schedule' | 'manual' | 'watchdog' | 'rattrapage'
   outcome?: 'benign' | 'report' | 'investigate' | 'repair'
   watchdog?: { context: string; depth: number; source: string }
 }
@@ -316,7 +316,8 @@ function modeLabel(mode: ExecutionMode | 'legacy-unknown'): string {
 const TRIGGER_LABELS: Readonly<Record<string, CleTaskManager | undefined>> = {
   schedule: 'vue.declencheur.horaire',
   manual: 'vue.declencheur.manuel',
-  watchdog: 'vue.declencheur.reveil'
+  watchdog: 'vue.declencheur.reveil',
+  rattrapage: 'vue.declencheur.rattrapage'
 }
 
 const OUTCOME_LABELS: Readonly<Record<string, CleTaskManager | undefined>> = {

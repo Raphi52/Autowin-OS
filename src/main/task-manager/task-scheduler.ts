@@ -69,8 +69,12 @@ const systemClock: SchedulerClock = {
 
 const WINDOWS_RELAY_GRACE_MS = 5 * 60_000
 
+/** Le rattrapage est long et lourd : il laisse d'abord l'app finir de s'ouvrir. */
+const DELAI_DU_RATTRAPAGE_MS = 3 * 60_000
+
 export class TaskScheduler {
   private timer: unknown
+  private rattrapage: unknown
   private running = false
   private processing = false
   private relayState: RelayState = {
@@ -111,6 +115,7 @@ export class TaskScheduler {
       ? this.claimWindowsOccurrence(requestedOccurrenceId, startedAt)
       : undefined
     this.markStartupMisses(startedAt)
+    this.prevoirLeRattrapage()
     /*
      * REPLANIFIER A CHAQUE CHANGEMENT DU STORE — constat du 2026-09-29 : le minuteur n'etait arme
      * que par start() et par les appels explicites a refresh() de l'IPC. Les semis du demarrage
@@ -137,6 +142,8 @@ export class TaskScheduler {
     this.unsubscribeStore = undefined
     if (this.timer !== undefined) this.clock.clearTimer(this.timer)
     this.timer = undefined
+    if (this.rattrapage !== undefined) this.clock.clearTimer(this.rattrapage)
+    this.rattrapage = undefined
     await this.syncRelay(null, null)
   }
 
@@ -358,6 +365,45 @@ export class TaskScheduler {
           ? 'Autowin n’était pas actif à l’échéance.'
           : 'Le relais Windows n’a pas exécuté cette échéance.'
       )
+    }
+  }
+
+  /**
+   * LA SUITE DE NUIT MANQUÉE SE RATTRAPE UNE FOIS. L'envoi allégé compte sur elle : sur un poste éteint
+   * la nuit, elle ne jouerait jamais. Les autres tâches manquées restent seulement signalées.
+   *
+   * Rien n'est réservé avant le départ : une app refermée d'ici là la doit toujours à l'ouverture
+   * suivante. Une fois partie, elle ne repart pas, même coupée : la nuit d'après prend le relais.
+   */
+  private prevoirLeRattrapage(): void {
+    if (this.echeancesARattraper().length === 0) return
+    this.rattrapage = this.clock.setTimer(() => {
+      this.rattrapage = undefined
+      this.rattraper().catch((error: unknown) => {
+        console.error('[task-manager] rattrapage de la suite de nuit impossible', error)
+      })
+    }, DELAI_DU_RATTRAPAGE_MS)
+  }
+
+  private echeancesARattraper(): { task: ScheduledTask; manquee: TaskOccurrence }[] {
+    return this.store.listTasks().flatMap((task) => {
+      if (!task.enabled || task.action !== 'suite-complete') return []
+      const passages = this.store.listOccurrences(task.id)
+      if (passages.length === 0) return []
+      const dernier = passages.reduce((a, b) => (b.claimedAt > a.claimedAt ? b : a))
+      return dernier.status === 'missed' ? [{ task, manquee: dernier }] : []
+    })
+  }
+
+  private async rattraper(): Promise<void> {
+    for (const { task, manquee } of this.echeancesARattraper()) {
+      const claim = this.store.claim(
+        task.id,
+        `${task.id}@rattrapage-${manquee.scheduledFor}`,
+        manquee.scheduledFor,
+        { trigger: 'rattrapage' }
+      )
+      if (claim.claimed) await this.execute(task, claim.occurrence)
     }
   }
 

@@ -119,10 +119,17 @@ export function demarrerLeDispatchEtLaVeille(
       suivant: taskDispatcher,
       // « Maintenant » comme départ : un test déjà rouge hier reste un échec à traiter, pas un acquis.
       jouer: () => jouerLaSuiteComplete(bus, os.executionWorkspace, Date.now(), [], SUITE_DE_NUIT),
-      envoisDuJour: async () => {
+      envoisDepuis: async (depuis) => {
         const { stdout } = await execFileHorsFil(
           'git',
-          ['log', '--since=24 hours ago', '--no-merges', '-n', '80', '--format=%h %s'],
+          [
+            'log',
+            `--since=${new Date(depuis).toISOString()}`,
+            '--no-merges',
+            '-n',
+            '80',
+            '--format=%h %s'
+          ],
           { cwd: os.executionWorkspace, windowsHide: true, timeout: 30_000 }
         )
         return stdout.trim()

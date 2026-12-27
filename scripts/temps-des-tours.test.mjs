@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { posteDuGeste, repartir, resumer } from './temps-des-tours.mjs'
+import { posteDuGeste, repartir, resumer, resumerLesControles } from './temps-des-tours.mjs'
 
 const statut = (at, text, target) => ({
   kind: 'provider-status',
@@ -44,6 +44,53 @@ describe('temps des tours : où passe la durée d’un tour', () => {
     )
     expect(tour.postes).toEqual({ 'avant le départ': 4_000, coupure: 54_000, modèle: 2_000 })
     expect(tour.taille).toBe('courte')
+  })
+
+  it('ne compte pas le temps passé après la fin du tour, même rouvert plus tard', () => {
+    const tour = repartir([
+      { kind: 'delta', at: 1_000 },
+      { kind: 'done', at: 11_000 },
+      { kind: 'resumed', at: 9_000_000 },
+      { kind: 'failed', at: 9_002_000 }
+    ])
+    expect(tour.duree).toBe(12_000)
+    expect(tour.postes).toEqual({ modèle: 12_000 })
+  })
+
+  it('sépare les contrôles terminés des contrôles coupés, sans les verts réutilisés', () => {
+    const p = (passage, dureeMs, issue, plus) =>
+      JSON.stringify({
+        ts: '2026-12-27T10:00:00Z',
+        fil: 'c',
+        depot: 'P',
+        passage,
+        dureeMs,
+        issue,
+        ...plus
+      })
+    const journal = [
+      p('suite', 300_000, 'code 0'),
+      p('tests', 310_000, 'vert'),
+      p('suite', 1_200_000, 'sans code de sortie'),
+      // L'étape entière d'un passage coupé est coupée elle aussi.
+      p('tests', 1_210_000, 'echec'),
+      p('suite', 360_000, 'code 1'),
+      p('tests', 370_000, 'echec'),
+      p('tests', 5, 'vert', { reutilise: true })
+    ].join('\n')
+    const [suite] = resumerLesControles(journal, 0).filter((c) => c.passage === 'suite')
+    expect(suite).toEqual({
+      depot: 'P',
+      passage: 'suite',
+      termines: 2,
+      medianeTerminesMin: 6,
+      coupes: 1,
+      medianeCoupesMin: 20,
+      minutes: 31
+    })
+    const [tests] = resumerLesControles(journal, 0).filter((c) => c.passage === 'tests')
+    expect([tests.termines, tests.coupes]).toEqual([2, 1])
+    expect(resumerLesControles(journal, 0, 'autre')).toEqual([])
   })
 
   it('résume par taille : médiane, neuf sur dix, part de chaque poste', () => {

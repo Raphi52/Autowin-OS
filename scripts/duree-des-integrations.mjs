@@ -35,6 +35,7 @@ import {
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { texteDuMessage } from './conversations-sur-disque.mjs'
+import { resumerLesPassages } from './temps-des-tours.mjs'
 
 const REFUS = /^⛔ Envoi refusé/u
 const racine = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -64,31 +65,6 @@ export function reconstituer({ fins, issues, demarrages, parProjetDepuis = Infin
     libres.set(file, issue.a)
     return { ...issue, attente: debut - issue.fin, controles: issue.a - debut }
   })
-}
-
-/** Les passages notés par l'app, par dépôt puis par nom ; une ligne coupée est ignorée. */
-export function resumerLesPassages(texte, depuis) {
-  const groupes = new Map()
-  for (const ligne of texte.split('\n')) {
-    let note
-    try {
-      note = JSON.parse(ligne)
-    } catch {
-      continue
-    }
-    if (!(Date.parse(note.ts) >= depuis)) continue
-    const cle = JSON.stringify([note.depot, note.passage])
-    const groupe = groupes.get(cle) ?? {
-      depot: note.depot,
-      passage: note.passage,
-      durees: [],
-      reutilises: 0
-    }
-    if (note.reutilise) groupe.reutilises++
-    else groupe.durees.push(note.dureeMs)
-    groupes.set(cle, groupe)
-  }
-  return [...groupes.values()].sort((a, b) => a.depot.localeCompare(b.depot))
 }
 
 const SANS_CONTROLE_MS = 60_000
@@ -244,11 +220,13 @@ function afficherLesPassages(passages) {
     console.log('\nPassages : aucun noté sur la période.')
     return
   }
-  console.log('\nPassages (joués, médiane, 9 sur 10 en minutes, verts réutilisés)')
-  for (const { depot, passage, durees, reutilises } of passages)
+  console.log(
+    '\nPassages (terminés, médiane, 9 sur 10 en minutes, coupés sans résultat, leur médiane, verts réutilisés)'
+  )
+  for (const { depot, passage, durees, coupes, reutilises } of passages)
     console.log(
       `${depot} · ${passage} : ${durees.length}, ${minutes(quantile(durees, 0.5))}, ` +
-        `${minutes(quantile(durees, 0.9))}, ${reutilises}`
+        `${minutes(quantile(durees, 0.9))}, ${coupes.length}, ${minutes(quantile(coupes, 0.5))}, ${reutilises}`
     )
 }
 

@@ -591,3 +591,130 @@ describe('Task Manager — fin de vie d’une tâche', () => {
     expect(apres.nextRunAt).not.toBeNull()
   })
 })
+
+describe('Task Manager — suite de nuit manquée', () => {
+  const NUIT = Date.parse('2026-12-27T02:00:00Z')
+  const MATIN = Date.parse('2026-12-27T07:00:00Z')
+  const JOUR = 86_400_000
+  type Minuteur = { at: number; f: () => void }
+
+  /** Une app ouverte sur ce magasin ; `avancer` fait passer le temps et tirer les minuteurs dus. */
+  const ouvrir = (
+    store: TaskStore,
+    heure: { t: number }
+  ): { ordonnanceur: TaskScheduler; joues: number[]; avancer: (ms: number) => Promise<void> } => {
+    const minuteurs = new Set<Minuteur>()
+    const joues: number[] = []
+    const ordonnanceur = new TaskScheduler(
+      store,
+      {
+        run: async (_tache, occurrence) => {
+          joues.push(occurrence.scheduledFor)
+          return { status: 'completed' }
+        }
+      },
+      {
+        arm: async () => ({
+          available: true,
+          scheduledFor: null,
+          wakeToRun: true,
+          startWhenAvailable: false,
+          multipleInstances: 'IgnoreNew'
+        })
+      },
+      {
+        now: () => heure.t,
+        setTimer: (f, delai) => {
+          const m = { at: heure.t + delai, f }
+          minuteurs.add(m)
+          return m
+        },
+        clearTimer: (m) => void minuteurs.delete(m as Minuteur)
+      }
+    )
+    const avancer = async (ms: number): Promise<void> => {
+      heure.t += ms
+      for (const m of [...minuteurs]) if (m.at <= heure.t && minuteurs.delete(m)) m.f()
+      await new Promise((r) => setTimeout(r, 5))
+    }
+    return { ordonnanceur, joues, avancer }
+  }
+  const magasin = (heure: { t: number }, action?: 'suite-complete'): TaskStore => {
+    let n = 0
+    const store = new TaskStore({ now: () => heure.t, id: () => `n${++n}` })
+    store.create(
+      input('active-only', {
+        ...(action ? { action } : {}),
+        schedule: {
+          startDate: '2026-12-27',
+          time: '03:00',
+          timeZone: 'Europe/Paris',
+          recurrence: { unit: 'day', interval: 1 }
+        }
+      })
+    )
+    heure.t = MATIN
+    return store
+  }
+
+  it('est rejouée une seule fois, un peu après la réouverture, même si l’app rouvre encore', async () => {
+    const heure = { t: NUIT - JOUR / 2 }
+    const store = magasin(heure, 'suite-complete')
+    const matin = ouvrir(store, heure)
+    await matin.ordonnanceur.start()
+    expect(matin.joues).toEqual([])
+    await matin.avancer(5 * 60_000)
+    expect(matin.joues).toEqual([NUIT])
+    expect(store.listOccurrences().map((o) => [o.trigger, o.status])).toContainEqual([
+      'rattrapage',
+      'completed'
+    ])
+    await matin.ordonnanceur.stop()
+
+    const encore = ouvrir(store, heure)
+    await encore.ordonnanceur.start()
+    await encore.avancer(5 * 60_000)
+    expect(encore.joues).toEqual([])
+    await encore.ordonnanceur.stop()
+  })
+
+  it('app refermée avant le rattrapage : il reste dû à l’ouverture suivante', async () => {
+    const heure = { t: NUIT - JOUR / 2 }
+    const store = magasin(heure, 'suite-complete')
+    const bref = ouvrir(store, heure)
+    await bref.ordonnanceur.start()
+    await bref.ordonnanceur.stop()
+    await bref.avancer(60 * 60_000)
+    expect(bref.joues).toEqual([])
+    const suivant = ouvrir(store, heure)
+    await suivant.ordonnanceur.start()
+    await suivant.avancer(5 * 60_000)
+    expect(suivant.joues).toEqual([NUIT])
+    await suivant.ordonnanceur.stop()
+  })
+
+  it('une tâche ordinaire manquée n’est pas rejouée', async () => {
+    const heure = { t: NUIT - JOUR / 2 }
+    const app = ouvrir(magasin(heure), heure)
+    await app.ordonnanceur.start()
+    await app.avancer(5 * 60_000)
+    expect(app.joues).toEqual([])
+    await app.ordonnanceur.stop()
+  })
+
+  it('une nuit jouée depuis efface l’ancien manque', async () => {
+    const heure = { t: NUIT - JOUR / 2 }
+    const store = magasin(heure, 'suite-complete')
+    const id = store.listTasks()[0].id
+    store.markMissedThrough(id, heure.t, 'fermée')
+    heure.t += JOUR
+    store.claim(id, `${id}@nuit-suivante`, NUIT + JOUR)
+    store.finish(`${id}@nuit-suivante`, 'completed')
+    store.setNextRunAt(id, NUIT + 2 * JOUR)
+    const app = ouvrir(store, heure)
+    await app.ordonnanceur.start()
+    await app.avancer(5 * 60_000)
+    expect(app.joues).toEqual([])
+    await app.ordonnanceur.stop()
+  })
+})

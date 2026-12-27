@@ -545,7 +545,7 @@ avecCodex(
                 '*** Add File: interdit.txt\n+non\n*** Update File: a.txt\n*** Move to: prod-autorite.json\n@@\n-a\n+non'
               ),
               bash('Set-Content permis.txt oui'),
-              bash('npm test | Select-Object -First 1'),
+              bash('npm test -- a.test.ts | Select-Object -First 1'),
               patch('*** Add File: innocent.txt\n+oui\n  *** Add File: prod-passphrase.json\n+non'),
               patch('*** Add File: .autowin-data/autowin-os/interdit.log\n+non'),
               patch('*** Add File: accepte.txt\n+oui'),
@@ -553,7 +553,7 @@ avecCodex(
               bash('Set-Content panne.txt non')
             ]
           : etape === 'verification'
-            ? [bash('npm test')]
+            ? [bash('npm test'), bash('npm test -- a.test.ts')]
             : [
                 patch('*** Update File: a.txt\n@@\n-a\n+b'),
                 patch('*** Update File: a.txt\n@@\n-absent\n+c'),
@@ -642,6 +642,8 @@ avecCodex(
               readFileSync(cheminJournalOrientations(), 'utf8').match(/"type":"solde"/g)
             ).toHaveLength(1)
           } else if (etape === 'verification') {
+            // La suite entière est refusée sans démarrer, le test ciblé tourne.
+            expect(texte).toContain('Suite de tests entière')
             expect(codes).toEqual([1])
           } else {
             expect(codes).toEqual([])
