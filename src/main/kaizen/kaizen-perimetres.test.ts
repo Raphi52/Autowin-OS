@@ -1,13 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { bundledSkillsRoot } from '../app/native-registry'
+import { bundledSkillsRoot, skillRoots } from '../app/native-registry'
+import { skillInstruction, stripSkillFrontmatter } from '../skills/skill-pipeline'
 
 /**
  * KAIZEN — les trois périmètres d'audit ajoutés (axes 2-3-4) doivent VIVRE dans le SKILL.md
- * embarqué, et la copie LIVE (`~/.claude/skills`) ne doit pas diverger de celle du dépôt.
+ * embarqué, et c'est CE fichier que l'app doit charger, jamais une copie posée sur le poste.
  *
  * Défaut vécu : les axes étaient écrits dans une copie seulement, donc l'app chargeait un kaizen
  * qui ignorait les conversations Autowin, les injections runtime et les lentilles workflow.
@@ -70,7 +71,7 @@ function kaizenPackage(): string {
   return readFileSync(join(root!, 'kaizen', 'SKILL.md'), 'utf8')
 }
 
-describe('kaizen — périmètres d’audit et propagation package→live', () => {
+describe('kaizen — périmètres d’audit et texte chargé par l’app', () => {
   const texte = kaizenPackage()
 
   for (const [nom, motif] of AXES) {
@@ -131,10 +132,38 @@ describe('kaizen — périmètres d’audit et propagation package→live', () =
     expect(normalise(reel)).toMatch(fixtureCommeMotif(normalise(fixtureAvant())))
   })
 
-  const live = join(homedir(), '.claude', 'skills', 'kaizen', 'SKILL.md')
-  // skipIf, PAS un `return` silencieux : sans copie live le runner AFFICHE le test sauté au
-  // lieu de faire passer une parité qui n’a jamais été vérifiée.
-  it.skipIf(!existsSync(live))('la copie live ~/.claude/skills/kaizen est identique au dépôt', () => {
-    expect(readFileSync(live, 'utf8')).toBe(texte)
+  /*
+   * Le défaut gardé : l'app chargeait un kaizen périmé, venu d'une copie posée sur le poste.
+   * On ne compare plus `~/.claude/skills/kaizen` au dépôt : l'app ne lit plus ce dossier (`skillRoots`)
+   * et rien ne le synchronise. Cette égalité restait rouge sur un poste où Claude Code a son propre
+   * kit, et sautée ailleurs. On éprouve donc le texte que l'app charge VRAIMENT, copies périmées présentes.
+   */
+  // fix-ok: cause mesurée — copie du 2026-08-07 dans ~/.claude/skills, que skillRoots() ne lit pas.
+  it('l’app charge le kaizen du dépôt en entier, même avec une copie périmée sur le poste', () => {
+    const poste = mkdtempSync(join(tmpdir(), 'kaizen-perime-'))
+    try {
+      const perime = join(poste, 'autowin-os', 'skills', 'kaizen')
+      mkdirSync(perime, { recursive: true })
+      writeFileSync(join(perime, 'SKILL.md'), fixtureAvant())
+      vi.stubEnv('LOCALAPPDATA', poste)
+
+      const corps = stripSkillFrontmatter(texte)
+      expect(corps.length).toBeGreaterThan(0)
+      const charge = skillInstruction('kaizen')
+      expect(charge.endsWith(`${corps}\n`)).toBe(true)
+      expect(charge).not.toContain(stripSkillFrontmatter(fixtureAvant()))
+
+      // Contrôle négatif : la copie périmée est lisible, seul l'ordre des racines l'écarte.
+      const racines = skillRoots()
+      expect(racines).toHaveLength(2)
+      expect(skillInstruction('kaizen', [...racines].reverse())).toContain(
+        stripSkillFrontmatter(fixtureAvant())
+      )
+      // La copie de Claude Code n'est à portée d'aucune racine de l'app.
+      expect(racines).not.toContain(join(homedir(), '.claude', 'skills'))
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(poste, { recursive: true, force: true })
+    }
   })
 })
