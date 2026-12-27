@@ -4,10 +4,13 @@
 import { markdownCodeLineProtection } from '../../shared/orchestration-outcome'
 import { defautDeCloture, rangsDeLaCloture } from '../../shared/rubriques-de-cloture'
 import { AUCUN_AJOUT } from './grow-avant-travail'
-import { CONTEXTE_LONG, TOUR_LONG_MIN, dollars } from './rendement-fin-de-tache'
-
-/** Une « petite ligne » : au-delà, l'ajout de grow se coupe au mot. */
-const LONGUEUR_MAX = 160
+import {
+  CONTEXTE_LONG,
+  EN_COULISSES,
+  TOUR_LONG_MIN,
+  couperAuMot,
+  dollars
+} from './rendement-fin-de-tache'
 
 export interface MesureDuTour {
   usd: number
@@ -17,7 +20,8 @@ export interface MesureDuTour {
   executionLancee: boolean
 }
 
-export function ligneDeRendement(mesure: MesureDuTour): string {
+/** `passage` : ce que le dernier passage de rendement a fait sans fil visible, dit une seule fois. */
+export function ligneDeRendement(mesure: MesureDuTour, passage?: string): string {
   const { usd, minutes, contexte, executionLancee } = mesure
   const alertes = [
     ...(minutes > TOUR_LONG_MIN ? [`plus de ${TOUR_LONG_MIN} min`] : []),
@@ -29,7 +33,8 @@ export function ligneDeRendement(mesure: MesureDuTour): string {
       ? `${dollars(usd)}${executionLancee ? ' hors exécution lancée' : ''}`
       : 'coût non mesuré',
     minutes < 1 ? 'moins d’une minute' : `${Math.round(minutes)} min`,
-    ...(alertes.length ? [`à surveiller : ${alertes.join(', ')}`] : [])
+    ...(alertes.length ? [`à surveiller : ${alertes.join(', ')}`] : []),
+    ...(passage ? [`${EN_COULISSES}${passage}`] : [])
   ].join(' · ')}`
 }
 
@@ -37,9 +42,7 @@ export function ligneDeRendement(mesure: MesureDuTour): string {
 export function ligneDeGrow(retenu: string | undefined): string | undefined {
   if (!retenu) return undefined
   if (AUCUN_AJOUT.test(retenu)) return 'Grow — aucun ajout'
-  const ajout = retenu.replace(/\s+/gu, ' ').trim()
-  if (ajout.length <= LONGUEUR_MAX) return `Grow — ajout : ${ajout}`
-  return `Grow — ajout : ${ajout.slice(0, LONGUEUR_MAX).replace(/\s+\S*$/u, '')}…`
+  return `Grow — ajout : ${couperAuMot(retenu)}`
 }
 
 const PUCE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?/u

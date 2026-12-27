@@ -320,50 +320,55 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
         const commandesDuTour = gestesDuTour?.commandes() ?? []
         // Avant toute décision d'envoi : elle dépend de la copie que porte le fil.
         await noterLaCopieDejaOuverte(conversationId)
+        const enCoulisses = os.conversations.get(conversationId)?.enCoulisses === true
         // Carte des besoins : jamais attendu, un échec n'atteint jamais la réponse.
-        void journalDesBesoins
-          .noterTour({
-            conversationId,
-            turnId: resultat.turnId,
-            messages: os.conversations.get(conversationId)?.messages ?? [],
-            dossier: dossierDuTour(conversationId),
-            texteReponse: resultat.text
+        if (!enCoulisses)
+          void journalDesBesoins
+            .noterTour({
+              conversationId,
+              turnId: resultat.turnId,
+              messages: os.conversations.get(conversationId)?.messages ?? [],
+              dossier: dossierDuTour(conversationId),
+              texteReponse: resultat.text
+            })
+            // RUN.md léger : même garantie, un échec n'atteint jamais la réponse.
+            .then((evenement) =>
+              evenement
+                ? fichesDeDemande.noterTour({
+                    evenement,
+                    conversation: os.conversations.get(conversationId) as unknown as
+                      ConversationPourLaCarte | undefined
+                  })
+                : null
+            )
+            .then(async (ligne) => {
+              if (!ligne) return
+              /*
+               * Une branche née PENDANT ce tour n'a rien trouvé à
+               * rattacher : la fiche de cette demande n'existait pas encore. Elle la rejoint maintenant,
+               * sans attendre le prochain démarrage.
+               */
+              const source = os.conversations.get(conversationId)
+              if (source)
+                for (const branche of branchesARattacher(os.conversations, conversationId))
+                  await rattacherLaBranche(branche, source)
+              // Le panneau RUN.md du fil relit ses fiches : la nouvelle s'y montre sans rouvrir le fil.
+              broadcast({ type: 'refresh', scope: 'workflows' })
+            })
+            .catch((error) => console.warn('[besoins] tour non noté :', error))
+        // Un fil en coulisses n'est la demande de personne : ni carte au Board, ni notification.
+        if (!enCoulisses) {
+          notifierFinDeTour(conversationId, {
+            ...resultat,
+            tourDeFond: args[5]?.background === true,
+            // Les gardes de publication des suites lisent la demande du tour (boutons de la bulle).
+            demandeDuTour: [...args[1]].reverse().find((m) => m.role === 'user')?.content
           })
-          // RUN.md léger : même garantie, un échec n'atteint jamais la réponse.
-          .then((evenement) =>
-            evenement
-              ? fichesDeDemande.noterTour({
-                  evenement,
-                  conversation: os.conversations.get(conversationId) as unknown as
-                    ConversationPourLaCarte | undefined
-                })
-              : null
-          )
-          .then(async (ligne) => {
-            if (!ligne) return
-            /*
-             * Une branche née PENDANT ce tour n'a rien trouvé à
-             * rattacher : la fiche de cette demande n'existait pas encore. Elle la rejoint maintenant,
-             * sans attendre le prochain démarrage.
-             */
-            const source = os.conversations.get(conversationId)
-            if (source)
-              for (const branche of branchesARattacher(os.conversations, conversationId))
-                await rattacherLaBranche(branche, source)
-            // Le panneau RUN.md du fil relit ses fiches : la nouvelle s'y montre sans rouvrir le fil.
-            broadcast({ type: 'refresh', scope: 'workflows' })
+          mascotteDuBureau.finDeTour(conversationId, {
+            ...resultat,
+            tourDeFond: args[5]?.background === true
           })
-          .catch((error) => console.warn('[besoins] tour non noté :', error))
-        notifierFinDeTour(conversationId, {
-          ...resultat,
-          tourDeFond: args[5]?.background === true,
-          // Les gardes de publication des suites lisent la demande du tour (boutons de la bulle).
-          demandeDuTour: [...args[1]].reverse().find((m) => m.role === 'user')?.content
-        })
-        mascotteDuBureau.finDeTour(conversationId, {
-          ...resultat,
-          tourDeFond: args[5]?.background === true
-        })
+        }
         let publicationDuTour: Promise<AutoCloseReport | undefined> = Promise.resolve(undefined)
         const lot = jugementDuTour(bus, conversationId, resultat.turnId) === 'lot'
         const demandeDuTour = [...args[1]].reverse().find((m) => m.role === 'user')?.content
@@ -391,7 +396,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
             )
           )
           .catch((error) => console.warn('[relecture du gros tour] non faite :', error))
-        // Jamais attendu non plus : la mesure est locale, et un éventuel passage a son propre fil.
+        // Jamais attendu non plus : la mesure est locale, et un éventuel passage a son propre fil, en coulisses.
         void rendementEnFinDeTache(
           {
             donnees: ensureAutowinAppData(),
@@ -401,7 +406,11 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
               const depot = racineDeLApplication()
               if (!depot) return undefined
               const { provider } = os.roles.getBinding('orchestrator')
-              const { id } = os.conversations.create({ title: titre, provider })
+              const { id } = os.conversations.create({
+                title: titre,
+                provider,
+                enCoulisses: true
+              })
               os.conversations.rangerDansDossier(id, depot)
               broadcast({ type: 'refresh', scope: 'conversations' })
               return id
@@ -413,7 +422,14 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
             turnId: resultat.turnId,
             ok: resultat.ok,
             annule: resultat.cancelled === true,
-            demande: demandeDuTour
+            demande: demandeDuTour,
+            reponse: resultat.text,
+            travailRetenu: () =>
+              os.tourLaisseDuTravail({
+                conversationId,
+                turnId: resultat.turnId,
+                repo: debutPublication?.repo
+              })
           }
         ).catch((error) => console.warn('[rendement] tâche non mesurée :', error))
         const autoriser = (): ReturnType<typeof autorisationDuFil> =>

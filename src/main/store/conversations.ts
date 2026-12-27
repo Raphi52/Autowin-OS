@@ -261,6 +261,11 @@ export interface Conversation {
    */
   prive?: boolean
   /**
+   * Fil de service ouvert par l'app (passage de rendement) : absent de la liste, sans notification ni
+   * partage. Il se lit encore par son identifiant (`conversation_read`).
+   */
+  enCoulisses?: true
+  /**
    * Le compte Claude que CETTE conversation doit utiliser (id du store de comptes).
    *
    * OPTIONNEL, et il le reste : un `conversations.json` ecrit par une version anterieure doit
@@ -598,6 +603,7 @@ export class ConversationStore {
      * invariant que le champ : seul un CHEMIN est retenu, un libellé est ignoré ici.
      */
     projectPath?: string
+    enCoulisses?: true
   }): Conversation {
     // Le voisinage n'est plus JETE ici : `indexerMessage` l'ALIMENTE message par message.
     // Le jeter coutait ~90 ms de reconstruction par tour, synchrones dans le processus
@@ -619,6 +625,8 @@ export class ConversationStore {
       messages: [],
       ...(p.autoKaizen ? { autoKaizen: p.autoKaizen } : {}),
       ...(dossier ? { projectPath: dossier } : {}),
+      // Privé aussi : le Board partagé et le village des collègues ne lisent que ce drapeau.
+      ...(p.enCoulisses ? { enCoulisses: true as const, prive: true } : {}),
       createdAt: ts,
       updatedAt: ts
     }
@@ -1211,11 +1219,11 @@ export class ConversationStore {
   }
 
   /**
-   * Projection légère destinée aux listes IPC : c'est le résumé de `listResumes`. La liste n'a besoin
+   * Projection légère destinée aux listes IPC : c'est le résumé de `listResumes`, sans les fils en coulisses. La liste n'a besoin
    * ni du texte des messages ni de l'historique entier, et ses champs dérivés sont déjà dans le résumé.
    */
   listSummaries(): ConversationSummary[] {
-    return this.listResumes()
+    return this.listResumes().filter((resume) => !resume.enCoulisses)
   }
 
   /**

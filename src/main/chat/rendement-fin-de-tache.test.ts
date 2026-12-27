@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { estUneRepriseAutomatique } from './relance-taches-de-fond'
 import {
   ajouterReleves,
+  annonceDuPassage,
   decisionDePassage,
   ecrireLeviers,
+  EN_COULISSES,
   effetDuLevier,
   lireLeviers,
   lirePassages,
@@ -238,6 +240,50 @@ describe('après une tâche', () => {
     await rendementEnFinDeTache(deps({ actif: () => false }), tache('conv-3'))
     expect(await lireReleves(donnees)).toHaveLength(mesures)
     expect(await lirePassages(donnees)).toHaveLength(1)
+  })
+
+  describe('le résultat d’un passage en coulisses', () => {
+    const lancer = async (): Promise<ReturnType<typeof deps>> => {
+      await ajouterReleves(donnees, serie(5, T0 - JOUR, { causes: ['fil-trop-long'] }))
+      const d = deps()
+      await rendementEnFinDeTache(d, tache('conv-1'))
+      return d
+    }
+
+    it('se dit une seule fois, à la fin de la tâche suivante', async () => {
+      const d = await lancer()
+      expect(await annonceDuPassage(donnees, 'conv-2')).toBeUndefined()
+      await ecrireLeviers(donnees, [levier({ membre: 'résumé des\n longs fils' })])
+      await rendementEnFinDeTache(d, tache('conv-99'))
+      expect(await annonceDuPassage(donnees, 'conv-2')).toBe('levier posé : résumé des longs fils')
+      // Son propre fil n'est lu par personne : l'y afficher perdrait l'annonce.
+      expect(await annonceDuPassage(donnees, 'conv-99')).toBeUndefined()
+      // Une tâche dont la réponse n'a pas de bloc de fin ne l'a pas montrée : elle attend la suivante.
+      await rendementEnFinDeTache(d, tache('conv-2', { reponse: 'Bonjour.' }))
+      expect(await annonceDuPassage(donnees, 'conv-3')).toBeDefined()
+      await rendementEnFinDeTache(
+        d,
+        tache('conv-3', { reponse: `2. Rendement — 1,00 $ · 2 min · ${EN_COULISSES}levier posé` })
+      )
+      expect(await annonceDuPassage(donnees, 'conv-4')).toBeUndefined()
+    })
+
+    it('ne dit pas « posé » d’un code qui attend un accord', async () => {
+      const d = await lancer()
+      await ecrireLeviers(donnees, [levier()])
+      await rendementEnFinDeTache(d, tache('conv-99', { travailRetenu: async () => true }))
+      expect(await annonceDuPassage(donnees, 'conv-2')).toBe(
+        'levier prêt : résumé à 300 000 · code à valider dans conv-99'
+      )
+    })
+
+    it('dit aussi un passage sans levier, ou coupé', async () => {
+      const d = await lancer()
+      await rendementEnFinDeTache(d, tache('conv-99'))
+      expect(await annonceDuPassage(donnees, 'conv-2')).toContain('aucun levier posé')
+      await rendementEnFinDeTache(d, tache('conv-99', { ok: false }))
+      expect(await annonceDuPassage(donnees, 'conv-2')).toContain('analyse interrompue')
+    })
   })
 
   it('garde sans rien payer un levier qui a gagné', async () => {

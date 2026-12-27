@@ -1,10 +1,12 @@
 // Défauts de forme d'une réponse finale que l'app sait réparer SEULE : page HTML laissée ouverte,
 // chemin relatif d'un fichier qui existe. Chacun rappelait le modèle, 30 s et une réponse réécrite
 // pour un caractère ou un préfixe. Ce qui n'est pas certain reste aux relances (`relances-du-tour.ts`).
+import { ensureAutowinAppData } from '../app/app-data'
 import { nativeSkills } from '../app/native-registry'
 import { formatStrictDemande, refermerLaPageHtml } from '../chat/chat-turn-messages'
 import { growActivee, retenuParGrow } from '../chat/grow-avant-travail'
 import { ligneDeGrow, ligneDeRendement, placerLesLignesDeFin } from '../chat/lignes-de-fin-de-tache'
+import { annonceDuPassage } from '../chat/rendement-fin-de-tache'
 import {
   adressesSurDisque,
   cheminsRelatifsCites,
@@ -32,18 +34,29 @@ function dossiersDesChemins(dossier: string): string[] {
 }
 
 /** Les deux lignes de fin de ce tour ; une skill éteinte (Réglages › Skills) retire la sienne. */
-function lignesDeFin(tour: ContexteDuTour): { grow?: string; rendement?: string } {
+async function lignesDeFin(tour: ContexteDuTour): Promise<{ grow?: string; rendement?: string }> {
   const { usage, debutDuTourMs, orchestrationLanceeCeTour } = tour.etat
   return {
     grow: growActivee() ? ligneDeGrow(retenuParGrow(tour.conversationId)) : undefined,
     rendement:
       nativeSkills().find((s) => s.id === 'rendement')?.enabled !== false
-        ? ligneDeRendement({
-            usd: usage.costUsd,
-            minutes: (Date.now() - debutDuTourMs) / 60_000,
-            contexte: usage.derniereEntree ?? 0,
-            executionLancee: orchestrationLanceeCeTour
-          })
+        ? ligneDeRendement(
+            {
+              usd: usage.costUsd,
+              minutes: (Date.now() - debutDuTourMs) / 60_000,
+              contexte: usage.derniereEntree ?? 0,
+              executionLancee: orchestrationLanceeCeTour
+            },
+            // Un tour de fond n'est lu par personne sur le moment : l'annonce attend une vraie réponse.
+            tour.sendLimits?.tourDeFond
+              ? undefined
+              : await annonceDuPassage(ensureAutowinAppData(), tour.conversationId).catch(
+                  (error) => {
+                    console.warn('[rendement] résultat du passage illisible :', error)
+                    return undefined
+                  }
+                )
+          )
         : undefined
   }
 }
@@ -63,7 +76,7 @@ export async function corrigerLaForme(
   const reponse = spoken.slice(debut)
   // Appel muet, ou rien d'affiché depuis le dernier geste : il n'y a rien à réécrire sur place.
   if (!spoken || !affichee || !formeLibre(tour)) return { texte: spoken, reponse }
-  const fin = lignesDeFin(tour)
+  const fin = await lignesDeFin(tour)
   const chemins = cheminsRelatifsCites(placerLesLignesDeFin(affichee, fin))
   const adresses = chemins.length
     ? await adressesSurDisque(chemins, dossiersDesChemins(tour.workspaceDuTour))
