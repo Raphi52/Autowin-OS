@@ -120,8 +120,6 @@ export const configuration: UserConfig = {
       __BUILD_NUMBER__: JSON.stringify(build.nombre),
       __BUILD_SHA__: JSON.stringify(build.sha)
     },
-    // Les animaux de la ville, embarqués par `?inline` (src/renderer/src/ville/ville-animaux.ts).
-    assetsInclude: ['**/quartier/volumes/*.bin'],
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src')

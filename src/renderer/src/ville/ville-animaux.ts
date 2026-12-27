@@ -7,8 +7,10 @@ import type { AnimalAgent } from '../../../shared/quartier-presence'
 import { liberer, modifier } from './ville-monde'
 
 /* ---- Les maillages : dans le code, l'app installée ne sait pas aller lire un fichier voisin ---- */
+// `url` avec `inline` : Vite reconnaît alors le `.bin` sans `assetsInclude`, un réglage qu'un serveur de
+// dev déjà lancé ne relit pas.
 const SOURCES = import.meta.glob<string>('../assets/quartier/volumes/*.bin', {
-  query: '?inline',
+  query: '?url&inline',
   import: 'default'
 })
 /** Les positions sont rangées en entiers : 1,1 unité pour 32 000. */
