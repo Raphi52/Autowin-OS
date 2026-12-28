@@ -1,0 +1,80 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "mon pilote",
+      "intents": [
+        {
+          "name": "DemandeIntent",
+          "slots": [{ "name": "texte", "type": "AMAZON.SearchQuery", "samples": ["{texte}"] }],
+          "samples": ["prompt {texte}", "envoie {texte}", "demande {texte}", "dis lui de {texte}"]
+        },
+        {
+          "name": "EcranIntent",
+          "slots": [{ "name": "texte", "type": "AMAZON.SearchQuery" }],
+          "samples": [
+            "sur mon écran {texte}",
+            "pilote mon écran pour {texte}",
+            "pilote mon écran et {texte}"
+          ]
+        },
+        {
+          "name": "SuiteIntent",
+          "slots": [{ "name": "texte", "type": "AMAZON.SearchQuery" }],
+          "samples": ["continue {texte}", "réponds {texte}", "réponds lui {texte}"]
+        },
+        {
+          "name": "ListeIntent",
+          "slots": [],
+          "samples": [
+            "liste les réponses",
+            "liste mes réponses",
+            "donne moi les réponses",
+            "quelles sont les réponses",
+            "lis les réponses"
+          ]
+        },
+        {
+          "name": "LireIntent",
+          "slots": [{ "name": "numero", "type": "AMAZON.NUMBER" }],
+          "samples": [
+            "lis la réponse {numero}",
+            "lis la réponse numéro {numero}",
+            "lis la {numero}",
+            "lis la dernière réponse"
+          ]
+        },
+        { "name": "AMAZON.HelpIntent", "samples": [] },
+        { "name": "AMAZON.StopIntent", "samples": [] },
+        { "name": "AMAZON.CancelIntent", "samples": [] },
+        { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
+        { "name": "AMAZON.FallbackIntent", "samples": [] }
+      ],
+      "types": []
+    },
+    "dialog": {
+      "delegationStrategy": "SKILL_RESPONSE",
+      "intents": [
+        {
+          "name": "DemandeIntent",
+          "confirmationRequired": false,
+          "prompts": {},
+          "slots": [
+            {
+              "name": "texte",
+              "type": "AMAZON.SearchQuery",
+              "confirmationRequired": false,
+              "elicitationRequired": true,
+              "prompts": { "elicitation": "Elicit.Demande.texte" }
+            }
+          ]
+        }
+      ]
+    },
+    "prompts": [
+      {
+        "id": "Elicit.Demande.texte",
+        "variations": [{ "type": "PlainText", "value": "Que veux-tu demander ?" }]
+      }
+    ]
+  }
+}
