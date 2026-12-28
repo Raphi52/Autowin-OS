@@ -1,7 +1,9 @@
-import { access, mkdtemp, rename, rm, unlink, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { ensureAutowinAppData } from '../app/app-data'
 import { memeCheminSurDisque } from '../fichiers/meme-chemin'
+import { isRecord } from '../../shared/is-record'
 import {
   ATTENTE_COPIE_CONTROLE_COURT_MS,
   ATTENTE_COPIE_MS,
@@ -23,6 +25,10 @@ import {
  * demande. Codex, Grok et agy n'ont pas de dossier de réglages par lancement : `armerCopieALaDemandeDuCli`
  * leur en crée un et le désigne à leur contrôle par une variable d'environnement. L'ouverture ne joue qu'UNE fois par tour : un second lancement, ou deux écritures en
  * parallèle, reçoivent la même copie.
+ *
+ * L'inscription et le guet vivent en mémoire, alors que le CLI survit à un redémarrage de l'app. Une fiche
+ * du lancement armé reste donc sur le disque : la reprise du tour (`reprendreCopieALaDemande`) y retrouve
+ * où le contrôle attend sa réponse. Sans elle, toute écriture était refusée jusqu'à la fin du tour.
  */
 
 export type OuvrirLaCopie = () => Promise<ReponseDeCopie>
@@ -32,6 +38,40 @@ interface Inscription {
   ouvrir: () => Promise<ReponseDeCopie>
   /** La réponse, une fois l'ouverture finie. */
   rendue?: ReponseDeCopie
+  salesAuDebut?: readonly string[]
+}
+
+/** Ce qu'une autre vie de l'app doit savoir pour répondre au contrôle d'un CLI encore vivant. */
+interface FicheDuLancement {
+  depot: string
+  /** Dossier où le contrôle pose sa demande et attend la réponse. */
+  dossier: string
+  /** Les chemins déjà modifiés du dossier partagé au début du tour ; absent s'ils n'ont pas pu être lus. */
+  salesAuDebut?: readonly string[]
+}
+
+const cheminDeLaFiche = (conversationId: string): string =>
+  join(ensureAutowinAppData(), 'copies-a-la-demande', `${encodeURIComponent(conversationId)}.json`)
+
+async function lireLaFiche(conversationId: string): Promise<FicheDuLancement | undefined> {
+  try {
+    const lue: unknown = JSON.parse(await readFile(cheminDeLaFiche(conversationId), 'utf8'))
+    if (!isRecord(lue) || typeof lue.depot !== 'string' || typeof lue.dossier !== 'string')
+      return undefined
+    return {
+      depot: lue.depot,
+      dossier: lue.dossier,
+      ...(Array.isArray(lue.salesAuDebut) ? { salesAuDebut: lue.salesAuDebut.map(String) } : {})
+    }
+  } catch {
+    return undefined
+  }
+}
+
+/** Retire la fiche de CE lancement ; celle d'un lancement plus récent du même fil reste. */
+async function retirerLaFiche(conversationId: string, dossier: string): Promise<void> {
+  if ((await lireLaFiche(conversationId))?.dossier !== dossier) return
+  await rm(cheminDeLaFiche(conversationId), { force: true }).catch(() => undefined)
 }
 
 const inscriptions = new Map<string, Inscription>()
@@ -39,11 +79,17 @@ const inscriptions = new Map<string, Inscription>()
 /** Le tour `conversationId` ouvrira sa copie de `depot` à sa première écriture. Rend le retrait. */
 export function inscrireCopieALaDemande(
   conversationId: string,
-  entree: { depot: string; ouvrir: OuvrirLaCopie }
+  entree: {
+    depot: string
+    ouvrir: OuvrirLaCopie
+    /** Gardé pour la reprise du tour après un redémarrage. */
+    salesAuDebut?: readonly string[]
+  }
 ): () => void {
   let enCours: Promise<ReponseDeCopie> | undefined
   const inscription: Inscription = {
     depot: entree.depot,
+    salesAuDebut: entree.salesAuDebut,
     ouvrir: () => {
       enCours ??= entree
         .ouvrir()
@@ -106,7 +152,13 @@ export async function armerCopieALaDemande(entree: {
 }): Promise<() => void> {
   const rien = (): void => undefined
   const inscription = entree.conversationId ? inscriptions.get(entree.conversationId) : undefined
-  if (!inscription || !entree.cwd || !memeCheminSurDisque(entree.cwd, inscription.depot))
+  const { conversationId } = entree
+  if (
+    !conversationId ||
+    !inscription ||
+    !entree.cwd ||
+    !memeCheminSurDisque(entree.cwd, inscription.depot)
+  )
     return rien
   const demande = join(entree.dossier, NOM_DEMANDE_DE_COPIE)
   const reponse = join(entree.dossier, NOM_REPONSE_DE_COPIE)
@@ -130,6 +182,33 @@ export async function armerCopieALaDemande(entree: {
     return rien
   }
   if (inscription.rendue) return rien
+  try {
+    const fiche = cheminDeLaFiche(conversationId)
+    await mkdir(dirname(fiche), { recursive: true })
+    await ecrireJson(fiche, {
+      depot: inscription.depot,
+      dossier: entree.dossier,
+      ...(inscription.salesAuDebut ? { salesAuDebut: inscription.salesAuDebut } : {})
+    } satisfies FicheDuLancement)
+  } catch (erreur) {
+    // Le tour marche sans elle ; seul un redémarrage pendant ce lancement ne retrouverait pas le contrôle.
+    console.warn('[copie à la demande] fiche du lancement non écrite :', conversationId, erreur)
+  }
+  const arreterLeGuet = guetterLaDemande(entree.dossier, inscription, entree.intervalleMs)
+  return () => {
+    arreterLeGuet()
+    void retirerLaFiche(conversationId, entree.dossier)
+  }
+}
+
+/** Répond à la première écriture vue par le contrôle du lancement de ce dossier. Rend l'arrêt du guet. */
+function guetterLaDemande(
+  dossier: string,
+  inscription: Inscription,
+  intervalleMs = 150
+): () => void {
+  const demande = join(dossier, NOM_DEMANDE_DE_COPIE)
+  const reponse = join(dossier, NOM_REPONSE_DE_COPIE)
   // Le guet sert toute demande restée sans réponse : une réponse qui n'a pas pu s'écrire est retentée
   // à la demande suivante, et l'ouverture, elle, ne rejoue pas (`ouvrir` rend la même promesse).
   let occupe = false
@@ -148,11 +227,44 @@ export async function armerCopieALaDemande(entree: {
       .finally(() => {
         occupe = false
       })
-  }, entree.intervalleMs ?? 150)
+  }, intervalleMs)
   guet.unref?.()
   return () => {
     arrete = true
     clearInterval(guet)
+  }
+}
+
+/**
+ * REPREND LE GUET D'UN CLI QUI A SURVÉCU AU REDÉMARRAGE DE L'APP. Une demande restée sans réponse est servie
+ * aussitôt. Ne fait rien si ce fil n'avait pas de lancement armé, si son dossier est parti, ou si un tour
+ * plus récent s'est inscrit. Rend l'arrêt du guet, à appeler à la fin du CLI.
+ */
+export async function reprendreCopieALaDemande(entree: {
+  conversationId: string
+  ouvrir: (depot: string, salesAuDebut?: readonly string[]) => Promise<ReponseDeCopie>
+  intervalleMs?: number
+}): Promise<() => void> {
+  const rien = (): void => undefined
+  const { conversationId } = entree
+  const fiche = await lireLaFiche(conversationId)
+  if (!fiche || inscriptions.has(conversationId)) return rien
+  if (!(await present(join(fiche.dossier, NOM_CONF_COPIE_A_LA_DEMANDE)))) {
+    await retirerLaFiche(conversationId, fiche.dossier)
+    return rien
+  }
+  // Pendant ces lectures, un tour a pu s'inscrire : il garde la main.
+  if (inscriptions.has(conversationId)) return rien
+  const desinscrire = inscrireCopieALaDemande(conversationId, {
+    depot: fiche.depot,
+    ouvrir: () => entree.ouvrir(fiche.depot, fiche.salesAuDebut)
+  })
+  const inscription = inscriptions.get(conversationId) as Inscription
+  const arreterLeGuet = guetterLaDemande(fiche.dossier, inscription, entree.intervalleMs)
+  return () => {
+    arreterLeGuet()
+    desinscrire()
+    void retirerLaFiche(conversationId, fiche.dossier)
   }
 }
 
