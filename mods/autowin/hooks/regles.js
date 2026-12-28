@@ -209,7 +209,7 @@ const ENTREE_FERMEE = 'exec </dev/null\n'
  * CLI le sait : il branche l'entrée standard sur /dev/null. MAIS il s'en abstient dès que la commande
  * contient un `<` (heredoc, redirection, ou simple texte `"a << b"`) : elle hérite alors d'un tube que
  * personne n'écrit ni ne ferme, et un `cat`, un `python -` ou une question oui/non y attend jusqu'au
- * délai de la commande, 20 min dans Autowin (`DELAI_COMMANDE_DEFAUT_MS`, src/main/providers/claude.ts).
+ * délai de la commande (`DELAI_COMMANDE_DEFAUT_MS`, src/main/providers/claude.ts).
  * Les commandes suivantes du tour font la queue derrière. Mesuré le 2026-12-25 sur le CLI installé :
  * `timeout 5 cat` rend la main tout de suite sans `<`, et n'est coupé qu'au bout des 5 s avec un `<`
  * ailleurs dans la commande. Le même matin, deux scouts y ont perdu 20 min chacun.
@@ -257,6 +257,12 @@ export const REGLE_BUREAU_CACHE =
   'Dans un run, un lancement direct (Start-Process, notepad, chrome…) est réécrit vers ce bureau automatiquement. ' +
   `Ouverture demandée nommément sur l'écran de l'utilisateur : ajoute ${MARQUE_ECRAN_UTILISATEUR} en fin de commande.`
 
+/** Sans elle, une suite de tests saine passe en arrière-plan au délai par défaut, et l'agent la guette ou la relance. */
+export const REGLE_COMMANDE_LONGUE =
+  '\n\nAutowin — commande longue (suite de tests, typecheck, lint, build, export) : donne `timeout` dès le lancement, selon sa durée connue. ' +
+  'Passée en arrière-plan à sa limite, elle continue : ne la relance pas et ne la guette pas avec sleep, sa fin t’est signalée. ' +
+  'Une commande courte qui atteint sa limite est sans doute bloquée : lis sa sortie avant tout.'
+
 /**
  * PROMESSE FAUSSE DE CLAUDE CODE SUR LES TÂCHES DE FOND (conv-1602, piste 4 du scout du 05/11).
  * Texte du CLI 2.1.318, copié de son binaire le 2026-11-05 : « runs the command detached: it keeps
@@ -289,6 +295,7 @@ const PROMESSES_TACHE_DE_FOND = [
 export function descriptionAvecRegle(description) {
   let d = typeof description === 'string' ? description : ''
   for (const [fausse, juste] of PROMESSES_TACHE_DE_FOND) d = d.split(fausse).join(juste)
-  if (d.includes(REGLE_BUREAU_CACHE.trim())) return d
-  return d + REGLE_BUREAU_CACHE
+  for (const regle of [REGLE_COMMANDE_LONGUE, REGLE_BUREAU_CACHE])
+    if (!d.includes(regle.trim())) d += regle
+  return d
 }

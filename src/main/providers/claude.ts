@@ -297,13 +297,15 @@ export function envDelaiOutilsMcp(
  * plus de 2 min (10 min au plus si l'agent le demande). Mesuré sur 8 jours : 751 bascules, dont 61
  * commandes arrêtées avant la fin, donc à refaire, et des heures de `sleep` pour guetter les autres.
  *
- * 20 min par défaut : au-dessus des 10 min que les agents demandaient déjà. 2 h au plus : la durée
- * maximale que le CLI donne aussi à une commande de fond. Une commande figée n'est donc rendue à
- * l'agent qu'après 20 min au lieu de 2 ; elle reste visible, le CLI écrit un `tool_progress` toutes
- * les 30 s, qui tient aussi le détecteur de silence d'Autowin. Vérifié sur le CLI 2.1.355, pour les
- * outils Bash et PowerShell. Une valeur déjà posée par l'utilisateur garde le dernier mot.
+ * 5 min par défaut : à 20 min, une commande figée (test bloqué, boucle, recherche sur tout le disque)
+ * faisait attendre l'agent 20 min pour lire une erreur écrite tout de suite. Passé ce délai, la commande n'est
+ * pas tuée : elle continue en arrière-plan, 10 min au moins (mesuré sur le CLI 2.1.358), et l'agent
+ * reprend la main. 2 h au plus, sur demande (`timeout`) : la durée maximale que le CLI donne aussi à
+ * une commande de fond ; `REGLE_COMMANDE_LONGUE` (mods/autowin/hooks/regles.js) dit à l'agent quand
+ * la demander. Pendant l'attente, le CLI écrit un `tool_progress` toutes les 30 s, qui tient aussi le
+ * détecteur de silence d'Autowin. Une valeur déjà posée par l'utilisateur garde le dernier mot.
  */
-export const DELAI_COMMANDE_DEFAUT_MS = 20 * 60_000
+export const DELAI_COMMANDE_DEFAUT_MS = 5 * 60_000
 export const DELAI_COMMANDE_MAX_MS = 2 * 60 * 60_000
 
 export function envDelaisCommandes(env: NodeJS.ProcessEnv): Record<string, string> {

@@ -1,5 +1,6 @@
 export declare const MARQUE_ECRAN_UTILISATEUR: string
 export declare const REGLE_BUREAU_CACHE: string
+export declare const REGLE_COMMANDE_LONGUE: string
 export declare const RAPPELS_RETIRES: Readonly<Record<string, string>>
 export type DecisionLancement =
   | { action: 'laisser' }

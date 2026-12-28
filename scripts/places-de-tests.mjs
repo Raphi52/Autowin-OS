@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url'
 
 /** 2 lancements de 3 fils laissent 2 des 8 cœurs à la fenêtre ; les petits se glissent à côté. */
 const PLACES = 2
-/** Sous les 20 min laissées à une commande d'agent : le lancement garde du temps pour finir. */
+/** Bien sous le délai qu'un agent demande pour une suite de tests : le lancement garde du temps pour finir. */
 export const ATTENTE_MAX_MS = 10 * 60_000
 const SONDAGE_MS = 500
 const RAPPEL_MS = 30_000

@@ -4,16 +4,14 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { resoudreBash } from '../chat/relance-taches-de-fond'
-import { DELAI_COMMANDE_DEFAUT_MS, DELAI_COMMANDE_MAX_MS, envDelaisCommandes } from './claude'
+import { DELAI_COMMANDE_MAX_MS, envDelaisCommandes } from './claude'
 
 describe('délais d’une commande du terminal des agents Claude', () => {
-  it('laisse finir une commande de 12 min sans que l’agent règle quoi que ce soit', () => {
+  it('rend la main après 5 min par défaut, et laisse l’agent demander jusqu’à 2 h', () => {
     expect(envDelaisCommandes({})).toEqual({
-      BASH_DEFAULT_TIMEOUT_MS: String(DELAI_COMMANDE_DEFAUT_MS),
-      BASH_MAX_TIMEOUT_MS: String(DELAI_COMMANDE_MAX_MS)
+      BASH_DEFAULT_TIMEOUT_MS: '300000',
+      BASH_MAX_TIMEOUT_MS: '7200000'
     })
-    expect(DELAI_COMMANDE_DEFAUT_MS).toBeGreaterThan(12 * 60_000)
-    expect(DELAI_COMMANDE_MAX_MS).toBeGreaterThan(DELAI_COMMANDE_DEFAUT_MS)
   })
 
   it('laisse le dernier mot à une valeur déjà posée, variable par variable', () => {
@@ -32,7 +30,7 @@ describe('délais d’une commande du terminal des agents Claude', () => {
 })
 
 /**
- * Un délai de 20 min n'est tenable que si une commande qui attend une saisie n'y reste pas : c'est le
+ * Une commande qui attend une saisie ne doit pas tenir jusqu'à son délai : c'est le
  * mod chargé par le CLI (`mods/autowin/hooks/regles.js`) qui ferme l'entrée. Ici, l'autre côté de la
  * borne : ce qui reçoit VRAIMENT un texte continue de le lire.
  */
