@@ -13,6 +13,7 @@ import {
   type Usage
 } from './types'
 import { resolveProviderTimeoutMs, withIdleDeadline } from './watchdog'
+import { estLigneDAttente } from '../../shared/attente-du-tour'
 import { estRefusDeConnexion } from '../../shared/refus-de-connexion'
 import { estMurDeQuota, instantDeRetourAnnonce, modeleDeLaLimite } from '../../shared/reprise-quota'
 import type { ExecutionSupervisor } from '../orchestration/execution-supervisor'
@@ -1228,7 +1229,8 @@ export class ProviderRegistry {
         // Une fois l'appel annulé, continuer à drainer le générateur pour observer sa vraie fin,
         // mais ne plus livrer de delta à une conversation déjà clôturée.
         if (!effectiveOptions.signal.aborted && !spawnFailure) {
-          battreCoordination()
+          // Une ligne d'attente vient de l'app, pas du modèle : elle ne prouve aucun avancement.
+          if (!estLigneDAttente(step.value.status)) battreCoordination()
           // Entrée unique de la sortie des moteurs : une valeur du coffre n'atteint ni le fil ni le
           // journal de tour (`sortie-masquee.ts`).
           onChunk?.(masquerSortie(step.value))

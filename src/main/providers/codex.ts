@@ -36,6 +36,8 @@ import {
   withCodexAccountEnv
 } from './codex-comptes'
 import { armerGardesCodex } from './gardes-tour-codex'
+import { suivreLesAttentes } from '../attentes/suivi-des-attentes'
+import { filDuLancement } from '../../../scripts/places-de-tests.mjs'
 import { dossierModAutowin, gardeNpmDuDepot, materializeClaudeAttachments } from './claude'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
 import {
@@ -857,6 +859,7 @@ async function executerCodex(
     throw erreur
   })
   let arreterVeille: (() => void) | undefined
+  let arreterAttentes: (() => void) | undefined
   return await new Promise<SendResult>((resolvePromise, reject) => {
     if (opts.signal?.aborted) throw abortFailure('codex exec', opts.signal)
     // fix-ok: un contrôle inconnu ajouté pendant la préparation échappe à la première vérification.
@@ -1009,8 +1012,17 @@ async function executerCodex(
     })
     // La couche commune livre des lignes COMPLÈTES (elle garde en tampon une ligne partielle) :
     // le découpage manuel disparaît, le traitement par ligne reste identique.
+    const attentes = suivreLesAttentes({
+      provider: 'codex',
+      cle: spawnToken,
+      pidCli: childPid,
+      fil: opts.conversationId?.trim() || filDuLancement(env),
+      emettre: (status) => onProgress?.({ delta: '', status })
+    })
+    arreterAttentes = () => attentes.arreter()
     const handleLine = (line: string): void => {
       watchdog.beat() // activité → réarme l'inactivité
+      attentes.lireLigne(line)
       {
         try {
           const event = JSON.parse(line) as Record<string, unknown>
@@ -1176,6 +1188,7 @@ async function executerCodex(
     })
     // La couche commune remet le prompt par pipe, ou par fichier éphémère avec le relais Windows.
   }).finally(async () => {
+    arreterAttentes?.()
     arreterVeille?.()
     copieALaDemande?.arreter()
     await gardes.nettoyer()

@@ -22,6 +22,9 @@ import { envDuCoffre } from './cles-du-coffre'
 import { ENV_PYTHON } from './env-python'
 import { promptDuFil } from './prompt-du-fil'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
+import { suivreLesAttentes } from '../attentes/suivi-des-attentes'
+import { filDuLancement } from '../../../scripts/places-de-tests.mjs'
+import { randomUUID } from 'node:crypto'
 
 export const GROK_PROVIDER_ID = 'grok'
 
@@ -158,8 +161,20 @@ export class GrokAdapter implements ProviderAdapter {
       file.push(l)
       reveil?.()
     }
+    const lignesDAttente: string[] = []
+    const attentes = suivreLesAttentes({
+      provider: this.id,
+      cle: randomUUID(),
+      pidCli: enfant.pid,
+      fil: opts.conversationId?.trim() || filDuLancement(process.env),
+      emettre: (ligne) => {
+        lignesDAttente.push(ligne)
+        reveil?.()
+      }
+    })
     enfant.stdout?.setEncoding('utf8')
     enfant.stdout?.on('data', (morceau: string) => {
+      attentes.lire(morceau)
       reste += morceau
       const lignes = reste.split(/\r?\n/)
       reste = lignes.pop() ?? ''
@@ -178,6 +193,7 @@ export class GrokAdapter implements ProviderAdapter {
     let texte = ''
     try {
       for (;;) {
+        while (lignesDAttente.length > 0) yield { delta: '', status: lignesDAttente.shift()! }
         const l = file.shift()
         if (!l) {
           if (fini) break
@@ -215,6 +231,7 @@ export class GrokAdapter implements ProviderAdapter {
       if (opts.signal?.aborted) throw new Error('grok : tour interrompu')
       throw new Error('grok : le programme s’est arrêté sans rendre de résultat')
     } finally {
+      attentes.arreter()
       opts.signal?.removeEventListener('abort', arreter)
       arreter()
       copieALaDemande.arreter()

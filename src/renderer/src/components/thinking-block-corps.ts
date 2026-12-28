@@ -10,6 +10,11 @@ import { texteChatDecisions as tx } from '../textes-ecrans/chat-decisions'
 import { lireLigneDErreur } from '../../../shared/erreur-d-action'
 import { estMarqueDeLignesOmises } from '../../../shared/chat-turn'
 import { dureeLisible } from '../../../shared/duree-lisible'
+import {
+  attenteInquiete,
+  estLigneDAttente,
+  lireLigneDAttente
+} from '../../../shared/attente-du-tour'
 
 /**
  * Corps du bloc RAISONNEMENT : la pensee du modele, et rien d'autre.
@@ -197,6 +202,8 @@ export function sousCommandes(commande: string): string[] {
  * traduisent ; le reste du signe de vie vient du cœur et garde sa langue (lot des messages du cœur).
  */
 export function statutLisible(statut: string): string {
+  const attente = lireLigneDAttente(statut)
+  if (attente) return attente.phrase
   const tache = TACHE.exec(statut)
   if (!tache) {
     const reste = /^tache de fond (.*)$/su.exec(statut)
@@ -262,7 +269,9 @@ export function actionsDuTour(
   // le bloc Étapes (shared/etapes-du-tour.ts). Celles d'un CHANTIER nourrissent sa carte.
   const journal = statusLog?.length ? statusLog : status ? [status] : []
   const lignes = journal.flatMap((ligne, i) =>
-    ligne && !estLigneDEtape(ligne) && !estLigneDeChantier(ligne) ? [{ ligne, i }] : []
+    ligne && !estLigneDEtape(ligne) && !estLigneDeChantier(ligne) && !estLigneDAttente(ligne)
+      ? [{ ligne, i }]
+      : []
   )
   const sortie: ActionFrise[] = []
   // ORIGINE de chaque action : l'index, dans le journal ENTIER (étapes comprises), de la ligne qui
@@ -421,13 +430,25 @@ export function dernierStatutDAction(
   // Le message d'erreur d'une action se lit sous sa ligne, déplié : sous la capsule,
   // c'est « Glob échoué - 25 s » qui reste, pas 280 caractères de sortie d'outil.
   const parle = (ligne: string): boolean =>
-    !estLigneDEtape(ligne) && !estLigneDeChantier(ligne) && !lireLigneDErreur(ligne)
+    !estLigneDEtape(ligne) &&
+    !estLigneDeChantier(ligne) &&
+    !lireLigneDErreur(ligne) &&
+    lireLigneDAttente(ligne)?.etat !== 'finie'
   if (status && parle(status)) return status
   for (let i = (statusLog?.length ?? 0) - 1; i >= 0; i -= 1) {
     const ligne = statusLog![i]!
     if (ligne && parle(ligne)) return ligne
   }
   return undefined
+}
+
+/** L'attente en cours, à dire même quand le tour n'a encore aucune action. */
+export function attenteEnCours(
+  status: string | undefined
+): { phrase: string; inquiete: boolean } | undefined {
+  const attente = status ? lireLigneDAttente(status) : null
+  if (!attente || attente.etat === 'finie') return undefined
+  return { phrase: attente.phrase, inquiete: attenteInquiete(attente.etat) }
 }
 
 /**

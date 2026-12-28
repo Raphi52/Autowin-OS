@@ -49,6 +49,7 @@ import {
   chronoMemorise,
   chronosDesEtapesMemorises,
   corpsDuBloc,
+  attenteEnCours,
   dernierStatutDAction,
   fourchetteEnMinutes,
   derniereLigneDuRaisonnement,
@@ -98,6 +99,7 @@ function BlocRepliable({
   titre,
   legende,
   entete,
+  attente,
   corps,
   frise,
   contenu,
@@ -117,6 +119,8 @@ function BlocRepliable({
   /** Seconde ligne : la légende de l'anneau (outils, couleur sur l'exception). */
   legende?: React.ReactNode
   entete?: string
+  /** L'en-tête dit une attente : il prend toute la ligne, en couleur d'alerte si rien n'avance. */
+  attente?: { inquiete: boolean }
   corps: string
   /** Actions structurees : si present, le corps est dessine en FRISE (variante C3). */
   frise?: ActionFrise[]
@@ -166,9 +170,13 @@ function BlocRepliable({
               <span className="anneau-l2">
                 {/* Enveloppe de la legende : bloc plie = DEUX lignes, jamais plus. Elle
                     se coupe en « … » au lieu de passer a la ligne. */}
-                {legende && <span className="anneau-legende">{legende}</span>}
+                {legende && !attente && <span className="anneau-legende">{legende}</span>}
                 {entete && (
-                  <span className="thinking-status" data-testid={`${testid}-status`} title={entete}>
+                  <span
+                    className={`thinking-status${attente ? ' thinking-status--attente' : ''}${attente?.inquiete ? ' thinking-status--inquiet' : ''}`}
+                    data-testid={`${testid}-status`}
+                    title={entete}
+                  >
                     {entete}
                   </span>
                 )}
@@ -819,6 +827,7 @@ const BlocActions = memo(function BlocActions({
       }
       legende={<LegendeDesOutils outils={frise.map((a) => ({ nom: a.outil, etat: a.etat }))} />}
       {...(!done && statut ? { entete: statutLisible(statut) } : {})}
+      attente={done ? undefined : attenteEnCours(statut)}
       corps=""
       frise={frise}
       dependances={[frise]}
@@ -881,6 +890,8 @@ export function ThinkingBlock({
   const etapesFaites = etapes.filter((e) => e.statut === 'completed').length
   const chantiers = useMemo(() => chantiersDuJournal(journal), [journal])
   const statutAction = dernierStatutDAction(statusLog, status)
+  // Sans aucune action, il n'y a pas de bloc Actions : l'attente du modèle se dit ici.
+  const attenteSeule = !done && frise.length === 0 ? attenteEnCours(status) : undefined
   const avancement = useMemo(
     () => avancementDesEtapes(statusLog, status, frise),
     [statusLog, status, frise]
@@ -907,7 +918,10 @@ export function ThinkingBlock({
               </span>
             )
           }
-          {...(dernierePensee ? { entete: dernierePensee } : {})}
+          {...(attenteSeule || dernierePensee
+            ? { entete: attenteSeule?.phrase ?? dernierePensee }
+            : {})}
+          attente={attenteSeule}
           corps={pensee}
           contenu={<FilDePensee texte={pensee} />}
           dependances={[text]}
