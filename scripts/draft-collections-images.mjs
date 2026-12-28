@@ -21,7 +21,7 @@ const TYPES = {
 }
 
 // Exécutée dans le navigateur : la plus grande version qui tient dans `part` caractères.
-async function reduire({ source, part }) {
+async function reduire({ source, part, fond }) {
   const image = new Image()
   image.src = source
   await image.decode()
@@ -31,7 +31,10 @@ async function reduire({ source, part }) {
     [720, 0.82],
     [560, 0.8],
     [440, 0.78],
-    [340, 0.74],
+    [400, 0.7],
+    [380, 0.6],
+    [340, 0.6],
+    [320, 0.5],
     [260, 0.7],
     [200, 0.66],
     [150, 0.6],
@@ -41,7 +44,12 @@ async function reduire({ source, part }) {
     const toile = document.createElement('canvas')
     toile.width = Math.max(1, Math.round((image.naturalWidth || 512) * echelle))
     toile.height = Math.max(1, Math.round((image.naturalHeight || 512) * echelle))
-    toile.getContext('2d').drawImage(image, 0, 0, toile.width, toile.height)
+    const dessin = toile.getContext('2d')
+    if (fond) {
+      dessin.fillStyle = fond
+      dessin.fillRect(0, 0, toile.width, toile.height)
+    }
+    dessin.drawImage(image, 0, 0, toile.width, toile.height)
     sortie = { uri: toile.toDataURL('image/webp', qualite), largeur: toile.width }
     if (sortie.uri.length <= part) break
   }
@@ -57,9 +65,10 @@ const elements = (spec) =>
 
 /**
  * La même spécification, chaque `image` devenue une adresse `data:`. Les chemins partent de `dossier`,
- * celui du propositions.json. Rend `{ spec, erreurs, images }`.
+ * celui du propositions.json ; `budget` : caractères partagés entre les images ;
+ * `fond` : couleur peinte derrière une image transparente (elle pèse alors bien moins). Rend `{ spec, erreurs, images }`.
  */
-export async function chargerImages(spec, dossier) {
+export async function chargerImages(spec, dossier, budget = BUDGET_IMAGES, fond = null) {
   const cites = elements(spec)
   if (!cites.length) return { spec, erreurs: [], images: null }
   const erreurs = []
@@ -91,10 +100,7 @@ export async function chargerImages(spec, dossier) {
     const page = await navigateur.newPage()
     for (const [cle, source] of sources)
       try {
-        pretes.set(
-          cle,
-          await page.evaluate(reduire, { source, part: BUDGET_IMAGES / sources.size })
-        )
+        pretes.set(cle, await page.evaluate(reduire, { source, part: budget / sources.size, fond }))
       } catch {
         erreurs.push(`image illisible : ${cle.slice(0, 120)}`)
       }

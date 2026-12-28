@@ -200,6 +200,26 @@ describe('le mode Ville', () => {
     expect(tanukis()).toHaveLength(3)
   })
 
+  it('la frise des heures pose chaque demande à son dernier signe de vie, et un clic la choisit', async () => {
+    const demandes = [
+      // Commencée la première, elle a donné signe de vie la dernière.
+      demande('longue', { debut: aujourdhui(1), dernierSigne: aujourdhui(50) }),
+      demande('courte', { debut: aujourdhui(2), dernierSigne: aujourdhui(10) })
+    ]
+    const ville = { projets: [{ cle: 'p', nom: 'P', demandes }], fils: {} }
+    Object.assign(window, { api: { ville: vi.fn(async () => ville) } })
+    await monter()
+    const reperes = [...trouver('ville-heures').querySelectorAll('button')]
+    expect(reperes.map((r) => r.getAttribute('aria-label'))).toEqual([
+      expect.stringMatching(/12.10.*Demande courte/),
+      expect.stringMatching(/12.50.*Demande longue/)
+    ])
+    await act(async () => reperes[1].click())
+    expect(allumee()).toBe('longue')
+    expect(reperes[1].getAttribute('aria-pressed')).toBe('true')
+    expect(hote.querySelector('.ville__fiche')).not.toBeNull()
+  })
+
   it('sans demande aujourd’hui, le dernier jour bâti est à un clic', async () => {
     await monter()
     await changer('ville-projet', 'jeu')

@@ -56,6 +56,8 @@ export interface DemandeDeLaCarte {
   envoiRefuse?: string
   /** Heure du message de l'utilisateur (ms epoch), quand le fil la connaît. */
   debut?: number
+  /** Dernier signe de vie (ms epoch) : la fin de la dernière réponse à cette demande, ou son dernier geste. */
+  dernierSigne?: number
   /** Qui a prompté ; absent quand git n'a rendu aucune identité. */
   demandeur?: DemandeurDeLaCarte
   /** Ce que l'agent a déclaré (`AUTOWIN_BESOIN_V1`) ; absent avant le journal ou sans ligne lisible. */

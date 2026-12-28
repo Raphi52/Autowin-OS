@@ -8,7 +8,7 @@ import { BarriereErreur } from './components/BarriereErreur'
 import { surveillerGelsRenderer } from './gel-renderer'
 import { detailDeGelPourVue, vueDominanteRecente } from './components/rendu-long'
 import { appliquerThemeMode, lireThemeMode } from './theme-mode'
-import { lireApparence, poserApparence } from './apparence/apparence'
+import { lireApparence, poserApparence, restaurerApparence } from './apparence/apparence'
 import { appliquerLangue, lireLangue, transmettreLangueAuMoteur } from './langue'
 import { installerCopiePropre } from './copie-propre'
 import { installerAnimationsParCrans } from './animations-par-crans'
@@ -28,7 +28,10 @@ if (import.meta.env.DEV) installerMesuresReactSansRetenue()
  * Le mode d'affichage est posé AVANT le premier rendu : appliqué après, l'application
  * clignoterait en sombre le temps d'une image à chaque démarrage. Le fond et les panneaux d'abord : le
  * thème relit ses couleurs calculées pour les boutons de fenêtre.
+ *
+ * Le fichier du poste d'abord : sur un autre port que d'habitude, le stockage local est vide.
  */
+await restaurerApparence()
 poserApparence(lireApparence())
 appliquerThemeMode(lireThemeMode())
 

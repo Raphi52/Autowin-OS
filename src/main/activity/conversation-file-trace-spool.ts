@@ -124,7 +124,8 @@ export interface ConversationFileTrace {
   pathLineFingerprints?: Record<string, string[]>
   /**
    * Le fil a NOMMÉ ces chemins dans une commande shell d'écriture (`>`, `>>`, `tee`, `sed -i`,
-   * `prettier --write`, `eslint --fix` — voir `chemins-ecrits-par-commande.ts`). Distingue un
+   * `prettier --write`, `eslint --fix` — voir `chemins-ecrits-par-commande.ts`), ou dans un script
+   * node ou python qu'il a lancé (`ecritsParUnScript`, `gestes-en-direct.ts`). Distingue un
    * fichier ÉCRIT en ligne de commande d'un fichier seulement VU changer par la comparaison
    * avant/après d'un appel au modèle.
    */

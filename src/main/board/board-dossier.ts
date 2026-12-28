@@ -100,6 +100,8 @@ export interface DemandeEnregistree {
   statut: StatutDemande
   constat: string
   date?: string
+  /** Le dernier signe de vie de son agent, pour la frise des heures des collègues ; absent tant qu'il travaille. */
+  dernierSigne?: string
   demandeur?: { nom: string; email?: string }
   workItems?: { sourceId: string; id: string; titre?: string }[]
   /** Les fichiers du projet qu'elle a écrits, relatifs au projet, pour la ville des collègues. */
@@ -198,6 +200,10 @@ function demandeEnregistree(d: DemandeDeLaCarte): DemandeEnregistree {
     statut: d.statut,
     constat: d.constat,
     ...(d.debut !== undefined ? { date: iso(d.debut) } : {}),
+    // Au travail, il change sans arrêt : l'écrire réenverrait le Board aux collègues à chaque relecture.
+    ...(d.dernierSigne !== undefined && d.statut !== 'en-cours'
+      ? { dernierSigne: iso(d.dernierSigne) }
+      : {}),
     ...(demandeur ? { demandeur } : {}),
     ...(d.workItems?.length ? { workItems: d.workItems.map(tache) } : {}),
     ...(d.fichiers?.length ? { fichiers: d.fichiers } : {})

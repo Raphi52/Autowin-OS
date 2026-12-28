@@ -103,7 +103,7 @@
 .ville__volet {
   top: 16px;
   right: 18px;
-  max-height: calc(100% - 100px);
+  max-height: calc(100% - 178px);
   z-index: 1;
   display: flex;
   flex-direction: column;
@@ -275,12 +275,22 @@
   stroke: currentColor;
   stroke-width: 1.6;
 }
+/* Deux frises, l'une sous l'autre : les jours, puis les heures du jour choisi. */
+.ville__frises {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.ville__frises > span {
+  color: var(--text-dim);
+  font-size: 11px;
+}
 .ville__jours {
   display: flex;
-  flex: 1;
-  gap: 6px;
   min-width: 0;
-  padding: 2px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -289,16 +299,115 @@
   margin-left: auto;
 }
 .ville__temps .ville__jours button {
+  position: relative;
+  padding: 17px 11px 1px;
+  border: 0;
+  border-radius: 0;
   color: var(--text);
   white-space: nowrap;
 }
+/* Le fil qui relie les jours, et le point de chacun. */
+.ville__jours button::before,
+.ville__jours button::after {
+  content: '';
+  position: absolute;
+}
+.ville__jours button::before {
+  top: 8px;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--text) 28%, transparent);
+}
+.ville__jours button::after {
+  top: 4px;
+  left: calc(50% - 4.5px);
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+.ville__temps .ville__jours button:hover,
 .ville__temps .ville__jours button[aria-pressed='true'] {
-  border-color: var(--gold);
-  background: color-mix(in srgb, var(--gold) 18%, transparent);
   color: var(--gold);
+}
+.ville__jours button[aria-pressed='true'] {
+  font-weight: 600;
+}
+.ville__jours button[aria-pressed='true']::after {
+  background: var(--gold);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 35%, transparent);
 }
 .ville__jours small {
   margin-left: 6px;
   color: var(--text-dim);
   font-size: 11px;
+}
+/* La marge garde entiers le premier et le dernier repère, et leur heure écrite. */
+.ville__heures {
+  padding: 0 22px;
+}
+.ville__heures > div {
+  position: relative;
+  height: 56px;
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 28%, transparent);
+  margin-bottom: 16px;
+}
+.ville__heures time {
+  position: absolute;
+  top: 0;
+  bottom: -16px;
+  display: flex;
+  align-items: flex-end;
+  transform: translateX(-50%);
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 14px;
+  pointer-events: none;
+}
+.ville__heures time::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 16px;
+  left: 50%;
+  width: 1px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+/* Un repère est une tête d'animal, à la couleur de sa demande. */
+.ville__temps .ville__heures button {
+  position: absolute;
+  bottom: calc(4px + var(--etage) * 18px);
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--teinte);
+  transform: translateX(-50%);
+}
+.ville__heures button::before,
+.ville__heures button::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--teinte);
+}
+.ville__heures button::before {
+  left: -1px;
+}
+.ville__heures button::after {
+  right: -1px;
+}
+.ville__heures button[data-statut='en-cours'] {
+  animation: ville-pulse 1.6s ease-in-out infinite;
+}
+.ville__heures button:hover,
+.ville__heures button[data-montree] {
+  z-index: 1;
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
 }

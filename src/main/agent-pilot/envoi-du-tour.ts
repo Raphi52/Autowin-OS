@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import { lireLigneDErreur } from '../../shared/erreur-d-action'
 import { VisibleStreamFilter } from '../../shared/stream-markup-filter'
+import { ecritsParUnScript } from '../activity/gestes-en-direct'
 import {
   appendCallMutationTraces,
   appendWorkspaceMutationTrace,
@@ -237,6 +238,7 @@ export async function appelDuModele(
   if (coupe) options.appelCoupe = coupe
   let res: SendResult | undefined = recoveredHere?.result
   let etatAvantEnvoi: Awaited<ReturnType<typeof captureMutationTraceBase>>
+  let departDeLaPhoto = Date.now()
   let callStartedAt = performance.now()
   // Préfixe diffusé, tentative réussie, flux affichés et effacement de la réponse relancée,
   // partagés avec la suite de l'itération : agent-pilot/iteration-du-tour.ts (lot 4).
@@ -353,6 +355,7 @@ export async function appelDuModele(
     // sed…) n'apparait dans aucune preuve Edit/Write, et l'onglet Fichiers restait a 0.
     // Un relais garde la photo d'avant la tentative coupée : les fichiers qu'elle a écrits restent à ce tour.
     if (!relais.cible) {
+      departDeLaPhoto = Date.now()
       etatAvantEnvoi =
         conversationId && workspaceDuTour
           ? await captureSaufAnnulation(workspaceDuTour, signal)
@@ -661,17 +664,25 @@ export async function appelDuModele(
       const photosLues = etatAvantEnvoi.gitLu && etatApres?.gitLu === true
       if (ecrits.length > 0 || photosLues)
         emit({ kind: 'fichiers-ecrits', data: ecrits, iteration: i })
-      if (changes.length > 0)
+      // Un script du fil a écrit ce fichier : c'est son travail, pas un changement seulement vu.
+      const parScript = new Set(
+        await ecritsParUnScript(conversationId, workspaceDuTour, changes, departDeLaPhoto)
+      )
+      for (const nommeParCommande of [true, false]) {
+        const paths = changes.filter((path) => parScript.has(path) === nommeParCommande)
+        if (paths.length === 0) continue
         await appendWorkspaceMutationTrace({
           conversationId,
           ...(turnId ? { turnId } : {}),
           workspaceRoot: workspaceDuTour,
           source: 'chat_tool',
-          paths: changes,
+          paths,
+          ...(nommeParCommande ? { nommeParCommande } : {}),
           before: etatAvantEnvoi,
           // `changes` sort de cette photo : la reprendre ne relirait que le même état.
           ...(etatApres ? { after: etatApres } : {})
         })
+      }
     }
   }
   if (res.usage) {

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { ecrireThemeMode, lireThemeMode, THEME_MODE_STORAGE_KEY, type ThemeId } from '../theme-mode'
+import { garderApparenceSurLePoste, lireApparenceDuPoste } from './apparence-poste'
 import { FONDS } from './fonds'
 
 /**
@@ -135,7 +136,30 @@ function retenir(suivant: EtatApparence): void {
   poserApparence(apparence)
   ecrireThemeMode(theme)
   empreinte = empreinteDuStockage()
+  garderApparenceSurLePoste(suivant)
   for (const prevenir of abonnes) prevenir()
+}
+
+/**
+ * Au démarrage, avant le premier rendu : remet dans le stockage local ce que garde le fichier du poste.
+ * Sans fichier, un choix déjà fait à cette adresse y est repris ; les valeurs par défaut, jamais.
+ */
+export async function restaurerApparence(): Promise<void> {
+  const gardee = await lireApparenceDuPoste()
+  if (gardee === undefined) return
+  try {
+    if (gardee) {
+      const { theme, ...apparence } = gardee
+      localStorage.setItem(THEME_MODE_STORAGE_KEY, theme)
+      localStorage.setItem(APPARENCE_STORAGE_KEY, JSON.stringify(apparence))
+    } else if (
+      localStorage.getItem(THEME_MODE_STORAGE_KEY) ??
+      localStorage.getItem(APPARENCE_STORAGE_KEY)
+    )
+      garderApparenceSurLePoste(etatApparence())
+  } catch {
+    // Stockage indisponible : l'interface s'ouvre avec les valeurs par défaut.
+  }
 }
 
 /** Change un ou plusieurs réglages. Toucher au fond ou aux panneaux met le thème qu'ils forment. */

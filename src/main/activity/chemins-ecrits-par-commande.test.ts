@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cheminsEcritsParCommande } from './chemins-ecrits-par-commande'
+import { cheminsEcritsParCommande, scriptsLances } from './chemins-ecrits-par-commande'
 import { COMMANDE_CONV_932, COMMANDE_CONV_933 } from './commandes-ecriture-2026-10-13.fixture'
 
 const DEPOT = 'D:\\AutoWinOS'
@@ -75,5 +75,43 @@ describe('cheminsEcritsParCommande — ce qui n’est PAS une écriture nommée'
       '/d/x.ts',
       '/depot/y.ts'
     ])
+  })
+})
+
+describe('scriptsLances — les scripts node ou python qu’une commande lance', () => {
+  const lances = (commande: string): ReturnType<typeof scriptsLances> =>
+    scriptsLances(commande, DEPOT, 'win32')
+
+  it.each([
+    ['cd /d/AutoWinOS; npx prettier -w a.ts; node outils/r.mjs src/', ['outils\\r.mjs']],
+    ['python outils/p.py src/a.ts', ['outils\\p.py']],
+    ['cd outils && python3 -u p.py', ['outils\\p.py']],
+    ['py -3 p.py; npx tsx q.ts src/a.ts', ['p.py', 'q.ts']],
+    ['node --import tsx q.mts', ['q.mts']],
+    ["cat > r.mjs <<'E'\nx\nE\nnode r.mjs", ['r.mjs']]
+  ])('fichier : %s', (commande, attendus) => {
+    expect(lances(commande)).toEqual({
+      dansLaCommande: false,
+      fichiers: attendus.map((chemin) => DEPOT + '\\' + chemin)
+    })
+  })
+
+  it.each([
+    'node -e "x()" a.js',
+    'python -c "x()"',
+    "python - <<'E'\nx()\nE",
+    "node --input-type=module <<'E'\nx()\nE"
+  ])('porté par la commande : %s', (commande) => {
+    expect(lances(commande)).toEqual({ dansLaCommande: true, fichiers: [] })
+  })
+
+  it.each([
+    'npx vitest run src/a.test.ts',
+    'node node_modules/prettier/bin/prettier.cjs --write src/a.ts',
+    'python -m pytest a.py',
+    'grep -n x src/a.mjs',
+    'echo "node r.mjs"'
+  ])('aucun script : %s', (commande) => {
+    expect(lances(commande)).toEqual({ dansLaCommande: false, fichiers: [] })
   })
 })

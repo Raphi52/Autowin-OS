@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentPilot, type PilotEvent } from './agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
+import { cloreLesGestes, noterGesteEnDirect, suivreLesGestes } from '../activity/gestes-en-direct'
+import { readConversationFileTraces } from '../activity/conversation-file-trace-spool'
 import { ProviderCallError, type SendOptions, type SendResult } from '../providers/types'
 
 /**
@@ -65,13 +67,15 @@ function projet(nom: string, nature: 'git' | 'git-sans-commit' | 'nu'): string {
 async function unTour(
   dossier: string,
   fichier: string | undefined,
-  relaye = false
+  relaye = false,
+  pendant?: () => void
 ): Promise<PilotEvent[]> {
   const events: PilotEvent[] = []
   const registry = {
     send: vi.fn(async (_p: string, _m: unknown, options: SendOptions): Promise<SendResult> => {
       const surLeRelais = options.compteImpose !== undefined
       if (fichier && !surLeRelais) writeFileSync(join(dossier, fichier), 'écrit pendant l’appel\n')
+      pendant?.()
       if (relaye && !surLeRelais) {
         const vide = new ProviderCallError('quota épuisé', { code: 'success', retryable: false })
         vide.basculeVers = { fournisseur: 'claude', compte: 'B', raison: 'quota épuisé' }
@@ -144,5 +148,32 @@ describe('pilote — la liste des fichiers écrits sort de chaque appel', () => 
   it('hors dépôt git, la photo ne voit rien : aucune liste vide ne sort', async () => {
     const events = await unTour(projet('nu', 'nu'), 'a.ts')
     expect(fichiersEcrits(events)).toEqual([])
+  })
+})
+
+describe('pilote — un fichier écrit par un script du fil est tracé comme écrit, pas seulement vu', () => {
+  it('le script du fil prouve son fichier ; celui d’un voisin, écrit au même moment, reste seulement vu', async () => {
+    const dossier = projet('git-script', 'git')
+    const fil = 'conv-fichiers-ecrits'
+    const suivi = suivreLesGestes(fil)
+    const geste = (qui: string, text: string): void =>
+      noterGesteEnDirect(qui, { kind: 'provider-status', text }, dossier)
+    try {
+      await unTour(dossier, undefined, false, () => {
+        geste('voisin', 'Bash · npx vitest run')
+        geste(fil, 'Bash · node -e "fs.writeFileSync(' + "'mien.ts', 's')" + '"')
+        writeFileSync(join(dossier, 'mien.ts'), 'par le script\n')
+        writeFileSync(join(dossier, 'du-voisin.ts'), 'par un autre\n')
+        geste(fil, 'Bash terminé - 0 s')
+      })
+    } finally {
+      suivi.fermer()
+      cloreLesGestes('voisin')
+    }
+    const traces = readConversationFileTraces(fil)
+    const chemins = (nomme: boolean): string[] =>
+      traces.filter((t) => Boolean(t.nommeParCommande) === nomme).flatMap((t) => t.paths)
+    expect(chemins(true)).toEqual(['mien.ts'])
+    expect(chemins(false)).toEqual(['du-voisin.ts'])
   })
 })

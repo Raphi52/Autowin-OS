@@ -68,6 +68,7 @@ export interface ConversationPourLaCarte {
   autoKaizen?: unknown
   runPaths?: readonly string[]
   messages: readonly MessageStockePourLaCarte[]
+  updatedAt?: number
 }
 
 export interface RunPourLaCarte {
@@ -128,6 +129,25 @@ function envoiRefuseDuTour(
 }
 
 /**
+ * Quand l'agent a donné signe de vie pour la dernière fois sur cette demande. Une réponse porte l'heure
+ * où elle COMMENCE : sa durée s'y ajoute. Celle qui s'écrit encore n'a pas de durée ; la dernière
+ * écriture du fil la date. Un fil rangé ou renommé bouge aussi : hors de ce cas, elle ne prouve rien.
+ */
+function dernierSigneDuTour(
+  { messages, updatedAt }: ConversationPourLaCarte,
+  rang: number
+): number | undefined {
+  const signes: number[] = []
+  for (let i = rang; i < messages.length; i++) {
+    const { role, orientation, ts, reasoningMs, status } = messages[i]
+    if (i > rang && role === 'user' && !orientation) break
+    if (ts !== undefined) signes.push(ts + (reasoningMs ?? 0))
+    if (status === 'streaming' && updatedAt !== undefined) signes.push(updatedAt)
+  }
+  return signes.length ? Math.max(...signes) : undefined
+}
+
+/**
  * Les demandes RÉELLES d'un fil : ni le compactage, ni l'étape « à venir » proposée par l'agent.
  * `arrivee` dit si le travail d'un tour est arrivé sur main ; sans lui, l'état est celui du fil.
  */
@@ -154,6 +174,7 @@ export function demandesDuFil(
     const texte = conversation.messages[etape.rang]?.content
     const references = typeof texte === 'string' ? referencesDuPrompt(texte) : []
     const envoiRefuse = envoiRefuseDuTour(conversation.messages, etape.rang)
+    const dernierSigne = dernierSigneDuTour(conversation, etape.rang)
     demandes.push({
       conversationId: conversation.id,
       conversationTitre: redigerTexte(conversation.title),
@@ -167,6 +188,7 @@ export function demandesDuFil(
         ? { motifArret: etape.motifArret }
         : {}),
       ...(etape.debut === undefined ? {} : { debut: etape.debut }),
+      ...(dernierSigne === undefined ? {} : { dernierSigne }),
       ...(references.length ? { references } : {}),
       ...(envoiRefuse ? { envoiRefuse } : {})
     })
@@ -453,7 +475,7 @@ const FILS_PAR_PAQUET = 20
  * partagent le même calcul.
  */
 export function creerCalculateurDeCarte(deps: {
-  lireConversations: () => readonly (ConversationPourLaCarte & { updatedAt?: number })[]
+  lireConversations: () => readonly ConversationPourLaCarte[]
   lireRuns: () => Promise<readonly RunPourLaCarte[] & { horsFenetre?: number }>
   dossierParDefaut?: () => string | undefined
   /** Lot 2 : `besoins.jsonl` relu, et l'identité git d'un dossier (avec sa propre mémoire). */
