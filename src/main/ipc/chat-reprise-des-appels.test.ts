@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentPilot } from '../agent-pilot/agent-pilot'
 import { configureAutowinAppDataBase, ensureAutowinAppData } from '../app/app-data'
 import { attendreFichier } from '../gel/ecriture-hors-fil'
+import { ModeleMuet, type SilenceDuModele } from '../attentes/relancer-modele'
 import { ActiveChatTurns } from '../chat/active-chat-turns'
 import { buildContinuationProviderHistory } from '../chat/chat-continuation'
 import { composerMessageDeReprise, etatDeRepriseDuFil } from '../chat/reprise-fil-apres-quota'
@@ -53,6 +54,19 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] },
   app: { getPath: () => '', isPackaged: false, getVersion: () => '0.0.0' }
 }))
+/** Ce que le suivi des attentes conclura de l'appel repris ; absent : le vrai suivi. */
+const suivi = vi.hoisted(() => ({ constat: undefined as SilenceDuModele | undefined }))
+vi.mock('../attentes/reprise-des-attentes', async (charger) => {
+  const reel = await charger<typeof import('../attentes/reprise-des-attentes')>()
+  return {
+    suivreLAppelRepris: (appel: Parameters<typeof reel.suivreLAppelRepris>[0]) => {
+      const { constat } = suivi
+      if (!constat) return reel.suivreLAppelRepris(appel)
+      appel.agir?.(constat)
+      return { arreter: () => undefined }
+    }
+  }
+})
 vi.mock('../app/renderer-emit', () => ({ emitToLiveWindows: vi.fn() }))
 vi.mock('../activity/conv-activity', async (charger) => ({
   ...(await charger<typeof import('../activity/conv-activity')>()),
@@ -141,6 +155,7 @@ beforeEach(() => {
   vi.spyOn(console, 'info').mockImplementation(() => undefined)
 })
 afterEach(async () => {
+  suivi.constat = undefined
   await journal.attendreEcrituresJournal()
   journal.flushAllTurnJournals()
   // Les états du fil (`chat-sessions.json`, `etat-pousse/`) se posent hors du fil : effacer le dossier
@@ -1110,4 +1125,127 @@ describe('Stop sur un tour repris après un redémarrage', () => {
     },
     90_000
   )
+})
+
+describe('reprise d’un tour de chat dont le modèle ne répond plus', () => {
+  const DEBUT = 'Je commence le travail, je lis les fichiers…'
+  const MUET: SilenceDuModele = { cause: 'modele-muet', silenceMs: 245_000, gestes: [] }
+  const sortie = [
+    { type: 'system', subtype: 'init', session_id: 'sess-muette', model: 'claude-opus-5-5' },
+    // Sans la preuve de ce geste, le tour serait redemandé pour avoir annoncé sans agir.
+    {
+      type: 'assistant',
+      message: {
+        id: 'm0',
+        content: [
+          { type: 'tool_use', id: 't0', name: 'Bash', input: { command: 'node ranger.mjs' } }
+        ]
+      }
+    },
+    {
+      type: 'user',
+      message: { content: [{ type: 'tool_result', tool_use_id: 't0', content: 'rangé' }] }
+    },
+    { type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: DEBUT }] } }
+  ]
+    .map((ligne) => JSON.stringify(ligne))
+    .join('\n')
+
+  async function seTaire(constat: SilenceDuModele) {
+    const app = monterLApp()
+    await app.mourirPendantLAppel()
+    // Aucun reçu de sortie : le programme vit toujours, il n'écrit plus.
+    writeFileSync(app.dernierAppel(), `${sortie}\n`, 'utf8')
+    suivi.constat = constat
+    return app
+  }
+
+  it('une relance dans la même session, sur le même compte, à la suite du texte déjà montré', async () => {
+    const app = await seTaire(MUET)
+    const { appels, issue, message } = await app.redemarrer(() => finir('Voilà la suite.'))
+
+    expect(parcours(appels)).toEqual(['claude/A'])
+    expect(appels[0].options).toMatchObject({ resumeSessionId: 'sess-muette', relanceDuMuet: true })
+    expect(appels[0].contenu).toContain('Ne refais aucun geste déjà fait')
+    expect(appels[0].contenu).not.toContain('Range le module')
+    expect(message.status).toBe('completed')
+    expect(message.content.match(/Je commence le travail/gu)).toHaveLength(1)
+    expect(message.content).toMatch(/Je commence le travail[^]*Voilà la suite\./u)
+    expect(issue).toMatchObject({ ok: true })
+  }, 30_000)
+
+  it('second silence : le tour finit avec la cause, et « continue » retrouve la session', async () => {
+    const app = await seTaire(MUET)
+    const { appels, message, lancer } = await app.redemarrer(({ options }) =>
+      options.relanceDuMuet
+        ? new ModeleMuet({
+            provider: 'claude',
+            silence: { ...MUET, dejaRelance: true },
+            session: 'sess-muette'
+          })
+        : finir('Repris.')
+    )
+    expect(appels).toHaveLength(1)
+    expect(message.status).toBe('failed')
+    expect(message.content).toContain('Je commence le travail')
+    expect(JSON.stringify(message)).toContain('après une relance dans la même session')
+
+    await lancer(undefined, [{ role: 'user', content: 'continue' }], app.id)
+    expect(appels[1].options.resumeSessionId).toBe('sess-muette')
+  }, 30_000)
+
+  it('un envoi sans réponse confirmée : aucun appel, la main est rendue en le disant', async () => {
+    const app = await seTaire({ ...MUET, gestes: ['git push origin main'] })
+    const { appels, message } = await app.redemarrer(() => finir('Jamais.'))
+    expect(appels).toEqual([])
+    expect(message.status).toBe('failed')
+    expect(JSON.stringify(message)).toContain('git push origin main')
+  }, 30_000)
+
+  it('programme mort : aucun appel, le tour se clôt', async () => {
+    const app = await seTaire({ cause: 'processus-mort', silenceMs: 30_000, gestes: [] })
+    const { appels, message } = await app.redemarrer(() => finir('Jamais.'))
+    expect(appels).toEqual([])
+    expect(message.status).toBe('failed')
+    expect(JSON.stringify(message)).toContain('sans rendre de résultat')
+  }, 30_000)
+
+  it('réponse déjà écrite, programme qui ne sort pas : elle est rendue telle quelle', async () => {
+    const app = await seTaire({ cause: 'resultat-ecrit', silenceMs: 25_000, gestes: [] })
+    const fin = finir('Voilà la réponse.')
+    const dit = { type: 'assistant', message: { id: 'm2', content: [{ type: 'text', text: fin }] } }
+    writeFileSync(
+      app.dernierAppel(),
+      `${sortie}\n${JSON.stringify(dit)}\n${reponseClaude(fin)}\n`,
+      'utf8'
+    )
+    const { appels, message } = await app.redemarrer(() => finir('Jamais.'))
+    expect(appels).toEqual([])
+    expect(message.status).toBe('completed')
+    expect(message.content).toContain('Module rangé')
+  }, 30_000)
+
+  it('l’app fermée une 2e fois pendant la relance : la fin est recollée au début', async () => {
+    const app = monterLApp()
+    await app.mourirPendantLAppel()
+    writeFileSync(app.dernierAppel(), `${sortie}\n`, 'utf8')
+    const { turnId } = app.reponse()
+    const premier = app.lignes().find((l) => l.kind === 'provider-journal')!
+    const racine = dirname(String(premier.journalPath))
+    const relance = join(racine, 'relance.stdout.jsonl')
+    journal.appendTurnEvent(racine, app.id, turnId!, {
+      ...premier,
+      token: 'relance',
+      journalPath: relance
+    })
+    await journal.attendreEcrituresJournal()
+    journal.flushAllTurnJournals()
+    writeFileSync(relance, `${reponseClaude(finir('Voilà la suite.'))}\n`, 'utf8')
+    writeSurvivableExit(relance, 0)
+
+    const { appels, message } = await app.redemarrer(() => finir('Jamais.'))
+    expect(appels).toEqual([])
+    expect(message.status).toBe('completed')
+    expect(message.content).toMatch(/Je commence le travail[^]*Voilà la suite\./u)
+  }, 30_000)
 })

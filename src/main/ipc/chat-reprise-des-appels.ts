@@ -17,10 +17,15 @@ import {
   reglagesDeReprise,
   streamedPrefixForProviderCall,
   tourCoupeParLeQuota,
+  tourCoupeParLeSilence,
+  recollerLaRelance,
   listRecoverableChatProviderCallsAsync
 } from '../runs/chat-provider-recovery'
 import { relayerAppelChatRepris } from '../runs/relais-appel-repris'
 import { arreterLeRelaisDuJournal } from '../runs/arret-du-relais'
+import { finirLAppelRepris } from '../runs/silence-d-un-repris'
+import { survivableExitCodeAsync } from '../runs/stdout-journal'
+import type { SilenceDuModele } from '../attentes/relancer-modele'
 import { reprendreCopieALaDemande } from '../copies/copie-a-la-demande-app'
 import { rouvrirOutilsDirects } from '../chat/outils-directs-repris'
 import { nommerPiecesJointes } from '../chat/chat-turn-messages'
@@ -93,7 +98,15 @@ export function reprendreLesAppelsDuChat(
         try {
           // Pendant l'attente, le fil voit ce que fait le CLI : actions et étapes (
           // est resté 20 min sans une ligne après le redémarrage de 20:01). Arrêté avant la suite.
+          let silence: SilenceDuModele | undefined
           const relais = relayerAppelChatRepris(call, {
+            // Même règle qu'en direct : l'attente finit ici, son programme arrêté.
+            agir: (constat) =>
+              void finirLAppelRepris(call.journalPath, constat)
+                .catch((erreur) => console.warn('[resume-chat-provider] arrêt manqué :', erreur))
+                .then(() => {
+                  if (constat.cause !== 'resultat-ecrit') silence = constat
+                }),
             racineJournaux: turnJournalRoot,
             actionsEnregistrees: () =>
               [...(os.conversations.get(call.conversationId)?.messages ?? [])]
@@ -155,7 +168,9 @@ export function reprendreLesAppelsDuChat(
           })
           const terminal = await waitForRecoverableChatProviderExit(call.journalPath, {
             signal: recoveryController.signal,
-            fallbackActivityAt: call.updatedAt
+            fallbackActivityAt: call.updatedAt,
+            readExitCode: async (chemin) =>
+              (await survivableExitCodeAsync(chemin)) ?? (silence ? 1 : undefined)
           }).finally(async () => {
             ;(await arreterLaCopie)()
             await (
@@ -194,24 +209,23 @@ export function reprendreLesAppelsDuChat(
             (message) => message.role === 'assistant' && message.turnId === call.turnId
           )
           const tourDejaClos = isTurnFinished(events)
-          const result =
+          const recu =
             exitCode === 0 && !tourDejaClos
               ? recoverCompletedChatProviderCall(call.provider, call.journalPath)
               : undefined
+          const result = recu && recollerLaRelance(call, events, recu)
           // UN COMPTE VIDE N'EST PAS UNE PANNE : le tour repart sur la cible suivante, comme en direct.
           const consignes = (conversation?.messages ?? [])
             .slice((assistantIndex ?? 0) + 1)
             .filter(({ orientation }) => orientation)
+          const textesDesConsignes = consignes.map(
+            ({ content, attachments }) => content + nommerPiecesJointes(attachments)
+          )
           const coupe =
             result || tourDejaClos
               ? undefined
-              : tourCoupeParLeQuota(
-                  call,
-                  events,
-                  consignes.map(
-                    ({ content, attachments }) => content + nommerPiecesJointes(attachments)
-                  )
-                )
+              : (tourCoupeParLeQuota(call, events, textesDesConsignes) ??
+                (silence && tourCoupeParLeSilence(call, events, textesDesConsignes, silence)))
           // Pendant le tour, elles étaient citées par un chemin temporaire, que le fil n'a pas gardé.
           coupe?.pieces?.push(
             ...consignes.flatMap(({ attachments }) =>
