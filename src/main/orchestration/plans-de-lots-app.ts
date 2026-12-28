@@ -1240,11 +1240,12 @@ export class CoordinateurDesPlans {
         const maintenant = this.#maintenant()
         const lots = plan ? lotsQuiTrainent(plan, maintenant) : []
         if (!plan || !lots.length || !this.#deps.existe(plan.chef)) continue
+        const autres = [...this.#plans].flatMap((p) => this.#plan(p.id) ?? [])
         if (this.#deps.fermetureEngagee?.()) return
         if (this.#reveilEnCours.has(plan.chef) || this.#tourActif(plan.chef)) continue
         this.#reveilEnCours.add(plan.chef)
         const r = await tenterLancement(() =>
-          this.#deps.lancer(plan.chef, promptDeLenteur(plan, lots, maintenant))
+          this.#deps.lancer(plan.chef, promptDeLenteur(plan, lots, maintenant, autres))
         )
         if (!r.ok) {
           this.#reveilEnCours.delete(plan.chef)
