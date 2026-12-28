@@ -1,6 +1,7 @@
 /**
  * TRI PAR GLISSEMENT (/tinder) : une page du fil qui montre des propositions UNE PAR UNE. À droite on garde,
- * à gauche on refuse ; les deux listes se remplissent dessous, puis un bouton pose le tri dans la saisie.
+ * à gauche on refuse ; les deux listes se remplissent dessous, un clic sur une miniature remet sa carte en grand
+ * pour la rejuger, puis un bouton pose le tri dans la saisie.
  *
  * Usage :
  *   node scripts/tinder.mjs <cartes.json> [--out <tour.md>]     fabrique la page (à poser par `montrer_bloc`)
@@ -61,34 +62,61 @@ export function verifierCartes(spec, liste = { gardes: [], refuses: [] }) {
 }
 
 const CSS = `
-.tr{max-width:560px;margin:0 auto;font-size:14px;line-height:1.45;user-select:none}
+.tr{--trait:color-mix(in srgb,var(--text) 16%,transparent);max-width:600px;margin:0 auto;font-size:14px;line-height:1.45;user-select:none}
 .tr-haut{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
-.tr-pile{position:relative;height:430px;margin:8px 0;overflow:hidden}
-.tr-carte{position:absolute;inset:4px 10%;display:flex;flex-direction:column;align-items:center;border:1px solid color-mix(in srgb,var(--text) 22%,transparent);border-radius:16px;padding:12px;box-sizing:border-box;cursor:grab;touch-action:pan-y}
+.tr-jauge{display:flex;gap:4px;margin:8px 0 4px}
+.tr-jauge i{flex:1;height:4px;border-radius:4px;background:var(--trait)}
+.tr-jauge i.oui{background:var(--ok)}
+.tr-jauge i.non{background:var(--err)}
+.tr-jauge i.ici{background:var(--gold-clair)}
+.tr-pile{position:relative;height:480px;overflow:hidden}
+.tr-carte,.tr-dessous{position:absolute;inset:10px 0 20px;width:min(400px,86%);margin:0 auto;box-sizing:border-box;border-radius:24px;background:var(--tr-fond,var(--bg-1,Canvas));color:var(--tr-encre,var(--text));border:1px solid var(--trait)}
+.tr-dessous{transform:translateY(23px) scale(.95);opacity:.45}
+.tr-carte{display:flex;flex-direction:column;overflow:hidden;cursor:grab;touch-action:pan-y}
+.tr-carte:active{cursor:grabbing}
 .tr-carte.part{transition:transform .28s ease-out,opacity .28s;pointer-events:none}
 .tr-carte.revient{transition:transform .2s ease-out}
-.tr-carte.arrive{animation:tr-arrive .25s ease-out}
-@keyframes tr-arrive{from{transform:scale(.92);opacity:0}}
-.tr-visuel{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.tr-visuel img{max-width:100%;height:100%;aspect-ratio:auto;object-fit:contain;border-radius:10px;pointer-events:none}
-.tr-nom{font-size:20px;font-weight:700;margin-top:6px;text-align:center}
-.tr-resume{text-align:center;color:var(--text-dim)}
-.tr-avis{position:absolute;top:18px;padding:2px 10px;border:3px solid;border-radius:8px;font-size:22px;font-weight:800;opacity:0;pointer-events:none}
-.tr-avis.oui{left:16px;color:var(--ok);transform:rotate(-12deg)}
-.tr-avis.non{right:16px;color:var(--err);transform:rotate(12deg)}
-.tr-gestes{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
-.tr button{font:inherit;color:var(--text);background:transparent;border:1px solid color-mix(in srgb,var(--text) 28%,transparent);border-radius:999px;padding:8px 18px;cursor:pointer}
+.tr-carte.arrive{animation:tr-arrive .22s ease-out}
+.tr-carte.remonte{animation:tr-remonte .28s ease-out}
+@keyframes tr-arrive{from{transform:translateY(23px) scale(.95)}}
+@keyframes tr-remonte{from{transform:translateY(220px) scale(.3);opacity:0}}
+.tr-visuel{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:12px 12px 0}
+.tr-visuel img{width:100%;height:100%;object-fit:contain;pointer-events:none}
+.tr-texte{padding:8px 20px 18px;text-align:center}
+.tr-nom{font-size:24px;line-height:1.2;font-weight:800;letter-spacing:-.01em}
+.tr-resume{margin-top:4px;opacity:.85}
+.tr-avis{position:absolute;top:22px;padding:4px 14px;border-radius:999px;font-size:18px;font-weight:800;color:#fff;opacity:0;pointer-events:none}
+.tr-avis.oui{left:18px;background:#16794a;transform:rotate(-8deg)}
+.tr-avis.non{right:18px;background:#b3261e;transform:rotate(8deg)}
+.tr button{font:inherit;color:var(--text);background:transparent;border:1px solid var(--trait);cursor:pointer;transition:transform .12s,border-color .12s}
 .tr button:hover:not(:disabled){border-color:currentColor}
+.tr button:active:not(:disabled){transform:scale(.94)}
 .tr button:focus-visible{outline:2px solid var(--gold-clair);outline-offset:2px}
-.tr button:disabled{opacity:.4;cursor:default}
-.tr #tr-non{color:var(--err);font-weight:700}
-.tr #tr-oui{color:var(--ok);font-weight:700}
-.tr-listes{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:10px 0}
-.tr-liste{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.tr .tr-mini{display:flex;flex-direction:column;align-items:center;width:76px;padding:4px;border-radius:10px;font-size:11px;overflow-wrap:anywhere}
-.tr-mini img{width:56px;height:56px;object-fit:contain;border-radius:8px}
-.tr-fin{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:12px}
-.tr-envoi{text-align:center}`
+.tr button:disabled{opacity:.35;cursor:default}
+.tr-gestes{display:flex;justify-content:center;align-items:flex-start;gap:26px}
+.tr-geste{display:flex;flex-direction:column;align-items:center;gap:4px;width:64px;font-size:12px;color:var(--text-dim)}
+.tr .tr-geste button{display:grid;place-items:center;width:60px;height:60px;padding:0;border-radius:50%;border-width:2px}
+.tr-geste svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.tr .tr-geste #tr-retour{width:44px;height:44px;margin:8px 0}
+.tr-geste #tr-retour svg{width:18px;height:18px}
+.tr #tr-non{color:var(--err);border-color:currentColor}
+.tr #tr-oui{color:var(--ok);border-color:currentColor}
+.tr #tr-oui svg{fill:currentColor}
+.tr button[aria-pressed=true]{outline:3px solid currentColor;outline-offset:3px}
+.tr-listes{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:16px 0 12px}
+.tr-titre{display:flex;gap:6px;align-items:baseline;padding-bottom:6px;border-bottom:1px solid var(--trait)}
+.tr-liste{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));align-items:start;gap:8px;margin-top:8px}
+.tr-vide{grid-column:1/-1;color:var(--text-dim);font-size:12px}
+.tr .tr-mini{padding:0;border:0;border-radius:12px;font-size:11px;line-height:1.25;overflow-wrap:anywhere}
+.tr-mini img,.tr-lettre{display:block;box-sizing:border-box;width:100%;aspect-ratio:1;object-fit:contain;margin-bottom:4px;border-radius:12px;background:var(--tr-fond,transparent);border:1px solid var(--trait)}
+.tr-lettre{display:grid;place-items:center;font-size:22px;font-weight:800;color:var(--tr-encre,var(--text))}
+.tr-mini:hover img,.tr-mini:hover .tr-lettre{border-color:var(--text)}
+.tr .tr-mini[aria-current=true]{outline:2px solid var(--gold-clair);outline-offset:3px}
+.tr-fin{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px}
+.tr-fin b{font-size:22px}
+.tr-envoi{text-align:center}
+.tr .tr-envoi button{padding:10px 24px;border-radius:999px;border-color:var(--gold-clair);font-weight:700}
+@media (prefers-reduced-motion:reduce){.tr *{animation:none!important;transition:none!important}}`
 
 /** Tourne DANS la page (envoyée par toString()) : n'y cite rien de ce module. */
 function piloter(titre, cartes) {
@@ -97,6 +125,9 @@ function piloter(titre, cartes) {
   const CLE = 'tinder'
   const SEUIL = 90
   let choix = []
+  /** Carte triée rouverte en grand, ou null : la file normale. */
+  let revue = null
+  const avant = []
   try {
     const lu = JSON.parse(localStorage.getItem(CLE) || '[]')
     if (Array.isArray(lu)) choix = lu.filter((c) => cartes[c.i])
@@ -104,6 +135,8 @@ function piloter(titre, cartes) {
     choix = []
   }
   const restantes = () => cartes.map((_, i) => i).filter((i) => !choix.some((c) => c.i === i))
+  const courante = () => revue ?? restantes()[0]
+  const avisDe = (i) => choix.find((c) => c.i === i)?.oui
   const camp = (oui) => choix.filter((c) => c.oui === oui).map((c) => c.i)
   const noms = (liste) => liste.map((i) => cartes[i].nom).join(' ; ') || 'aucun'
   const visuel = (c) => (c.image ? `<img alt="" draggable="false" src="${c.image}">` : c.html)
@@ -124,18 +157,38 @@ function piloter(titre, cartes) {
     for (const i of camp(oui)) {
       const bouton = document.createElement('button')
       bouton.className = 'tr-mini'
-      bouton.title = oui ? 'Passer dans les refusés' : 'Passer dans les gardés'
+      bouton.title = `Revoir ${cartes[i].nom} en grand`
+      if (i === revue) bouton.setAttribute('aria-current', 'true')
       if (cartes[i].image) bouton.innerHTML = visuel(cartes[i])
+      else {
+        const lettre = document.createElement('span')
+        lettre.className = 'tr-lettre'
+        lettre.textContent = cartes[i].nom[0]
+        bouton.append(lettre)
+      }
       const nom = document.createElement('span')
       nom.textContent = cartes[i].nom
       bouton.append(nom)
-      bouton.onclick = () => {
-        choix.find((c) => c.i === i).oui = !oui
-        peindreListes()
-      }
+      bouton.onclick = () => rouvrir(i)
       zone.append(bouton)
     }
+    if (!camp(oui).length) {
+      const vide = document.createElement('span')
+      vide.className = 'tr-vide'
+      vide.textContent = 'Rien pour l’instant'
+      zone.append(vide)
+    }
     $(`${id}-n`).textContent = camp(oui).length
+  }
+
+  function peindreJauge() {
+    $('tr-jauge').innerHTML = cartes
+      .map((_, i) => {
+        const avis = avisDe(i)
+        const etat = i === courante() ? 'ici' : avis === undefined ? '' : avis ? 'oui' : 'non'
+        return `<i class="${etat}"></i>`
+      })
+      .join('')
   }
 
   function peindreListes() {
@@ -146,10 +199,25 @@ function piloter(titre, cartes) {
     }
     peindreListe('tr-gardes', true)
     peindreListe('tr-refuses', false)
+    peindreJauge()
     const reste = restantes().length
     $('tr-compte').textContent = `${cartes.length - reste} / ${cartes.length}`
-    $('tr-non').disabled = $('tr-oui').disabled = !reste
-    $('tr-retour').disabled = $('tr-envoyer').disabled = !choix.length
+    $('tr-non').disabled = $('tr-oui').disabled = courante() === undefined
+    $('tr-oui').setAttribute('aria-pressed', String(revue !== null && avisDe(revue) === true))
+    $('tr-non').setAttribute('aria-pressed', String(revue !== null && avisDe(revue) === false))
+    $('tr-retour').disabled = revue === null && !choix.length
+    const mot = revue === null ? 'Annuler' : 'Fermer'
+    $('tr-retour-mot').textContent = mot
+    $('tr-retour').setAttribute('aria-label', mot)
+    $('tr-envoyer').disabled = !choix.length
+  }
+
+  /** Une miniature remet sa carte en grand ; son avis ne change que si on la trie de nouveau. */
+  function rouvrir(i) {
+    revue = i
+    peindreListes()
+    peindreCarte()
+    pile.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
   }
 
   function incliner(e, dx) {
@@ -168,7 +236,7 @@ function piloter(titre, cartes) {
     e.onpointerdown = (ev) => {
       if (ev.button) return
       depart = ev.clientX
-      e.classList.remove('arrive', 'revient')
+      e.classList.remove('arrive', 'remonte', 'revient')
       e.setPointerCapture(ev.pointerId)
     }
     e.onpointermove = (ev) => {
@@ -185,19 +253,25 @@ function piloter(titre, cartes) {
   }
 
   function peindreCarte() {
-    pile.querySelectorAll('.tr-carte:not(.part),.tr-fin').forEach((e) => e.remove())
-    const carte = cartes[restantes()[0]]
+    pile.querySelectorAll('.tr-carte:not(.part),.tr-dessous,.tr-fin').forEach((e) => e.remove())
+    const carte = cartes[courante()]
     const e = document.createElement('div')
+    // Le dos d'une carte dépasse tant qu'il en reste une autre à trier.
+    if (carte && restantes().some((i) => i !== courante())) {
+      const dessous = document.createElement('div')
+      dessous.className = 'tr-dessous'
+      pile.append(dessous)
+    }
     pile.append(e)
     if (!carte) {
       e.className = 'tr-fin'
-      e.textContent = 'Tout est trié. Clique une miniature pour la changer de camp.'
+      e.innerHTML = '<b>Tout est trié</b><span>Clique une miniature pour la revoir en grand.</span>'
       return
     }
     e.id = 'tr-carte'
-    e.className = 'tr-carte arrive'
+    e.className = `tr-carte ${revue === null ? 'arrive' : 'remonte'}`
     e.innerHTML =
-      `<div class="tr-visuel">${visuel(carte)}</div><div class="tr-nom"></div><div class="tr-resume"></div>` +
+      `<div class="tr-visuel">${visuel(carte)}</div><div class="tr-texte"><div class="tr-nom"></div><div class="tr-resume"></div></div>` +
       '<div class="tr-avis oui">GARDÉ</div><div class="tr-avis non">REFUSÉ</div>'
     e.querySelector('.tr-nom').textContent = carte.nom
     e.querySelector('.tr-resume').textContent = carte.resume || ''
@@ -205,24 +279,29 @@ function piloter(titre, cartes) {
   }
 
   function trier(oui) {
-    const i = restantes()[0]
+    const i = courante()
     if (i === undefined) return
+    avant.push(choix.map((c) => ({ ...c })))
     const e = $('tr-carte')
     e.removeAttribute('id')
-    e.classList.remove('arrive', 'revient')
+    e.classList.remove('arrive', 'remonte', 'revient')
     e.classList.add('part')
     void e.offsetWidth // pose l'état de départ, sinon la carte disparaît sans glisser
     incliner(e, oui ? 700 : -700)
     e.style.opacity = 0
     setTimeout(() => e.remove(), 300)
-    choix.push({ i, oui })
+    const deja = choix.find((c) => c.i === i)
+    if (deja) deja.oui = oui
+    else choix.push({ i, oui })
+    revue = null
     peindreListes()
     peindreCarte()
   }
 
   function revenir() {
-    if (!choix.length) return
-    choix.pop()
+    if (revue !== null) revue = null
+    else if (choix.length) choix = avant.pop() ?? choix.slice(0, -1)
+    else return
     peindreListes()
     peindreCarte()
   }
@@ -242,20 +321,39 @@ function piloter(titre, cartes) {
   peindreCarte()
 }
 
+/** Noir ou blanc : le plus lisible sur cette couleur (luminance relative WCAG, seuil 0,179). */
+function encreSur(fond) {
+  const [r, v, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(fond.slice(i, i + 2), 16) / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * v + 0.0722 * b > 0.179 ? '#16121f' : '#ffffff'
+}
+
 /** Le bloc complet ; les `image` sont déjà des adresses `data:`. */
 export function blocDuTri(spec) {
   const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c')
   const cartes = spec.cartes.map(({ nom, resume, image, html }) => ({ nom, resume, image, html }))
+  const couleurs = spec.fond
+    ? ` style="--tr-fond:${spec.fond};--tr-encre:${encreSur(spec.fond)}"`
+    : ''
+  const geste = (id, mot, trace) =>
+    `<div class="tr-geste"><button id="${id}" aria-label="${mot}"><svg viewBox="0 0 24 24" aria-hidden="true">${trace}</svg></button><span id="${id}-mot">${mot}</span></div>`
   return `\`\`\`html-interactif
 <style>${CSS}
 ${spec.css ?? ''}</style>
-<div class="tr">
+<div class="tr"${couleurs}>
 <div class="tr-haut"><span class="aw-kicker">${echapper(spec.titre)}</span><span id="tr-compte" class="aw-chiffre"></span></div>
+<div id="tr-jauge" class="tr-jauge" aria-hidden="true"></div>
 <div id="tr-pile" class="tr-pile"></div>
-<div class="tr-gestes"><button id="tr-non">✕ Refuser</button><button id="tr-retour">Annuler</button><button id="tr-oui">♥ Garder</button></div>
+<div class="tr-gestes">
+${geste('tr-non', 'Refuser', '<path d="M6 6l12 12M18 6L6 18"/>')}
+${geste('tr-retour', 'Annuler', '<path d="M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/>')}
+${geste('tr-oui', 'Garder', '<path d="M12 20S4 15 4 9a4.2 4.2 0 0 1 8-2 4.2 4.2 0 0 1 8 2c0 6-8 11-8 11z"/>')}
+</div>
 <div class="tr-listes">
-<div><b class="aw-ok">Gardés</b> <span id="tr-gardes-n"></span><div id="tr-gardes" class="tr-liste"></div></div>
-<div><b class="aw-ko">Refusés</b> <span id="tr-refuses-n"></span><div id="tr-refuses" class="tr-liste"></div></div>
+<div><div class="tr-titre"><b class="aw-ok">Gardés</b><span id="tr-gardes-n"></span></div><div id="tr-gardes" class="tr-liste"></div></div>
+<div><div class="tr-titre"><b class="aw-ko">Refusés</b><span id="tr-refuses-n"></span></div><div id="tr-refuses" class="tr-liste"></div></div>
 </div>
 <div class="tr-envoi"><button id="tr-envoyer">Mettre mon tri dans la saisie</button></div>
 </div>

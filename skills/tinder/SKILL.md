@@ -20,7 +20,8 @@ description: Montre des propositions UNE PAR UNE, en grand, à glisser à droite
 4. **Contrôle** : `node scripts/html-interactif-apercu.mjs <tour.md>` en 0, et lis une capture.
    `images.plusPetiteLargeur` sous 300 = floues en grand : moins de cartes.
 5. **Montre** : outil `montrer_bloc` avec le chemin de `tour.md`, puis une phrase. Jamais de `ask` : il clôt le tour.
-   L'utilisateur glisse, ou utilise les boutons ou les flèches du clavier ; le bouton du bas pose son tri dans la saisie.
+   L'utilisateur glisse, ou utilise les boutons ou les flèches du clavier ; un clic sur une miniature triée la
+   remet en grand pour la rejuger ; le bouton du bas pose son tri dans la saisie.
 
 ## Quand le tri revient
 Message « Tri « titre » — GARDÉS (n) : … — REFUSÉS (n) : … » :
