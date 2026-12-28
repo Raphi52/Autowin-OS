@@ -65,6 +65,21 @@ describe('attente dans le fil', () => {
     expect(dernierStatutDAction(LOG, 'Attente finie · ')).toBe(LOG[0])
   })
 
+  it('dite avant le départ du tour, elle ne fait pas ignorer la réponse qui suit', () => {
+    const vide = { role: 'assistant', parts: [], done: false } as never
+    const enAttente = reduceAssistantPilotEvent(vide, {
+      kind: 'provider-status',
+      text: 'Attente attente-legitime · Autowin attend de redémarrer'
+    })
+    expect(enAttente.providerStatus).toContain('attend de redémarrer')
+    const parti = reduceAssistantPilotEvent(enAttente, {
+      kind: 'provider-status',
+      turnId: 'vrai-tour',
+      text: 'Bash · npm test'
+    })
+    expect(parti).toMatchObject({ turnId: 'vrai-tour', providerStatus: 'Bash · npm test' })
+  })
+
   it('n’entre pas dans le journal d’actions du message', () => {
     const message = { role: 'assistant', parts: [], done: false, providerStatusLog: LOG } as never
     const suivant = reduceAssistantPilotEvent(message, {
