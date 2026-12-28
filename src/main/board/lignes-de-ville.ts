@@ -10,8 +10,14 @@
  */
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { BatimentDeVille, DemandeDeVille, VilleDuPoste } from '../../shared/ville'
+import type {
+  BatimentDeVille,
+  DemandeDeVille,
+  ProjetDeVille,
+  VilleDuPoste
+} from '../../shared/ville'
 import { exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
+import { enParallele } from '../fichiers/parallele-borne'
 import { empreinteCourte, lignesDeLaDemande, type EcrituresParTour } from './fichiers-des-demandes'
 import { creerLecteurDesCommits, type CommitDuFil } from './lignes-des-commits'
 
@@ -19,6 +25,8 @@ export const BLOCS_MAX = 5
 /** Au-delà, un fichier est produit par un outil : le lire figerait l'app pour rien. */
 const OCTETS_MAX = 1_500_000
 const LECTURES_ENSEMBLE = 16
+/** Un `git log` occupe un cœur : l'un après l'autre, les dépôts additionnaient leurs attentes. */
+const HISTORIQUES_ENSEMBLE = 4
 
 const DECLARATION =
   /^ {0,2}(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:abstract\s+)?(?:function\*?|class|interface|enum|def|func|fn|struct)\s+([\w$]+)/
@@ -148,7 +156,18 @@ export function creerMesureDeVille(deps: {
 
   return async (ville, conversations, ecritures) => {
     const fils = new Map(conversations.map((c) => [c.id, c]))
-    const projets: VilleDuPoste['projets'] = []
+    const prepares: {
+      projet: ProjetDeVille
+      mesures: Map<string, FichierMesure>
+      parFil: Map<string, DemandeDeVille[]>
+      mesurees: { d: DemandeDeVille; manquants: string[]; ecrites: Record<string, number[]> }[]
+    }[] = []
+    const historiques: {
+      projet: ProjetDeVille
+      dossier: string
+      fils: Set<string>
+      voulus: Set<string>
+    }[] = []
     for (const projet of ville.projets) {
       // Où lire un fichier : le dossier de la demande la plus récente qui l'a écrit, puis sa copie.
       const lieux = new Map<string, Set<string>>()
@@ -210,9 +229,15 @@ export function creerMesureDeVille(deps: {
         for (const chemin of manquants) cible.voulus.add(chemin)
         parDossier.set(dossier, cible)
       }
-      const commits: CommitDuFil[] = []
-      for (const [dossier, cible] of parDossier)
-        commits.push(...(await lireCommits(dossier, [...cible.fils], cible.voulus)))
+      for (const [dossier, cible] of parDossier) historiques.push({ projet, dossier, ...cible })
+      prepares.push({ projet, mesures, parFil, mesurees })
+    }
+
+    const lus = await enParallele(historiques, HISTORIQUES_ENSEMBLE, (h) =>
+      lireCommits(h.dossier, [...h.fils], h.voulus)
+    )
+    const projets = prepares.map(({ projet, mesures, parFil, mesurees }) => {
+      const commits = lus.flatMap((siens, i) => (historiques[i].projet === projet ? siens : []))
       for (const { d, manquants, ecrites } of mesurees)
         for (const chemin of manquants) {
           const mesure = mesures.get(chemin)
@@ -220,16 +245,19 @@ export function creerMesureDeVille(deps: {
           if (mesure && siennes) ecrites[chemin] = lignesParBloc(mesure, siennes)
         }
 
-      projets.push({
+      return {
         ...projet,
         batiments: Object.fromEntries(
-          [...mesures].map(([cle, { lignes, blocs }]) => [cle, { lignes, blocs }])
+          // Rangés : l'ordre des fins de lecture ferait passer une ville inchangée pour une neuve.
+          [...mesures]
+            .sort(([a], [b]) => (a < b ? -1 : 1))
+            .map(([cle, { lignes, blocs }]) => [cle, { lignes, blocs }])
         ),
         demandes: mesurees.map(({ d, ecrites }) =>
           Object.keys(ecrites).length ? { ...d, ecrites } : d
         )
-      })
-    }
+      }
+    })
     return { ...ville, projets }
   }
 }

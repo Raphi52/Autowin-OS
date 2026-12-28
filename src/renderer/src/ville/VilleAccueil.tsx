@@ -126,6 +126,15 @@ function useVille(actif: boolean): {
       }
     }
     void relire()
+    // Mesurer la ville prend des secondes après un démarrage : la dernière connue s'affiche d'ici là.
+    // Elle ne remplace jamais une ville lue, et n'efface aucun geste en direct (elle les précède).
+    void window.api?.villeGardee?.().then(
+      (gardee) => {
+        if (vivant && gardee)
+          setVille((deja) => (deja.ville ? deja : { ville: gardee, lueLe: Date.now() }))
+      },
+      () => undefined
+    )
     const bientot = (): void => {
       clearTimeout(attente)
       attente = setTimeout(() => void relire(), APRES_UN_TOUR_MS)

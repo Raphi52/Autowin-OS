@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { VilleDuPoste } from '../../shared/ville'
 import { exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
-import { creerLecteurDesEcritures } from './fichiers-des-demandes'
+import { creerLecteurDesEcritures, empreinteCourte } from './fichiers-des-demandes'
 import { BLOCS_MAX, creerMesureDeVille, mesurerLeFichier } from './lignes-de-ville'
 
 const dossiers: string[] = []
@@ -142,6 +142,68 @@ describe('la part d’un fichier qu’une demande a écrite', () => {
     expect(projets[0].demandes.map((d) => d.ecrites?.['a.ts'])).toEqual([
       [2, 0, 0],
       [0, 3, 0]
+    ])
+  })
+
+  it('range les bâtiments : relue dans un autre ordre, la même ville reste la même', async () => {
+    const projet = dossier()
+    const fichiers = Array.from({ length: 40 }, (_, i) => `f${i + 10}.ts`)
+    for (const f of fichiers) writeFileSync(join(projet, f), 'const muet = 1')
+    const ville = {
+      projets: [
+        { cle: 'p', nom: 'P', demandes: [{ cle: 'c1/m1', conversationId: 'c1', fichiers }] }
+      ],
+      fils: { c1: { projet: 'p', dossier: projet, titre: '' } }
+    } as unknown as VilleDuPoste
+    const { projets } = await creerMesureDeVille({ racine: dossier() })(ville, [], new Map())
+    expect(Object.keys(projets[0].batiments ?? {})).toEqual(fichiers)
+  })
+
+  it('les historiques de plusieurs projets se lisent ensemble, et chacun garde les siens', async () => {
+    const racine = dossier()
+    const noms = ['a', 'b']
+    const lieux = noms.map(() => dossier())
+    lieux.forEach((d) => writeFileSync(join(d, 'A.ts'), [...UN, ...DEUX].join('\n')))
+    const ville = {
+      projets: noms.map((cle, i) => ({
+        cle,
+        nom: cle,
+        demandes: [
+          { cle: `conv-${i}/m`, conversationId: `conv-${i}`, debut: 1, fichiers: ['A.ts'] }
+        ]
+      })),
+      fils: Object.fromEntries(
+        noms.map((cle, i) => [`conv-${i}`, { projet: cle, dossier: lieux[i], titre: '' }])
+      )
+    } as unknown as VilleDuPoste
+    let ensemble = 0
+    let auPlus = 0
+    const mesurer = creerMesureDeVille({
+      racine,
+      lireCommits: async (d) => {
+        auPlus = Math.max(auPlus, ++ensemble)
+        const i = lieux.indexOf(d)
+        // Le premier demandé finit le dernier : l'ordre des fins ne doit rien mélanger.
+        await new Promise((r) => setTimeout(r, i ? 5 : 40))
+        ensemble -= 1
+        const lignes = new Set((i ? DEUX : UN).map((l) => empreinteCourte(exactLineFingerprint(l))))
+        // Le fil de l'autre projet y figure aussi : il ne doit rien lui apporter.
+        return noms.map((_, k) => ({
+          fil: `conv-${k}`,
+          quand: 2,
+          lignes: new Map([['a.ts', lignes]])
+        }))
+      }
+    })
+    const { projets } = await mesurer(
+      ville,
+      noms.map((_, i) => ({ id: `conv-${i}`, messages: [{ role: 'user', messageId: 'm' }] })),
+      new Map()
+    )
+    expect(auPlus).toBe(2)
+    expect(projets.map((p) => p.demandes[0].ecrites?.['a.ts'])).toEqual([
+      [2, 0],
+      [0, 3]
     ])
   })
 })
