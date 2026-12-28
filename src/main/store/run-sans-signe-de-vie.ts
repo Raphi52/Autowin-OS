@@ -7,11 +7,9 @@
  * de chat n'etait actif, aucune trace n'existait. Le run etait mort depuis six minutes et l'affichait
  * comme vivant.
  *
- * CE QUI EXISTE DEJA, et pourquoi ca ne suffisait pas. `providers/watchdog.ts` porte un vrai
- * detecteur d'inactivite (`createStreamWatchdog`, silence stdout > 5 min = fige), et il est bien
- * concu -- il distingue « long mais progresse » de « fige ». Mais il surveille LE FLUX D'UN
- * PROCESSUS. Dans ce cas-la il n'y avait AUCUN processus : il n'avait rien a surveiller. Le trou est
- * donc a un autre etage, celui du RUN.
+ * CE QUI EXISTE DEJA, et pourquoi ca ne suffit pas. Le surveillant des attentes
+ * (`attentes/suivi-des-attentes.ts`) et son filet jugent LE FLUX D'UN PROCESSUS. Dans ce cas-la
+ * il n'y avait AUCUN processus : ils n'avaient rien a surveiller. Le trou est donc a un autre etage, celui du RUN.
  *
  * CE MODULE NE TUE RIEN, ET NE CONCLUT PAS A LA MORT. Un run peut legitimement n'avoir aucun
  * processus pendant qu'il attend une reponse du modele. Affirmer « mort » sur ce seul signal
@@ -19,6 +17,8 @@
  * etre lu. On ENONCE donc un fait verifiable (« aucun signe de vie depuis N minutes »), et l'humain
  * tranche. Le defaut a corriger etait le SILENCE, pas l'absence d'une mise a mort.
  */
+
+import { REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
 
 /** L'etat d'un run, reduit aux champs qui decident du diagnostic. */
 export interface CandidatSansSigne {
@@ -32,11 +32,11 @@ export interface CandidatSansSigne {
 /**
  * Au-dela de ce silence, on le DIT.
  *
- * Cale sur les 5 minutes du watchdog de flux (`SUBAGENT_INACTIVITY_MS`) a dessein : c'est le seuil
+ * Cale sur les 5 minutes du filet de flux (`filetDuFluxMs`) a dessein : c'est le seuil
  * que ce depot considere deja comme « fige » plutot que « long ». Deux seuils differents pour la meme
  * notion se contredisent tot ou tard, et l'utilisateur ne saurait plus lequel croire.
  */
-export const SILENCE_SUSPECT_MS = 5 * 60_000
+export const SILENCE_SUSPECT_MS = REGLAGES_ATTENTES.travailSansProgrammeMs
 
 /**
  * Les runs qui affichent « en cours » sans donner signe de vie depuis trop longtemps.

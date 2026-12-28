@@ -62,7 +62,7 @@ export function registerPreflightIpc({ preflightProviderOptions }: PreflightIpcD
       signalees: dernieresGenes(GENES_AFFICHEES)
     }
   })
-  // L'interrupteur « Arrêter une commande figée » : lu sans argument, réglé par un booléen.
+  // L'interrupteur « Débloquer un agent qui n’avance plus » : lu sans argument, réglé par un booléen.
   ipcMain.handle('attentes:agir', (event, permis?: unknown): boolean | Promise<boolean> => {
     assertTrustedRendererSender(event, 'Attentes figées')
     return typeof permis === 'boolean' ? reglerAgir(permis) : agirPermis()

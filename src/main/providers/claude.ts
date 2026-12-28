@@ -1,16 +1,12 @@
 // fix-ok: cause mesurée — le hook PreToolUse (matcher Bash|PowerShell seul) ne vérifiait que git destructeur ; prod-niveau/autorite/passphrase.json passaient par Bash et Edit/Write (test rouge 3/4 : « Unexpected end of JSON input », « expected [Bash, PowerShell] to include Edit »).
 import { FluxClaude } from './claude-evenements'
 import { armerCopieALaDemande } from '../copies/copie-a-la-demande-app'
-import {
-  assertArgvWithinLimit,
-  createStreamWatchdog,
-  killEscalate,
-  SUBAGENT_INACTIVITY_MS
-} from './watchdog'
+import { assertArgvWithinLimit, createStreamWatchdog, killEscalate } from './watchdog'
 import { contextWindowFor } from '../../shared/context-gauge'
 import { verifyTimeoutMs } from '../commands/verify-command'
 import { ATTENTE_MAX_MS, filDuLancement } from '../../../scripts/places-de-tests.mjs'
 import { suivreLesAttentes } from '../attentes/suivi-des-attentes'
+import { lireReglagesAttentes, REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
 import { ModeleMuet } from '../attentes/relancer-modele'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -534,10 +530,7 @@ export function materializeClaudeAttachments(
   return {
     dir,
     paths,
-    promptSuffix:
-      blocCourant +
-      blocAncien +
-      `\n${consigneDeLecture}`,
+    promptSuffix: blocCourant + blocAncien + `\n${consigneDeLecture}`,
     cleanup: () =>
       (dossierDuFil
         ? Promise.all(paths.map((p) => rmAsync(p, { force: true }))).then(() => undefined)
@@ -1063,7 +1056,9 @@ export function argumentsModDuRun(
 function basesNonProdDeclarees(): string[] {
   try {
     return chargerAutoriteProd(autowinAppDataRoot())
-      .autorite.entrees.filter((e) => (e.nature === 'base' || e.nature === 'serveur') && e.classe === 'non-prod')
+      .autorite.entrees.filter(
+        (e) => (e.nature === 'base' || e.nature === 'serveur') && e.classe === 'non-prod'
+      )
       .map((e) => (e.nature === 'serveur' ? `serveur:${e.nom}` : e.nom))
   } catch {
     return []
@@ -1082,7 +1077,15 @@ export function scriptDesGardesCourant(): string {
   const rappels = dossierModsAutowin ? join(dossierModsAutowin, NOM_FICHIER_RAPPELS) : undefined
   // conv-2195 : le chemin de la déclaration est passé pour que le hook la RELISE à chaque appel SQL ;
   // la liste figée ne sert plus que de valeur de départ.
-  return scriptHookGardes(refusReglageProd, refusSqlAgent, basesNonProdDeclarees(), dossierModsAutowin, rappels, cheminAutoriteProd(autowinAppDataRoot()), basesNonProdDuTexte)
+  return scriptHookGardes(
+    refusReglageProd,
+    refusSqlAgent,
+    basesNonProdDeclarees(),
+    dossierModsAutowin,
+    rappels,
+    cheminAutoriteProd(autowinAppDataRoot()),
+    basesNonProdDuTexte
+  )
 }
 
 /**
@@ -1247,7 +1250,9 @@ export function reglagesCliAutowin(hookGarde: string, hookNpm?: string): Record<
             // Même échec fermé pour le garde npm. Ses erreurs INTERNES (JSON illisible, sonde) restent
             // à sa charge : il les attrape et laisse passer. `onFailure` ne joue que si le script ne
             // peut pas tourner (absent, erreur de syntaxe, exception au chargement, délai dépassé).
-            ...(hookNpm ? [{ type: 'command', command: `node ${q(hookNpm)}`, onFailure: 'block' }] : [])
+            ...(hookNpm
+              ? [{ type: 'command', command: `node ${q(hookNpm)}`, onFailure: 'block' }]
+              : [])
           ]
         },
         {
@@ -1560,8 +1565,7 @@ export function ecrireConfigMcp(
  * (voir `resultatDeNotification`).
  */
 export function delaiFinApresResultatMs(env: NodeJS.ProcessEnv = process.env): number {
-  const brut = Number(env.AUTOWIN_CLAUDE_FIN_APRES_RESULTAT_MS)
-  return Number.isFinite(brut) && brut > 0 ? brut : 30_000
+  return lireReglagesAttentes(env).finApresResultatMs
 }
 
 /**
@@ -1570,8 +1574,7 @@ export function delaiFinApresResultatMs(env: NodeJS.ProcessEnv = process.env): n
  * passé cette minute de marge, c'est lui qui est figé, et le tour est rendu au lieu de rester ouvert.
  */
 export function limiteSurveillanceMs(env: NodeJS.ProcessEnv = process.env): number {
-  const brut = Number(env.AUTOWIN_CLAUDE_LIMITE_SURVEILLANCE_MS)
-  return Number.isFinite(brut) && brut > 0 ? brut : 11 * 60_000
+  return lireReglagesAttentes(env).surveillanceMuetteMs
 }
 
 interface ArgumentsClaude {
@@ -1705,10 +1708,13 @@ class DelaisClaude {
   constructor(
     private readonly flux: FluxClaude,
     private readonly apresResultat: () => void,
-    auSilence: () => void
+    auSilence: () => void,
+    suiviCouvre: () => boolean
   ) {
     this.watchdog = createStreamWatchdog({
-      inactivityMs: SUBAGENT_INACTIVITY_MS,
+      inactivityMs: REGLAGES_ATTENTES.filetDuFluxMs,
+      // Un chantier ou une surveillance a sa propre limite de silence : le suivi n'en juge pas.
+      couvert: () => !flux.suiviEnCours && suiviCouvre(),
       onTrip: auSilence
     })
   }
@@ -1738,7 +1744,7 @@ class DelaisClaude {
         this.watchdog.beat()
         this.flux.battement()
       },
-      Math.min(60_000, SUBAGENT_INACTIVITY_MS / 3)
+      Math.min(60_000, REGLAGES_ATTENTES.filetDuFluxMs / 3)
     )
     this.battement.unref?.()
   }
@@ -2640,7 +2646,8 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       () => {
         flux.fermerLesChantiers('echec')
         interrompre(new Error('claude CLI figé (aucune sortie) — tué par le watchdog'))
-      }
+      },
+      () => attentes.couvre()
     )
     const arreter = (erreur: Error): void => {
       flux.fermerLesChantiers('arrete')

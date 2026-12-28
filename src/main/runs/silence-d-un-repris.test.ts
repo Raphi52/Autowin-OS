@@ -3,13 +3,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { gestesNonConfirmes } from '../attentes/gestes-externes'
-import { VARIABLE_RELANCE_MODELE, type SilenceDuModele } from '../attentes/relancer-modele'
+import type { SilenceDuModele } from '../attentes/relancer-modele'
 import { suivreLAppelRepris } from '../attentes/reprise-des-attentes'
 import { evidenceDeLErreur } from '../providers/evidence-portee-par-erreur'
 import { relayerRunRepris } from './relais-run-repris'
 import { recoverDetachedSilence } from './run-reattach'
 import { finirLAppelRepris } from './silence-d-un-repris'
 import { survivableExitCodeAsync } from './stdout-journal'
+
+vi.mock('../attentes/interrupteur-attentes', () => ({ agirPermis: () => true }))
 
 const muet: SilenceDuModele = { cause: 'modele-muet', silenceMs: 245_000, gestes: [] }
 const bash = (id: string, command: string): object => ({
@@ -31,7 +33,6 @@ beforeEach(() => {
   journal = join(dossier, 'appel.stdout.jsonl')
 })
 afterEach(() => {
-  delete process.env[VARIABLE_RELANCE_MODELE]
   rmSync(dossier, { recursive: true, force: true })
 })
 
@@ -95,7 +96,6 @@ it.each([
 })
 
 it('l’appel repris se tait 4 min : prévenu une fois, avec les envois restés sans réponse', async () => {
-  process.env[VARIABLE_RELANCE_MODELE] = '1'
   ecrire(bash('t1', 'git push origin main'), rendu('t1', false))
   let heure = Date.now()
   const agir = vi.fn()
@@ -129,7 +129,6 @@ it('l’appel repris se tait 4 min : prévenu une fois, avec les envois restés 
 }, 20_000)
 
 it('agent d’un travail repris : arrêté, sa cause est dite, rien n’est rejoué', async () => {
-  process.env[VARIABLE_RELANCE_MODELE] = '1'
   ecrire({ type: 'system', subtype: 'init', session_id: 'sess-1' })
   let heure = Date.now()
   const horloge = vi.spyOn(Date, 'now').mockImplementation(() => heure)

@@ -18,12 +18,7 @@ import {
 } from './workspace-mutation-evidence'
 import { loadTokens, refreshTokens, saveTokens, type FetchLike, type Tokens } from './codex-auth'
 import { joinThinking } from './thinking'
-import {
-  assertArgvWithinLimit,
-  createStreamWatchdog,
-  killEscalate,
-  SUBAGENT_INACTIVITY_MS
-} from './watchdog'
+import { assertArgvWithinLimit, createStreamWatchdog, killEscalate } from './watchdog'
 import { spawnSurvivable } from '../runs/survivable-spawn'
 import { findNpmGlobalFile } from './npm-global-resolve'
 import { planProviderLogin, spawnLoginTerminal } from './provider-login'
@@ -37,7 +32,9 @@ import {
 } from './codex-comptes'
 import { armerGardesCodex } from './gardes-tour-codex'
 import { suivreLesAttentes } from '../attentes/suivi-des-attentes'
-import { ModeleMuet, relanceDuModeleActive } from '../attentes/relancer-modele'
+import { agirPermis } from '../attentes/interrupteur-attentes'
+import { REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
+import { ModeleMuet } from '../attentes/relancer-modele'
 import { filDuLancement } from '../../../scripts/places-de-tests.mjs'
 import { dossierModAutowin, gardeNpmDuDepot, materializeClaudeAttachments } from './claude'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
@@ -872,7 +869,7 @@ async function executerCodex(
     // fix-ok: un contrôle inconnu ajouté pendant la préparation échappe à la première vérification.
     const { controles } = verifier()
     const droit = opts.fastMode === true ? droitFastCodex(model, opts, 'codex-exec') : undefined
-    const garderLaSession = relanceDuModeleActive()
+    const garderLaSession = agirPermis()
     const reprendre = opts.relanceDuMuet ? opts.resumeSessionId : undefined
     const spec = codexExecSpec(
       execution.cwd,
@@ -1016,7 +1013,8 @@ async function executerCodex(
     // Plus de cap de durée totale (supprimé le 2026-09-20, voir `watchdog.ts`) : seul le SILENCE
     // prolongé tue le process.
     const watchdog = createStreamWatchdog({
-      inactivityMs: SUBAGENT_INACTIVITY_MS,
+      inactivityMs: REGLAGES_ATTENTES.filetDuFluxMs,
+      couvert: () => attentes.couvre(),
       onTrip: (reason) => {
         arreterCli()
         // Ne pas jeter ce qui a déjà été produit : mesuré le 2026-08-12, un appel de

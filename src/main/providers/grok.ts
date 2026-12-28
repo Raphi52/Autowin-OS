@@ -22,12 +22,9 @@ import { envDuCoffre } from './cles-du-coffre'
 import { ENV_PYTHON } from './env-python'
 import { promptDuFil } from './prompt-du-fil'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
+import { agirPermis } from '../attentes/interrupteur-attentes'
 import { suivreLesAttentes } from '../attentes/suivi-des-attentes'
-import {
-  ModeleMuet,
-  relanceDuModeleActive,
-  type SilenceDuModele
-} from '../attentes/relancer-modele'
+import { ModeleMuet, type SilenceDuModele } from '../attentes/relancer-modele'
 import { filDuLancement } from '../../../scripts/places-de-tests.mjs'
 import { randomUUID } from 'node:crypto'
 
@@ -129,7 +126,7 @@ export class GrokAdapter implements ProviderAdapter {
     const fichier = join(dossier, 'prompt.txt')
     const reprise = opts.relanceDuMuet ? opts.resumeSessionId : undefined
     // Grok ne dit le numéro de sa session qu'à la fin : le choisir ici permet de la reprendre s'il se tait.
-    const session = reprise ?? (relanceDuModeleActive() ? randomUUID() : undefined)
+    const session = reprise ?? (agirPermis() ? randomUUID() : undefined)
     writeFileSync(fichier, promptDuFil(messages, reprise ? undefined : opts.system), 'utf8')
     const args = ['--prompt-file', fichier, '--output-format', 'streaming-json', '--no-auto-update']
     if (session) args.push(reprise ? '--resume' : '--session-id', session)

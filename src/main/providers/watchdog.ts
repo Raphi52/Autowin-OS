@@ -18,19 +18,16 @@ const envMs = (name: string, fallback: number): number => {
   return Number.isFinite(raw) && raw > 0 ? raw : fallback
 }
 
-/**
- * Défaut anti-blocage des sous-agents CLI (env-overridable) : silence stdout au-delà → figé → kill.
- * L'inactivité est le SEUL détecteur de figé conservé.
- *
- * Le cap de DURÉE TOTALE a été supprimé le 2026-09-20. Mesure : turn
- * `aa90027e-01c1-4d39-9645-7e5d01619323` — deux appels tués à 2 400 018 ms et 2 400 022 ms (40 min
+/*
+ * AUCUN PLAFOND DE DURÉE TOTALE, seulement des silences (`attentes/reglages-attentes.ts`).
+ * Mesure du 2026-09-20, turn `aa90027e-01c1-4d39-9645-7e5d01619323` : deux appels tués à 2 400 018 ms et 2 400 022 ms (40 min
  * pile = l'ancien `SUBAGENT_TOTAL_MS`) avec l'erreur « claude CLI figé (durée max) », alors que le
  * journal du même tour montrait des battements réguliers (« Bash en cours - 30 s / 1 min / … /
  * 3 min »). Le tour PROGRESSAIT : une simulation de 60 parties (saisie ts=1789921425334) demande
  * plus de 40 min de travail utile. Le cap total ne détectait donc aucun blocage — il détruisait du
  * travail vivant, ici 80 minutes et le résultat attendu par l'utilisateur, deux fois de suite.
  */
-export const SUBAGENT_INACTIVITY_MS = envMs('AUTOWIN_SUBAGENT_INACTIVITY_MS', 5 * 60_000)
+
 /** Délai de grâce entre SIGTERM et SIGKILL lors de l'escalade de kill d'un process figé. */
 const KILL_GRACE_MS = envMs('AUTOWIN_SUBAGENT_KILL_GRACE_MS', 3_000)
 
@@ -205,9 +202,13 @@ export interface StreamWatchdog {
  * Surveille un flux : déclenche `onTrip('inactivity')` si aucun `beat()` pendant `inactivityMs`.
  * Ne déclenche qu'UNE fois puis se dispose. Un seuil absent (undefined/0) désactive le timer.
  * Aucun plafond de durée absolue : une tâche qui parle reste en vie aussi longtemps qu'elle parle.
+ *
+ * `couvert` : quelqu'un juge déjà ce silence (`attentes/suivi-des-attentes.ts`). Tant qu'il répond oui,
+ * le délai repart ; dès qu'il se tait, ce filet coupe au délai suivant.
  */
 export function createStreamWatchdog(opts: {
   inactivityMs?: number
+  couvert?: () => boolean
   onTrip: (reason: 'inactivity') => void
 }): StreamWatchdog {
   let inactivityTimer: ReturnType<typeof setTimeout> | undefined
@@ -223,10 +224,11 @@ export function createStreamWatchdog(opts: {
     dispose()
     opts.onTrip(reason)
   }
+  const silence = (): void => (opts.couvert?.() ? beat() : trip('inactivity'))
   const beat = (): void => {
     if (tripped || !opts.inactivityMs) return
     if (inactivityTimer) clearTimeout(inactivityTimer)
-    inactivityTimer = setTimeout(() => trip('inactivity'), opts.inactivityMs)
+    inactivityTimer = setTimeout(silence, opts.inactivityMs)
     unref(inactivityTimer)
   }
 

@@ -28,7 +28,7 @@ it('montre l’état gardé, et l’éteint d’un clic', async () => {
   const api = vi.fn(async (permis?: boolean) => permis ?? true)
   const { bouton, cliquer } = await monter(api)
   expect(bouton.getAttribute('aria-checked')).toBe('true')
-  expect(bouton.textContent).toBe('Arrête et prévient l’agent')
+  expect(bouton.textContent).toBe('Débloque et dit pourquoi')
   await cliquer()
   expect(api).toHaveBeenLastCalledWith(false)
   expect(bouton.getAttribute('aria-checked')).toBe('false')

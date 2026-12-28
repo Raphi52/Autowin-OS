@@ -23,16 +23,9 @@ import { sonde } from './sonde-processus'
  * avec la cause. Il ne repart jamais d'une session neuve, qui referait les gestes déjà faits.
  *
  * Le suivi (`suivi-des-attentes.ts`) décide du silence ; chaque adaptateur arrête son programme et lève
- * `ModeleMuet` ; le registre appelle `avecUneRelance`.
+ * `ModeleMuet` ; le registre appelle `avecUneRelance`. Allumé et éteint par le même réglage que les
+ * commandes figées (`interrupteur-attentes.ts`).
  */
-
-/**
- * ÉTEINT PAR DÉFAUT. À n'allumer (`1`) que lorsque `scripts/rejeu-des-attentes.mjs` finit en code 0 :
- * tant qu'il compte une coupure à tort, une vraie attente pourrait être prise pour un silence.
- */
-export const VARIABLE_RELANCE_MODELE = 'AUTOWIN_ATTENTE_RELANCE_MODELE'
-export const relanceDuModeleActive = (env: NodeJS.ProcessEnv = process.env): boolean =>
-  env[VARIABLE_RELANCE_MODELE] === '1'
 
 export type CauseDuSilence = 'modele-muet' | 'processus-mort' | 'resultat-ecrit'
 

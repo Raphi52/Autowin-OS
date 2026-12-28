@@ -13,7 +13,7 @@ import {
   type Usage
 } from './types'
 import { resolveProviderTimeoutMs, withIdleDeadline } from './watchdog'
-import { estLigneDAttente } from '../../shared/attente-du-tour'
+import { prouveQueLeTourVit } from '../../shared/attente-du-tour'
 import { estRefusDeConnexion } from '../../shared/refus-de-connexion'
 import { estMurDeQuota, instantDeRetourAnnonce, modeleDeLaLimite } from '../../shared/reprise-quota'
 import type { ExecutionSupervisor } from '../orchestration/execution-supervisor'
@@ -31,6 +31,7 @@ import { lireModeleClaude } from './claude-advisor'
 import { cumulerUsage } from './claude-workflow'
 import { attacherEvidenceALErreur, evidenceDeLErreur } from './evidence-portee-par-erreur'
 import { masquerErreur, masquerSortie } from './sortie-masquee'
+import { REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
 import { avecUneRelance, ModeleMuet } from '../attentes/relancer-modele'
 
 type ResoudreCibleFast = (
@@ -38,17 +39,13 @@ type ResoudreCibleFast = (
   opts: SendOptions
 ) => { model: string; fastMode: boolean } | undefined
 
-/**
- * Plafond DUR de coordination : même si un adaptateur défaille (promesse jamais réglée, event `close`
- * qui ne tire pas après un kill de zombie), `send` REJETTE au bout de ce délai → l'orchestrateur ne
- * pend JAMAIS indéfiniment. Volontairement TRÈS large : c'est un ultime filet, pas le vrai plafond —
- * l'inactivité/le cap total des adaptateurs (watchdog de flux) tranchent bien avant sur un vrai figé.
- * Réglable via AUTOWIN_SUBAGENT_CEILING_MS.
+/*
+ * FILET ULTIME DE COORDINATION (`filetDeLAppelMs`) : même si un adaptateur défaille (promesse jamais
+ * réglée, event `close` qui ne tire pas après un kill de zombie), `send` REJETTE au bout de ce délai →
+ * l'orchestrateur ne pend JAMAIS indéfiniment. Volontairement TRÈS large : le surveillant des attentes,
+ * puis le filet de flux des adaptateurs, tranchent bien avant. Il ne compte que le silence, et une
+ * attente que le surveillant voit avancer n'en est pas un.
  */
-const COORDINATION_CEILING_MS = ((): number => {
-  const raw = Number(process.env.AUTOWIN_SUBAGENT_CEILING_MS)
-  return Number.isFinite(raw) && raw > 0 ? raw : 45 * 60_000
-})()
 
 /** Grâce bornée laissée à l'adaptateur pour se régler après l'abort de coordination. */
 const COORDINATION_DRAIN_GRACE_MS = ((): number => {
@@ -1261,8 +1258,8 @@ export class ProviderRegistry {
         // Une fois l'appel annulé, continuer à drainer le générateur pour observer sa vraie fin,
         // mais ne plus livrer de delta à une conversation déjà clôturée.
         if (!effectiveOptions.signal.aborted && !spawnFailure) {
-          // Une ligne d'attente vient de l'app, pas du modèle : elle ne prouve aucun avancement.
-          if (!estLigneDAttente(step.value.status)) battreCoordination()
+          // Une ligne d'attente vient de l'app : elle ne compte que si elle a vu le travail avancer.
+          if (prouveQueLeTourVit(step.value.status)) battreCoordination()
           // Entrée unique de la sortie des moteurs : une valeur du coffre n'atteint ni le fil ni le
           // journal de tour (`sortie-masquee.ts`).
           onChunk?.(masquerSortie(step.value))
@@ -1307,7 +1304,7 @@ export class ProviderRegistry {
       })
     const coordinationCeilingMs = resolveProviderTimeoutMs(
       route.opts.execution?.providerTimeoutMs,
-      COORDINATION_CEILING_MS
+      REGLAGES_ATTENTES.filetDeLAppelMs
     )
     const coordination = withIdleDeadline(
       trackedPump,

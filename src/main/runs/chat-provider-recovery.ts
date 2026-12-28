@@ -6,6 +6,7 @@ import type { Attachment, SendResult } from '../providers/types'
 import { guardAttachments } from '../ipc/ipc-guards'
 import { decodeRoleBinding, nonEmptyString } from '../profil/role-store'
 import { isReasoningEffort, type RoleBinding } from '../profil/roles'
+import { REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
 import type { SilenceDuModele } from '../attentes/relancer-modele'
 import {
   attacherEvidenceALErreur,
@@ -27,7 +28,7 @@ import {
 } from './turn-journal'
 
 /** Apres le plafond reel des appels directs (40 min), un journal muet sans recu est orphelin. */
-const MAX_UNCERTIFIED_CHAT_RECOVERY_AGE_MS = 2 * 60 * 60_000
+const MAX_UNCERTIFIED_CHAT_RECOVERY_AGE_MS = REGLAGES_ATTENTES.repriseSansRecuMs
 
 function providerJournalActivityAt(path: string, fallback: number): number {
   try {
