@@ -267,7 +267,7 @@ ${spec.css ?? ''}</style>
 /** « Tri « X » — GARDÉS (2) : A ; B — REFUSÉS (1) : C » → les deux listes de noms, ou null. */
 export function lireMessage(message) {
   const lire = (mot) => {
-    const m = new RegExp(`${mot} \\((\\d+)\\) : ([^—]*)`).exec(message)
+    const m = new RegExp(`${mot} \\((\\d+)\\) : ([^—\\n]*)`).exec(message)
     if (!m) return null
     const noms = m[2].split(';').map((n) => n.trim())
     if (Number(m[1]) === 0) return []

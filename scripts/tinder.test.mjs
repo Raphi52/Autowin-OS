@@ -68,6 +68,10 @@ describe('la liste gardée entre les fournées', () => {
     expect(deux.gardes.map((c) => c.nom)).toEqual(['Ours', 'Loup'])
     expect(deux.refuses).toEqual([])
   })
+  it('lit le tri quand un commentaire le suit à la ligne', () => {
+    const message = 'GARDÉS (1) : Ours — REFUSÉS (2) : Loup ; Lynx\nOurs refais ses pattes'
+    expect(lireMessage(message)).toEqual({ gardes: ['Ours'], refuses: ['Loup', 'Lynx'] })
+  })
   it('refuse un nom inconnu ou un message abîmé, sans toucher à la liste', () => {
     for (const message of ['GARDÉS (1) : Chat — REFUSÉS (0) : aucun', 'GARDÉS (2) : Ours', 'ok']) {
       const r = noter(vide, message)
