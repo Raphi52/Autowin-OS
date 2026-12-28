@@ -18,10 +18,14 @@ export type Signe =
       parent?: string
     }
   | { type: 'ferme'; id: string }
-  /** Sans `id`, c'est le modèle qui parle. */
-  | { type: 'avance'; id?: string }
+  /** Sans `id`, c'est le modèle qui parle. `invisible` : il travaille, mais le fil n'en montre rien. */
+  | { type: 'avance'; id?: string; invisible?: TravailInvisible }
   | { type: 'battement' }
   | { type: 'fini' }
+
+/** Une pensée qui arrive vide, ou l'appel d'un outil en train de s'écrire. */
+export type TravailInvisible =
+  { quoi: 'pensee' } | { quoi: 'outil'; nom: string } | { quoi: 'suite'; caracteres: number }
 
 type Objet = Record<string, unknown>
 const objet = (v: unknown): Objet =>
@@ -51,6 +55,26 @@ function outil(
   return { ...base, qui: 'outil-app', nom }
 }
 
+/**
+ * Un fragment de la réponse de Claude. Le texte et la pensée lisible s'affichent en direct ; l'appel
+ * d'un outil, lui, n'apparaît qu'une fois ENTIER : une longue commande laissait le fil muet plus
+ * d'une minute.
+ */
+function lireFragmentClaude(event: Objet): Signe[] {
+  const bloc = objet(event.content_block)
+  if (bloc.type === 'tool_use')
+    return [{ type: 'avance', invisible: { quoi: 'outil', nom: texte(bloc.name) } }]
+  if (bloc.type === 'thinking') return [{ type: 'avance', invisible: { quoi: 'pensee' } }]
+  const delta = objet(event.delta)
+  if (delta.type === 'input_json_delta') {
+    const caracteres = texte(delta.partial_json).length
+    return [{ type: 'avance', invisible: { quoi: 'suite', caracteres } }]
+  }
+  if (delta.type === 'thinking_delta' && !texte(delta.thinking))
+    return [{ type: 'avance', invisible: { quoi: 'pensee' } }]
+  return MODELE
+}
+
 const deFond = (tache: unknown): string => `fond:${texte(tache)}`
 
 function lireClaude(o: Objet): Signe[] {
@@ -63,7 +87,7 @@ function lireClaude(o: Objet): Signe[] {
     case 'result':
       return [{ type: 'fini' }]
     case 'stream_event':
-      return vie
+      return parent ? vie : lireFragmentClaude(objet(o.event))
     case 'assistant':
     case 'user': {
       const contenu = objet(o.message).content
@@ -85,9 +109,9 @@ function lireClaude(o: Objet): Signe[] {
         return [{ type: 'ouvre', id: deFond(o.task_id), qui: 'commande', nom, enArrierePlan: true }]
       }
       if (o.subtype === 'task_notification') return [{ type: 'ferme', id: deFond(o.task_id) }]
-      return /^(?:init|status|thinking_tokens|api_retry|compact_boundary)$/u.test(texte(o.subtype))
-        ? MODELE
-        : []
+      if (o.subtype === 'thinking_tokens')
+        return [{ type: 'avance', invisible: { quoi: 'pensee' } }]
+      return /^(?:init|status|api_retry|compact_boundary)$/u.test(texte(o.subtype)) ? MODELE : []
   }
   return []
 }
@@ -149,8 +173,12 @@ export const saitLireLesAttentes = (provider: string): boolean => provider in LE
 export function signesDeLaLigne(provider: string, ligne: string): Signe[] {
   const brut = ligne.trim()
   if (!brut.startsWith('{')) return []
-  // Des milliers de fragments par tour chez Claude : inutile de tous les décoder.
-  if (brut.startsWith('{"type":"stream_event"') && brut.includes('"parent_tool_use_id":null'))
+  // Des milliers de fragments par tour chez Claude : ceux du texte n'ont pas à être décodés.
+  if (
+    brut.startsWith('{"type":"stream_event"') &&
+    brut.includes('"delta":{"type":"text_delta"') &&
+    brut.includes('"parent_tool_use_id":null')
+  )
     return MODELE
   try {
     return LECTEURS[provider]?.(objet(JSON.parse(brut))) ?? []

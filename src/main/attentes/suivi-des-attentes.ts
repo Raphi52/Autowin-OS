@@ -11,9 +11,14 @@ import {
   type AppelSuivi,
   type AttentesEnregistrees
 } from './memoire-des-attentes'
-import { lanceDesTests, nomDuModele, phraseDAttente } from './phrase-attente'
+import {
+  lanceDesTests,
+  nomDuModele,
+  phraseDAttente,
+  phraseDuTravailInvisible
+} from './phrase-attente'
 import { REGLAGES_ATTENTES, type ReglagesAttentes } from './reglages-attentes'
-import { signesDeLaLigne, type Signe } from './signes-du-flux'
+import { signesDeLaLigne, type Signe, type TravailInvisible } from './signes-du-flux'
 import { sonde as sondeDeLApp, type Sonde } from './sonde-processus'
 import {
   fautIlSonder,
@@ -37,6 +42,12 @@ import {
 const PAS_MS = 5_000
 /** En dessous, une attente est ordinaire : la dire ferait clignoter la ligne à chaque commande. */
 const AVANT_DE_DIRE_MS = 25_000
+/**
+ * Claude détaille son flux : on sait qu'il travaille même quand le fil n'a rien à montrer. Un bloc
+ * vide passe vite pour une panne, il se dit donc bien plus tôt.
+ */
+const AVANT_DE_DIRE_L_INVISIBLE_MS = 6_000
+const DETAILLE_SON_FLUX = 'claude'
 /** La phrase vieillit au plus à ce rythme ; un changement d'état, lui, part aussitôt. */
 const ENTRE_DEUX_PHRASES_MS = 30_000
 /** L'heure du dernier vrai signe doit survivre à un redémarrage, pas seulement les ouvertures. */
@@ -104,6 +115,9 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
   }
   const ouvertes = new Map<string, Ouverte>()
   const notees = new Set<string>()
+  /** Dernière fois que le modèle a montré quelque chose, et ce qu'il fait sans le montrer. */
+  let vuA = horloge()
+  let invisible: { outil?: string; caracteres: number } | undefined
   let affichee: (LigneDAttente & { a: number }) | undefined
   let reste = ''
   let arrete = false
@@ -111,6 +125,8 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
   let enregistreA = 0
 
   const attendreLeModele = (): void => {
+    vuA = horloge()
+    invisible = undefined
     const id = `${cle}:${MODELE}`
     ouvertes.set(MODELE, {
       attente: nouvelleAttente({ id, qui: 'modele', nom: nomDuModele(provider) }, horloge())
@@ -128,6 +144,26 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
   function accorderLeModele(): void {
     if (auPremierPlan().length > 0) ouvertes.delete(MODELE)
     else if (!ouvertes.has(MODELE)) attendreLeModele()
+  }
+
+  function noterLeModele(travail: TravailInvisible | undefined, maintenant: number): void {
+    if (!travail) {
+      vuA = maintenant
+      invisible = undefined
+    } else if (travail.quoi === 'pensee') invisible = { caracteres: 0 }
+    else if (travail.quoi === 'outil') invisible = { outil: travail.nom, caracteres: 0 }
+    else if (invisible) invisible.caracteres += travail.caracteres
+  }
+
+  /** Le modèle travaille ou démarre, et le fil n'en montre rien depuis quelques secondes. */
+  function travailInvisible(maintenant: number): string | undefined {
+    const modele = ouvertes.get(MODELE)?.attente
+    if (provider !== DETAILLE_SON_FLUX || !modele || modele.fin) return undefined
+    if (modele.dernierAvancement.nature === 'reprise') return undefined
+    if (maintenant - vuA < AVANT_DE_DIRE_L_INVISIBLE_MS) return undefined
+    // Plus aucun signe : ce n'est plus du travail, la phrase d'attente ordinaire prend le relais.
+    if (maintenant - modele.dernierAvancement.a >= AVANT_DE_DIRE_MS) return undefined
+    return phraseDuTravailInvisible(nomDuModele(provider), invisible)
   }
 
   function recevoir(signe: Signe, enDirect: boolean): void {
@@ -159,6 +195,7 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
         const id = signe.id ?? MODELE
         const ouverte = ouvertes.get(id)
         if (!ouverte) return
+        if (id === MODELE && enDirect) noterLeModele(signe.invisible, maintenant)
         // Il reparle après sa fin (une tâche de fond l'a réveillé) : c'est une nouvelle attente.
         if (ouverte.attente.fin) attendreLeModele()
         else if (enDirect) ouverte.attente = noterAvancement(ouverte.attente, maintenant)
@@ -264,6 +301,13 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
 
   function dire(maintenant: number): void {
     const ouverte = aDire(maintenant)
+    const travail = ouverte ? undefined : travailInvisible(maintenant)
+    if (travail) {
+      if (affichee?.phrase === travail) return
+      affichee = { etat: 'avance', phrase: travail, a: maintenant }
+      emettre(ligneDAttente(affichee))
+      return
+    }
     if (!ouverte) {
       if (affichee) emettre(ligneDAttente({ etat: 'finie', phrase: '' }))
       affichee = undefined
