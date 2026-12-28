@@ -1,6 +1,11 @@
 import { execFileHorsFil } from '../gel/execution-hors-fil'
 import { withHardDeadline } from '../providers/watchdog'
-import { lireLesProgrammes, pausesDuProgramme, type Programmes } from './programme-interprete'
+import {
+  langageDe,
+  lireLesProgrammes,
+  pausesDuProgramme,
+  type Programmes
+} from './programme-interprete'
 import { REGLAGES_ATTENTES, type ReglagesAttentes } from './reglages-attentes'
 import {
   fautIlSonder,
@@ -213,6 +218,26 @@ function decouperArbre(
 const PASSIF =
   /^(?:bash|sh|dash|zsh|cmd|conhost|openconsole|env|xargs|cat|tee|head|tail|grep|sed|awk|gawk|sort|uniq|wc|tr|cut|winpty|winpty-agent)\.exe$/u
 
+/**
+ * Programmes compilés qui n'ont jamais de pause à eux : immobiles, ils sont bloqués. La liste est
+ * courte exprès. `ping`, `gh`, un jeu d'essai compilé peuvent dormir exprès, et rien ne le montre.
+ */
+const SANS_PAUSE =
+  /^(?:git(?!-credential)[\w-]*|find|xargs|rg|jq|tar|gzip|unzip|zip|cp|mv|rm|ls|du|diff|cksum|md5sum|sha\d+sum|timeout|time|esbuild|vim?|nano|less|more)\.exe$/u
+
+/** Pourquoi l'immobilité de cet arbre ne prouve rien ; `undefined` : elle prouve un blocage. */
+function pourquoiAveugle(vivants: ProcessusLu[], programmes: Programmes): string | undefined {
+  if (vivants.length === 0) return undefined
+  if (vivants.every((p) => PASSIF.test(p.nom))) return 'le programme attendu est invisible'
+  if (vivants.some((p) => programmes.get(p.pid)?.illisible)) {
+    return 'un programme en cours fait peut-être une pause'
+  }
+  const inconnu = vivants.find(
+    ({ nom }) => !PASSIF.test(nom) && !SANS_PAUSE.test(nom) && !langageDe(nom)
+  )
+  return inconnu && `${inconnu.nom} fait peut-être une pause`
+}
+
 /** Mesure l'arbre d'une attente. `null` : le numéro désigne désormais un autre programme. */
 export function mesurerArbre(
   photo: Photo,
@@ -227,12 +252,7 @@ export function mesurerArbre(
     const texte = programmes.get(pid)?.texte
     return reconnaitreAttente({ nom, commande: texte ? `${commande}\n${texte}` : commande }) ?? []
   })
-  const aveugle =
-    vivants.length > 0 && vivants.every((p) => PASSIF.test(p.nom))
-      ? 'le programme attendu est invisible'
-      : vivants.some((p) => programmes.get(p.pid)?.illisible)
-        ? 'un script en cours ne se lit pas'
-        : undefined
+  const aveugle = pourquoiAveugle(vivants, programmes)
   return {
     a,
     processus: vivants.map(({ pid, creeA, nom, processeurMs, octetsLus, octetsEcrits }) => ({

@@ -403,6 +403,34 @@ describe('rendre la main à l’agent', () => {
     suivi.arreter()
   })
 
+  it('une commande en file : le silence part de son vrai départ, pas de la demande', async () => {
+    const couper = coupe()
+    const vraiDepart = T0 + 130 * S
+    const sonde: Sonde = {
+      localiser: async (_cli, nom, seule) => (nom === 'deux' && seule ? 42 : null),
+      sonderSiMuette: async (...recu) => {
+        const mesure = (await dort.sonderSiMuette(...recu)) as MesureReussie
+        return { ...mesure, processus: [{ ...mesure.processus[0]!, creeA: vraiDepart }] }
+      }
+    }
+    const { suivi, derniere } = suivre('claude', sonde, { couper })
+    for (const nom of ['un', 'deux'])
+      suivi.lireLigne(JSON.stringify(outilClaude(nom, 'Bash', { command: nom })))
+    await attendre(130 * S)
+    // C'est la première qu'on attend, pas celle qui fait la queue.
+    expect(derniere()?.phrase).toContain('(un)')
+    const resultat = { content: [{ type: 'tool_result', tool_use_id: 'un' }] }
+    suivi.lireLigne(JSON.stringify({ type: 'user', message: resultat }))
+    await attendre(100 * S)
+    expect(couper).not.toHaveBeenCalled()
+    expect(derniere()?.phrase).toContain('(deux)')
+    // Son jumeau : le même silence, passé le délai, est bien rendu à l'agent.
+    await attendre(15 * S)
+    expect(couper).toHaveBeenCalledTimes(1)
+    expect(couper.mock.calls[0]![0].attente.dernierAvancement.a).toBe(vraiDepart)
+    suivi.arreter()
+  })
+
   it('un refus se retente, trois fois au plus pour le même silence', async () => {
     const couper = coupe(false)
     const { suivi } = await lancer('claude', couper)

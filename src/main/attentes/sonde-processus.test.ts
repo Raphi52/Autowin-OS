@@ -129,6 +129,19 @@ describe('découpe de l’arbre', () => {
     expect(mesurerArbre(lisible, commande(), T0, illisible)).toHaveProperty('aveugle')
   })
 
+  it('un programme inconnu dort peut-être ; git, immobile, est bloqué', () => {
+    const avec = (nom: string): unknown => {
+      const lignes: Ligne[] = [
+        [10, 1, 'bash.exe'],
+        [11, 10, nom]
+      ]
+      return mesurerArbre(photo(lignes), commande(), T0)
+    }
+    for (const nom of ['ping.exe', 'gh.exe', 'ruby.exe', 'jeu.exe'])
+      expect(avec(nom), nom).toHaveProperty('aveugle')
+    expect(avec('git.exe')).not.toHaveProperty('aveugle')
+  })
+
   it('numéro réattribué avant la première photo : pas de mesure, donc inconnu', async () => {
     const p = photo([[10, 1, 'innocent.exe', T0 + 30 * S]])
     expect(mesurerArbre(p, commande(), T0 + 60 * S)).toBeNull()
@@ -204,6 +217,10 @@ describe('sonde partagée', () => {
   })
 })
 
+/** Vraiment bloqué : il écoute un tuyau où personne ne parlera. Un `setTimeout` serait une pause. */
+const BLOQUE =
+  's=String.fromCharCode(92);require("net").createServer().listen(s+s+"."+s+"pipe"+s+"sonde-"+process.pid)'
+
 const GIT_BASH = 'C:/Program Files/Git/bin/bash.exe'
 
 describe.runIf(process.platform === 'win32')('vrais processus', () => {
@@ -257,7 +274,8 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
 
   it('figé, calcul muet et sleep : seul le premier est figé', { timeout: 120_000 }, async () => {
     const verdicts = await jugerLesVrais({
-      fige: [process.execPath, ['-e', 'setTimeout(() => {}, 12e4)']],
+      fige: [process.execPath, ['-e', BLOQUE]],
+      pause: [process.execPath, ['-e', 'setTimeout(() => {}, Number(12e4))']],
       calcul: [process.execPath, ['-e', 'for (const t = Date.now(); Date.now() - t < 12e4; );']],
       sleep: ['powershell.exe', ['-NoProfile', '-Command', 'Start-Sleep -Seconds 120']]
     })
@@ -265,6 +283,7 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
       etat: 'fige',
       motif: 'ni sortie, ni processeur, ni disque'
     })
+    expect(verdicts.pause.etat).toBe('inconnu')
     expect(verdicts.calcul.etat).toBe('avance')
     expect(verdicts.calcul.attente.dernierAvancement.nature).toBe('processeur')
     expect(verdicts.sleep).toMatchObject({
@@ -282,7 +301,8 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
     async () => {
       const node = process.execPath.replaceAll('\\', '/')
       const verdicts = await jugerLesVrais({
-        fige: [GIT_BASH, ['-c', `env "${node}" -e 'setTimeout(() => {}, 12e4)' | cat; echo`]],
+        fige: [GIT_BASH, ['-c', `env "${node}" -e '${BLOQUE}' | cat; echo`]],
+        perl: [GIT_BASH, ['-c', 'perl -e "sleep 120"; echo']],
         calcul: [
           GIT_BASH,
           [
@@ -292,12 +312,13 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
         ],
         sleep: [GIT_BASH, ['-c', 'env sleep 120 | cat; echo']],
         // Le shell a fini son travail ; un enfant oublié garde sa sortie ouverte.
-        sortieTenue: [GIT_BASH, ['-c', `("${node}" -e 'setTimeout(() => {}, 12e4)' &) | cat; echo`]]
+        sortieTenue: [GIT_BASH, ['-c', `("${node}" -e '${BLOQUE}' &) | cat; echo`]]
       })
       expect(verdicts.sortieTenue.etat).toBe('fige')
       expect(verdicts.fige.etat).toBe('fige')
       expect(verdicts.calcul.etat).toBe('avance')
       expect(verdicts.sleep.etat).toBe('attente-legitime')
+      expect(verdicts.perl.etat).toBe('attente-legitime')
     }
   )
 })

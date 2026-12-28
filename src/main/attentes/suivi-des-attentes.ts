@@ -350,6 +350,13 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
   /** Celle qui explique le mieux le silence : la plus grave, puis la plus ancienne. */
   function aDire(maintenant: number): Ouverte | undefined {
     const parents = new Set([...ouvertes.values()].map((o) => o.parent))
+    // Sans programme à elle, elle fait sans doute la queue derrière sa voisine : c'est la voisine qu'on attend.
+    const enFile = (ouverte: Ouverte): boolean =>
+      ouverte.attente.qui === 'commande' &&
+      !ouverte.attente.processus &&
+      auPremierPlan().find(
+        ([, o]) => o.attente.qui === 'commande' && o.parent === ouverte.parent
+      )?.[1] !== ouverte
     const fini = ouvertes.get(MODELE)?.attente.fin !== undefined
     const fonds = [...ouvertes.values()].filter((o) => o.attente.enArrierePlan)
     const candidates =
@@ -357,7 +364,7 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
       fini && fonds.length > 0
         ? fonds
         : [...ouvertes].flatMap(([id, o]) =>
-            o.attente.enArrierePlan || parents.has(id) ? [] : [o]
+            o.attente.enArrierePlan || parents.has(id) || enFile(o) ? [] : [o]
           )
     return candidates
       .filter(({ attente }) => {

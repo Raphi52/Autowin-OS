@@ -167,6 +167,9 @@ describe('le dernier contrôle avant l’arrêt', () => {
 
 const GIT_BASH = 'C:/Program Files/Git/bin/bash.exe'
 const DORT = ['-e', 'setTimeout(() => {}, 9e4)']
+/** Vraiment bloqué : il écoute un tuyau où personne ne parlera. */
+const BLOQUE =
+  's=String.fromCharCode(92);require("net").createServer().listen(s+s+"."+s+"pipe"+s+"coupure-"+process.pid)'
 
 describe.runIf(process.platform === 'win32')('vrais processus', () => {
   const lances: ChildProcess[] = []
@@ -233,7 +236,7 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
       const depuis = Date.now()
       const shell = lancer(GIT_BASH, [
         '-c',
-        `exec >>"${posix(sortie)}" 2>&1; echo debut; "${posix(process.execPath)}" -e 'setTimeout(() => {}, 9e4)'; echo suite`
+        `exec >>"${posix(sortie)}" 2>&1; echo debut; "${posix(process.execPath)}" -e '${BLOQUE}'; echo suite`
       ])
       await new Promise((fini) => setTimeout(fini, 3_000))
       const attente = nouvelleAttente(
@@ -247,7 +250,7 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
         fenetreMesureMs: 2_000
       }
       const mesuree = noterMesure(attente, await arbreDe(shell.pid!, depuis), reglages)
-      await new Promise((fini) => setTimeout(fini, 5_000))
+      await new Promise((fini) => setTimeout(fini, 6_500))
       const coupure = await couperCommande(
         { attente: mesuree, pidCli: 1, annulee: () => false },
         { reglages, sonde: creerSondeComplete() }
