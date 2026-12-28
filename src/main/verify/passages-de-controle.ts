@@ -29,6 +29,15 @@ export const AGE_MAX_D_UN_VERT_MS = 24 * 3_600_000
 export type EtapeDeControle = 'typage' | 'tests'
 type Resultat = TypageAvantPublication | VerificationAvantPublication
 
+/** Les listes de suites d'un verdict de tests, chacune sous sa cause (`VerificationAvantPublication`). */
+const CAUSES_D_ALERTE = [
+  'instablesSousCharge',
+  'dejaRouges',
+  'rougesDAilleurs',
+  'testsEnEchec'
+] as const
+type Alertes = Partial<Record<(typeof CAUSES_D_ALERTE)[number], string[]>>
+
 interface Passage {
   ts: string
   fil: string
@@ -38,6 +47,8 @@ interface Passage {
   dureeMs: number
   issue: string
   reutilise?: true
+  /** Les suites en alerte, par cause ; absent sans alerte. Lu par `scripts/alertes-des-tests.mjs`. */
+  alertes?: Alertes
   /** Posés sur un vert réutilisable seulement. */
   cle?: string
   resultat?: Resultat
@@ -91,6 +102,15 @@ function vertSansReserve(resultat: Resultat): boolean {
     resultat.dejaRouges?.length ||
     resultat.rougesDAilleurs?.length
   )
+}
+
+function alertesDe(resultat: Resultat): Alertes | undefined {
+  // Au typage, `dejaRouges` est un nombre d'erreurs, pas une liste de suites.
+  const listes = CAUSES_D_ALERTE.flatMap((cause) => {
+    const suites: unknown = (resultat as Partial<Record<string, unknown>>)[cause]
+    return Array.isArray(suites) && suites.length ? [[cause, suites]] : []
+  })
+  return listes.length ? Object.fromEntries(listes) : undefined
 }
 
 async function vertDejaObtenu(
@@ -169,11 +189,13 @@ export function etapesDeLEnvoi(entree: {
     // Tête ou paquets changés pendant le contrôle : on ne sait plus sur quoi ce vert a porté.
     const reutilisable =
       !deja && avant && vertSansReserve(resultat) && (await cleDe(etape)) === avant
+    const alertes = alertesDe(resultat)
     await noter(envoi, {
       passage: etape,
       dureeMs: Math.round(performance.now() - debut),
       issue: resultat.statut,
       ...(deja ? { reutilise: true as const } : {}),
+      ...(alertes ? { alertes } : {}),
       ...(reutilisable ? { cle: avant, resultat } : {})
     })
     return { resultat, reutilise: Boolean(deja) }
