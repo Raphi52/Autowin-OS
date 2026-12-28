@@ -132,6 +132,18 @@ function successfulEvidence(item: ExecutionEvidence): boolean {
   return item.ok && !/^(?:failed|error|cancelled|aborted)$/i.test(item.status)
 }
 
+/**
+ * « un TEMP placé dans une copie fait lancer le vrai `npm test` par x.test.ts » DÉCRIT un effet, la
+ * phrase ne demande pas cette commande. Lue comme une demande, elle faisait refuser les preuves
+ * `vitest` pourtant réclamées (lots 7 et 8 de plan-f819c2f8, 2026-12-26).
+ *
+ * Le sujet (« un TEMP », « ce script », « qui ») est exigé dans la même proposition : « corrige et fait
+ * lancer npm test », impératif mal orthographié, reste une demande. L'effet s'arrête à la première
+ * ponctuation ou conjonction : « … fait lancer vitest, puis lance npm test » garde aussi la sienne.
+ */
+const COMMANDE_EXPLIQUEE =
+  /\b(?:une?|les?|la|ce|cet|cette|ces|ils?|elles?|qui)\b(?:(?!\b(?:puis|ensuite|et|mais)\b)[^(),.;:\n]){0,80}?\b(?:fait|font|fera|feront|ferait|feraient|faisait|faisaient)\s+(?:re)?(?:lancer|jouer|tourner|executer|demarrer|partir)\b(?:(?!\b(?:puis|ensuite|et|mais)\b)[^(),.;:\n])*/g
+
 function verificationTargetsRequest(task: string, item: ExecutionEvidence): boolean {
   if (item.kind !== 'verification' || !successfulEvidence(item) || (item.exitCode ?? 0) !== 0) {
     return false
@@ -143,6 +155,7 @@ function verificationTargetsRequest(task: string, item: ExecutionEvidence): bool
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
     .toLowerCase()
+    .replace(COMMANDE_EXPLIQUEE, ' ')
   const observed = `${item.command ?? ''} ${item.summary ?? ''}`.toLowerCase()
   // Une commande INTERDITE (« pas npm test entier », « jamais npm test ») n'est pas demandée : même
   // lecture des négations que la DoD (`hasRequestedAction`). Avant, un simple `.test()` faisait de
