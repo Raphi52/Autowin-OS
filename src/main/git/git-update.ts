@@ -7,6 +7,7 @@ import {
   type UpdateStrategy
 } from '../../shared/update-contract'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
+import { rejouerFetchConcurrent } from './fetch-concurrent'
 import { fusionnerLeTravailLocal, lireStatutZ } from './fusion-locale-maj'
 import { leverVerrouIndexOrphelin } from './verrou-index-orphelin'
 
@@ -224,7 +225,7 @@ export async function checkForUpdate(
   }
 
   try {
-    await run(['fetch', '--quiet'], cwd)
+    await rejouerFetchConcurrent(() => run(['fetch', '--quiet'], cwd))
     const branch = (await run(['rev-parse', '--abbrev-ref', 'HEAD'], cwd)).stdout.trim()
     // On mesure le retard sur `origin/main`. Repli sur `@{u}` si ce ref est absent (fork, autre
     // nom de branche par défaut) → jamais de régression silencieuse vers « rien à signaler ».
@@ -610,7 +611,7 @@ export async function applyUpdate(
     // fusion fichier par fichier (`fusion-locale-maj.ts`), qui calcule tout avant d'écrire ; si elle
     // ne passe pas, on refuse sans rien lancer.
     if (dirty && (strategy === 'fast-forward' || strategy === 'merge')) {
-      await run(['fetch', '--quiet'], cwd)
+      await rejouerFetchConcurrent(() => run(['fetch', '--quiet'], cwd))
       const enCommun = await fichiersLocauxTouchesParLaMaj(run, cwd)
       if (enCommun.length > 0) {
         // Les deux côtés changent souvent des lignes différentes : la fusion fichier par fichier est
@@ -639,7 +640,7 @@ export async function applyUpdate(
       // branches « à fusionner » et git refuse alors avec « Cannot fast-forward to multiple branches »
       // — une mise à jour bloquée sans qu'aucun conflit réel n'existe. `merge --ff-only <ref>` ne
       // dépend d'aucun état partagé. On rafraîchit d'abord la référence, ce que `pull` faisait seul.
-      await run(['fetch', '--quiet'], cwd)
+      await rejouerFetchConcurrent(() => run(['fetch', '--quiet'], cwd))
       // Fusion et rebase peuvent buter sur un conflit APRÈS avoir écrit dans le dossier de travail :
       // on simule d'abord. L'avance simple (`--ff-only`) ne crée jamais de conflit.
       if (strategy === 'merge' || strategy === 'rebase') {

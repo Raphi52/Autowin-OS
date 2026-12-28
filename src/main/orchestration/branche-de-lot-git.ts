@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { rejouerFetchConcurrent } from '../git/fetch-concurrent'
 import type { GitRunner } from '../runs/run-autoclose'
 
 /**
@@ -72,7 +73,7 @@ async function ouvrirSansFile(e: EntreeOuverture): Promise<OuvertureDeBranche> {
   const distant = /^([^/]+)\//u.exec(e.base)?.[1]
   if (distant === 'origin') {
     try {
-      await e.runGit(['fetch', '--quiet', 'origin'], e.depot)
+      await rejouerFetchConcurrent(() => e.runGit(['fetch', '--quiet', 'origin'], e.depot))
     } catch (erreur) {
       return {
         ok: false,
