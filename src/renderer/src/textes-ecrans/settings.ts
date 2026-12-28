@@ -343,10 +343,10 @@ export const TEXTES_FR = {
 
   // — AttentesFigeesReglage
   'attentes.eyebrow': 'Commandes des agents',
-  'attentes.titre': 'Arrêter une commande figée',
+  'attentes.titre': 'Débloquer un agent qui n’avance plus',
   'attentes.description':
-    'Quand une commande de Claude ou de Codex ne fait plus rien depuis 2 min (ni sortie, ni calcul, ni disque, ni réseau), l’app l’arrête : l’agent reçoit ce qu’elle avait écrit, et la raison. Une commande lente qui travaille, une pause voulue ou un serveur ne sont jamais arrêtés. Éteint, l’app observe seulement.',
-  'attentes.agit': 'Arrête et prévient l’agent',
+    'Quand une commande de Claude ou de Codex ne fait plus rien depuis près de 2 min (ni sortie, ni calcul, ni disque, ni réseau), l’app l’arrête : l’agent reçoit ce qu’elle avait écrit, et la raison. Une commande lente qui travaille, une pause voulue ou un serveur ne sont jamais arrêtés. Quand le modèle lui-même n’écrit plus rien depuis près de 4 min, sans outil en cours, l’app le relance une fois dans la même session, puis rend la main avec la cause. Éteint, l’app observe, et n’arrête un agent muet qu’après 5 min ou plus.',
+  'attentes.agit': 'Débloque et dit pourquoi',
   'attentes.observe': 'Observe seulement',
   'attentes.erreur': 'Le réglage n’a pas pu être lu ou enregistré.',
 
@@ -652,10 +652,10 @@ export const TEXTES_EN: Record<CleSettings, string> = {
   'modeAuto.enregistrer': 'Save',
 
   'attentes.eyebrow': 'Agent commands',
-  'attentes.titre': 'Stop a frozen command',
+  'attentes.titre': 'Unblock a stuck agent',
   'attentes.description':
-    'When a Claude or Codex command has done nothing for 2 min (no output, computing, disk or network), the app stops it: the agent gets what it had written, and the reason. A slow command that is working, a deliberate pause or a server is never stopped. When off, the app only observes.',
-  'attentes.agit': 'Stops it and tells the agent',
+    'When a Claude or Codex command has done nothing for nearly 2 min (no output, computing, disk or network), the app stops it: the agent gets what it had written, and the reason. A slow command that is working, a deliberate pause or a server is never stopped. When the model itself has written nothing for nearly 4 min with no tool running, the app restarts it once in the same session, then hands control back with the cause. When off, the app observes, and only stops a silent agent after 5 min or more.',
+  'attentes.agit': 'Unblocks and says why',
   'attentes.observe': 'Only observes',
   'attentes.erreur': 'This setting could not be read or saved.',
 

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, posix, relative, sep } from 'node:path'
+import { REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
 import type { AppCommandBus } from '../commands/commands'
 import type { MesureVerifiee } from '../commands/publication'
 import type { PlafondParSilence } from '../commands/verification'
@@ -42,7 +43,7 @@ import type { SuiteFinale } from '../../shared/plan-de-lots-contrats'
  *
  * Le silence : un fichier n'écrit parfois qu'à sa fin, trois fois le plus long mesuré.
  */
-export const SILENCE_MAX_MS = 15 * 60_000
+export const SILENCE_MAX_MS = REGLAGES_ATTENTES.suiteDeTestsMuetteMs
 /** Une sélection, ou un rejeu : les 367 fichiers liés à plan-f819c2f8 coûtaient environ 4 400 s. */
 export const PLAFOND_MAX_D_UNE_SELECTION_MS = 2 * 60 * 60_000
 /**

@@ -249,7 +249,7 @@ describe('ce qui ne prouve pas un avancement, et ce qui n’est pas un blocage',
     )
     suivi.lireLigne(JSON.stringify({ type: 'result' }))
     await attendre(10 * MIN)
-    expect(derniere()?.etat).toBe('attente-legitime')
+    expect(derniere()?.etat).toBe('fond')
     expect(derniere()?.phrase).toContain('une tâche de fond depuis 10 min')
     suivi.arreter()
   })
@@ -290,6 +290,72 @@ describe('ce qui ne prouve pas un avancement, et ce qui n’est pas un blocage',
     for (const ligne of ['', '{"type":', 'bonjour', '[]', '{"type":"inconnu"}'])
       for (const provider of ['claude', 'codex', 'agy', 'grok', 'autre'])
         expect(signesDeLaLigne(provider, ligne)).toEqual([])
+  })
+})
+
+describe('le filet sait si le suivi le couvre', () => {
+  const agir = vi.fn()
+  const EN_FOND = {
+    type: 'system',
+    subtype: 'task_started',
+    task_id: 'f',
+    is_backgrounded: true,
+    description: 'npm run dev'
+  }
+
+  it('une commande qui calcule sans rien écrire reste couverte une heure', async () => {
+    const { suivi } = suivre('codex', travaille, { agir })
+    suivi.lireLigne(JSON.stringify(FLUX.codex!.ouvre))
+    for (let i = 0; i < 12; i += 1) {
+      await attendre(5 * MIN)
+      expect(suivi.couvre()).toBe(true)
+    }
+    suivi.arreter()
+    expect(suivi.couvre()).toBe(false)
+  })
+
+  it('surveillant en panne : chaque regard échoue, il ne couvre plus', async () => {
+    const plainte = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    let enPanne = false
+    const { suivi } = suivre('codex', travaille, {
+      agir,
+      horloge: () => {
+        if (enPanne) throw new Error('panne')
+        return Date.now()
+      }
+    })
+    suivi.lireLigne(JSON.stringify(FLUX.codex!.ouvre))
+    await attendre(5 * MIN)
+    expect(suivi.couvre()).toBe(true)
+    enPanne = true
+    await attendre(5 * MIN)
+    expect(suivi.couvre()).toBe(false)
+    expect(plainte).toHaveBeenCalled()
+    suivi.arreter()
+    plainte.mockRestore()
+  })
+
+  it('éteint dans les réglages : l’ancien détecteur garde la main', async () => {
+    await reglerAgir(false, dossier)
+    const { suivi } = suivre('claude', dort, { agir })
+    await attendre(5 * MIN)
+    expect(suivi.couvre()).toBe(false)
+    expect(agir).not.toHaveBeenCalled()
+    suivi.arreter()
+  })
+
+  it('modèle muet derrière un serveur de fond, ou commande que rien n’arrête : pas couvert', async () => {
+    const modele = suivre('claude', dort, { agir })
+    modele.suivi.lireLigne(JSON.stringify(EN_FOND))
+    await attendre(5 * MIN)
+    expect(modele.suivi.couvre()).toBe(false)
+    modele.suivi.arreter()
+    // `couper` refuse trois fois : la commande reste figée.
+    const commande = suivre('codex', dort, { agir })
+    commande.suivi.lireLigne(JSON.stringify(FLUX.codex!.ouvre))
+    await attendre(5 * MIN)
+    expect(commande.suivi.couvre()).toBe(false)
+    commande.suivi.arreter()
   })
 })
 

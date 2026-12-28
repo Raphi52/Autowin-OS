@@ -309,6 +309,14 @@ describe('ProviderRegistry — expiration de coordination', () => {
 
   it.each([
     ['une ligne d’attente écrite par l’app ne repousse pas la fin', 'Attente fige · muet', true],
+    ['une activité impossible à vérifier non plus', 'Attente inconnu · muet', true],
+    [
+      'une commande muette que le surveillant voit travailler la repousse',
+      'Attente avance · elle travaille',
+      false
+    ],
+    ['une attente voulue aussi', 'Attente attente-legitime · pause', false],
+    ['un serveur en tâche de fond, non', 'Attente fond · serveur', true],
     ['un vrai signe du modèle la repousse', 'Bash terminé - 1 s', false]
   ])('%s', async (_nom, status, coupe) => {
     vi.stubEnv('AUTOWIN_SUBAGENT_CEILING_MS', '150')

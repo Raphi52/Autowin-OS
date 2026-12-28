@@ -2,6 +2,7 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { suivreLAppelRepris } from '../attentes/reprise-des-attentes'
 import { relayerRunRepris, type NouvelleDuRun } from './relais-run-repris'
 import * as stdoutJournal from './stdout-journal'
 import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
@@ -13,6 +14,11 @@ vi.mock('./stdout-journal', async (importer) => {
     tailJournalOnce: vi.fn(reel.tailJournalOnce),
     tailJsonLines: vi.fn(reel.tailJsonLines)
   }
+})
+
+vi.mock('../attentes/reprise-des-attentes', async (importer) => {
+  const reel = await importer<typeof import('../attentes/reprise-des-attentes')>()
+  return { ...reel, suivreLAppelRepris: vi.fn(reel.suivreLAppelRepris) }
 })
 
 /**
@@ -73,6 +79,22 @@ describe('relayerRunRepris — un travail qui survit au redémarrage parle encor
     while (!vrai() && Date.now() < limite) await new Promise((r) => setTimeout(r, 10))
     expect(vrai(), JSON.stringify(recues.slice(-3))).toBe(true)
   }
+
+  it('une commande muette mais au travail tient l’agent pour vivant ; un silence non jugé, non', () => {
+    let emettre: (ligne: string) => void = () => undefined
+    vi.mocked(suivreLAppelRepris).mockImplementationOnce((options) => {
+      emettre = options.emettre
+      return { lire: () => undefined, arreter: () => undefined } as never
+    })
+    writeFileSync(journal, '')
+    demarrer([{ provider: 'claude', journalPath: journal, active: true }])
+    emettre('Attente inconnu · Attend une commande')
+    expect(relais?.vivantA()).toBeUndefined()
+    emettre('Attente avance · Attend une commande, elle travaille')
+    expect(relais?.vivantA()).toBeGreaterThan(Date.now() - 5_000)
+    // Sans ce branchement, le rattachement abandonne au bout de 10 min sans écriture.
+    expect(sourceProcessPrincipal()).toContain('relais?.vivantA()')
+  })
 
   it('dit tout de suite ce que l’agent faisait AVANT la relecture : sa phrase et son outil', async () => {
     writeFileSync(

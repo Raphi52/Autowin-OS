@@ -16,10 +16,10 @@ import {
   createStreamWatchdog,
   killEscalate,
   resolveProviderTimeoutMs,
-  SUBAGENT_INACTIVITY_MS,
   withHardDeadline,
   withIdleDeadline
 } from './watchdog'
+import { REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -55,7 +55,7 @@ describe('createStreamWatchdog', () => {
     try {
       const onTrip = vi.fn()
       const wd = createStreamWatchdog({
-        inactivityMs: SUBAGENT_INACTIVITY_MS,
+        inactivityMs: REGLAGES_ATTENTES.filetDuFluxMs,
         onTrip
       })
 
@@ -80,14 +80,20 @@ describe('createStreamWatchdog', () => {
   })
 
   it('NE déclenche PAS tant que des beats réguliers arrivent (tâche qui progresse)', async () => {
-    const onTrip = vi.fn()
-    const wd = createStreamWatchdog({ inactivityMs: 40, onTrip })
-    for (let i = 0; i < 4; i++) {
-      await wait(20)
-      wd.beat()
+    // Horloge simulée : à 20 ms près, une machine chargée ferait couper un flux régulier.
+    vi.useFakeTimers()
+    try {
+      const onTrip = vi.fn()
+      const wd = createStreamWatchdog({ inactivityMs: 40, onTrip })
+      for (let i = 0; i < 4; i++) {
+        await vi.advanceTimersByTimeAsync(20)
+        wd.beat()
+      }
+      expect(onTrip).not.toHaveBeenCalled()
+      wd.dispose()
+    } finally {
+      vi.useRealTimers()
     }
-    expect(onTrip).not.toHaveBeenCalled()
-    wd.dispose()
   })
 
   it('ne déclenche PAS sur la durée écoulée tant que les beats continuent', async () => {
@@ -99,6 +105,23 @@ describe('createStreamWatchdog', () => {
     }
     expect(onTrip).not.toHaveBeenCalled()
     wd.dispose()
+  })
+
+  it('couvert par le surveillant, il laisse passer ; dès que celui-ci se tait, il coupe', () => {
+    vi.useFakeTimers()
+    try {
+      const onTrip = vi.fn()
+      let vivant = true
+      const wd = createStreamWatchdog({ inactivityMs: 1_000, couvert: () => vivant, onTrip })
+      vi.advanceTimersByTime(60_000)
+      expect(onTrip).not.toHaveBeenCalled()
+      vivant = false
+      vi.advanceTimersByTime(1_000)
+      expect(onTrip).toHaveBeenCalledOnce()
+      wd.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('ne déclenche qu’UNE fois et dispose() neutralise', async () => {

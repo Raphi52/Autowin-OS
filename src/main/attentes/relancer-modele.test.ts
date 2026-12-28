@@ -6,7 +6,7 @@ import { compteCodexDeTest } from '../providers/fixtures/compte-codex'
 import { evidenceDeLErreur } from '../providers/evidence-portee-par-erreur'
 import { ProviderRegistry } from '../providers/registry'
 import type { ProviderAdapter, SendOptions, SendResult, StreamChunk } from '../providers/types'
-import { ModeleMuet, relanceDuModeleActive, VARIABLE_RELANCE_MODELE } from './relancer-modele'
+import { ModeleMuet } from './relancer-modele'
 
 /**
  * AU SITE D'APPEL : le vrai registre et les quatre vrais adaptateurs, sur un CLI factice qui se tait.
@@ -15,7 +15,8 @@ import { ModeleMuet, relanceDuModeleActive, VARIABLE_RELANCE_MODELE } from './re
 const monde = vi.hoisted(() => ({
   lances: [] as unknown[],
   vivant: undefined as boolean | undefined,
-  immortel: false
+  immortel: false,
+  permis: false
 }))
 
 class CliFactice extends EventEmitter {
@@ -88,6 +89,7 @@ vi.mock('../providers/watchdog', async (importOriginal) => ({
     enfant.kill()
   }
 }))
+vi.mock('./interrupteur-attentes', () => ({ agirPermis: () => monde.permis }))
 vi.mock('./sonde-processus', () => ({
   sonde: {
     localiser: async () => null,
@@ -274,7 +276,7 @@ const ancienCodex = process.env.CODEX_BIN
 
 beforeEach(() => {
   process.env.CODEX_BIN = 'codex-test'
-  process.env[VARIABLE_RELANCE_MODELE] = '1'
+  monde.permis = true
   lances.length = 0
   monde.vivant = true
   monde.immortel = false
@@ -282,7 +284,6 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
-  delete process.env[VARIABLE_RELANCE_MODELE]
   if (ancienCodex === undefined) delete process.env.CODEX_BIN
   else process.env.CODEX_BIN = ancienCodex
 })
@@ -352,7 +353,7 @@ describe.each(CAS)('$id', (cas) => {
       cas.ferme('4', 'node ranger.mjs', true),
       ...cas.texte('Début du travail.')
     ])
-    await tour.seTaire(3 * MIN + 50 * S)
+    await tour.seTaire(3 * MIN + 40 * S)
     expect(lances).toHaveLength(1)
     await tour.seTaire(20 * S)
     const second = await tour.lancement(2)
@@ -486,7 +487,7 @@ describe.each(CAS)('$id', (cas) => {
   }, 30_000)
 
   it('éteinte, la règle ne change rien : ni coupure, ni argument de plus', async () => {
-    delete process.env[VARIABLE_RELANCE_MODELE]
+    monde.permis = false
     const tour = await demarrer(cas)
     const cli = await tour.lancement(1)
     await tour.dire(cli, [...cas.debut, ...cas.texte('Début.')])
@@ -513,14 +514,14 @@ describe.each(CAS)('$id', (cas) => {
 })
 
 describe('les cas propres à un modèle', () => {
-  it('Claude surchargé : le délai annoncé passe avant les 4 min', async () => {
+  it('Claude surchargé : le délai annoncé passe avant le seuil', async () => {
     const tour = await demarrer(CAS[0])
     const cli = await tour.lancement(1)
     await tour.dire(cli, [
       ...CAS[0].debut,
       { type: 'system', subtype: 'api_retry', attempt: 2, retry_delay_ms: 3 * MIN }
     ])
-    await tour.seTaire(6 * MIN + 50 * S)
+    await tour.seTaire(6 * MIN + 40 * S)
     expect(lances).toHaveLength(1)
     await tour.seTaire(20 * S)
     expect(await tour.lancement(2)).toBeDefined()
@@ -586,9 +587,4 @@ describe('les cas propres à un modèle', () => {
     expect(tour.issue()!.erreur).not.toBeInstanceOf(ModeleMuet)
     expect(lances).toHaveLength(1)
   }, 30_000)
-})
-
-it('est livrée éteinte', () => {
-  expect(relanceDuModeleActive({})).toBe(false)
-  expect(relanceDuModeleActive({ [VARIABLE_RELANCE_MODELE]: '1' })).toBe(true)
 })
