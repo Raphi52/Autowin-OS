@@ -857,6 +857,19 @@ describe('chat() — les pièces jointes suivent le fil chez le compte qui prend
 })
 
 describe('chat() — plus aucun compte : le tour s’arrête et le dit', () => {
+  /*
+   * Horloge figée la veille de Noël : `HEBDO` porte une date. À l'heure réelle, « Dec 28, 4am » devenait,
+   * à partir du 27 décembre 11h30, un retour plus proche que « 11:30am », et l'app citait à raison l'autre refus.
+   * `Date` seule : les minuteurs du tour restent réels.
+   */
+  // fix-ok: cause mesurée — rouge du 27/12 11h30 au 28/12 4h (Paris), vert à toute autre date simulée.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T08:00:00Z') })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('tous refusent : chaque compte n’est appelé qu’une fois, et l’erreur les nomme', async () => {
     const banc = monter(
       [compte('claude', 'A', 10), compte('claude', 'B', 10), compte('codex', 'X', 10)],

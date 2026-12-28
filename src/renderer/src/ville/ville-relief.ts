@@ -5,7 +5,6 @@
  * scène : refaire le décor ne recompile rien.
  */
 import * as T from 'three'
-import type { HomeWidgetId } from '../components/home-layout'
 import {
   bord,
   dedans,
@@ -19,6 +18,7 @@ import {
   type Socle
 } from './plan-du-village'
 import type { Rivage } from './ville-image'
+import { creerLointain, matLointain, type Lointain } from './ville-lointain'
 import {
   COUCHE_SANS_REFLET,
   hasard,
@@ -44,10 +44,7 @@ import {
   modeleDeMaison,
   piece,
   torii,
-  tourDuWidget,
-  troncDe,
-  VIVES,
-  WIDGETS_DES_TOURS
+  troncDe
 } from './ville-pieces'
 
 export interface VilleVoisine {
@@ -93,28 +90,13 @@ export function creerMatieres(temps: Temps, volume: T.Data3DTexture): Matieres {
         opacity: 0.85
       })
     ),
-    // Au loin, l'air bleuit tout.
-    lointain: partager(
-      new T.MeshLambertMaterial({
-        vertexColors: true,
-        color: 0x9a9a9a,
-        emissive: 0xbcdcf2,
-        emissiveIntensity: 0.36
-      })
-    ),
-    // La tour dont le widget est dehors : elle perce la brume.
-    lointainAllume: partager(
-      new T.MeshLambertMaterial({
-        vertexColors: true,
-        emissive: 0xffc861,
-        emissiveIntensity: 0.42
-      })
-    ),
+    lointain: partager(matLointain()),
+    lointainAllume: partager(matLointain(true)),
     encre: partager(new T.LineBasicMaterial({ color: 0x24160f, transparent: true, opacity: 0.55 }))
   }
 }
 
-type Boite = [
+export type Boite = [
   x: number,
   y: number,
   z: number,
@@ -555,90 +537,6 @@ function autresVilles(
   return { grappes, cotes }
 }
 
-/** Une des tours du fond : son pied, sa hauteur, sa demi-largeur. */
-export interface TourLointaine {
-  widget: HomeWidgetId
-  pied: T.Vector3
-  haut: number
-  demi: number
-}
-/** Les sept widgets, six fois : où que tourne la vue, chacun a sa tour devant. */
-const COURONNES = 6
-const TAILLE_DE_TOUR = 5.5
-
-/** La côte et ses tours de couleur, tout au fond, dans la brume. */
-function horizon(chantier: Chantier, m: Matieres): Pick<Relief, 'tours' | 'allumerTours'> {
-  const tirer = hasard(7)
-  const brume = new T.Color(0xbcdcf2)
-  const voile = (c: number, k: number): T.Color => new T.Color(c).lerp(brume, k)
-  for (let i = 0; i < 90; i += 1) {
-    const a = (i / 90) * TOUR
-    const anneaux = [
-      [243, 0xd9c9a4, 0.9, 14],
-      [252, 0x7fae5a, 1.6 + tirer() * 1.4, 14],
-      [285, 0x9fb7a0, 3, 60]
-    ] as const
-    for (const [r, c, h, p] of anneaux)
-      chantier.boites.push([
-        Math.sin(a) * r,
-        MER,
-        -Math.cos(a) * r,
-        (6.4 * r) / 90,
-        h,
-        p,
-        voile(c, 0.42),
-        0,
-        -a
-      ])
-  }
-  for (let i = 0; i < 300; i += 1) {
-    const [a, r, h] = [tirer() * TOUR, 262 + tirer() * 26, 3 + tirer() * tirer() * 15]
-    const [l, p] = [4 + tirer() * 6, 4 + tirer() * 5]
-    const c = tirer() < 0.24 ? VIVES[Math.floor(tirer() * 8)] : 0x7f9fc4
-    chantier.boites.push([
-      Math.sin(a) * r,
-      MER,
-      -Math.cos(a) * r,
-      l,
-      h,
-      p,
-      voile(c, 0.5 + tirer() * 0.16),
-      0,
-      -a
-    ])
-  }
-  const tours: TourLointaine[] = []
-  const pieces = new Map<HomeWidgetId, T.InstancedMesh>()
-  WIDGETS_DES_TOURS.forEach((widget, i) => {
-    const forme = tourDuWidget(widget)
-    const etirement = TAILLE_DE_TOUR + (i % 3) * 0.9
-    const couronnes = Array.from({ length: COURONNES }, (_, k) => k)
-    const rangee = semer(chantier.groupe, forme, m.lointain, couronnes, (o, k) => {
-      const rang = i - (WIDGETS_DES_TOURS.length - 1) / 2 + k * WIDGETS_DES_TOURS.length
-      const a = (rang * TOUR) / (COURONNES * WIDGETS_DES_TOURS.length)
-      o.position.set(Math.sin(a) * 250, MER, -Math.cos(a) * 250)
-      o.rotation.y = -a
-      o.scale.set(TAILLE_DE_TOUR, etirement, TAILLE_DE_TOUR)
-      tours.push({
-        widget,
-        pied: o.position.clone(),
-        haut: (forme.boundingBox as T.Box3).max.y * etirement,
-        demi: 0.75 * TAILLE_DE_TOUR
-      })
-    })
-    if (!rangee) return
-    rangee.castShadow = rangee.receiveShadow = false
-    pieces.set(widget, rangee)
-  })
-  return {
-    tours,
-    allumerTours(sorties) {
-      for (const [widget, rangee] of pieces)
-        rangee.material = sorties.has(widget) ? m.lointainAllume : m.lointain
-    }
-  }
-}
-
 /** La profondeur de l'eau autour des côtes : le turquoise et l'écume en naissent. */
 function profondeurs(socles: readonly Socle[]): Rivage {
   const N = 240
@@ -662,16 +560,13 @@ function profondeurs(socles: readonly Socle[]): Rivage {
   return { profondeur, zone }
 }
 
-export interface Relief {
+export interface Relief extends Lointain {
   groupe: T.Group
   /** La roche : ce qui cache un nom, et ce qui arrête un clic. */
   roc: T.Mesh
   sol: T.Mesh
   rivage: Rivage
   voisines: GrappeVoisine[]
-  tours: readonly TourLointaine[]
-  /** Les tours dont le widget est dehors. */
-  allumerTours(sorties: ReadonlySet<HomeWidgetId>): void
   /** L'écume et la roue, à l'instant donné. */
   animer(secondes: number): void
 }
@@ -703,7 +598,7 @@ export function creerRelief(
   const roue = objet(groupe, m, 'roue', piece('roue', engrenage), { x, y: h + 0.5, z }, 0, 1.15)
 
   const { grappes, cotes } = autresVilles(chantier, m, voisines)
-  const fond = horizon(chantier, m)
+  const fond = creerLointain(groupe, chantier.boites, m)
   const { roc, sol } = chantier.finir()
 
   const bulles = plan.cascades.flatMap((c, i) => {
