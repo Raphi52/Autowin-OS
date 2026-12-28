@@ -67,6 +67,7 @@ import {
   type NiveauPlanche
 } from './quartier-planche'
 import { adresseBatiment, composerFalaise, nomDuBatiment, zoneTouchee } from './quartier-calques'
+import { preparerALaDemande, rendreLesImages, type PlanchesALaDemande } from './quartier-liberation'
 import { jouerGong } from './quartier-son'
 import { lireTuilesSorties, TOUR_DU_WIDGET, widgetDeLaTour } from './quartier-tuiles'
 import { contexte, creerVie, image, peintureDecodee, toile, type VieDecor } from './quartier-vie'
@@ -195,7 +196,7 @@ interface Monde {
    * Un atlas par animal, de même grille que celui du tanuki : mes agents prennent celui
    * choisi dans les réglages de l'Accueil, ceux d'un collègue celui qu'il a choisi.
    */
-  animaux: AtlasALaDemande
+  animaux: PlanchesALaDemande<AnimalAgent, AtlasPeint>
   OB: ObjetCoupe[]
   FE: ObjetCoupe[]
   m: MarcheQuartier
@@ -281,41 +282,27 @@ const URL_ATLAS: Readonly<Record<AnimalAgent, string>> = {
 /**
  * Les atlas préparés À LA DEMANDE. En ×2, un atlas peint garde ~300 Mo (planche, ombre et trois
  * réductions) : les quatre animaux d'avance en prenaient ~1,2 Go, pour le plus souvent un seul animal à l'écran.
- * `lire` rend null tant que l'atlas se prépare : le tanuki d'un collègue qui arrive apparaît une fraction de seconde
- * plus tard. Un chargement en échec se retente à la demande suivante.
+ * Le tanuki d'un collègue qui arrive apparaît donc une fraction de seconde plus tard.
  */
-interface AtlasALaDemande {
-  lire(animal: AnimalAgent): AtlasPeint | null
-  preparer(animal: AnimalAgent): Promise<AtlasPeint>
-}
-
-function atlasALaDemande(an: { cw: number; ch: number }): AtlasALaDemande {
-  const prets = new Map<AnimalAgent, AtlasPeint>()
-  const enCours = new Map<AnimalAgent, Promise<AtlasPeint>>()
-  const preparer = (animal: AnimalAgent): Promise<AtlasPeint> => {
-    let p = enCours.get(animal)
-    if (!p) {
-      p = peintureDecodee(URL_ATLAS[animal]).then((i) => {
-        const peint = peindreAtlas(animal, i, an)
-        // Copiée dans ses toiles : ses ~115 Mo décompressés ne servent plus.
-        i.close()
-        prets.set(animal, peint)
-        return peint
-      })
-      p.catch(() => enCours.delete(animal))
-      enCours.set(animal, p)
-    }
-    return p
-  }
-  return {
-    lire: (animal) => {
-      const peint = prets.get(animal)
-      if (peint) return peint
-      void preparer(animal)
-      return null
+const atlasALaDemande = (an: {
+  cw: number
+  ch: number
+}): PlanchesALaDemande<AnimalAgent, AtlasPeint> =>
+  preparerALaDemande(
+    async (animal) => {
+      const i = await peintureDecodee(URL_ATLAS[animal])
+      const peint = peindreAtlas(animal, i, an)
+      // Copiée dans ses toiles : ses ~115 Mo décompressés ne servent plus.
+      i.close()
+      return peint
     },
-    preparer
-  }
+    (peint) => rendreLesImages(peint.niveaux.flatMap((n) => [n.A, n.AO]))
+  )
+
+/** La scène est finie : ses grandes images rendent leur mémoire, sans attendre le ramasse-miettes. */
+function rendreLeMonde(M: Monde): void {
+  M.animaux.liberer()
+  rendreLesImages([M.F, M.B, ...[...M.OB, ...M.FE].flatMap((o) => [o.k, o.lueur])])
 }
 
 async function charger(animalInitial: AnimalAgent): Promise<Monde> {
@@ -990,7 +977,8 @@ export function creerSceneQuartier(): SceneQuartier | null {
 
   void charger(monAnimal)
     .then((M) => {
-      if (libere) return
+      // Fermée pendant son chargement : personne d'autre ne rendra ces images.
+      if (libere) return rendreLeMonde(M)
       monde = M
       synchroniser()
       canvas.style.opacity = '1'
@@ -1043,6 +1031,9 @@ export function creerSceneQuartier(): SceneQuartier | null {
       desabonnerCollegues()
       desabonnerMonAnimal()
       debrancherQuartier(pilote)
+      if (monde) rendreLeMonde(monde)
+      monde = null
+      canvas.width = canvas.height = 0
     }
   }
 }
