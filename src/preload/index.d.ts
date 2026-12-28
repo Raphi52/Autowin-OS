@@ -1,3 +1,4 @@
+import type { ApparenceDuPoste } from '../shared/apparence-du-poste'
 import type { DemandeDeTimeline, PageDeTimeline } from '../shared/timeline-multi-fils'
 import type {
   ContenuDeLaCorbeille,
@@ -386,6 +387,9 @@ interface ChatApi {
   setPaletteCarteFinDeTour: (palette: Record<string, string>) => Promise<boolean>
   /** La langue choisie dans Settings · Interface ; rend celle que le moteur a enregistrée. */
   setLangue: (langue: 'fr' | 'en') => Promise<'fr' | 'en'>
+  /** Le thème et l'apparence gardés dans un fichier ; `null` tant que rien n'a été choisi. */
+  lireApparence: () => Promise<ApparenceDuPoste | null>
+  ecrireApparence: (apparence: ApparenceDuPoste) => Promise<void>
   checkUpdate: () => Promise<{
     available: boolean
     behind: number
