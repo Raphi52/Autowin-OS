@@ -8,6 +8,7 @@ import {
   menageDesCopiesDeFil,
   CALME_AVANT_MENAGE_MS
 } from '../conversations/menage-des-copies-de-fil'
+import { viderLesDossiersRegenerables } from '../conversations/dossiers-regenerables-des-copies'
 import { controleDeLaFusion, titreDeLaReprise } from '../chat/chat-turn-publication'
 import {
   autorisationDuFil,
@@ -275,6 +276,31 @@ export function demarrerLeMenageDuChat(
         )
       for (const echec of bilan.echecs)
         console.warn('[copies de fil] copie non retirée', echec.chemin, echec.raison)
+      // Après le ménage : une copie qu'il a retirée n'a plus rien à vider.
+      if (reprisesSeules || !estDepotAutowin(depotDeLApp)) return
+      const { worktrees, worktreeManager } = os
+      const regenerables = await viderLesDossiersRegenerables({
+        ...(worktrees && worktreeManager
+          ? {
+              executions: {
+                fiche: (runId: string) => worktrees.ficheEnregistree(runId),
+                processusVivant: (runId: string) => worktreeManager.hasActiveProcesses(runId)
+              }
+            }
+          : {}),
+        dossierDeDonnees: ensureAutowinAppData(appDataRoot),
+        depot: depotDeLApp,
+        lireFils: menage.lireFils,
+        occupe: (id) => activeChatTurns.isInFlight(id) || publicationsEnVol.enCours(id)
+      })
+      if (regenerables.vides.length) {
+        const octets = regenerables.vides.reduce((total, vide) => total + vide.octets, 0)
+        console.log(
+          `[copies de fil] ${regenerables.vides.length} dossier(s) compilé(s) vidé(s), ${Math.round(octets / 1e6)} Mo rendus`
+        )
+      }
+      for (const echec of regenerables.echecs)
+        console.warn('[copies de fil] dossier compilé non vidé', echec.chemin, echec.raison)
     })
   }
   setTimeout(() => passeDuMenageDesCopies(true), REPRISE_DES_ENVOIS_COUPES_MS).unref()
