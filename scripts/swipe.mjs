@@ -1,11 +1,11 @@
 /**
- * TRI PAR GLISSEMENT (/tinder) : une page du fil qui montre des propositions UNE PAR UNE. À droite on garde,
+ * TRI PAR GLISSEMENT (/swipe) : une page du fil qui montre des propositions UNE PAR UNE. À droite on garde,
  * à gauche on refuse ; les deux listes se remplissent dessous, un clic sur une miniature remet sa carte en grand
  * pour la rejuger, puis un bouton pose le tri dans la saisie.
  *
  * Usage :
- *   node scripts/tinder.mjs <cartes.json> [--out <tour.md>]     fabrique la page (à poser par `montrer_bloc`)
- *   node scripts/tinder.mjs <cartes.json> --noter "<message>"   range le tri reçu dans liste.json
+ *   node scripts/swipe.mjs <cartes.json> [--out <tour.md>]     fabrique la page (à poser par `montrer_bloc`)
+ *   node scripts/swipe.mjs <cartes.json> --noter "<message>"   range le tri reçu dans liste.json
  *
  * cartes.json : { "titre", "fond"?, "css"?, "cartes": [ { "nom", "resume"?, "image" | "html" } ] }
  *   - 2 à 20 cartes, noms uniques, sans « ; » ni « — » (ils séparent les noms dans le message) ;
@@ -122,7 +122,7 @@ const CSS = `
 function piloter(titre, cartes) {
   const $ = (id) => document.getElementById(id)
   const pile = $('tr-pile')
-  const CLE = 'tinder'
+  const CLE = 'swipe'
   const SEUIL = 90
   let choix = []
   /** Carte triée rouverte en grand, ou null : la file normale. */

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { blocDuTri, lireMessage, noterTri, verifierCartes } from './tinder.mjs'
+import { blocDuTri, lireMessage, noterTri, verifierCartes } from './swipe.mjs'
 
 const carte = (nom) => ({ nom, resume: `${nom} en bref`, html: `<p>${nom}</p>` })
 const spec = { titre: 'Bêtes', cartes: ['Ours', 'Loup', 'Lynx'].map(carte) }
