@@ -11,6 +11,7 @@ import { contextWindowFor } from '../../shared/context-gauge'
 import { verifyTimeoutMs } from '../commands/verify-command'
 import { ATTENTE_MAX_MS, filDuLancement } from '../../../scripts/places-de-tests.mjs'
 import { suivreLesAttentes } from '../attentes/suivi-des-attentes'
+import { ModeleMuet } from '../attentes/relancer-modele'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
@@ -2625,16 +2626,17 @@ export class ClaudeCliAdapter implements ProviderAdapter {
         interrompre
       }
     )
+    const apresResultat = (): void => {
+      if (childClosed || done) return
+      delais.fermer()
+      killEscalate(child, { relais: invocation.relay })
+      arreterGuetSortie?.()
+      done = true
+      wake()
+    }
     const delais = new DelaisClaude(
       flux,
-      () => {
-        if (childClosed || done) return
-        delais.fermer()
-        killEscalate(child, { relais: invocation.relay })
-        arreterGuetSortie?.()
-        done = true
-        wake()
-      },
+      apresResultat,
       () => {
         flux.fermerLesChantiers('echec')
         interrompre(new Error('claude CLI figé (aucune sortie) — tué par le watchdog'))
@@ -2658,6 +2660,25 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       emettre: (status) => {
         queue.push({ delta: '', status })
         wake()
+      },
+      relance: opts.relanceDuMuet,
+      agir: (silence) => {
+        if (childClosed || done) return
+        if (silence.cause === 'resultat-ecrit') return apresResultat()
+        const recu = flux.bilan(false)
+        flux.fermerLesChantiers('echec')
+        interrompre(
+          new ModeleMuet({
+            provider: this.id,
+            silence,
+            // `bilan` ne la connaît qu'au résultat, qui ne viendra pas.
+            session: flux.sessionAMasquer,
+            texte: recu.text,
+            usage: recu.usage,
+            modele: recu.model,
+            pid: childPid
+          })
+        )
       }
     })
     const tailSettled = lireSortieClaude(

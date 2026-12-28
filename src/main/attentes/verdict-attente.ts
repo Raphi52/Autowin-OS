@@ -75,6 +75,8 @@ export interface Attente {
   reference?: MesureReussie
   derniereMesure?: Mesure
   fin?: { a: number; cause: CauseDeFin }
+  /** Le modèle a annoncé une nouvelle tentative à cette heure : son silence ne compte qu'après. */
+  patienceJusqua?: number
 }
 
 export type EtatAttente = 'avance' | 'attente-legitime' | 'inconnu' | 'fige' | 'mort'
@@ -122,7 +124,12 @@ function recaler(attente: Attente, maintenant: number, reglages: ReglagesAttente
 const LONGUEUR_FIN_DE_SORTIE = 200
 
 /** Un vrai signe reçu du flux. Un battement qui répète « toujours en cours » n'en est pas un. */
-export function noterAvancement(attente: Attente, maintenant: number, sortie?: string): Attente {
+export function noterAvancement(
+  attente: Attente,
+  maintenant: number,
+  sortie?: string,
+  patienceMs = 0
+): Attente {
   return {
     ...attente,
     dernierAvancement: { a: maintenant, nature: 'sortie' },
@@ -130,6 +137,7 @@ export function noterAvancement(attente: Attente, maintenant: number, sortie?: s
     vuA: maintenant,
     reference: undefined,
     derniereMesure: undefined,
+    patienceJusqua: patienceMs > 0 ? maintenant + patienceMs : undefined,
     ...(sortie
       ? { finDeSortie: ((attente.finDeSortie ?? '') + sortie).slice(-LONGUEUR_FIN_DE_SORTIE) }
       : {})
@@ -260,7 +268,9 @@ function juger(
 
   const silence = maintenant - attente.dernierAvancement.a
   if (attente.qui === 'modele') {
-    return silence < reglages.modeleMuetMs
+    const { patienceJusqua = 0 } = attente
+    if (maintenant < patienceJusqua) return ['attente-legitime', 'nouvelle tentative annoncée']
+    return Math.min(silence, maintenant - patienceJusqua) < reglages.modeleMuetMs
       ? ['avance', 'silence encore sous le seuil']
       : ['fige', 'modèle muet']
   }
