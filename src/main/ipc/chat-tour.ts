@@ -302,6 +302,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
         passage === 'a-la-demande'
           ? inscrireCopieALaDemande(conversationId, {
               depot: depotDuPassage,
+              salesAuDebut: enPleinTour?.salesAuDebut,
               ouvrir: async () => {
                 const ouverte = await ouvrirLaCopieEnPleinTour(
                   conversationId,

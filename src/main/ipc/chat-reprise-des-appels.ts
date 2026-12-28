@@ -21,12 +21,14 @@ import {
 } from '../runs/chat-provider-recovery'
 import { relayerAppelChatRepris } from '../runs/relais-appel-repris'
 import { arreterLeRelaisDuJournal } from '../runs/arret-du-relais'
+import { reprendreCopieALaDemande } from '../copies/copie-a-la-demande-app'
 import { rouvrirOutilsDirects } from '../chat/outils-directs-repris'
 import { nommerPiecesJointes } from '../chat/chat-turn-messages'
 import { piecesJointesPourLeModele } from '../chat/pieces-jointes-durables'
 import { rendreUltrathinkTape } from '../chat/ultrathink-du-tour'
 import { originesDesOrientations } from '../../shared/orientations-en-cours'
 import type { SuiviDesPlans } from './chat-boites'
+import type { DossierDuTourDuChat } from './chat-dossier-du-tour'
 import type { ContexteIpcChat } from '../index'
 
 /**
@@ -44,6 +46,7 @@ export interface DependancesRepriseDesAppels {
   suiviDesPlans: SuiviDesPlans
   tourCompteDesReception: RunPilotChat
   observateurDesPlans: ObservateurFinDeTour
+  ouvrirLaCopieEnPleinTour: DossierDuTourDuChat['ouvrirLaCopieEnPleinTour']
 }
 
 /**
@@ -65,7 +68,8 @@ export function reprendreLesAppelsDuChat(
     os,
     turnJournalRoot
   } = ctx
-  const { suiviDesPlans, tourCompteDesReception, observateurDesPlans } = deps
+  const { suiviDesPlans, tourCompteDesReception, observateurDesPlans, ouvrirLaCopieEnPleinTour } =
+    deps
   /**
    * Reprend les appels de chat dont le CLI a survécu au main. La réservation (`setRecovered`) fait
    * refuser un nouveau message par `os:pilotChat` et répondre « actif » à la sonde de l'écran,
@@ -134,10 +138,26 @@ export function reprendreLesAppelsDuChat(
             )
             return undefined
           })
+          // Son contrôle d'écriture attend toujours la réponse de l'app : sans ce guet, il refuse tout.
+          const arreterLaCopie = reprendreCopieALaDemande({
+            conversationId: call.conversationId,
+            ouvrir: (depot, salesAuDebut) =>
+              ouvrirLaCopieEnPleinTour(
+                call.conversationId,
+                depot,
+                // Les gestes d'avant la coupure sont perdus : tout ce qui a changé depuis reste sans
+                // auteur, nommé à l'agent et jamais repris d'office.
+                salesAuDebut && {
+                  salesAuDebut,
+                  attribuer: async (chemins) => ({ duFil: [], douteux: [...chemins] })
+                }
+              )
+          })
           const terminal = await waitForRecoverableChatProviderExit(call.journalPath, {
             signal: recoveryController.signal,
             fallbackActivityAt: call.updatedAt
           }).finally(async () => {
+            ;(await arreterLaCopie)()
             await (
               await outils
             )?.()

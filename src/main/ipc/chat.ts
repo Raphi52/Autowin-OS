@@ -380,7 +380,12 @@ export function registerChatIpc(
       deposerCompteRendu: (fil, texte) => pilot.deposerCompteRendu(fil, texte)
     })
   // La reprise des appels de chat survivants : src/main/ipc/chat-reprise-des-appels.ts.
-  void reprendreLesAppelsDuChat(ctx, { suiviDesPlans, tourCompteDesReception, observateurDesPlans })
+  void reprendreLesAppelsDuChat(ctx, {
+    suiviDesPlans,
+    tourCompteDesReception,
+    observateurDesPlans,
+    ouvrirLaCopieEnPleinTour
+  })
 
   // Les balayages périodiques (copies, rétention) : src/main/ipc/chat-menage.ts.
   const { planifierLeMenageDesCopies } = demarrerLeMenageDuChat(ctx, {

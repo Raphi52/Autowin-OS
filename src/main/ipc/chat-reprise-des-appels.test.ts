@@ -1,10 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentPilot } from '../agent-pilot/agent-pilot'
-import { configureAutowinAppDataBase } from '../app/app-data'
+import { configureAutowinAppDataBase, ensureAutowinAppData } from '../app/app-data'
 import { attendreFichier } from '../gel/ecriture-hors-fil'
 import { ActiveChatTurns } from '../chat/active-chat-turns'
 import { buildContinuationProviderHistory } from '../chat/chat-continuation'
@@ -29,7 +29,15 @@ import { chatArtifactRoot } from '../store/chat-artifact-store'
 import { ConversationStore, type Msg } from '../store/conversations'
 import { estMurDeQuota, estTourCoupeParQuota } from '../../shared/reprise-quota'
 import type { IssueDuTour } from '../../shared/plan-de-lots'
-import { reprendreLesAppelsDuChat } from './chat-reprise-des-appels'
+import {
+  NOM_CONF_COPIE_A_LA_DEMANDE,
+  NOM_DEMANDE_DE_COPIE,
+  NOM_REPONSE_DE_COPIE
+} from '../../shared/copie-a-la-demande'
+import {
+  reprendreLesAppelsDuChat,
+  type DependancesRepriseDesAppels
+} from './chat-reprise-des-appels'
 
 /**
  * UN REDÉMARRAGE NE FAIT PLUS PERDRE LE RELAIS D'UN COMPTE VIDE.
@@ -354,7 +362,13 @@ function monterLApp(
    * Seconde vie : la reprise du démarrage, jusqu'à l'annonce de fin qu'écoutent les plans de lots.
    * `aussitot` agit dès la réservation du fil, comme l'utilisateur qui clique Stop.
    */
-  async function redemarrer(moteur: Moteur, aussitot?: (vie: ReturnType<typeof demarrer>) => void) {
+  async function redemarrer(
+    moteur: Moteur,
+    aussitot?: (vie: ReturnType<typeof demarrer>) => void,
+    ouvrirLaCopie: DependancesRepriseDesAppels['ouvrirLaCopieEnPleinTour'] = async () => {
+      throw new Error('aucune copie attendue')
+    }
+  ) {
     const vie = demarrer(moteur)
     const appel = recoverableChatProviderCallForTurn(racine, id, reponse().turnId!)
     if (!appel) throw new Error('appel survivant introuvable')
@@ -373,6 +387,7 @@ function monterLApp(
         {
           suiviDesPlans: {},
           tourCompteDesReception: vie.lancer,
+          ouvrirLaCopieEnPleinTour: ouvrirLaCopie,
           observateurDesPlans: (_fil, fin) => annoncer(fin)
         }
       )
@@ -949,6 +964,46 @@ describe('reprise d’un tour de chat : ses pièces jointes arrivent à la suite
  * Le CLI d'un tour survit au redémarrage, pas son serveur d'outils : 11 tours du 24/12/2026 ont fini en
  * « ECONNREFUSED ». Le vrai serveur est coupé ici, puis la vraie reprise le rouvre.
  */
+describe('la copie de travail d’un tour repris', () => {
+  it('la demande du CLI survivant est servie pendant qu’il travaille encore', async () => {
+    const app = monterLApp()
+    await app.mourirPendantLAppel()
+    // Ce que la première vie a laissé : la fiche du lancement armé, et le contrôle qui attend.
+    const lancement = mkdtempSync(join(tmpdir(), 'aos-reprise-reglages-'))
+    dossiers.push(lancement)
+    const fiches = join(ensureAutowinAppData(), 'copies-a-la-demande')
+    mkdirSync(fiches, { recursive: true })
+    writeFileSync(
+      join(fiches, `${app.id}.json`),
+      JSON.stringify({ depot: 'D:/depot', dossier: lancement, salesAuDebut: ['deja.ts'] })
+    )
+    writeFileSync(join(lancement, NOM_CONF_COPIE_A_LA_DEMANDE), '{}')
+    writeFileSync(join(lancement, NOM_DEMANDE_DE_COPIE), '{}')
+    const ouvrir = vi.fn<DependancesRepriseDesAppels['ouvrirLaCopieEnPleinTour']>(async () => ({
+      ok: true,
+      chemin: 'D:/copie'
+    }))
+
+    const reprise = app.redemarrer(() => finir('Voilà la réponse.'), undefined, ouvrir)
+    await vi.waitFor(
+      () =>
+        expect(JSON.parse(readFileSync(join(lancement, NOM_REPONSE_DE_COPIE), 'utf8'))).toEqual({
+          ok: true,
+          chemin: 'D:/copie'
+        }),
+      { timeout: 10_000 }
+    )
+    app.finirSansLApp(reponseClaude(finir('Fini dans la copie.')), 0)
+    expect((await reprise).issue).toMatchObject({ ok: true })
+
+    expect(ouvrir).toHaveBeenCalledOnce()
+    const [fil, depot, debut] = ouvrir.mock.calls[0]
+    expect([fil, depot, debut?.salesAuDebut]).toEqual([app.id, 'D:/depot', ['deja.ts']])
+    // L'auteur d'un changement d'avant la coupure est inconnu : nommé à l'agent, jamais repris d'office.
+    expect(await debut?.attribuer(['x.ts'])).toEqual({ duFil: [], douteux: ['x.ts'] })
+  })
+})
+
 describe('les outils directs d’un tour repris', () => {
   const appeler = async (config: string, nom: string, texte: string): Promise<unknown> => {
     const { url, headers } = JSON.parse(config).mcpServers.autowin
