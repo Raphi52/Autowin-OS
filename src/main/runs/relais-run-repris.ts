@@ -12,7 +12,7 @@
  * une commande illisible (« O="$LOCALAPPDATA/Temp/… »).
  */
 import { stat } from 'node:fs/promises'
-import { lireLigneDAttente } from '../../shared/attente-du-tour'
+import { lireLigneDAttente, prouveQueLeTourVit } from '../../shared/attente-du-tour'
 import { estLigneDEtape } from '../../shared/etapes-du-tour'
 import { ModeleMuet } from '../attentes/relancer-modele'
 import { suivreLAppelRepris } from '../attentes/reprise-des-attentes'
@@ -121,6 +121,11 @@ class SuiviDAgent {
 export interface RelaisRunRepris extends RelaisAppelRepris {
   /** Pourquoi un agent a été arrêté pendant l'attente ; absent si personne ne l'a été. */
   cause: () => string | undefined
+  /**
+   * Dernière fois où le surveillant a vu une attente avancer, ou l'a sue voulue. Une commande muette
+   * n'écrit rien dans le journal : sans cette heure, un agent au travail serait abandonné.
+   */
+  vivantA: () => number | undefined
 }
 
 /**
@@ -142,6 +147,7 @@ export function relayerRunRepris(options: {
   const finir = options.finir ?? finirLAppelRepris
   let fini = false
   let cause: string | undefined
+  let vivantA: number | undefined
   /** Plusieurs agents en parallèle : la ligne montre le dernier qui a écrit. */
   let courant: SuiviDAgent | undefined
   const diffuser = (nouvelle: NouvelleDuRun): void => {
@@ -183,7 +189,10 @@ export function relayerRunRepris(options: {
       const attentes = suivreLAppelRepris({
         provider: agent.provider ?? '',
         journalPath: agent.journalPath as string,
-        emettre: (ligne) => suivi.attendre(ligne),
+        emettre: (ligne) => {
+          suivi.attendre(ligne)
+          if (prouveQueLeTourVit(ligne)) vivantA = Date.now()
+        },
         agir: (silence) => {
           if (fini) return
           if (silence.cause !== 'resultat-ecrit')
@@ -210,7 +219,8 @@ export function relayerRunRepris(options: {
       }
       attentes.arreter()
     })
-  if (suivis.length === 0) return { arreter: async () => undefined, cause: () => undefined }
+  if (suivis.length === 0)
+    return { arreter: async () => undefined, cause: () => undefined, vivantA: () => undefined }
 
   const battement = setInterval(() => {
     if (courant) diffuser({ note: courant.ligneDeVie(Date.now() - options.debutRun) })
@@ -219,6 +229,7 @@ export function relayerRunRepris(options: {
 
   return {
     cause: () => cause,
+    vivantA: () => vivantA,
     arreter: async () => {
       fini = true
       clearInterval(battement)

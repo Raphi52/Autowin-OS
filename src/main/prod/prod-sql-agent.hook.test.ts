@@ -82,7 +82,7 @@ describe('hook des agents — SQL vers la production', () => {
   })
   it('claude.ts branche la garde SQL et la liste non-prod au site d’appel', () => {
     expect(readFileSync(join(__dirname, '../providers/claude.ts'), 'utf8')).toMatch(
-      /scriptHookGardes\(refusReglageProd, refusSqlAgent, /
+      /scriptHookGardes\(\s*refusReglageProd,\s*refusSqlAgent,\s*/
     )
   })
   // Tour 41d5a982-93d1-4933-be80-e8ea1fbc7bbf : SELECT vers APP_DEV sur SRV-DEV<barre>DEV refusé.

@@ -22,6 +22,7 @@ import {
   type CodexExecItem
 } from '../providers/codex'
 import { attacherEvidenceALErreur } from '../providers/evidence-portee-par-erreur'
+import { REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
 import { ModeleMuet, type SilenceDuModele } from '../attentes/relancer-modele'
 import { lireRefus } from '../providers/registry'
 import {
@@ -256,7 +257,7 @@ function agentSilenceMs(
  * Se tromper en déclarant « muet » un agent qui travaille coûte un message inexact ; l'inverse — ce
  * qu'on avait — coûte une attente sans fin.
  */
-export const SILENCE_TOLERE_MS = 10 * 60_000
+export const SILENCE_TOLERE_MS = REGLAGES_ATTENTES.repriseMuetteMs
 /**
  * Même horizon pour une reprise dont aucune preuve de processus ou de sortie n'arrive. Ce sont des
  * sondes CONSÉCUTIVES SANS ÉCRITURE du journal : un silence, jamais une durée totale (voir

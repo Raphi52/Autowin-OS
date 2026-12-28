@@ -12,7 +12,7 @@
  *    deux `result` à 182,8 s. Le 2e porte `origin.kind = task-notification` et `origin.runId`, le
  *    `run_id` de la tâche.
  *  - SILENCE TOTAL pendant qu'un agent attend un outil : 167 s sans une ligne sur la sortie, alors
- *    que le détecteur de silence tue à 5 min (`SUBAGENT_INACTIVITY_MS`). C'est le vrai piège d'un
+ *    que le détecteur de silence tue à 5 min (`filetDuFluxMs`). C'est le vrai piège d'un
  *    chantier long, d'où `silenceMaxChantierMs`.
  *  - Les commandes shell DES AGENTS passent aussi par `task_started` (`owned_by_subagent: true`, sans
  *    ce drapeau sur leur `task_notification`) : ce ne sont pas des tâches de fond du tour.
@@ -39,6 +39,7 @@ import {
   type StatutChantier
 } from '../../shared/chantier-du-tour'
 import { estMurDeQuota } from '../../shared/reprise-quota'
+import { lireReglagesAttentes } from '../attentes/reglages-attentes'
 import type { Usage } from './types'
 
 export const OUTIL_WORKFLOW = 'Workflow'
@@ -131,8 +132,7 @@ export function intervalleDeLigneMs(ageMs: number): number {
  * son `tool_progress` de 30 s rompt le silence.
  */
 export function silenceMaxChantierMs(env: NodeJS.ProcessEnv = process.env): number {
-  const brut = Number(env.AUTOWIN_CHANTIER_SILENCE_MAX_MS)
-  return Number.isFinite(brut) && brut > 0 ? brut : 30 * 60_000
+  return lireReglagesAttentes(env).chantierMuetMs
 }
 
 type EtatAgent = 'attente' | 'cours' | 'fini' | 'echec' | 'ignore'

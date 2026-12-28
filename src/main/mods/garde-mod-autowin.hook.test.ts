@@ -75,7 +75,7 @@ describe('hook du CLI — un run n’écrit pas dans le mod Autowin du dépôt p
   it('au site d’appel : la garde courante reçoit le dossier du mod chargé', () => {
     expect(readFileSync(join(__dirname, '../providers/claude.ts'), 'utf8')).toMatch(
       // `[,)]` : un argument peut suivre le dossier du mod (le fichier de rappels).
-      /scriptHookGardes\(refusReglageProd, refusSqlAgent, basesNonProdDeclarees\(\), dossierModsAutowin[,)]/
+      /scriptHookGardes\(\s*refusReglageProd,\s*refusSqlAgent,\s*basesNonProdDeclarees\(\),\s*dossierModsAutowin\s*[,)]/
     )
   })
 })

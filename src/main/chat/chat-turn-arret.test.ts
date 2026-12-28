@@ -79,7 +79,7 @@ describe('câblage du tour de chat', () => {
   it('le veilleur coupe avec le motif PRÉFIXÉ, pas une chaîne libre', () => {
     // Une chaîne écrite à la main ici ne serait plus reconnue par `estCoupureVeilleur` : le
     // défaut d'origine reviendrait sans qu'aucun test ne bouge.
-    expect(source()).toContain('controller.abort(motifInactivite(PLAFOND_INACTIVITE_MS))')
+    expect(source()).toContain('controller.abort(motifInactivite(REGLAGES_ATTENTES.filetDuTourMs))')
   })
 
   it('l’état terminal vient de `terminalDuTour`, et le motif est RENDU à l’appelant', () => {

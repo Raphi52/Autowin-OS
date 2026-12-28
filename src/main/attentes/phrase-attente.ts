@@ -85,7 +85,10 @@ export function phraseDAttente(
       }
     case 'attente-legitime':
       return attente.qui === 'commande'
-        ? { etat, phrase: `${base}, ${motif}, ${dernierSigne}${nom}` }
+        ? {
+            etat: attente.enArrierePlan ? 'fond' : etat,
+            phrase: `${base}, ${motif}, ${dernierSigne}${nom}`
+          }
         : { etat, phrase: base }
     case 'inconnu':
       return { etat, phrase: `${base}, activité impossible à vérifier, ${dernierSigne}${nom}` }

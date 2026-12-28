@@ -1,6 +1,7 @@
 /** Le cycle de vie du tour garde la réservation, la préparation, le choix du
  * pilote et la libération. Chaque invocation possède son journal et ses compteurs. */
-import { estLigneDAttente } from '../../shared/attente-du-tour'
+import { prouveQueLeTourVit } from '../../shared/attente-du-tour'
+import { REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
 import { estCompteRenduLook } from '../../shared/decodage-image-codex'
 import { estTentativeCouncil, type MembreCouncil, type ModeleCouncil } from '../../shared/council'
 import { consulterCouncil, extraitCouncil, lireDemandeCouncil, viseCouncil } from './council-tour'
@@ -502,14 +503,13 @@ function surveillerTour(controller: AbortController): {
   signeDeVie(event: PilotEvent): number
   arreter(): void
 } {
-  const PLAFOND_INACTIVITE_MS = 20 * 60 * 1000
   let dernierSigneDeVie = Date.now()
   let commandesEnVol = 0
   const veilleur = setInterval(() => {
     const verdict = verdictVeilleurInactivite({
       inactifDepuisMs: Date.now() - dernierSigneDeVie,
       commandesEnVol,
-      plafondMs: PLAFOND_INACTIVITE_MS
+      plafondMs: REGLAGES_ATTENTES.filetDuTourMs
     })
     // Une commande en vol REARME le compte a rebours : des qu'elle revient, il repart de zero.
     if (verdict === 'commande-en-vol') {
@@ -521,13 +521,13 @@ function surveillerTour(controller: AbortController): {
     // Un motif NOMME, jamais un arret muet : l'utilisateur doit lire pourquoi son tour s'arrete.
     // Le motif porte le PREFIXE qui le requalifie en ECHEC plus bas — sans lui, cet arret
     // repassait pour une annulation volontaire et le motif etait jete (2026-09-02).
-    controller.abort(motifInactivite(PLAFOND_INACTIVITE_MS))
+    controller.abort(motifInactivite(REGLAGES_ATTENTES.filetDuTourMs))
   }, 60_000)
   veilleur.unref()
   return {
     signeDeVie(pilotEvent) {
-      // L'app dit qui elle attend : ce n'est pas le modèle qui avance.
-      if (pilotEvent.kind === 'provider-status' && estLigneDAttente(pilotEvent.text))
+      // L'app dit qui elle attend : cela ne compte que si elle a vu le travail avancer.
+      if (pilotEvent.kind === 'provider-status' && !prouveQueLeTourVit(pilotEvent.text))
         return Date.now()
       dernierSigneDeVie = Date.now()
       if (pilotEvent.kind === 'command') commandesEnVol += 1

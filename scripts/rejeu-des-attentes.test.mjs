@@ -201,7 +201,7 @@ describe('vrais processus : ce qui autorise et ce qui interdit', () => {
       temoin(immobile)
     ])
     expect(raisonsDInterdire(bilan, suivis)).toEqual([
-      'coupure à tort (vrai processus) : réseau, sans trace, à 120 s (ni sortie, ni processeur, ni disque)'
+      'coupure à tort (vrai processus) : réseau, sans trace, à 105 s (ni sortie, ni processeur, ni disque)'
     ])
   })
 

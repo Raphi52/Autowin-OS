@@ -17,7 +17,7 @@ import {
 import { GestesExternes } from './gestes-externes'
 import { lanceDesTests, nomCourt, nomDuModele, phraseDAttente } from './phrase-attente'
 import { REGLAGES_ATTENTES, type ReglagesAttentes } from './reglages-attentes'
-import { relanceDuModeleActive, type SilenceDuModele } from './relancer-modele'
+import type { SilenceDuModele } from './relancer-modele'
 import { signesDeLaLigne, type Signe } from './signes-du-flux'
 import { sonde as sondeDeLApp, type Sonde } from './sonde-processus'
 import {
@@ -71,7 +71,7 @@ export interface OptionsDuSuivi extends AppelSuivi {
   /** Reçoit la ligne d'attente à afficher. */
   emettre: (ligne: string) => void
   /**
-   * Le modèle ne répondra plus (`relancer-modele.ts`, éteint par défaut) : dit une seule fois, à
+   * Le modèle ne répondra plus (`relancer-modele.ts`), réglage allumé : dit une seule fois, à
    * l'appelant d'arrêter son programme et de finir l'appel.
    */
   agir?: (silence: SilenceDuModele) => void
@@ -93,6 +93,12 @@ export interface SuiviDesAttentes {
   lire(texte: string): void
   /** Une ligne entière. `enDirect` faux : écrite avant la reprise, son heure est inconnue. */
   lireLigne(ligne: string, enDirect?: boolean): void
+  /**
+   * Ce suivi a-t-il regardé depuis la dernière question, sans laisser un silence sans suite ? Faux dès
+   * qu'il est éteint, en panne, ou qu'il ne peut rien contre ce qu'il voit : le filet de l'adaptateur
+   * reprend alors la main. Compté en regards, pas en heures : une mise en veille n'est pas une panne.
+   */
+  couvre(): boolean
   arreter(): void
 }
 
@@ -127,9 +133,10 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
     ...((options.relance ?? reprises?.relance) ? { relance: true } : {})
   }
   const pasMs = options.pasMs ?? PAS_MS
-  const agir = relanceDuModeleActive() ? options.agir : undefined
+  const { agir } = options
   const gestes = new GestesExternes()
   let agi = false
+  let regardeSansReste = false
   let dernierSigneA = horloge()
   let cliVuVivantA = horloge()
   let regardeA = horloge()
@@ -405,7 +412,7 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
   }
 
   function agirSIlLeFaut(maintenant: number): void {
-    if (!agir || agi) return
+    if (!agir || agi || !agirPermis(dossier)) return
     const cause = silenceSansRetour(maintenant)
     if (!cause) return
     agi = true
@@ -418,8 +425,21 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
     })
   }
 
+  /** Un silence que ce suivi constate et ne peut plus résoudre lui-même. */
+  const sansSuite = ({ attente, verdict, precision, essais, coupureEnCours }: Ouverte): boolean => {
+    const etat = verdict?.etat
+    if (attente.enArrierePlan || precision) return false
+    if (attente.qui !== 'commande') return etat === 'fige'
+    if (etat === 'mort') return true
+    const peutCouper =
+      MODELES_A_COMMANDE_COUPABLE.has(provider) && (essais?.nombre ?? 0) < ESSAIS_PAR_SILENCE
+    return etat === 'fige' && !coupureEnCours && !peutCouper
+  }
+
   function regarder(): void {
     if (arrete) return
+    // Un regard qui échoue en route ne couvre rien.
+    regardeSansReste = false
     const maintenant = horloge()
     for (const [id, ouverte] of ouvertes) {
       const { attente } = ouverte
@@ -441,6 +461,8 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
     }
     dire(maintenant)
     agirSIlLeFaut(maintenant)
+    regardeSansReste =
+      agir !== undefined && !agi && agirPermis(dossier) && ![...ouvertes.values()].some(sansSuite)
     if (arrete) return
     if (dossier && (aEnregistrer || maintenant - enregistreA >= ENTRE_DEUX_ECRITURES_MS)) {
       aEnregistrer = false
@@ -482,6 +504,11 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
       for (const ligne of lignes) lireLigne(ligne)
     },
     lireLigne,
+    couvre() {
+      const couvert = regardeSansReste && !arrete
+      regardeSansReste = false
+      return couvert
+    },
     arreter() {
       if (arrete) return
       arrete = true
