@@ -1847,7 +1847,7 @@ describe('Orchestrator — la garde « intégration vide » lit la mesure réell
  */
 describe('Orchestrator — refus de fusion par une base occupée : en attente de publication (conv-1431)', () => {
   function orchestrateurRefuse(
-    reason: 'base-dirty' | 'base-in-progress' | 'merge-failed',
+    reason: 'base-dirty' | 'base-in-progress' | 'merge-failed' | 'controle-indisponible',
     onRunSettled?: ReturnType<typeof vi.fn>
   ) {
     const provider = new CapturingProvider()
@@ -1885,7 +1885,7 @@ describe('Orchestrator — refus de fusion par une base occupée : en attente de
   }
 
   async function cloture(
-    reason: 'base-dirty' | 'base-in-progress' | 'merge-failed',
+    reason: 'base-dirty' | 'base-in-progress' | 'merge-failed' | 'controle-indisponible',
     tache: string
   ) {
     const onRunSettled = vi.fn()
@@ -1915,6 +1915,11 @@ describe('Orchestrator — refus de fusion par une base occupée : en attente de
 
   it('base-in-progress (une opération git en cours) → même attente de publication', async () => {
     const { closure } = await cloture('base-in-progress', 'modifie le projet et publie un commit')
+    expect(closure.interruption).toBe('publication')
+  })
+
+  it('controle-indisponible (suite coupée par le temps) → même attente, l’app relance le contrôle', async () => {
+    const { closure } = await cloture('controle-indisponible', 'modifie le projet')
     expect(closure.interruption).toBe('publication')
   })
 

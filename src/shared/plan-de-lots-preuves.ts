@@ -94,8 +94,15 @@ const BLOCAGE_PAR_LA_BASE = /blocage d[’']intégration:\s*base-dirty\b/u
  * d'elle-même (`store/repechage-automatique.ts`). Noté « échec », le chef relançait un travail déjà fini.
  */
 const BASE_OCCUPEE = /blocage d[’']intégration:\s*base-in-progress\b/u
-export const RAISON_BASE_OCCUPEE =
+const RAISON_BASE_OCCUPEE =
   'travail vérifié, pas encore publié : le dossier partagé était occupé au moment de l’entrée. L’app réessaie d’elle-même.'
+/** Le contrôle n'a rien jugé (suite coupée par le temps, disque plein…) : même reprise, sans l'agent. */
+const CONTROLE_INACHEVE = /blocage d[’']intégration:\s*controle-indisponible\b/u
+const RAISON_CONTROLE_INACHEVE =
+  'travail pas encore publié : son contrôle d’entrée n’a pas pu finir, aucun test n’est en échec. L’app réessaie d’elle-même (3 fois au plus) ; toujours pas entré ensuite, le chef vérifie et tranche.'
+/** L'app réessaie d'elle-même : aucun fichier n'attend de commit, donc aucun fil n'est à prier. */
+export const attendLaRepriseDeLApp = (raison: string | undefined): boolean =>
+  raison === RAISON_BASE_OCCUPEE || raison === RAISON_CONTROLE_INACHEVE
 const FICHIERS_EN_CAUSE = /—\s*fichiers en cause:\s*([^;]*)/u
 
 /** Les fichiers d'un refus d'intégration par la base (au plus 5, nommés par le motif), sinon `undefined`. */
@@ -187,6 +194,8 @@ function resultatHorsQuota(
       return { etat: 'attend-publication', raison: raisonDAttenteDePublication(bloquants) }
     if (BASE_OCCUPEE.test(echecOrchestration))
       return { etat: 'attend-publication', raison: RAISON_BASE_OCCUPEE }
+    if (CONTROLE_INACHEVE.test(echecOrchestration))
+      return { etat: 'attend-publication', raison: RAISON_CONTROLE_INACHEVE }
     return echec(`le travail lancé a échoué : ${echecOrchestration || visible}`)
   }
   const blocage = issue.ok && blocageDeclare(visible)
