@@ -16,6 +16,7 @@ const lot = (titre: string, apres?: number[]): Record<string, unknown> => ({
 })
 
 async function banc(lots = [lot('difficulte'), lot('version', [1])]) {
+  let plans = 0
   const lancements: Array<{ fil: string; prompt: string }> = []
   const occupes = new Set<string>()
   const refus = { actif: false }
@@ -34,7 +35,7 @@ async function banc(lots = [lot('difficulte'), lot('version', [1])]) {
     ecrire: () => undefined,
     stockage: { lire: () => stocke, ecrire: (c) => void (stocke = c) },
     maintenant: () => horloge,
-    nouvelId: () => 'p1'
+    nouvelId: () => `p${++plans}`
   }
   const coord = new CoordinateurDesPlans(deps)
   await coord.outil('conv-1', { plan: { titre: 'Jeu', lots } })
@@ -43,6 +44,7 @@ async function banc(lots = [lot('difficulte'), lot('version', [1])]) {
     occupes,
     refus,
     reveils: () => lancements.filter((l) => l.fil === 'conv-1').map((l) => l.prompt),
+    attendre: (heures: number) => void (horloge += heures * HEURE),
     async apres(heures: number) {
       horloge += heures * HEURE
       await coord.signalerLesLotsQuiTrainent()
@@ -91,5 +93,36 @@ describe('lot qui travaille longtemps et retient la suite', () => {
     const b = await banc([lot('seul'), lot('autre')])
     await b.apres(9)
     expect(b.reveils()).toEqual([])
+  })
+
+  /*
+   * plan-b5c66240, lot 1 (28/12/2026) : 51 min, puis 3 h 05, puis 2 h 48 de travail. Chaque relance remettait
+   * le compteur à zéro. Et le lot d'un autre plan réglait la même difficulté au même moment.
+   */
+  it('une relance ne remet pas le compteur à zéro ; l’attente entre deux passages ne compte pas', async () => {
+    const b = await banc()
+    b.attendre(1.5)
+    await b.coord.surFinDeTour('conv-100', { ok: false, error: 'tests rouges' } as never)
+    await b.finDuTourDuChef()
+    const avant = b.reveils().length
+    b.attendre(3)
+    await b.coord.relancer('conv-1', 1)
+    await b.apres(0.4)
+    expect(b.reveils()).toHaveLength(avant)
+    await b.apres(0.2)
+    expect(b.reveils()).toHaveLength(avant + 1)
+    expect(b.reveils().at(-1)).toContain('au travail depuis 2 h 06')
+  })
+
+  it('le réveil nomme le lot d’un autre plan qui travaille sur les mêmes fichiers', async () => {
+    const b = await banc()
+    await b.coord.outil('conv-2', {
+      plan: { titre: 'Boss', lots: [lot('Difficulte'), lot('decor')] }
+    })
+    await b.apres(2.1)
+    const reveil = b.reveils().at(-1)
+    expect(reveil).toContain('« Difficulte » du plan « Boss »')
+    expect(reveil).toContain('src/difficulte.ts')
+    expect(reveil).not.toContain('« decor »')
   })
 })
