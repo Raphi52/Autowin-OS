@@ -1,6 +1,6 @@
 'use strict'
 /**
- * FILET ELECTRON DES AGENTS — chargé par `NODE_OPTIONS=--require` dans TOUS les processus qu'un agent
+ * FILET ELECTRON DES AGENTS — chargé par `NODE_OPTIONS=--import` dans TOUS les processus qu'un agent
  * Autowin lance (posé par `envFiletElectronAgent`, src/main/providers/claude.ts). Conv-149, 2026-10-10.
  *
  * Cause mesurée : un agent lançait depuis bash un banc Electron en fenêtre cachée (`show: false`).

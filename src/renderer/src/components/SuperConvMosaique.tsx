@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react'
-import type { LotDuPlan, PlanDeLots } from '../../../shared/plan-de-lots'
+import { relectureEnEchec, type LotDuPlan, type PlanDeLots } from '../../../shared/plan-de-lots'
 import { useTextesChatFilsEtLots } from '../textes-ecrans/chat-fils-et-lots'
 import { formatDuration, summarizeConversationCost } from './conversation-cost'
 import { enchainementDuLot, rangsLisibles } from './enchainement-des-lots'
@@ -424,7 +424,10 @@ export function BandeauSuperConv({
     basculer()
   }
   // Le plan changé revient par le signal du coordinateur (`usePlanDuChef`) : rien à poser ici.
-  const agir = (action: 'relancer' | 'arreter' | 'reprendre', rang?: number): void => {
+  const agir = (
+    action: 'relancer' | 'arreter' | 'reprendre' | 'refaire-relecture' | 'terminer-sans-relecture',
+    rang?: number
+  ): void => {
     if (geste.enCours || typeof window.api?.plansDeLots !== 'function') return
     setGeste({ enCours: true })
     window.api.plansDeLots(action, plan.chef, plan.id, rang).then(
@@ -512,6 +515,28 @@ export function BandeauSuperConv({
           {t('superConv.chiffre.ecoule')}
         </span>
         <span className="scm-actions">
+          {gestes && relectureEnEchec(plan) ? (
+            <>
+              <button
+                type="button"
+                className="scm-geste scm-geste--principal"
+                disabled={geste.enCours}
+                title={t('lots.relecture.refaire.titre')}
+                onClick={() => agir('refaire-relecture')}
+              >
+                {t('lots.relecture.refaire')}
+              </button>
+              <button
+                type="button"
+                className="scm-geste"
+                disabled={geste.enCours}
+                title={t('lots.relecture.terminer.titre')}
+                onClick={() => agir('terminer-sans-relecture')}
+              >
+                {t('lots.relecture.terminer')}
+              </button>
+            </>
+          ) : null}
           {gestes && planReprenable(plan) ? (
             <button
               type="button"

@@ -328,6 +328,53 @@ describe('le mode Ville', () => {
     }
   })
 
+  it('la dernière ville gardée s’affiche pendant la mesure, puis la neuve la remplace', async () => {
+    let livrer: (v: VilleDuPoste) => void = () => {}
+    const neuve = new Promise<VilleDuPoste>((r) => (livrer = r))
+    const gardee = { ...VILLE, projets: [VILLE.projets[1]] }
+    Object.assign(window, { api: { ville: () => neuve, villeGardee: async () => gardee } })
+    await monter()
+    const projets = (): (string | null)[] =>
+      [...trouver<HTMLSelectElement>('ville-projet').options].map((o) => o.textContent)
+    expect(projets()).toEqual(['Jeu'])
+    await act(async () => livrer(VILLE))
+    expect(projets()).toEqual(['Boutique', 'Jeu'])
+  })
+
+  it('une ville gardée arrivée après la neuve, ou illisible, ne change rien', async () => {
+    let livrer: (v: VilleDuPoste) => void = () => {}
+    const tardive = new Promise<VilleDuPoste>((r) => (livrer = r))
+    Object.assign(window, { api: { ville: async () => VILLE, villeGardee: () => tardive } })
+    await monter()
+    await act(async () => livrer({ projets: [], fils: {} }))
+    expect(lignes()).toHaveLength(3)
+    await act(async () => racine?.unmount())
+    hote.remove()
+    const villeGardee = async (): Promise<never> => Promise.reject(new Error('illisible'))
+    Object.assign(window, { api: { ville: async () => VILLE, villeGardee } })
+    await monter()
+    expect(lignes()).toHaveLength(3)
+  })
+
+  it('un fichier écrit en direct survit à la ville gardée, qui le précède', async () => {
+    let livrer: (v: VilleDuPoste) => void = () => {}
+    const gardee = new Promise<VilleDuPoste>((r) => (livrer = r))
+    Object.assign(window, {
+      api: { ville: () => new Promise(() => undefined), villeGardee: () => gardee }
+    })
+    await monter()
+    await act(async () =>
+      noterEvenement({
+        kind: 'provider-status',
+        conversationId: 'c1',
+        text: 'Write · C:/dev/boutique/src/neuf.ts'
+      })
+    )
+    await act(async () => livrer(VILLE))
+    expect(lignes()).toHaveLength(4)
+    expect(lignes()[0].textContent).toContain('En cours')
+  })
+
   it('un pont d’avant redémarrage le dit au lieu de charger sans fin', async () => {
     Object.assign(window, { api: {} })
     await monter()

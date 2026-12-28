@@ -20,6 +20,7 @@ import {
   dossierDuFilOuvertPar,
   lireReglageCopieParFil
 } from '../conversations/bascule-dossier-conversation'
+import { cederReservationsDuPlan } from '../fichiers/reservation-fichiers-app'
 import { estUnDepotGit } from '../git/git-apres-fil'
 import { ouvrirLaBrancheDuLot, retirerLaBrancheDuLot } from '../orchestration/branche-de-lot-git'
 import { defaultGitRunner } from '../runs/run-autoclose'
@@ -340,6 +341,7 @@ export function demarrerLesPlansEtLesTaches(
         .filter((p) => !p.vuSeulement)
         .map((p) => p.conversationId),
     activiteDesRuns: () => os.getWorktreeActivity(),
+    cederReservations: cederReservationsDuPlan,
     travailGarde: (fil) => travailGardeDuFil(os.getWorktreeActivity(), fil),
     // Un lot retenu serait relu « interrompu » au démarrage : pendant l'attente d'un redémarrage, il
     // reste à faire, et `lancerApresDemarrage` le lance.

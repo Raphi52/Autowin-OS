@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import {
   raisonDuTableau,
+  relectureEnEchec,
+  termineSansRelecture,
   type GestePlanDeLots,
   type PlanDeLots,
   type StatutDuPlan,
@@ -64,10 +66,12 @@ const CLE_STATUT: Record<StatutDuPlan, CleChatFilsEtLots> = {
 }
 
 /** Une suspension dit sa vraie cause : limite de quota, ou connexion à rétablir. */
-const cleDuStatut = (plan: PlanDeLots): CleChatFilsEtLots =>
-  plan.statut === 'suspendu-quota' && plan.suspension === 'connexion'
+const cleDuStatut = (plan: PlanDeLots): CleChatFilsEtLots => {
+  if (termineSansRelecture(plan)) return 'lots.statut.termine-sans-relecture'
+  return plan.statut === 'suspendu-quota' && plan.suspension === 'connexion'
     ? 'lots.statut.suspendu-connexion'
     : CLE_STATUT[plan.statut]
+}
 
 function LotsDuPlan({
   plan,
@@ -298,7 +302,11 @@ export function TableauDesLots({
       <header className="tdl-tete">
         <span className="tdl-kicker">{t('lots.kicker')}</span>
         <strong className="tdl-titre">{plan.titre}</strong>
-        <span className={`tdl-statut tdl-statut--${plan.statut}`}>{t(cleDuStatut(plan))}</span>
+        <span
+          className={`tdl-statut tdl-statut--${termineSansRelecture(plan) ? 'sans-relecture' : plan.statut}`}
+        >
+          {t(cleDuStatut(plan))}
+        </span>
         {aCoteDeLaFrise ? null : (
           <button
             type="button"
@@ -443,6 +451,28 @@ function TableauDeplie({
       ) : null}
       {planArretable(plan) || planReprenable(plan) ? (
         <div className="tdl-actions">
+          {relectureEnEchec(plan) ? (
+            <>
+              <button
+                type="button"
+                className="tdl-bouton tdl-bouton--principal"
+                disabled={occupe}
+                title={t('lots.relecture.refaire.titre')}
+                onClick={() => agir('refaire-relecture')}
+              >
+                {t('lots.relecture.refaire')}
+              </button>
+              <button
+                type="button"
+                className="tdl-bouton"
+                disabled={occupe}
+                title={t('lots.relecture.terminer.titre')}
+                onClick={() => agir('terminer-sans-relecture')}
+              >
+                {t('lots.relecture.terminer')}
+              </button>
+            </>
+          ) : null}
           {planReprenable(plan) ? (
             <button
               type="button"

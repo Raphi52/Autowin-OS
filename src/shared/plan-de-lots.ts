@@ -23,14 +23,13 @@ import {
   TITRE_MAX,
   DECISION_MAX,
   DECISIONS_MAX,
-  REFUS_RAPPELES_MAX,
   LOTS_MAX,
   PARALLELE_MAX,
   PARALLELE_DEFAUT_AVANT,
   TOURS_PAR_LOT_AVANT
 } from './plan-de-lots-contrats'
 import { bilanDuPlan } from './plan-de-lots-messages'
-import { statutApresLancements } from './plan-de-lots-transitions'
+import { refusARappeler, statutApresLancements } from './plan-de-lots-transitions'
 
 /** Point d’entrée historique. Seuls le dépôt, la lecture et l’édition de la composition du plan vivent ici. */
 export {
@@ -61,6 +60,7 @@ export {
   LIBELLE_STATUT,
   LIBELLE_SUSPENDU_CONNEXION,
   libelleDuStatut,
+  termineSansRelecture,
   libelleEtat,
   normaliserChemin,
   type IssueDuTour,
@@ -129,6 +129,9 @@ export {
   relancerLot,
   validerLot,
   clorePlan,
+  relectureEnEchec,
+  renoncerALaRelecture,
+  refaireLaRelecture,
   refuserLot,
   statutApresLancements
 } from './plan-de-lots-transitions'
@@ -677,13 +680,7 @@ export function ajouterLots(
     ...plan,
     // L’avis sur un ensemble antérieur ne couvre pas les lots ajoutés, mais ses défauts restent à revérifier.
     jugementFinal: undefined,
-    ...(plan.jugementFinal?.etat === 'refuse'
-      ? {
-          refusPrecedents: [...(plan.refusPrecedents ?? []), plan.jugementFinal.detail].slice(
-            -REFUS_RAPPELES_MAX
-          )
-        }
-      : {}),
+    ...refusARappeler(plan),
     // Le travail ajouté après un accord a droit à tous ses essais de correction.
     ...(plan.jugementFinal?.etat === 'accepte' ? { correctionsDuJuge: undefined } : {}),
     statut: 'en-cours',

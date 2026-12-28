@@ -29,6 +29,7 @@ import { creerCalculateurDeCarte, type ConversationPourLaCarte } from '../board/
 import { creerLecteurDesEcritures, creerTriDesPresents } from '../board/fichiers-des-demandes'
 import { villeDuPoste } from '../board/ville'
 import { creerMesureDeVille } from '../board/lignes-de-ville'
+import { creerVilleGardee } from '../board/ville-gardee'
 import type { VilleDuPoste } from '../../shared/ville'
 import { arriveesDuPoste } from '../board/arrivees-du-poste'
 import { creerIdentitesEnCache, type EntreeDuJournal } from '../board/journal-des-besoins'
@@ -175,6 +176,7 @@ export function registerCarteDesBesoinsIpc({
   }
   const ecritures = racineDuPoste ? creerLecteurDesEcritures({ racine: racineDuPoste }) : null
   const mesurerLaVille = racineDuPoste ? creerMesureDeVille({ racine: racineDuPoste }) : null
+  const villeGardee = racineDuPoste ? creerVilleGardee({ racine: racineDuPoste }) : null
   const calculateur = creerCalculateurDeCarte({
     arrivee: () => arriveesDuPoste(() => os.executionWorkspace),
     lireConversations,
@@ -329,9 +331,16 @@ export function registerCarteDesBesoinsIpc({
 
   // La ville de l'Accueil : la même carte que le Board, avec les demandes des collègues et la
   // part de chaque fichier que chacune a écrite. Un partage injoignable, ou une mesure ratée, ne prive
-  // pas de sa propre ville.
-  ipcMain.handle('os:ville', async (event): Promise<VilleDuPoste> => {
+  // pas de sa propre ville. `gardee` : la dernière mesurée, sans rien calculer, ou `null` ; elle occupe
+  // l'écran pendant que la neuve se mesure.
+  ipcMain.handle('os:ville', async (event, gardee: unknown): Promise<VilleDuPoste | null> => {
     assertTrustedRendererSender(event, 'Ville de l’Accueil')
+    if (gardee === true) return villeGardee ? villeGardee.lire() : null
+    // Avant les archives, la ville n'aurait que les fils récents, et remplacerait la complète gardée.
+    const complete = await Promise.resolve(os.conversations.archivesChargees).then(
+      () => true,
+      () => false
+    )
     const [carte, autres] = await Promise.all([
       calculerLeBoard(),
       collegues ? collegues.lire().catch(() => ({ collegues: [] })) : { collegues: [] }
@@ -339,7 +348,9 @@ export function registerCarteDesBesoinsIpc({
     const ville = villeDuPoste(carte, autres.collegues)
     if (!ecritures || !mesurerLaVille) return ville
     try {
-      return await mesurerLaVille(ville, lireConversations(), await ecritures.lire())
+      const mesuree = await mesurerLaVille(ville, lireConversations(), await ecritures.lire())
+      if (complete) void villeGardee?.retenir(mesuree)
+      return mesuree
     } catch (erreur) {
       console.warn('[ville] lignes écrites non mesurées :', erreur)
       return ville

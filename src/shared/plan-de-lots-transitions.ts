@@ -8,6 +8,7 @@ import {
   MOTIF_MAX,
   RENVOIS_MAX,
   RAISON_MAX,
+  REFUS_RAPPELES_MAX,
   LIBELLE_STATUT,
   planSuspendu,
   LIBELLE_ETAT,
@@ -202,6 +203,64 @@ const enAttenteDuChef = (plan: PlanDeLots): number[] =>
 const attenteDuChef = (rangs: number[]): string =>
   `${listeDeLots(rangs)} ${rangs.length > 1 ? 'attendent' : 'attend'} la réponse du chef.`
 
+/** Tout est fait, et seule la relecture finale (ou la suite complète qui la précède) retient le plan. */
+export function relectureEnEchec(plan: PlanDeLots): boolean {
+  const avis = plan.jugementFinal?.etat
+  return (
+    plan.statut === 'bloque' && tousFaits(plan) && (avis === 'refuse' || avis === 'indisponible')
+  )
+}
+
+/** Les avis défavorables à rappeler au juge suivant, celui qu'on efface compris. */
+export function refusARappeler(plan: PlanDeLots): Pick<PlanDeLots, 'refusPrecedents'> {
+  if (plan.jugementFinal?.etat !== 'refuse') return {}
+  return {
+    refusPrecedents: [...(plan.refusPrecedents ?? []), plan.jugementFinal.detail].slice(
+      -REFUS_RAPPELES_MAX
+    )
+  }
+}
+
+/** Refus commun des deux gestes de l’utilisateur sur la relecture finale. */
+const SANS_RELECTURE_EN_ECHEC =
+  'la relecture finale de ce plan n’est pas en échec, ou un lot reste à faire : rien à décider ici.'
+
+/** GESTE DE L’UTILISATEUR (tableau des lots), jamais du chef : lui ne se dispense pas d’être relu. */
+export function renoncerALaRelecture(
+  plan: PlanDeLots,
+  maintenant: number
+): { ok: true; plan: PlanDeLots } | { ok: false; erreur: string } {
+  const avis = plan.jugementFinal
+  if (!relectureEnEchec(plan) || (avis?.etat !== 'refuse' && avis?.etat !== 'indisponible'))
+    return { ok: false, erreur: SANS_RELECTURE_EN_ECHEC }
+  const rendu = avis.etat === 'refuse' ? 'défavorable' : 'indisponible'
+  const motif = avis.avantLeJuge ? `suite complète ${rendu}` : `relecture ${rendu}`
+  return {
+    ok: true,
+    plan: statutApres({
+      ...plan,
+      ...refusARappeler(plan),
+      jugementFinal: {
+        etat: 'renonce',
+        detail: `Terminé sans relecture finale, au choix de l’utilisateur (dernier essai : ${motif}).`,
+        le: maintenant,
+        avisEcarte: avis.detail
+      }
+    })
+  }
+}
+
+/** GESTE DE L’UTILISATEUR : l’avis est effacé, le chemin normal rejoue la suite complète puis le juge. */
+export function refaireLaRelecture(
+  plan: PlanDeLots
+): { ok: true; plan: PlanDeLots } | { ok: false; erreur: string } {
+  if (!relectureEnEchec(plan)) return { ok: false, erreur: SANS_RELECTURE_EN_ECHEC }
+  return {
+    ok: true,
+    plan: statutApres({ ...plan, ...refusARappeler(plan), jugementFinal: undefined })
+  }
+}
+
 /** Un arrêt de l’utilisateur et une suspension de quota priment sur la fin du dernier lot. */
 function statutApres(plan: PlanDeLots): PlanDeLots {
   if (tousFaits(plan) && ['en-cours', 'interrompu', 'bloque'].includes(plan.statut))
@@ -226,6 +285,7 @@ function statutDuJugement(plan: PlanDeLots): PlanDeLots {
   const avis = plan.jugementFinal
   if (avis?.etat === 'accepte')
     return { ...plan, statut: 'termine', raison: `Jugement final favorable — ${avis.detail}` }
+  if (avis?.etat === 'renonce') return { ...plan, statut: 'termine', raison: avis.detail }
   if (avis && avis.etat !== 'en-cours') {
     if (avis.avantLeJuge) {
       const etat = avis.etat === 'refuse' ? 'rouge' : 'indisponible'
@@ -509,7 +569,7 @@ export function interrompreAuDemarrage(plan: PlanDeLots): PlanDeLots {
     if (
       avis &&
       avis.etat !== 'en-cours' &&
-      ['accepte', 'refuse', 'indisponible'].includes(avis.etat) &&
+      ['accepte', 'refuse', 'indisponible', 'renonce'].includes(avis.etat) &&
       typeof avis.detail === 'string' &&
       avis.detail.trim()
     )
@@ -826,7 +886,13 @@ export function clorePlan(
       erreur: `${listeDeLots(enCours)} ${enCours.length > 1 ? 'sont' : 'est'} encore en cours : attends leur fin ou arrête-les avant de clore le plan.`
     }
   const ouverts = plan.lots.filter((l) => l.etat !== 'fait').map((l) => l.rang)
-  if (!ouverts.length) return { ok: false, erreur: 'tous les lots sont déjà faits : rien à clore.' }
+  if (!ouverts.length)
+    return {
+      ok: false,
+      erreur: relectureEnEchec(plan)
+        ? 'rien à clore : tous les lots sont faits, seule la relecture finale manque. S’en passer ou la refaire revient à l’utilisateur : dis-lui d’utiliser « Terminer sans relecture » ou « Refaire la relecture » dans le tableau des lots.'
+        : 'tous les lots sont déjà faits : rien à clore.'
+    }
   const controle = verifierPreuveEtEcart(plan, { du: 'du plan', sujet: 'le plan' }, preuve, ecart)
   if (!controle.ok) return controle
   const lots = plan.lots.map((l) =>

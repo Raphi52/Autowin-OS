@@ -679,6 +679,8 @@ interface ChatApi {
   }) => Promise<CarteDesBesoins>
   /** La ville de l'Accueil : par projet, les demandes et les fichiers qu'elles ont écrits. */
   ville: () => Promise<import('../shared/ville').VilleDuPoste>
+  /** La dernière ville mesurée sur ce poste, rendue sans calcul ; `null` si aucune n'est gardée. */
+  villeGardee: () => Promise<import('../shared/ville').VilleDuPoste | null>
   /** Le dossier où le Board est recopié, choisi sur ce poste. */
   boardDossier: () => Promise<EtatDuDossierDuBoard>
   /** La liste des dossiers de travail du Chat, la seule que le Board montre ; absent =

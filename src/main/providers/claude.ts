@@ -43,6 +43,7 @@ import { chargerAutoriteProd, cheminAutoriteProd } from '../store/prod-autorite-
 import { autowinAppDataRoot } from '../app/app-data'
 import { fusionnerServeursMcp, serveursMcpActifs, type ServeurMcpUtilisateur } from './mcp-servers'
 import { dirname, isAbsolute, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { balayerTemporairesOrphelins } from './temporaires-orphelins'
 import { attacherEvidenceALErreur } from './evidence-portee-par-erreur'
 import { OUTILS_D_EDITION, scriptHookCauseEnCours } from './cause-en-cours'
@@ -325,9 +326,12 @@ export function envDelaisCommandes(env: NodeJS.ProcessEnv): Record<string, strin
  * Ailleurs, il n'a aucun effet (voir l'en-tête du fichier). Comme NON_INTERACTIVE_ENV, il agit sur le
  * PROCESSUS FILS : il tient quelle que soit la forme de la commande (enchaînée, script npm, timeout…).
  *
- * Chemin en barres OBLIQUES et entre guillemets : Node lit `\` comme un échappement dans les
- * guillemets de NODE_OPTIONS. Fichier absent (pas de mod) -> rien : un `--require` vers un fichier
- * manquant ferait échouer TOUT processus node de l'agent. Un NODE_OPTIONS déjà posé est conservé.
+ * `--import` d'une ADRESSE file:, pas `--require` : `--require` cherche le module depuis le dossier
+ * courant et lit donc son package.json. Vide ou coupé, il faisait planter tout processus node, gardes
+ * des outils comprises : Bash, Edit et Write refusés, et l'agent ne pouvait plus réparer le fichier.
+ *
+ * Entre guillemets : l'adresse peut porter une espace. Fichier absent (pas de mod) -> rien : charger un
+ * fichier manquant ferait échouer TOUT processus node de l'agent. Un NODE_OPTIONS déjà posé est conservé.
  */
 export const FILET_ELECTRON_AGENT = join('runtime', 'electron-sans-fenetre-erreur.cjs')
 
@@ -347,10 +351,10 @@ export function envFiletElectronAgent(
     .join('/')
     .replace(/\/app\.asar\//, '/app.asar.unpacked/')
   if (!existe(fichier)) return {}
-  const chemin = fichier
+  const adresse = pathToFileURL(fichier).href
   const actuel = (env.NODE_OPTIONS ?? '').trim()
-  if (actuel.includes(chemin)) return {}
-  return { NODE_OPTIONS: `${actuel} --require "${chemin}"`.trim() }
+  if (actuel.includes(adresse)) return {}
+  return { NODE_OPTIONS: `${actuel} --import "${adresse}"`.trim() }
 }
 
 export function environnementAgent(

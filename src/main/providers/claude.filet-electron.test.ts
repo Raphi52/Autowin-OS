@@ -31,20 +31,20 @@ function lancer(bin: string, args: string[], env: NodeJS.ProcessEnv): ReturnType
 }
 
 describe('envFiletElectronAgent', () => {
-  it('pose --require vers le vrai filet du mod, en barres obliques et entre guillemets', () => {
+  it('pose --import vers l’adresse du vrai filet du mod, entre guillemets', () => {
     expect(existsSync(join(mod, FILET_ELECTRON_AGENT))).toBe(true)
     expect(filet).toMatch(
-      /^--require "[^"\\]+\/mods\/autowin\/runtime\/electron-sans-fenetre-erreur\.cjs"$/
+      /^--import "file:\/\/\/[^"\\]+\/mods\/autowin\/runtime\/electron-sans-fenetre-erreur\.cjs"$/
     )
   })
   it('conserve un NODE_OPTIONS déjà posé et ne le double pas', () => {
     const r = envFiletElectronAgent(mod, {
       NODE_OPTIONS: '--max-old-space-size=4096'
     }).NODE_OPTIONS!
-    expect(r.startsWith('--max-old-space-size=4096 --require "')).toBe(true)
+    expect(r.startsWith('--max-old-space-size=4096 --import "')).toBe(true)
     expect(envFiletElectronAgent(mod, { NODE_OPTIONS: r })).toEqual({})
   })
-  it('sans mod ou sans fichier, ne pose rien (un --require manquant casserait tout node)', () => {
+  it('sans mod ou sans fichier, ne pose rien (un --import manquant casserait tout node)', () => {
     expect(envFiletElectronAgent(undefined, {})).toEqual({})
     expect(envFiletElectronAgent('D:/nulle-part', {}, () => false)).toEqual({})
   })

@@ -266,6 +266,22 @@ describe('la super conv dans la mosaïque', () => {
     expect(appels).toContainEqual(['reprendre', 'conv-c', 'plan-1'])
   })
 
+  it('relecture finale en échec : la case propose de la refaire ou de s’en passer', async () => {
+    plan = {
+      ...plan,
+      statut: 'bloque',
+      lots: plan.lots.map((l) => ({ ...l, etat: 'fait' })),
+      jugementFinal: { etat: 'indisponible', detail: 'service hors ligne' }
+    }
+    const hote = await monter([fenetre('conv-c', 'plan')])
+    const bouton = (texte: string): Element | null =>
+      [...hote.querySelectorAll('button')].find((b) => b.textContent === texte) ?? null
+    await cliquer(bouton('Refaire la relecture'))
+    expect(appels).toContainEqual(['refaire-relecture', 'conv-c', 'plan-1'])
+    await cliquer(bouton('Terminer sans relecture'))
+    expect(appels).toContainEqual(['terminer-sans-relecture', 'conv-c', 'plan-1'])
+  })
+
   it('un plan suspendu propose les deux gestes, un plan terminé aucun', async () => {
     plan = { ...plan, statut: 'suspendu-quota' }
     const suspendu = await monter([fenetre('conv-c', 'plan')])

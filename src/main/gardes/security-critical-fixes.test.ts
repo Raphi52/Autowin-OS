@@ -1006,7 +1006,8 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     // 2026-12-25 (3) — 341 → 342 : un ajout, `perf:dureeHabituelle` (`ipc/perf.ts`), gardé dès sa
     //   PREMIÈRE ligne. Lecture seule : l'écran donne un id de tour (`guardString`), il reçoit une fourchette.
     // 2026-12-26 — 342 → 343 : un ajout, `os:ville` (`ipc/carte-des-besoins.ts`), gardé dès sa PREMIÈRE
-    //   ligne. Lecture seule et sans argument : la carte du Board, réduite à la ville de l'Accueil.
+    //   ligne. La carte du Board, réduite à la ville de l'Accueil. Seul argument admis :
+    //   `true`, qui rend la dernière ville gardée sur ce poste ; l'écran ne donne aucun chemin.
     // 2026-12-26 — 343 → 344 : un ajout, `tests:blocs` (`ipc/tests-view.ts`), gardé dès sa première
     //   ligne. Il liste les fichiers de test sans en jouer ; la racine reçue doit être au registre.
     // 2026-12-26 (2) — 344 → 345 : un ajout, `os:timelineDesFils` (`ipc/chat-traces.ts`), gardé dès sa

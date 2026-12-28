@@ -4,7 +4,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { attendreFichier } from '../gel/ecriture-hors-fil'
-import type { IssueDuTour, PlanDeLots } from '../../shared/plan-de-lots'
+import {
+  libelleDuStatut,
+  refaireLaRelecture,
+  renoncerALaRelecture,
+  type IssueDuTour,
+  type PlanDeLots
+} from '../../shared/plan-de-lots'
 import { CoordinateurDesPlans, stockageFichier, type DepsPlans } from './plans-de-lots-app'
 
 const preuve = { ok: true, orchestrationReussie: true }
@@ -403,4 +409,100 @@ describe('contrôles automatiques et jugement final du plan', () => {
       unlinkSync(fichier)
     }
   }, 60_000)
+})
+
+/*
+ * PLAN ENTIÈREMENT FAIT, RELECTURE FINALE EN ÉCHEC : l'utilisateur en sort, l'agent seul jamais.
+ * Entrée qui rougit si la correction est fausse : un plan 2/2 faits dont le juge a levé, puis « Terminer
+ * sans relecture » (il restait « bloqué », et `clore` répondait « rien à clore »).
+ */
+describe('relecture finale en échec : renoncer ou refaire', () => {
+  const panne = async (): Promise<never> => {
+    throw new Error('service hors ligne')
+  }
+  async function bloque(jugerPlan: DepsPlans['jugerPlan'] = panne, extra: Partial<DepsPlans> = {}) {
+    const b = banc({ jugerPlan, ...extra })
+    await b.lancer()
+    await b.fin(1)
+    await b.fin(2)
+    expect(b.plan().statut).toBe('bloque')
+    return b
+  }
+
+  it('l’utilisateur renonce : plan terminé, jamais présenté comme un avis favorable, même relu du disque', async () => {
+    const b = await bloque()
+    const r = b.coord.terminerSansRelecture('chef', b.plan().id)
+    expect(r.ok).toBe(true)
+    expect(b.plan()).toMatchObject({
+      statut: 'termine',
+      jugementFinal: { etat: 'renonce', le: expect.any(Number), avisEcarte: 'service hors ligne' }
+    })
+    expect(b.plan().raison).toMatch(/sans relecture finale.*utilisateur/i)
+    expect(b.plan().raison).not.toMatch(/(?<!dé)favorable/i)
+    expect(libelleDuStatut(b.plan())).toBe('terminé sans relecture finale')
+    const relu = new CoordinateurDesPlans(b.deps)
+    await relu.lancerApresDemarrage()
+    expect(relu.plans()[0]).toEqual(b.plan())
+  })
+
+  it('l’agent chef reste refusé, et sait où l’utilisateur clique', async () => {
+    const b = await bloque()
+    await expect(b.coord.outil('chef', { action: 'clore', ...reception })).rejects.toThrow(
+      /Terminer sans relecture.*Refaire la relecture/
+    )
+    await expect(
+      b.coord.outil('chef', { action: 'terminer-sans-relecture', ...reception })
+    ).rejects.toThrow(/inconnue/)
+    expect(b.plan().statut).toBe('bloque')
+  })
+
+  it('refaire : seul le juge repasse, aucun lot ne repart', async () => {
+    let enPanne = true
+    const juge = vi.fn(async () => (enPanne ? panne() : accord))
+    const b = await bloque(juge)
+    enPanne = false
+    const departs = b.departs.length
+    expect((await b.coord.refaireRelecture('chef', b.plan().id)).ok).toBe(true)
+    await vi.waitFor(() => expect(b.plan().statut).toBe('termine'))
+    expect(juge).toHaveBeenCalledTimes(2)
+    expect(b.departs).toHaveLength(departs)
+    expect(b.plan().jugementFinal?.etat).toBe('accepte')
+    expect(b.plan().lots).toHaveLength(2)
+  })
+
+  it('après un avis défavorable, l’avis écarté reste rappelé au juge suivant', async () => {
+    const b = await bloque(panne)
+    // Essais de correction épuisés : le refus laisse le plan bloqué (cas des plans du 25/12).
+    const refuse: PlanDeLots = {
+      ...b.plan(),
+      correctionsDuJuge: 3,
+      jugementFinal: { etat: 'refuse', detail: 'Le total est faux.', chefPrevenu: true }
+    }
+    const renonce = renoncerALaRelecture(refuse, 5000)
+    expect(renonce.ok && renonce.plan).toMatchObject({
+      statut: 'termine',
+      refusPrecedents: ['Le total est faux.']
+    })
+    const refaite = refaireLaRelecture(refuse)
+    expect(refaite.ok && refaite.plan).toMatchObject({
+      statut: 'en-cours',
+      jugementFinal: undefined,
+      refusPrecedents: ['Le total est faux.']
+    })
+  })
+
+  it('jumeaux refusés : lot encore ouvert, plan accepté, ou fil qui ne mène pas ce plan', async () => {
+    const b = banc()
+    await b.lancer()
+    const id = b.plan().id
+    expect(b.coord.terminerSansRelecture('chef', id).ok).toBe(false)
+    expect((await b.coord.refaireRelecture('chef', id)).ok).toBe(false)
+    await b.fin(1)
+    await b.fin(2)
+    expect(b.plan().statut).toBe('termine')
+    expect(b.coord.terminerSansRelecture('chef', id).ok).toBe(false)
+    const c = await bloque()
+    expect(c.coord.terminerSansRelecture('fil-1', c.plan().id).ok).toBe(false)
+    expect(c.plan().statut).toBe('bloque')
+  })
 })

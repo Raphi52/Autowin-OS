@@ -181,6 +181,8 @@ export function registerRunsEtPlansIpc(ctx: ContexteIpcChat, deps: DependancesRu
       if (geste === 'refuser') return coordinateur.refuser(fil, id)
       if (geste === 'arreter') return coordinateur.arreter(fil, id)
       if (geste === 'reprendre') return coordinateur.reprendre(fil, id)
+      if (geste === 'terminer-sans-relecture') return coordinateur.terminerSansRelecture(fil, id)
+      if (geste === 'refaire-relecture') return coordinateur.refaireRelecture(fil, id)
       if (geste === 'relancer') {
         const rang = Number(lot)
         if (!Number.isInteger(rang) || rang < 1)

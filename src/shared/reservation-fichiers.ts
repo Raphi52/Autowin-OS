@@ -16,6 +16,9 @@
  *   renouvelle 30 min, et seule la fin du bail le libère (voulu, testé : rien ne prouve qu'il est
  *   sauvegardé ailleurs).
  *
+ * - un lot de plan FINI cède ses baux aux fils de son plan (`cedeA`, `cederReservationsDuPlan`) : le
+ *   lot suivant les reprend, un fil étranger reste refusé.
+ *
  * Le bail, 30 min : un tour de chat sans signe de vie est coupé à 20 min (veilleur d'inactivité,
  * `main/chat/run-pilot-chat.ts`) ; un fil qui n'a plus touché le fichier depuis 30 min a fini son tour.
  *
@@ -40,6 +43,9 @@
  */
 
 export const BAIL_RESERVATION_MS = 30 * 60_000
+
+/** Les fils qui peuvent reprendre ce bail : il n'est plus tenu que face aux autres. */
+export type BailCede = { cedeA?: string[] }
 
 export interface IoReservation {
   /** Codex vérifie avant la modification et ne la confirme qu'après son exécution. */
@@ -186,7 +192,12 @@ export function reserverOuRefuser(
       if (attente && attente.fil !== conf.fil)
         return `Fichier réservé par ${attente.fil} : une modification est en cours (${chemin}).`
       const entree = suivant[cle]
-      if (!entree || entree.fil === conf.fil || io.estPropre(chemin) === true) {
+      if (
+        !entree ||
+        entree.fil === conf.fil ||
+        (entree as BailCede).cedeA?.includes(conf.fil) ||
+        io.estPropre(chemin) === true
+      ) {
         const bail = { fil: conf.fil, at: maintenant }
         if (io.correctif === 'verification')
           attentes[cle] = { ...bail, lancement: io.lancement, appel: io.appel }
@@ -280,6 +291,7 @@ export function refusCommitReserve(
       v &&
       typeof v.fil === 'string' &&
       v.fil !== conf.fil &&
+      !(v as BailCede).cedeA?.includes(conf.fil) &&
       typeof v.at === 'number' &&
       maintenant - v.at < bailMs
   ) as [string, { fil: string; at: number }][]
