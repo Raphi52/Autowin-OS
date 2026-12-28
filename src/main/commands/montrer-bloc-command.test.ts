@@ -94,6 +94,16 @@ describe('montrer_bloc — lecture du fichier', () => {
     })
     expect(preparerBlocAMontrer({}, dossier)).toMatchObject({ ok: false })
   })
+
+  it('une page interactive de 1,5 Mo passe (tri de 100 images), un html-render de cette taille non', () => {
+    const dossier = mkdtempSync(join(tmpdir(), 'aos-bloc-'))
+    const page = (langage: string): string =>
+      '```' + langage + '\n' + 'x'.repeat(1_500_000) + '\n```'
+    writeFileSync(join(dossier, 'tri.md'), page('html-interactif'))
+    writeFileSync(join(dossier, 'rendu.md'), page('html-render'))
+    expect(preparerBlocAMontrer({ path: 'tri.md' }, dossier)).toMatchObject({ ok: true })
+    expect(preparerBlocAMontrer({ path: 'rendu.md' }, dossier)).toMatchObject({ ok: false })
+  })
 })
 
 const CATALOGUE: CommandSpec[] = [

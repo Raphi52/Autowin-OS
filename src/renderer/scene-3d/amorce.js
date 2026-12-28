@@ -255,7 +255,7 @@
   // Bouton de choix : son ancre (= ANCRE_PROMPT de bouton-prompt-html.ts) et la longueur maximale
   // du message pose dans la saisie (= MAX_TEXTE_SAISIE de page-interactive.ts).
   const ANCRE_PROMPT = '#autowin-prompt'
-  const MAX_SAISIE = 4000
+  const MAX_SAISIE = 30_000
   let remplirSaisie = () => false
   let numeroDemande = 0
   const demandesEnAttente = new Map()

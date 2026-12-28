@@ -1,7 +1,7 @@
 /**
  * LES IMAGES D'UNE COLLECTION /draft : `{ "nom": "Paris", "image": "dossier/paris.png" }`.
  *
- * La page du fil n'a ni réseau ni accès au disque, et s'arrête à 300 000 caractères
+ * La page du fil n'a ni réseau ni accès au disque, et s'arrête à 2 000 000 de caractères
  * (MAX_PAGE_INTERACTIVE_CHARS, src/shared/scene-3d.ts) : chaque image est lue ici, réduite à sa part de
  * ce budget et embarquée. La même image citée deux fois n'est comptée qu'une fois.
  */
