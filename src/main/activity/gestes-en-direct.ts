@@ -1,10 +1,10 @@
-import { lstat } from 'node:fs/promises'
+import { lstat, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { cibleEntiereDe } from '../../shared/chat-turn'
 import { gesteDeLaLigne } from '../../shared/gestes-agent'
 import type { PilotEvent } from '../agent-pilot/evenements'
 import { statusPeutEcrire, statutComplet } from '../chat/chat-turn-messages'
-import { cheminsEcritsParCommande } from './chemins-ecrits-par-commande'
+import { cheminsEcritsParCommande, scriptsLances } from './chemins-ecrits-par-commande'
 
 /**
  * QUI ÉCRIT DANS LE DOSSIER PARTAGÉ, PENDANT QUE LES TOURS TOURNENT.
@@ -201,11 +201,13 @@ function nommeLeFichier(texte: string, chemin: string): boolean {
 const PORTE_UN_SCRIPT = /<<|\s-(?:c|e|-eval|-command)\s/i
 const OUTIL_D_EDITION = /^(?:write|edit|multiedit|notebookedit|apply_patch|edit_file)\b/
 
+/** La commande seule, sans le nom de l'outil qui la lance. */
+const commandeDe = (texte: string): string => texte.replace(/^[\w-]+ ?[·:] /, '')
+
 /** Nommer un fichier pour le tester ou l'ajouter à git n'est pas l'écrire. */
 function ecritEnNommant(geste: Geste, { chemin, racine }: Ecriture): boolean {
   if (OUTIL_D_EDITION.test(geste.texte) || PORTE_UN_SCRIPT.test(geste.texte)) return true
-  const commande = geste.texte.replace(/^[\w-]+ ?[·:] /, '')
-  return cheminsEcritsParCommande(commande, geste.dossier ?? racine).some(
+  return cheminsEcritsParCommande(commandeDe(geste.texte), geste.dossier ?? racine).some(
     (ecrit) => normaliser(resolve(racine, ecrit)) === `${racine}/${chemin}`
   )
 }
@@ -260,6 +262,82 @@ async function dateDEcriture(fichier: string, depuis: number): Promise<number | 
   const infos = await lstat(fichier).catch(() => undefined)
   if (!infos) return undefined
   return infos.mtimeMs >= depuis ? infos.mtimeMs : infos.ctimeMs
+}
+
+/** Les gestes d'un script qui écrit des fichiers, en node ou en python, sous la forme de `normaliser`. */
+const ECRIT_DES_FICHIERS =
+  /writefile|appendfile|copyfile|createwritestream|\brename(?:sync)?\(|\bcpsync\(|\bwrite_(?:text|bytes)\(|\bopen\([^\n]*,\s*(?:mode\s*=\s*)?['"][rb]*[wax+]|\bshutil\.|\bos\.replace\(/
+/** Au-delà, ce n'est plus un script écrit pour l'occasion. */
+const SCRIPT_MAX_OCTETS = 512 * 1024
+
+/**
+ * Le texte des scripts node ou python que ce geste joue et qui écrivent des fichiers : la commande, puis
+ * les scripts qu'elle lance, tels qu'ils sont maintenant sur le disque. `undefined` = aucun de tel.
+ */
+async function scriptQuiEcrit(geste: Geste, racine: string): Promise<string | undefined> {
+  if (OUTIL_D_EDITION.test(geste.texte)) return undefined
+  const { dansLaCommande, fichiers } = scriptsLances(
+    commandeDe(geste.brut ?? geste.texte),
+    geste.dossier ?? racine
+  )
+  if (!dansLaCommande && fichiers.length === 0) return undefined
+  const textes = [geste.texte]
+  for (const fichier of fichiers) {
+    const infos = await lstat(fichier).catch(() => undefined)
+    if (!infos?.isFile() || infos.size > SCRIPT_MAX_OCTETS) continue
+    textes.push(normaliser(await readFile(fichier, 'utf8').catch(() => '')))
+  }
+  const texte = textes.join('\n')
+  return ECRIT_DES_FICHIERS.test(texte) ? texte : undefined
+}
+
+/**
+ * Ceux de ces fichiers qu'un script node ou python de CE fil a écrits depuis `depuis` : le script écrit des
+ * fichiers, nomme celui-ci (dans son texte ou ses arguments) et tournait à l'heure où il l'a été. Un fichier
+ * qu'un autre fil a écrit lui aussi n'est à personne : son contenu peut porter un travail inachevé.
+ *
+ * Vécu le 28/12/2026 : trois fichiers réécrits par `node retouche.mjs <dossier>`, que seul le script
+ * nommait, sont restés hors de l'envoi, et le module neuf qui en dépend a donné un typage rouge.
+ */
+export async function ecritsParUnScript(
+  conversationId: string,
+  depot: string,
+  chemins: readonly string[],
+  depuis: number
+): Promise<string[]> {
+  if (chemins.length === 0) return []
+  const racine = normaliser(depot).replace(/\/$/, '')
+  const scripts = new Map<Geste, string>()
+  for (const siens of gestes.values())
+    for (const geste of siens) {
+      const texte = await scriptQuiEcrit(geste, racine)
+      if (texte !== undefined) scripts.set(geste, texte)
+    }
+  const miens = gestes.get(conversationId) ?? []
+  if (!miens.some((geste) => scripts.has(geste))) return []
+  const ecrits: string[] = []
+  for (const chemin of chemins) {
+    const quand = await dateDEcriture(join(depot, chemin), depuis)
+    // Un fichier supprimé n'a plus d'heure : rien ne dit pendant quel geste il l'a été.
+    if (quand === undefined) continue
+    const ecriture: Ecriture = { chemin: normaliser(chemin), racine, quand, depuis }
+    const parSonScript = (geste: Geste): boolean =>
+      atteintLeDepot(geste, racine) && nommeLeFichier(scripts.get(geste) ?? '', ecriture.chemin)
+    const tournait = (geste: Geste): boolean =>
+      [TOURNAIT, NOMME_PENDANT].includes(preuveDuGeste(geste, ecriture))
+    if (!miens.some((geste) => tournait(geste) && parSonScript(geste))) continue
+    const parUnAutre = [...gestes].some(
+      ([fil, siens]) =>
+        fil !== conversationId &&
+        siens.some(
+          (geste) =>
+            parSonScript(geste) ||
+            (preuveDuGeste(geste, ecriture) >= NOMME_AVANT && ecritEnNommant(geste, ecriture))
+        )
+    )
+    if (!parUnAutre) ecrits.push(chemin)
+  }
+  return ecrits
 }
 
 /**

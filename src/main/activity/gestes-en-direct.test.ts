@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   cloreLesGestes,
+  ecritsParUnScript,
   noterGesteEnDirect,
   suivreLesGestes,
   type AttributionDesBrouillons,
@@ -299,6 +300,77 @@ describe('fichiers prouvés à un autre fil, dont le tour court encore', () => {
     ecrire(SIEN, 200)
     ecrire('src/a-la-main.ts', 200)
     expect(await suivi.ecritsParUnAutre(depot, [SIEN, 'src/a-la-main.ts'])).toEqual([])
+  })
+})
+
+describe('fichiers qu’un script node ou python de ce fil a écrits', () => {
+  const PIECES = 'src/ville/ville-pieces.ts'
+  const RETOUCHE = "const V = process.argv[2]\nwriteFileSync(V + 'ville-pieces.ts', p)\n"
+  const PAR_NODE = 'node -e "fs.writeFileSync(' + "'" + PIECES + "'" + ', s)"'
+  const poser = (chemin: string, contenu: string): void => {
+    ecrire(chemin, 0)
+    writeFileSync(join(depot, chemin), contenu)
+  }
+  const prouves = (...chemins: string[]): Promise<string[]> =>
+    ecritsParUnScript(MOI, depot, chemins, a(0))
+
+  it('rejeu du 28/12/2026 : seul le script nomme le fichier, l’autre fil tournait à côté', async () => {
+    poser('.autowin-tmp/retouche.mjs', RETOUCHE)
+    lancer(AUTRE, 'npx vitest run src/x.test.ts', 5)
+    lancer(MOI, 'npx prettier -w b.ts; node .autowin-tmp/retouche.mjs src/ville/', 10)
+    ecrire(PIECES, 30)
+    ecrire('src/ville/du-voisin.ts', 31)
+    finir(MOI, '30 s', 40)
+    expect(await prouves(PIECES, 'src/ville/du-voisin.ts')).toEqual([PIECES])
+  })
+
+  it.each([
+    ['node -e', PAR_NODE],
+    ['python -', "python - <<'E'\nopen('" + PIECES + "','w', newline='')\nE"],
+    [
+      'script créé, joué puis effacé',
+      "cat > r.py <<'E'\nPath('" + PIECES + "').write_bytes(s)\nE\npython r.py; rm r.py"
+    ]
+  ])('porté par la commande : %s', async (_cas, commande) => {
+    lancer(MOI, commande, 10)
+    ecrire(PIECES, 11)
+    finir(MOI, '2 s', 12)
+    expect(await prouves(PIECES)).toEqual([PIECES])
+  })
+
+  it('un script qui ne fait que lire le fichier ne l’a pas écrit', async () => {
+    lancer(MOI, PAR_NODE.replace('writeFileSync', 'readFileSync'), 10)
+    ecrire(PIECES, 11)
+    finir(MOI, '2 s', 12)
+    expect(await prouves(PIECES)).toEqual([])
+  })
+
+  it('écrit hors du passage du script : pas à lui', async () => {
+    lancer(MOI, PAR_NODE, 10)
+    finir(MOI, '2 s', 12)
+    ecrire(PIECES, 60)
+    expect(await prouves(PIECES)).toEqual([])
+  })
+
+  it.each([
+    ['une commande qui le nomme', "sed -i 's/a/b/' " + PIECES],
+    ['un script, qui seul le nomme', 'node .autowin-tmp/retouche.mjs src/ville/']
+  ])('l’autre fil l’a écrit aussi, par %s : à personne', async (_cas, commande) => {
+    poser('.autowin-tmp/retouche.mjs', RETOUCHE)
+    lancer(AUTRE, commande, 5)
+    finir(AUTRE, '2 s', 7)
+    lancer(MOI, PAR_NODE, 10)
+    ecrire(PIECES, 11)
+    finir(MOI, '2 s', 12)
+    expect(await prouves(PIECES)).toEqual([])
+  })
+
+  it('l’autre fil ne fait que le tester : il reste à ce fil', async () => {
+    lancer(AUTRE, 'npx vitest run ' + PIECES, 5)
+    lancer(MOI, PAR_NODE, 10)
+    ecrire(PIECES, 11)
+    finir(MOI, '2 s', 12)
+    expect(await prouves(PIECES)).toEqual([PIECES])
   })
 })
 
