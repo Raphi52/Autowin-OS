@@ -70,6 +70,21 @@ for (const l of lignes) console.log(longueur(l))`
     [python, 'python -c "import threading; l = threading.Lock(); l.acquire(); l.acquire()"'],
     [powershell, 'powershell -NoProfile -Command "[Console]::ReadLine()"'],
     [powershell, 'powershell -Command "$n = Get-Content a.txt | Measure-Object; git log -1"'],
+    [
+      powershell,
+      'powershell -Command "foreach ($f in Get-ChildItem src -Filter *.ts) { $n += $f.Length }; Write-Output \\"n = $($n)\\""'
+    ],
+    [
+      powershell,
+      "powershell -Command \"<# Restart-Service #> foreach ($l in Get-Content 'a b.txt') { if ($l -match 'Restart-Service x') { $l.Trim() } } # fin\""
+    ],
+    [
+      powershell,
+      'powershell -Command "Get-ChildItem *.log | % { $_.Name } | Sort-Object; [Console]::ReadLine()"'
+    ],
+    // Le jumeau d'une fonction extraite puis donnée à une autre : celle-ci n'attend rien.
+    ['node.exe', `node -e "const { promises: { stat } } = require('fs'); ['.'].forEach(stat)"`],
+    [python, 'python -c "from os import (path, getcwd)\nprint(path.join(getcwd(), input()))"'],
     ['perl.exe', 'perl -ne "print"']
   ])('lu en entier, appels connus, il se juge sur ses mesures : %s, %s', async (nom, commande) => {
     expect((await lireLesProgrammes([{ pid: 7, nom, commande }], { nom: '', dossier })).size).toBe(
@@ -109,10 +124,40 @@ for (const l of lignes) console.log(longueur(l))`
     [powershell, "& 'C:\\outils\\x.exe'"],
     [powershell, 'Get-Content \\\\serveur\\partage\\a.txt'],
     [powershell, '[IO.Pipes.NamedPipeClientStream]::new(1)'],
+    // Une commande se lit où qu'elle soit écrite, pas seulement en tête d'instruction.
+    [powershell, "foreach ($f in Get-CimInstance CIM_DataFile -Filter 'x') { $f.Name }"],
+    [powershell, 'foreach ($s in Restart-Service Spooler -PassThru) { $s.Name }'],
+    [powershell, 'foreach ($s in\n  Restart-Service Spooler) { $s }'],
+    [powershell, '$n += Get-CimInstance Win32_Product'],
+    [powershell, 'git log && Restart-Service Spooler'],
+    [powershell, 'switch -Regex (1) { 1 { Restart-Service Spooler } }'],
+    [powershell, 'function Go { 1 } Restart-Service Spooler'],
+    [powershell, '# function Restart-Service\nRestart-Service Spooler'],
+    [powershell, 'echo a#b; Restart-Service Spooler'],
+    [powershell, 'echo a `\n b; Restart-Service Spooler'],
+    [powershell, 'Get-`CimInstance Win32_Product'],
+    [powershell, 'foreach ($f in . $programme) { $f }'],
+    [powershell, '\\"n = $(Get-CimInstance Win32_Product)\\"'],
+    // Une méthode donnée par son nom.
+    [powershell, '$services | ForEach-Object Refresh'],
+    [powershell, "$services | % 'Refresh'"],
+    [powershell, "$services.ForEach('Refresh')"],
+    [powershell, "if ($s) { $s } % 'Refresh'"],
+    [powershell, "do { $s } until ($x) % 'Refresh'"],
+    [powershell, '3\\"; Restart-Service\\"'],
+    [powershell, 'Sort-Object -D`\nRestart-Service Spooler'],
+    [powershell, '$service.$methode()'],
+    [powershell, '[ wmi ]$chemin'],
+    [powershell, 'Get-ChildItem WSMan:\\localhost'],
     ['node.exe', "require('fs').watch('.', () => process.exit())"],
     ['node.exe', "const { watch } = require('fs'); [1].forEach(watch)"],
     ['node.exe', "const { watch: g } = require('fs'); const f = (x) => x; f(g)"],
     ['node.exe', "require('fs')['watch']('.')"],
+    // Une fonction donnée à une autre, jamais appelée ici.
+    ['node.exe', "const f = require('fs')['watch']; ['.'].forEach(f)"],
+    ['node.exe', "const { promises: { watch } } = require('fs'); ['.'].forEach(watch)"],
+    ['node.exe', "for (const { watch } of [require('fs')]) ['.'].forEach(watch)"],
+    ['node.exe', "['http://x'].map(fetch)"],
     ['node.exe', "require('net').connect('\\\\.\\pipe\\x')"],
     ['node.exe', "require('net').createServer().listen(1)"],
     ['node.exe', "require('fs').readFileSync('\\\\.\\pipe\\x')"],
@@ -123,6 +168,9 @@ for (const l of lignes) console.log(longueur(l))`
     [python, "import ctypes; ctypes.windll.user32.MessageBoxW(0, 'a', 'b', 0)"],
     [python, 'import platform; platform.uname()'],
     [python, 'from os import startfile as s; print(s)'],
+    [python, "from os import (\n  startfile as s)\nlist(map(s, ['a.xls']))"],
+    [python, "from os import \\\n  startfile as s\nlist(map(s, ['a.xls']))"],
+    [python, "list(map(__import__, ['colis']))"],
     [python, 'import threading; l = threading.Lock(); l.acquire(True, 170)'],
     ['perl.exe', 'use Win32::OLE; Win32::OLE->new(1)']
   ])('ce qui attend un autre programme est inconnu : %s, %s', async (nom, code) => {

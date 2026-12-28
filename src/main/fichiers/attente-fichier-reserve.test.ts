@@ -10,11 +10,13 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { lancerAttente } from '../../shared/attente-fichier-reserve'
 import { scriptHookGardes } from '../../shared/garde-git-destructeur'
 import { BAIL_RESERVATION_MS } from '../../shared/reservation-fichiers'
 import { autowinAppDataRoot, configureAutowinAppDataBase } from '../app/app-data'
 import { refusReglageProd } from '../prod/prod-run-guard'
+import { DELAI_COMMANDE_DEFAUT_MS } from '../providers/claude'
 import {
   cheminRegistreReservations,
   refusPauseDeReservation,
@@ -349,4 +351,25 @@ describe('mêmes gestes par les commandes de l’app (edit_file, run)', () => {
     expect((await attente.fini).code).toBe(0)
     expect(refusReservationEdition('conv-B', x)).toBeUndefined()
   }, 60_000)
+})
+
+describe('un fichier tenu longtemps', () => {
+  it('rend la main avant que le CLI ne pousse la commande en arrière-plan', async () => {
+    vi.useFakeTimers()
+    try {
+      let code: number | undefined
+      void lancerAttente(
+        () => ({ etat: 'attend', texte: '' }),
+        () => () => undefined,
+        ['reservations.json.attendre.mjs', 'conv-B', 'x.ts']
+      ).then((c) => (code = c))
+      await vi.advanceTimersByTimeAsync(DELAI_COMMANDE_DEFAUT_MS / 2)
+      expect(code).toBeUndefined()
+      // 30 s de marge : le démarrage du shell et de node compte dans le délai du CLI.
+      await vi.advanceTimersByTimeAsync(DELAI_COMMANDE_DEFAUT_MS / 2 - 30_000)
+      expect(code).toBe(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

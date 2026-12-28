@@ -143,7 +143,7 @@ const CONNUS: Record<Langage, Set<string>> = {
   `),
   python: liste(`
     if elif while for in not and or with except print lambda yield return assert class
-    argparse array base64 bisect codecs collections contextlib copy csv dataclasses datetime decimal
+    import argparse array base64 bisect codecs collections contextlib copy csv dataclasses datetime decimal
     enum fnmatch fractions functools glob gzip hashlib heapq html io itertools json math operator os
     path pathlib pickle pprint random re shutil statistics string struct subprocess sys textwrap
     threading time traceback types typing unicodedata zipfile zlib
@@ -187,30 +187,128 @@ const CONNUS: Record<Langage, Set<string>> = {
 const NOMS_CITES: Record<Exclude<Langage, 'powershell' | 'perl'>, RegExp> = {
   // `import { watch } from`, `const { watch } = require(…)`
   node: /\{([^{}]*)\}\s*(?:=|from\b)/gu,
-  // `import a, b`, `from a import b as c`
-  python: /\b(?:from|import)\s+([\w.,* \t]+)/gu
+  // `import a, b`, `from a import b as c`, `from a import (b,\n c)`
+  python: /\b(?:from|import)\s+([\w.,* \t]+(?:\([^()]*\))?)/gu
 }
-const DEFINIS_ICI: Record<Langage, RegExp> = {
+/** `const { promises: { watch } } = fs`, `for (const { watch } of …)`, `({ watch }) => …`. */
+const EXTRAIT = /\{([\w$\s,:=.]{0,400})\}(?=[\w$\s,:=.{}[\]]{0,200}?\)?\s*(?:=|of\b|\{))/gu
+/** `fs['watch']`. */
+const MEMBRE_CITE = /(?<=[\w$)\]])\s*\[\s*['"`]([^'"`]*)['"`]\s*\]/gu
+/** Fournis sans import, ils se donnent à une autre fonction sans être appelés : `urls.map(fetch)`. */
+const FOURNI_QUI_ATTEND: Partial<Record<Langage, RegExp>> = {
+  node: /\b(?:fetch|WebSocket|EventSource|BroadcastChannel|Worker|eval|Function|globalThis|global)\b/u,
+  python: /\b(?:__\w*import\w*__|__builtins__|eval|exec|getattr|globals|locals|vars|breakpoint)\b/u
+}
+const DEFINIS_ICI: Record<Exclude<Langage, 'powershell'>, RegExp> = {
   node: /\bfunction\s*\*?\s*(\w+)|\b(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?(?:function\b|\([^()]*\)\s*=>|\w+\s*=>)/gu,
   python: /\b(?:def|class)\s+(\w+)/gu,
-  powershell: /\bfunction\s+([\w-]+)/giu,
   perl: /\bsub\s+(\w+)/gu
 }
 /** Une valeur appelée sans être nommée : `x['f'](`, `x?.(`, `f()(`. */
 const APPEL_ANONYME = /(?:\]|\?\.|(?<!\}\s*)\))\s*\(/u
 
-function nomsAppeles(langage: Langage, code: string): { nus: string[]; membres: string[] } {
+/**
+ * PowerShell, découpé EN ENTIER. Une commande s'y écrit à trop d'endroits (`foreach ($f in Get-X)`,
+ * `$n += Get-X`, `. $x`) pour qu'on liste ceux où la chercher : tout mot est donc une commande, sauf
+ * prouvé argument d'une commande connue, et un signe que rien ne reconnaît ici rend le code illisible.
+ */
+const JETONS_POWERSHELL = new RegExp(
+  [
+    /(?<blanc>[^\S\n]+|(?<=\s)`\r?\n|(?<=^|[\s;|{}()])(?:#[^\n]*|<#[\s\S]*?#>))/u,
+    /(?<texte>@'\r?\n[\s\S]*?\n'@|@"\r?\n[\s\S]*?\n"@|'(?:[^']|'')*'|"(?:[^"`]|""|`[\s\S])*")/u,
+    /(?<variable>\$\{[^}]*\}|[$@](?:\w+:(?!:))?\w+|\$[?$^])/u,
+    /\[\s*(?<type>[a-z_][\w.]*)\s*(?=[\][])/u,
+    /(?<=[\w)\]}'"])(?:\.|::)(?<membre>\w+)(?<appel>\()?/u,
+    /(?<redirection>\d?>&\d)/u,
+    /(?<separateur>&&|\|\||[\n;|(){}[\]]|[$@](?=[({]))/u,
+    /(?<option>-[a-z]\w*:?)/u,
+    /(?<nombre>\d[\d.]*(?:[kmgt]b)?(?![\w\-$"'`&@#]))/u,
+    /(?<signe>\+\+|--|[-+*/%=!,>])/u,
+    /(?<mot>[^\s;|{}()[\]$"'`,&@#]+)/u
+  ]
+    .map(({ source }) => source)
+    .join('|'),
+  'iuy'
+)
+const ARGUMENT_POWERSHELL = /[^\s;|{}()[\]$"'`,&@#]+/uy
+/** Ils n'ont pas d'argument : ce qui les suit est encore une commande. */
+const MOTS_CLES_POWERSHELL = liste(`
+  if else elseif while for foreach do until switch function param return try catch finally throw exit
+  break continue begin process end in
+`)
+/** Un lecteur PowerShell est servi par un programme : `WSMan:\` interroge un service. */
+const LECTEUR = /^["']?(?!env:)[a-z]\w+:(?!:)\S/iu
+
+function powershellPeutAttendre(code: string): boolean {
+  // PowerShell y voit de vrais guillemets, et une fin de ligne.
+  if (/[\u2018-\u201e]|\r(?!\n)/u.test(code)) return true
+  const appelees: string[] = []
+  const definies = new Set<string>()
+  /** `libres` : ceux d'une commande connue. `blocs` : `ForEach-Object Refresh` appellerait `Refresh`. */
+  let enArguments: 'libres' | 'blocs' | undefined
+  let apresUneValeur = false
+  let nomDeFonction = false
+  for (let ici = 0; ici < code.length;) {
+    JETONS_POWERSHELL.lastIndex = ici
+    let jeton: Record<string, string | undefined> | undefined = JETONS_POWERSHELL.exec(code)?.groups
+    if (!jeton) return true
+    let fin = JETONS_POWERSHELL.lastIndex
+    if (enArguments === 'libres' && (jeton.option || jeton.nombre || jeton.signe || jeton.mot)) {
+      ARGUMENT_POWERSHELL.lastIndex = ici
+      const argument = ARGUMENT_POWERSHELL.exec(code)?.[0]
+      if (argument) {
+        jeton = { argument }
+        fin = ARGUMENT_POWERSHELL.lastIndex
+      }
+    }
+    ici = fin
+    const suite = code.slice(ici, ici + 80)
+    const { blanc, texte, type, membre, appel, separateur, option, signe, argument } = jeton
+    if (blanc) continue
+    if (
+      enArguments === 'blocs' &&
+      separateur !== '{' &&
+      !/^-(?:begin|process|end)$/iu.test(option ?? '')
+    ) {
+      return true
+    }
+    if (LECTEUR.test(texte ?? argument ?? '')) return true
+    if (texte && /^@?"/u.test(texte)) {
+      const reste = texte.replace(/\$\(([^()"]*(?:\([^()"]*\)[^()"]*)*)\)/gu, (tout, dedans) =>
+        powershellPeutAttendre(dedans) ? tout : ''
+      )
+      if (reste.includes('$(')) return true
+    }
+    if (type && !CONNUS.powershell.has(type.toLowerCase())) return true
+    if (membre && appel) {
+      if (!CONNUS.powershell.has(membre.toLowerCase())) return true
+      // `.ForEach('Refresh')` appelle `Refresh`.
+      if (/^(?:foreach|where)$/iu.test(membre) && !/^\s*\{/u.test(suite)) return true
+    }
+    if (separateur || appel) enArguments = undefined
+    const mot = jeton.mot ?? (signe === '%' && !apresUneValeur ? '%' : undefined)
+    if (mot) {
+      const nom = mot.toLowerCase()
+      // `dir$x`, `Get-"Content"` : le nom continue.
+      if (/^[$"'`,&@#=[]/u.test(suite)) return true
+      const motCle = MOTS_CLES_POWERSHELL.has(nom) && (nom !== 'foreach' || /^\s*\(/u.test(suite))
+      if (nomDeFonction) definies.add(nom)
+      else appelees.push(nom)
+      nomDeFonction = nom === 'function' && !nomDeFonction
+      if (!motCle) enArguments = /^(?:foreach|foreach-object|%)$/u.test(nom) ? 'blocs' : 'libres'
+    }
+    // Pas `)` ni `}` : ils ferment aussi une instruction (`if ($x) {…} % 'Refresh'`).
+    apresUneValeur = !mot && !signe && !option && (!separateur || separateur === ']')
+  }
+  return !appelees.every((nom) => CONNUS.powershell.has(nom) || definies.has(nom))
+}
+
+function nomsAppeles(
+  langage: Exclude<Langage, 'powershell'>,
+  code: string
+): { nus: string[]; membres: string[] } {
   const tous = (motif: RegExp): string[] =>
     [...code.matchAll(motif)].flatMap(([, ...groupes]) => groupes.filter(Boolean))
-  if (langage === 'powershell') {
-    return {
-      // En tête d'instruction seulement : ailleurs, un mot est un argument.
-      nus: tous(
-        /(?:^|[;|{}(&=\n]|\b(?:return|throw|exit)\b)\s*(?=([^\s;|{}()$"'[\]@#,&=]+))/giu
-      ).filter((mot) => !/^-?[\d.]+$|^-\w+$/u.test(mot)),
-      membres: tous(/(?:\.|::)\s*(\w+)\s*\(|\[([A-Za-z_][^\]\s]*)\]/gu)
-    }
-  }
   if (langage === 'perl') {
     return { nus: tous(/(?<![$@%\w\\])([A-Za-z_]\w*)/gu), membres: [] }
   }
@@ -218,8 +316,8 @@ function nomsAppeles(langage: Langage, code: string): { nus: string[]; membres: 
     nus: tous(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*\(/gu),
     membres: [
       ...tous(/\.\s*([A-Za-z_$][\w$]*)/gu),
-      ...tous(NOMS_CITES[langage]).flatMap((noms) =>
-        noms.split(/[^\w$]+/u).filter((nom) => nom && !/^(?:as|import|from)$/u.test(nom))
+      ...[...tous(NOMS_CITES[langage]), ...(langage === 'node' ? tous(EXTRAIT) : [])].flatMap(
+        (noms) => noms.split(/[^\w$]+/u).filter((nom) => nom && !/^(?:as|import|from)$/u.test(nom))
       )
     ]
   }
@@ -228,6 +326,8 @@ function nomsAppeles(langage: Langage, code: string): { nus: string[]; membres: 
 /** Au moindre appel inconnu, ce code attend peut-être un autre programme, ou dort. */
 function peutAttendre(langage: Langage, brut: string, voisinsLus = false): boolean {
   if (CITE_UN_MINUTEUR.test(brut) || attendDehors(brut)) return true
+  if (langage === 'powershell') return powershellPeutAttendre(brut)
+  if (FOURNI_QUI_ATTEND[langage]?.test(brut)) return true
   let code = brut
   if (langage === 'node') {
     // Les modules : un voisin déjà lu, ou un module de Node ; ses fonctions se jugent ensuite.
@@ -237,11 +337,13 @@ function peutAttendre(langage: Langage, brut: string, voisinsLus = false): boole
     }
     // `process.on('message')` : son parent lui parlera.
     if (/['"`]message['"`]/u.test(brut)) return true
+    if ([...brut.matchAll(MEMBRE_CITE)].some(([, nom]) => !CONNUS.node.has(nom))) return true
     if (/\b(?:import|require)\(\s*[^'"\s)]|\bexport\s[^;\n]*\bfrom\b/u.test(brut)) return true
     code = brut.replace(IMPORT_NODE, (tout) => tout.replace(/(?:\brequire\(|\bimport\().*$/u, '('))
   }
   // Ce qu'un voisin lu exporte est défini dans le code lu.
   if (voisinsLus) code = code.replace(/\{[^{}]*\}\s*from\s*['"]\.[^'"]*['"]/gu, '')
+  if (langage === 'python') code = code.replace(/\\\r?\n/gu, ' ')
   if (langage === 'node' || langage === 'python') {
     // `'a.txt'` n'est pas un appel. Sans parenthèse dans le motif, il ne peut pas en cacher un.
     code = code.replace(/'[\w./\\ -]*'|"[\w./\\ -]*"/gu, "''")
@@ -249,19 +351,13 @@ function peutAttendre(langage: Langage, brut: string, voisinsLus = false): boole
   }
   // Un second `acquire()` sans argument ne finit jamais ; avec un argument, il a peut-être un délai.
   if (langage === 'python' && /\bacquire\((?!\))/u.test(code)) return true
-  // `& $programme`, `& "x.exe"`, `&fonction` : lancé sans dire quoi.
-  if (langage === 'powershell' && /(?<![&>])&(?!&)/u.test(code)) return true
   if (langage === 'perl' && /->|&\w|::/u.test(code)) return true
-  // PowerShell seul ignore la casse : en Node, `Function(` n'est pas `function (`.
-  const casse = (nom: string): string => (langage === 'powershell' ? nom.toLowerCase() : nom)
   const ici = new Set(
-    [...code.matchAll(DEFINIS_ICI[langage])].flatMap(([, ...noms]) =>
-      noms.filter(Boolean).map(casse)
-    )
+    [...code.matchAll(DEFINIS_ICI[langage])].flatMap(([, ...noms]) => noms.filter(Boolean))
   )
   const { nus, membres } = nomsAppeles(langage, code)
-  const connu = (nom: string): boolean => CONNUS[langage].has(casse(nom))
-  return !membres.every(connu) || !nus.every((nom) => connu(nom) || ici.has(casse(nom)))
+  const connu = (nom: string): boolean => CONNUS[langage].has(nom)
+  return !membres.every(connu) || !nus.every((nom) => connu(nom) || ici.has(nom))
 }
 
 const CODE_DANS_LA_LIGNE: Record<Langage, RegExp> = {
@@ -277,7 +373,7 @@ type Source =
   | { ou: 'entree' | 'sans-pause' | 'lanceur' | 'inconnue' }
   | { ou: 'ligne'; code: string }
 
-/** Le code écrit après son option (`-c`, `-e`), sans les guillemets que Windows lui ajoute. */
+/** Le code écrit après son option (`-c`, `-e`), tel qu'il est reçu : Windows retire les guillemets non échappés. */
 function codeDeLaLigne(langage: Langage, commande: string): string {
   const option = [...commande.matchAll(/"[^"]*"|\S+/gu)]
     .slice(1)
@@ -285,8 +381,10 @@ function codeDeLaLigne(langage: Langage, commande: string): string {
   return commande
     .slice(option.index + option[0].length)
     .trim()
-    .replace(/^"([\s\S]*)"$/u, '$1')
-    .replaceAll('\\"', '"')
+    .replace(
+      /(\\*)"/gu,
+      (_, barres: string) => '\\'.repeat(barres.length >> 1) + (barres.length % 2 ? '"' : '')
+    )
 }
 
 function sourceDe(langage: Langage, commande: string): Source {

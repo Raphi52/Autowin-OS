@@ -348,8 +348,9 @@ export async function lancerAttente(
       // Registre occupé un instant : on repasse. Dix échecs de suite se disent.
       if (++panne >= 10) throw e
     }
-    // Sous le délai par défaut d'une commande (20 min) : la commande rend la main d'elle-même.
-    if (Date.now() - debut > 18 * 60_000) {
+    // Sous le délai par défaut d'une commande (5 min, DELAI_COMMANDE_DEFAUT_MS) : au-delà, le CLI la
+    // pousserait en arrière-plan et le fichier serait remis à un agent parti ailleurs.
+    if (Date.now() - debut > 4 * 60_000) {
       dire(`Encore tenu : ${dernier}. Relance la même commande, ta place est gardée.`)
       return 3
     }

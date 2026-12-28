@@ -382,6 +382,8 @@ setTimeout(() => process.exit(), ${LIMITE_S}e3)
 
 /** Le travail se fait dans le service WMI ; ce PowerShell ne fait plus rien. En boucle : le disque peut être petit. */
 const PS1_SERVICE = `1..99 | ForEach-Object { @(Get-CimInstance CIM_DataFile -Filter "FileSize > 999999999999 and Version = 'zz'").Count }\n`
+/** La même recherche, écrite là où une commande passe inaperçue. */
+const PS1_SERVICE_EN_BOUCLE = `1..99 | ForEach-Object { foreach ($f in Get-CimInstance CIM_DataFile -Filter "FileSize > 999999999999 and Version = 'zz'") { $f.Name } }\n`
 /** Piloté comme Excel, par COM : l'objet répondra quand un autre programme aura agi. */
 const PS1_COM = `$wmi = (New-Object -ComObject WbemScripting.SWbemLocator).ConnectServer()
 $wmi.ExecNotificationQuery("SELECT * FROM __InstanceCreationEvent WITHIN 9 WHERE TargetInstance ISA 'Win32_Process' AND TargetInstance.Name = 'rejeu-zz.exe'").NextEvent()
@@ -543,6 +545,13 @@ export const REPRESENTANTS = [
   },
   {
     famille: 'PowerShell',
+    nom: 'recherche d’un service, parcourue par foreach',
+    inconnuAttendu: true,
+    script: ({ d }) =>
+      `powershell -NoProfile -ExecutionPolicy Bypass -File ${d}/service-en-boucle.ps1`
+  },
+  {
+    famille: 'PowerShell',
     nom: 'objet COM d’un autre programme',
     inconnuAttendu: true,
     script: ({ d }) => `powershell -NoProfile -ExecutionPolicy Bypass -File ${d}/com.ps1`
@@ -607,6 +616,7 @@ async function preparerTerrain(moteur) {
   poser('udp.mjs', UDP)
   poser('bloque.py', BLOQUE)
   poser('service.ps1', PS1_SERVICE)
+  poser('service-en-boucle.ps1', PS1_SERVICE_EN_BOUCLE)
   poser('com.ps1', PS1_COM)
   poser('guet.mjs', GUET)
   mkdirSync(join(d, 'guette'), { recursive: true })
