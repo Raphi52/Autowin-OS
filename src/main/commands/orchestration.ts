@@ -1,6 +1,7 @@
 // Groupe de commandes « lancement d’un workflow », sorti de AppCommandBus.run (lot 2).
 // Les membres du bus lus ici sont publics et marqués @internal : ce module fait partie du bus.
 import type { AppCommandBus } from './commands'
+import { sansMarqueDAttente } from '../../shared/attente-du-tour'
 import { watchdogEvidenceIdentity } from './orchestration-entrees'
 import { jugementDuTour } from './jugement-plan'
 import { modelePourDelegation } from '../chat/modele-de-conversation'
@@ -429,7 +430,8 @@ export async function executerOrchestration(
             }
             bus.broadcast({ type: 'orchestrate-phase', convId, runPath, phase })
           },
-          (step, delta, note, raisonnement) => {
+          (step, delta, noteBrute, raisonnement) => {
+            const note = noteBrute && sansMarqueDAttente(noteBrute)
             // Une NOTE (« Bash en cours — 2 min 30 s ») voyage sur le meme evenement mais dans
             // son propre champ : le renderer la range hors du texte, qui est le livrable.
             //

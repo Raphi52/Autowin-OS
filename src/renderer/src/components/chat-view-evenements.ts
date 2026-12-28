@@ -11,6 +11,7 @@ import {
   type ChatTurnEvent,
   type ChatTurnStatus
 } from '../../../shared/chat-turn'
+import { estLigneDAttente } from '../../../shared/attente-du-tour'
 import { relireBlocsCodex } from '../../../shared/decodage-image-codex'
 import { lireRecommandation } from '../../../shared/recommandation'
 import {
@@ -345,6 +346,7 @@ function journalDuPilote(
   data: unknown
 ): string[] {
   // L'en-tête garde le texte court. Le journal conserve la commande entière sans répéter les battements.
+  if (estLigneDAttente(texte)) return message.providerStatusLog ?? []
   const ligne = bornerLigneDAction(statutComplet(texte, cibleEntiereDe(data)))
   const journal = message.providerStatusLog ?? []
   return bornerJournalDActions(journal.at(-1) === ligne ? journal : [...journal, ligne])

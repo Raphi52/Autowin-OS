@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { compileExecutionQuote } from '../orchestration/execution-quote'
-import { ExecutionSupervisor, type ExecutionUsageSnapshot } from '../orchestration/execution-supervisor'
+import {
+  ExecutionSupervisor,
+  type ExecutionUsageSnapshot
+} from '../orchestration/execution-supervisor'
 import type { Message, ProviderAdapter, SendOptions, SendResult, StreamChunk } from './types'
 
 describe('ProviderRegistry — expiration de coordination', () => {
@@ -302,5 +305,30 @@ describe('ProviderRegistry — expiration de coordination', () => {
       activeCalls: 0,
       unmeteredCalls: 1
     })
+  })
+
+  it.each([
+    ['une ligne d’attente écrite par l’app ne repousse pas la fin', 'Attente fige · muet', true],
+    ['un vrai signe du modèle la repousse', 'Bash terminé - 1 s', false]
+  ])('%s', async (_nom, status, coupe) => {
+    vi.stubEnv('AUTOWIN_SUBAGENT_CEILING_MS', '150')
+    vi.resetModules()
+    const { ProviderRegistry } = await import('./registry')
+    const provider: ProviderAdapter = {
+      id: 'bavard',
+      auth: async () => true,
+      async *send(): AsyncGenerator<StreamChunk, SendResult, void> {
+        for (let i = 0; i < 10; i += 1) {
+          yield { delta: '', status }
+          await new Promise((fini) => setTimeout(fini, 40))
+        }
+        return { text: 'fini', provider: 'bavard', systemInjected: true }
+      }
+    }
+    const appel = new ProviderRegistry()
+      .register(provider)
+      .send('bavard', [{ role: 'user', content: 'x' }], {})
+    if (coupe) await expect(appel).rejects.toThrow(/watchdog coordination/i)
+    else expect((await appel).text).toBe('fini')
   })
 })

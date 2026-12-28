@@ -9,7 +9,8 @@ import {
 } from './watchdog'
 import { contextWindowFor } from '../../shared/context-gauge'
 import { verifyTimeoutMs } from '../commands/verify-command'
-import { ATTENTE_MAX_MS } from '../../../scripts/places-de-tests.mjs'
+import { ATTENTE_MAX_MS, filDuLancement } from '../../../scripts/places-de-tests.mjs'
+import { suivreLesAttentes } from '../attentes/suivi-des-attentes'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
@@ -2649,11 +2650,22 @@ export class ClaudeCliAdapter implements ProviderAdapter {
     // Un arrêt pendant onSpawned précède l'installation de notre écouteur.
     if (opts.signal?.aborted) surStop()
 
+    const attentes = suivreLesAttentes({
+      provider: this.id,
+      cle: spawnToken,
+      pidCli: childPid,
+      fil: filDuLancement(envDuTour ?? process.env),
+      emettre: (status) => {
+        queue.push({ delta: '', status })
+        wake()
+      }
+    })
     const tailSettled = lireSortieClaude(
       child,
       journal,
       (texte) => {
         flux.lire(texte)
+        attentes.lire(texte)
         delais.activite()
         wake()
       },
@@ -2690,6 +2702,7 @@ export class ClaudeCliAdapter implements ProviderAdapter {
     let nettoyage: Promise<void> | undefined
     const attendreNettoyage = (): Promise<void> => (nettoyage ??= nettoyerFinDAppel())
     const libererEcoutes = (): void => {
+      attentes.arreter()
       rendreEveil()
       delais.fermer()
       opts.signal?.removeEventListener('abort', surStop)

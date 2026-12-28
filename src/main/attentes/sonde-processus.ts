@@ -202,6 +202,51 @@ export function mesurerArbre(photo: Photo, attente: Attente, a: number): MesureR
   }
 }
 
+/** Ceux qui exécutent la commande d'un agent. `cmd.exe` lance aussi des serveurs d'outils : à part. */
+const COQUILLE = /^(?:bash|sh|zsh|powershell|pwsh)\.exe$/u
+/** Le PowerShell par lequel l'app lance un CLI : il est au-dessus du CLI, pas dessous. */
+const RELAIS_DE_L_APP = /windows-survivable-runner/u
+/** Sans guillemets, échappements ni espaces : chaque CLI cite la commande à sa façon. */
+const essentiel = (commande: string): string => commande.replace(/["'`\\\s]/gu, '')
+const LONGUEUR_COMPARABLE = 8
+
+/**
+ * Le shell d'une commande, parmi les descendants du CLI. Aucun CLI n'annonce son numéro.
+ *
+ * Par le texte de la commande d'abord. Claude ne l'écrit pas dans la ligne de son shell (il la lui
+ * dicte par l'entrée) : si c'est la `seule` commande en cours, on accepte alors le SEUL shell ouvert.
+ * Au moindre doute, `null` : suivre le shell d'une autre commande ferait passer un travail vivant
+ * pour figé.
+ */
+export function trouverLeShell(
+  photo: Photo,
+  pidCli: number,
+  commande: string,
+  seule: boolean
+): number | null {
+  const { processus } = photo
+  const shells: ProcessusLu[] = []
+  const descendre = (parent: ProcessusLu, vus: Set<number>): void => {
+    for (const p of processus.values()) {
+      if (p.parent !== parent.pid || vus.has(p.pid) || p.creeA < parent.creeA) continue
+      vus.add(p.pid)
+      // Un shell garde pour lui ce qu'il a lancé : c'est tout son arbre qu'on suivra.
+      if (COQUILLE.test(p.nom) && !RELAIS_DE_L_APP.test(p.commande)) shells.push(p)
+      else descendre(p, vus)
+    }
+  }
+  const cli = processus.get(pidCli)
+  if (!cli) return null
+  descendre(cli, new Set([pidCli]))
+  const cherchee = essentiel(commande)
+  const parTexte =
+    cherchee.length < LONGUEUR_COMPARABLE
+      ? []
+      : shells.filter((p) => essentiel(p.commande).includes(cherchee))
+  const candidats = parTexte.length > 0 ? parTexte : seule ? shells : []
+  return candidats.length === 1 ? candidats[0].pid : null
+}
+
 async function photographier(delaiMs: number): Promise<Photo> {
   if (process.platform !== 'win32') throw new Error('sonde réservée à Windows')
   const { stdout } = await execFileHorsFil(
@@ -227,8 +272,24 @@ export type SonderSiMuette = (
   reglages?: ReglagesAttentes
 ) => Promise<Mesure | undefined>
 
+export interface Sonde {
+  sonderSiMuette: SonderSiMuette
+  /** Le shell de cette commande sous ce CLI, ou `null` si rien ne le désigne sûrement. */
+  localiser: (
+    pidCli: number,
+    commande: string,
+    seule: boolean,
+    reglages?: ReglagesAttentes
+  ) => Promise<number | null>
+}
+
 /** Pour les tests : une sonde à soi, dont on fournit la photo. L'app n'emploie que `sonderSiMuette`. */
 export function creerSonde(prendre: typeof photographier = photographier): SonderSiMuette {
+  return creerSondeComplete(prendre).sonderSiMuette
+}
+
+/** Une seule photo sert à trouver le shell d'une commande puis à mesurer son arbre. */
+export function creerSondeComplete(prendre: typeof photographier = photographier): Sonde {
   let courante: { lanceeA: number; finie: boolean; photo: Promise<Photo> } | undefined
 
   function photoPartagee(delaiMs: number): NonNullable<typeof courante> {
@@ -245,7 +306,11 @@ export function creerSonde(prendre: typeof photographier = photographier): Sonde
     return nouvelle
   }
 
-  return async (attente, horloge = Date.now, reglages = REGLAGES_ATTENTES) => {
+  const sonderSiMuette: SonderSiMuette = async (
+    attente,
+    horloge = Date.now,
+    reglages = REGLAGES_ATTENTES
+  ) => {
     if (!fautIlSonder(attente, horloge(), reglages)) return undefined
     try {
       const { lanceeA, photo } = photoPartagee(reglages.delaiSondeMs)
@@ -259,11 +324,27 @@ export function creerSonde(prendre: typeof photographier = photographier): Sonde
       return { a: horloge(), echec: motif }
     }
   }
+
+  return {
+    sonderSiMuette,
+    localiser: async (pidCli, commande, seule, reglages = REGLAGES_ATTENTES) => {
+      try {
+        const { photo } = photoPartagee(reglages.delaiSondeMs)
+        const lue = await withHardDeadline(photo, reglages.delaiSondeMs, 'délai dépassé')
+        return trouverLeShell(lue, pidCli, commande, seule)
+      } catch {
+        return null
+      }
+    }
+  }
 }
+
+/** La sonde de l'app : toutes les attentes partagent ses photos. */
+export const sonde: Sonde = creerSondeComplete()
 
 /**
  * Mesure l'arbre d'une commande muette, ou rend `undefined` s'il n'y a pas lieu de sonder. Ne rejette
  * jamais : un échec est une mesure `echec`. À passer à `noterMesure` avec l'attente DU MOMENT : le
  * flux a pu parler pendant la sonde.
  */
-export const sonderSiMuette: SonderSiMuette = creerSonde()
+export const { sonderSiMuette } = sonde

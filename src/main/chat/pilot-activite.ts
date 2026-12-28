@@ -3,6 +3,7 @@ import { mesuresDeLAppelRepris } from '../agent-pilot/evenements'
 import type { DirectChatRecovery, RunPilotChatDeps } from './run-pilot-chat'
 import type { RoleBinding } from '../profil/roles'
 import type { TraceStore } from '../activity/trace-store'
+import { estLigneDAttente } from '../../shared/attente-du-tour'
 import { randomUUID } from 'node:crypto'
 import { ChatTurnCostRecorder } from './chat-cost-recording'
 import { terminalDuTour } from './chat-turn-arret'
@@ -540,6 +541,7 @@ export class TraceDuPilote {
 }
 
 export function noterLigne(lignes: string[], texte: string, data: unknown): void {
+  if (estLigneDAttente(texte)) return
   const ligne = statutComplet(texte, cibleEntiereDe(data))
   if (lignes.at(-1) !== ligne) lignes.push(ligne)
 }

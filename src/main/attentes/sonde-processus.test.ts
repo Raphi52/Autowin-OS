@@ -8,6 +8,7 @@ import {
   mesurerArbre,
   reconnaitreAttente,
   sonderSiMuette,
+  trouverLeShell,
   type Photo
 } from './sonde-processus'
 import {
@@ -264,4 +265,57 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
       expect(verdicts.sleep.etat).toBe('attente-legitime')
     }
   )
+})
+
+describe('trouver le shell d’une commande', () => {
+  const avecCommandes = (
+    ...shells: Array<[pid: number, parent: number, commande: string]>
+  ): Photo =>
+    lirePhoto(
+      JSON.stringify({
+        processus: [
+          [1, 0, 'claude.exe', 'claude', enFiletime(T0), 0, 0, 0, 0],
+          ...shells.map(([pid, parent, texte]) => [
+            pid,
+            parent,
+            'bash.exe',
+            texte,
+            enFiletime(T0),
+            0,
+            0,
+            0,
+            0
+          ])
+        ],
+        connexions: [],
+        msys: []
+      })
+    )
+
+  it('par le texte, quels que soient les guillemets', () => {
+    const p = avecCommandes([10, 1, 'bash -c "npm run \\"build\\""'], [11, 1, 'bash -c autre'])
+    expect(trouverLeShell(p, 1, "npm run 'build'", false)).toBe(10)
+  })
+
+  it('le seul shell ouvert, quand la commande n’y est pas écrite', () => {
+    const p = avecCommandes([10, 1, 'bash -c eval'], [11, 10, 'bash -c eval'])
+    expect(trouverLeShell(p, 1, 'npm run build', true)).toBe(10)
+  })
+
+  it('jamais le relais de l’app, dont l’arbre contient le CLI lui-même', () => {
+    // Suivi à la place du shell, il ferait passer l'activité du CLI pour celle de la commande.
+    const relais = 'powershell -File C:\\x\\windows-survivable-runner-v13.ps1 -ProgrammeB64 eA=='
+    const p = avecCommandes([5, 1, relais], [10, 5, 'bash -c eval'])
+    expect(trouverLeShell(p, 1, 'npm run build', true)).toBe(10)
+    expect(trouverLeShell(avecCommandes([5, 1, relais]), 1, 'npm run build', true)).toBeNull()
+  })
+
+  it('aucun, dès qu’un doute existe', () => {
+    const deux = avecCommandes([10, 1, 'bash -c eval'], [11, 1, 'bash -c eval'])
+    expect(trouverLeShell(deux, 1, 'npm run build', true)).toBeNull()
+    // Une autre commande est en cours : ce shell est peut-être le sien.
+    const un = avecCommandes([10, 1, 'bash -c eval'])
+    expect(trouverLeShell(un, 1, 'npm run build', false)).toBeNull()
+    expect(trouverLeShell(un, 99, 'npm run build', true)).toBeNull()
+  })
 })
