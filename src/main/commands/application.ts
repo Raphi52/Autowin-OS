@@ -5,7 +5,11 @@ import { argumentAbsent } from './arguments'
 import { etatPourOutil, type ArgsEtat } from '../chat/etat-outil'
 import { ensureAutowinAppData } from '../app/app-data'
 import { memoriserAutorisations } from '../store/autorisations-permanentes'
-import { autorisationsLuesDans, decisionDeCommande, decouperArguments } from '../gardes/autorisation-commande'
+import {
+  autorisationsLuesDans,
+  decisionDeCommande,
+  decouperArguments
+} from '../gardes/autorisation-commande'
 import { sansHeredocsDeDonnees } from '../../shared/heredocs'
 import { refusGitDestructeur } from '../../shared/garde-git-destructeur'
 import { refusTacheWindows } from '../../shared/garde-tache-windows'
@@ -94,9 +98,17 @@ export async function executerApplication(
       const cibleSql = cibleSqlDeCommande(shell)
       // Sans porte branchée, un client SQL ne part PAS sans contrôle : refus par défaut.
       if (cibleSql && !bus.porteProd)
-        return { lance: false, detail: 'Commande refusée : la protection de production n’est pas disponible, aucun client SQL ne part sans elle.' }
+        return {
+          lance: false,
+          detail:
+            'Commande refusée : la protection de production n’est pas disponible, aucun client SQL ne part sans elle.'
+        }
       if (cibleSql && bus.porteProd) {
-        const geste = { nature: 'base' as const, nom: cibleSql.base, operation: `run-${cibleSql.client}` }
+        const geste = {
+          nature: 'base' as const,
+          nom: cibleSql.base,
+          operation: `run-${cibleSql.client}`
+        }
         const verdict = bus.porteProd.verifier(geste)
         if (!verdict.autorise) {
           const reponse = bus.guichetProd
@@ -111,7 +123,8 @@ export async function executerApplication(
             ...geste,
             ...(reponse.type === 'jeton' ? { jeton: reponse.valeur } : { confirme: true })
           })
-          if (!reprise.autorise) return { lance: false, detail: `Commande refusée : ${reprise.motif}` }
+          if (!reprise.autorise)
+            return { lance: false, detail: `Commande refusée : ${reprise.motif}` }
         }
       }
       const cwd = bus.workspaceDuTour
@@ -204,8 +217,9 @@ export async function executerApplication(
             detail:
               `Redémarrage mis en file : ${attend.join(', ')} tourne encore. Autowin redémarrera ` +
               'tout seul quand plus aucun agent ne tournera, après un préavis de 30 s, puis ' +
-              'rejouera la consigne dans cette conversation. Termine ton tour normalement : ' +
-              'ne demande rien à l’utilisateur.'
+              'rejouera la consigne dans cette conversation. L’attente peut durer des heures : ' +
+              'continue maintenant tout ce qui n’a pas besoin du nouveau code, puis termine ton ' +
+              'tour en disant qui est attendu ; ne demande rien à l’utilisateur.'
           }
         }
         return {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { zoneDuTourDeChat } from '../app/source-process-principal.test-helpers'
+import { REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
 import { estCoupureVeilleur, motifInactivite } from '../chat/chat-turn-arret'
 
 /**
@@ -25,10 +26,10 @@ const source = zoneDuTourDeChat()
 describe('veilleur d’inactivité du tour de chat', () => {
   it('tout évènement du pilote compte comme un SIGNE DE VIE', () => {
     // Sans cette remise à zéro, un tour actif mais long serait coupé — on tuerait du travail réel.
-    // Seule exception : la ligne d'attente, que l'app écrit elle-même quand plus rien n'arrive.
+    // Seule exception : la ligne d'attente qui n'a vu avancer personne, écrite par l'app elle-même.
     const corps = source.slice(source.indexOf('signeDeVie(pilotEvent) {'))
     expect(corps).toMatch(
-      /^signeDeVie\(pilotEvent\) \{\s*(?:\/\/[^\n]*\s*)?if \(pilotEvent\.kind === 'provider-status' && estLigneDAttente\(pilotEvent\.text\)\)\s*return Date\.now\(\)\s*dernierSigneDeVie = Date\.now\(\)/u
+      /^signeDeVie\(pilotEvent\) \{\s*(?:\/\/[^\n]*\s*)?if \(pilotEvent\.kind === 'provider-status' && !prouveQueLeTourVit\(pilotEvent\.text\)\)\s*return Date\.now\(\)\s*dernierSigneDeVie = Date\.now\(\)/u
     )
     expect(source).toContain('signeDeVie: veilleur.signeDeVie')
     // Dès la réception, avant tout tri : un évènement écarté ensuite prouve quand même que le tour vit.
@@ -44,14 +45,15 @@ describe('veilleur d’inactivité du tour de chat', () => {
     // requalifie en echec au lieu de le laisser passer pour une annulation volontaire. Une chaine
     // ecrite a la main ici ne serait plus reconnue, et le motif repartirait a la poubelle.
     const compact = source.replace(/\s+/g, ' ')
-    expect(compact).toContain('controller.abort(motifInactivite(PLAFOND_INACTIVITE_MS))')
+    expect(compact).toContain('controller.abort(motifInactivite(REGLAGES_ATTENTES.filetDuTourMs))')
     expect(motifInactivite(20 * 60 * 1000)).toContain('aucun signe de vie depuis 20 minutes')
     expect(estCoupureVeilleur(motifInactivite(20 * 60 * 1000))).toBe(true)
   })
 
   it('laisse une marge LARGE : on distingue « long » de « mort »', () => {
     // Une orchestration légitime peut travailler longtemps ; le veilleur ne doit pas la brider.
-    expect(source).toContain('PLAFOND_INACTIVITE_MS = 20 * 60 * 1000')
+    expect(source).toContain('plafondMs: REGLAGES_ATTENTES.filetDuTourMs')
+    expect(REGLAGES_ATTENTES.filetDuTourMs).toBe(20 * 60 * 1000)
   })
 
   it('ne SURVIT jamais à son tour', () => {

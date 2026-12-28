@@ -343,6 +343,20 @@ describe('lot vérifié mais bloqué par le travail non commité d’un autre fi
     await vi.waitFor(() => expect(b.lancements.map((l) => l.fil)).toContain('conv-101'))
   })
 
+  it('un contrôle qui n’a pas pu finir (suite coupée par le temps) : le lot attend la reprise de l’app', async () => {
+    const b = banc({ proprietaires: ['conv-1650'] })
+    await b.coord.outil('conv-1', { plan: plan2 })
+    await b.coord.surFinDeTour('conv-100', {
+      ok: true,
+      tour: 'tour-1',
+      echecOrchestration:
+        'refusé par le contrôle final : intégration locale non terminée ; blocage d’intégration: controle-indisponible — cause: tests coupés par le temps, aucun test en échec'
+    })
+    expect(b.lot(1)?.etat).toBe('attend-publication')
+    expect(b.lot(1)?.raison).toMatch(/contrôle.*n’a pas pu finir/)
+    expect(b.ordres).toEqual([])
+  })
+
   it('un conflit de contenu (merge-failed) reste un échec : l’arbitrer revient à l’utilisateur', async () => {
     const b = banc({ proprietaires: ['conv-1650'] })
     await b.coord.outil('conv-1', { plan: plan2 })

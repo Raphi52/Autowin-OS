@@ -24,7 +24,7 @@ import type { rendementEnFinDeTache } from '../chat/rendement-fin-de-tache'
 import { creerLeTourDuChat } from './chat-tour'
 import { noterGesteEnDirect } from '../activity/gestes-en-direct'
 import { AutowinOS } from '../app/os'
-import { SUITE_NOUVEL_ESSAI, TESTS_COUPES } from '../../shared/echec-publication'
+import { SUITE_NOUVEL_ESSAI } from '../../shared/echec-publication'
 import { REPARATIONS_MAX, composerPromptDeReparation } from '../chat/reparation-du-refus'
 import { promptDOrdre } from '../conversations/messages-entre-fils-app'
 
@@ -586,25 +586,26 @@ describe('fin de tour réelle, Git simulé', () => {
       .spyOn(reprisesDePublication, 'attendre')
       .mockImplementationOnce((_fil, _travail, lancer) => lancer())
     onTestFinished(() => attendre.mockRestore())
-    const refus = (reason: 'controle-indisponible' | 'tests-rouges', detail: string) => ({
+    const coupes = 'Tests non vérifiés : tests coupés par le temps, aucun test en échec'
+    const refus = (detail: string) => ({
       runId: 'fil',
       branch: 'main',
       at: '2026-12-26',
-      project: { status: 'skipped' as const, reason, detail }
+      project: { status: 'skipped' as const, reason: 'controle-indisponible' as const, detail }
     })
     doubles.direct.mockImplementation(async (input) => {
-      if (input.reprise) return refus('tests-rouges', TESTS_COUPES)
+      if (input.reprise) return refus(coupes)
       input.attendre?.({ repo: process.cwd(), empreinte: 'e', controle: 'tests' })
-      return refus('controle-indisponible', `Tests absents${SUITE_NOUVEL_ESSAI}`)
+      return refus(`Tests absents${SUITE_NOUVEL_ESSAI}`)
     })
     const envoyerTour = vi.fn<(fil: string, prompt: string) => Promise<undefined>>(
       async () => undefined
     )
     const { append } = await fin({ envoyerTour })
     await vi.waitFor(() => expect(envoyerTour).toHaveBeenCalledOnce())
-    expect(envoyerTour.mock.calls[0][1]).toContain(TESTS_COUPES)
+    expect(envoyerTour.mock.calls[0][1]).toContain(coupes)
     const dit = append.mock.calls.map(([, message]) => message.content).join('\n')
-    expect(dit).toContain('coupé avant la fin')
+    expect(dit).toContain('coupés par le temps')
     expect(dit).not.toContain('Corrige les tests')
   })
 

@@ -1,5 +1,11 @@
 import { execFileHorsFil } from '../gel/execution-hors-fil'
 import { withHardDeadline } from '../providers/watchdog'
+import {
+  langageDe,
+  lireLesProgrammes,
+  pausesDuProgramme,
+  type Programmes
+} from './programme-interprete'
 import { REGLAGES_ATTENTES, type ReglagesAttentes } from './reglages-attentes'
 import {
   fautIlSonder,
@@ -18,21 +24,43 @@ import {
  *
  * LES LIENS DE PARENTÉ DE WINDOWS NE SUFFISENT PAS. Sous Git Bash, `env x`, `exec x`, un tube ou un
  * script `npx` laissent `x` rattaché à un parent déjà mort : un travail vivant deviendrait invisible.
- * `ps` de Git Bash connaît le vrai parent (colonnes PPID et WINPID) ; on ajoute ses liens.
+ * `ps` de Git Bash connaît le vrai parent (colonnes PPID et WINPID) ; on ajoute ses liens. Et quand un
+ * intermédiaire est déjà mort (`cmd /c start /b x`, `npx` qui remplace son shell), il reste la CONSOLE :
+ * chaque commande ouvre la sienne, et tout ce qu'elle lance y est attaché.
  *
- * Limites : un programme lancé par un intermédiaire Windows mort avant la première photo reste
- * invisible, et une attente réseau en UDP seul n'est pas vue.
+ * Ce que la sonde sait ne pas voir se dit (`aveugle`) et vaut « inconnu », jamais « figé ».
  */
 
 const SCRIPT = `
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
 $p = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine,ExecutablePath,CreationDate,KernelModeTime,UserModeTime,ReadTransferCount,WriteTransferCount)
-$t = @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -Property OwningProcess,State | Where-Object { $_.State -eq 5 -or $_.State -eq 3 } | ForEach-Object { $_.OwningProcess })
+$t = @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -Property OwningProcess,State | Where-Object { $_.State -eq 5 -or $_.State -eq 3 -or $_.State -eq 2 } | ForEach-Object { $_.OwningProcess })
+$t += @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetUDPEndpoint -Property OwningProcess | ForEach-Object { $_.OwningProcess })
+$c = @()
+try {
+  $type = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object Reflection.AssemblyName 'sonde'), 'Run').DefineDynamicModule('sonde').DefineType('Consoles', 'Public,Class')
+  function Importer($nom, $dll, $rend, [Type[]]$recoit) { $type.DefinePInvokeMethod($nom, $dll, 'Public,Static,PinvokeImpl', 'Standard', $rend, $recoit, 'Winapi', 'Unicode').SetImplementationFlags('PreserveSig') }
+  Importer 'OpenProcess' 'kernel32.dll' ([IntPtr]) @([int], [bool], [int])
+  Importer 'CloseHandle' 'kernel32.dll' ([bool]) @([IntPtr])
+  Importer 'NtQueryInformationProcess' 'ntdll.dll' ([int]) @([IntPtr], [int], [IntPtr[]], [int], [IntPtr])
+  $n = $type.CreateType()
+  $r = New-Object IntPtr[] 1
+  $c = @($p | ForEach-Object {
+    $h = $n::OpenProcess(0x1000, $false, $_.ProcessId)
+    if ($h -ne [IntPtr]::Zero) {
+      $r[0] = [IntPtr]::Zero
+      $lu = $n::NtQueryInformationProcess($h, 49, $r, [IntPtr]::Size, [IntPtr]::Zero)
+      [void]$n::CloseHandle($h)
+      $hote = $r[0].ToInt64() -band -4
+      if ($lu -eq 0 -and $hote -ne 0) { ,@($_.ProcessId, $hote) }
+    }
+  })
+} catch { $c = @() }
 $d = @($p | Where-Object { $_.ExecutablePath } | ForEach-Object { [IO.Path]::GetDirectoryName($_.ExecutablePath) } | Sort-Object -Unique | Where-Object { [IO.File]::Exists("$_\\msys-2.0.dll") -and [IO.File]::Exists("$_\\ps.exe") })
 $m = @($d | ForEach-Object { $s = (& "$_\\ps.exe" -a -e -l) -join [char]10; if ($LASTEXITCODE -ne 0) { throw 'ps' }; $s })
 $l = @($p | ForEach-Object { ,@($_.ProcessId, $_.ParentProcessId, $_.Name, $_.CommandLine, $(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 }), $_.KernelModeTime, $_.UserModeTime, $_.ReadTransferCount, $_.WriteTransferCount) })
-ConvertTo-Json -Compress -Depth 4 @{ processus = $l; connexions = $t; msys = $m }
+ConvertTo-Json -Compress -Depth 4 @{ processus = $l; connexions = $t; msys = $m; consoles = $c }
 `
 
 interface ProcessusLu {
@@ -52,6 +80,8 @@ export interface Photo {
   connexions: number[]
   /** Parent réel d'un processus de Git Bash, en numéros Windows. */
   parentsMsys: Map<number, number>
+  /** Le programme de console (`conhost.exe`) auquel chaque processus est attaché. */
+  consoles: Map<number, number>
 }
 
 /** 100 ns entre 1601 et 1970, l'origine des dates de Windows. */
@@ -63,7 +93,12 @@ function lireNombre(valeur: unknown): number {
 }
 
 export function lirePhoto(json: string): Photo {
-  const brut = JSON.parse(json) as { processus: unknown[][]; connexions: number[]; msys: string[] }
+  const brut = JSON.parse(json) as {
+    processus: unknown[][]
+    connexions: number[]
+    msys: string[]
+    consoles?: Array<[number, number]>
+  }
   const processus = new Map<number, ProcessusLu>()
   for (const [
     pid,
@@ -99,22 +134,22 @@ export function lirePhoto(json: string): Photo {
       if (parentWindows) parentsMsys.set(Number(winpid), parentWindows)
     }
   }
-  return { processus, connexions: brut.connexions, parentsMsys }
+  return {
+    processus,
+    connexions: brut.connexions,
+    parentsMsys,
+    consoles: new Map(brut.consoles ?? [])
+  }
 }
 
 /** Ils délèguent à un service hors de leur arbre, par un canal qu'aucune mesure ne montre. */
-const DELEGUE_AILLEURS = /^(?:docker(?:-compose|-buildx)?|podman|wsl|msiexec)\.exe$/u
+const DELEGUE_AILLEURS =
+  /^(?:docker(?:-compose|-buildx)?|podman|wsl|msiexec|winget|dism|sqlcmd|osql|bcp)\.exe$/u
+/** Une fenêtre qui demande à l'utilisateur de s'identifier. */
+const DEMANDE_A_L_HUMAIN =
+  /^(?:git-credential-manager(?:-core)?|pinentry[\w-]*|ssh-askpass|git-askpass|git-gui--askpass)\.exe$/u
 /** `timeout 5` patiente ; `timeout 5 commande` (Git Bash) lance un vrai travail, qui se juge lui-même. */
 const PAUSE_WINDOWS = /\btimeout(?:\.exe)?"?\s+(?:\/t\s+)?\d+(?:\s+\/nobreak)?\s*$/iu
-/** Leur ligne de commande est leur programme ; celle de Git Bash n'est pas lue, `sleep.exe` y fait foi. */
-const INTERPRETE = /^(?:powershell|pwsh|python[\d.]*|py)\.exe$/u
-const BOUCLE = /\b(?:while|until|for|foreach|do)\b/iu
-
-function programmeDe(commande: string): string {
-  const encode = /\s-e(?:nc|ncodedcommand)?\s+([A-Za-z0-9+/=]{8,})/iu.exec(commande)?.[1]
-  return encode ? Buffer.from(encode, 'base64').toString('utf16le') : commande
-}
-
 export function reconnaitreAttente({
   nom,
   commande
@@ -123,34 +158,21 @@ export function reconnaitreAttente({
     return { motif: 'pause volontaire (sleep)', dureeMs: null }
   }
   if (DELEGUE_AILLEURS.test(nom)) return { motif: `attend ${nom}`, dureeMs: null }
-  if (!INTERPRETE.test(nom)) return null
-  const programme = programmeDe(commande)
-  if (/\bWait-Process\b|\battendre-fin\.ps1\b/iu.test(programme)) {
-    return { motif: "attend la fin d'un autre processus", dureeMs: null }
+  if (DEMANDE_A_L_HUMAIN.test(nom)) {
+    return { motif: "attend une réponse de l'utilisateur", dureeMs: null }
   }
-  const pauses = [
-    ...programme.matchAll(
-      /\bStart-Sleep\b(?:\s+-(m\w*|s\w*))?\s*([\d.]+)?|\btime\.sleep\(\s*([\d.]+)?/giu
-    )
-  ]
-  if (pauses.length === 0) return null
-  const durees = pauses.map(([, unite, powershell, python]) => {
-    const valeur = Number(powershell ?? python ?? NaN)
-    return unite?.toLowerCase().startsWith('m') ? valeur : valeur * 1000
-  })
-  const total = durees.reduce((somme, duree) => somme + duree, 0)
-  return {
-    motif: 'pause volontaire (sleep)',
-    dureeMs: BOUCLE.test(programme) || Number.isNaN(total) ? null : total
-  }
+  return pausesDuProgramme(nom, commande)
 }
 
 /** Marge entre l'horloge de Windows et l'instant où l'app a noté le numéro. */
 const MARGE_CREATION_MS = 5_000
 
-/** Découpe l'arbre d'une attente. `null` : le numéro désigne désormais un autre programme. */
-export function mesurerArbre(photo: Photo, attente: Attente, a: number): MesureReussie | null {
-  const { processus, connexions, parentsMsys } = photo
+/** Les processus vivants d'une attente. `null` : le numéro désigne désormais un autre programme. */
+function decouperArbre(
+  photo: Photo,
+  attente: Pick<Attente, 'processus' | 'reference'>
+): ProcessusLu[] | null {
+  const { processus, parentsMsys, consoles } = photo
   const suivi = attente.processus
   if (!suivi) return null
   const connus = attente.reference?.processus ?? []
@@ -176,6 +198,9 @@ export function mesurerArbre(photo: Photo, attente: Attente, a: number): MesureR
     lier(processus.get(p.parent), p)
     const parentMsys = parentsMsys.get(p.pid)
     if (parentMsys !== undefined) lier(processus.get(parentMsys), p)
+    // Une console ouverte par la commande est à elle seule. Celle du CLI n'est pas dans l'arbre.
+    const console = consoles.get(p.pid)
+    if (console !== undefined) lier(processus.get(console), p)
   }
   for (let p = aVisiter.pop(); p; p = aVisiter.pop()) {
     if (arbre.has(p.pid)) continue
@@ -183,8 +208,51 @@ export function mesurerArbre(photo: Photo, attente: Attente, a: number): MesureR
     aVisiter.push(...(enfants.get(p.pid) ?? []))
   }
 
-  const vivants = [...arbre.values()]
-  const reconnues = vivants.flatMap((p) => reconnaitreAttente(p) ?? [])
+  return [...arbre.values()]
+}
+
+/**
+ * Ils ne font qu'attendre un autre programme ou relayer sa sortie. Seuls dans l'arbre, immobiles, ils
+ * trahissent un travail que la sonde ne voit pas.
+ */
+const PASSIF =
+  /^(?:bash|sh|dash|zsh|cmd|conhost|openconsole|env|xargs|cat|tee|head|tail|grep|sed|awk|gawk|sort|uniq|wc|tr|cut|winpty|winpty-agent)\.exe$/u
+
+/**
+ * Programmes compilés qui n'ont jamais de pause à eux : immobiles, ils sont bloqués. La liste est
+ * courte exprès. `ping`, `gh`, un jeu d'essai compilé peuvent dormir exprès, et rien ne le montre.
+ */
+const SANS_PAUSE =
+  /^(?:git(?!-credential)[\w-]*|find|xargs|rg|jq|tar|gzip|unzip|zip|cp|mv|rm|ls|du|diff|cksum|md5sum|sha\d+sum|timeout|time|esbuild|vim?|nano|less|more)\.exe$/u
+
+/** Pourquoi l'immobilité de cet arbre ne prouve rien ; `undefined` : elle prouve un blocage. */
+function pourquoiAveugle(vivants: ProcessusLu[], programmes: Programmes): string | undefined {
+  if (vivants.length === 0) return undefined
+  if (vivants.every((p) => PASSIF.test(p.nom))) return 'le programme attendu est invisible'
+  if (vivants.some((p) => programmes.get(p.pid)?.illisible)) {
+    return 'un programme en cours fait peut-être une pause'
+  }
+  const inconnu = vivants.find(
+    ({ nom }) => !PASSIF.test(nom) && !SANS_PAUSE.test(nom) && !langageDe(nom)
+  )
+  return inconnu && `${inconnu.nom} fait peut-être une pause`
+}
+
+/** Mesure l'arbre d'une attente. `null` : le numéro désigne désormais un autre programme. */
+export function mesurerArbre(
+  photo: Photo,
+  attente: Attente,
+  a: number,
+  programmes: Programmes = new Map()
+): MesureReussie | null {
+  const vivants = decouperArbre(photo, attente)
+  if (!vivants) return null
+  const pids = new Set(vivants.map((p) => p.pid))
+  const reconnues = vivants.flatMap(({ pid, nom, commande }) => {
+    const texte = programmes.get(pid)?.texte
+    return reconnaitreAttente({ nom, commande: texte ? `${commande}\n${texte}` : commande }) ?? []
+  })
+  const aveugle = pourquoiAveugle(vivants, programmes)
   return {
     a,
     processus: vivants.map(({ pid, creeA, nom, processeurMs, octetsLus, octetsEcrits }) => ({
@@ -193,12 +261,14 @@ export function mesurerArbre(photo: Photo, attente: Attente, a: number): MesureR
       nom,
       processeurMs,
       octetsLus,
-      octetsEcrits
+      octetsEcrits,
+      ...(PASSIF.test(nom) ? { relais: true } : {})
     })),
-    connexions: connexions.filter((pid) => arbre.has(pid)).length,
+    connexions: photo.connexions.filter((pid) => pids.has(pid)).length,
     // La plus longue l'emporte ; une durée illisible compte comme sans fin.
     reconnue:
-      reconnues.sort((x, y) => (y.dureeMs ?? Infinity) - (x.dureeMs ?? Infinity) || 0)[0] ?? null
+      reconnues.sort((x, y) => (y.dureeMs ?? Infinity) - (x.dureeMs ?? Infinity) || 0)[0] ?? null,
+    ...(aveugle ? { aveugle } : {})
   }
 }
 
@@ -214,7 +284,8 @@ const LONGUEUR_COMPARABLE = 8
  * Le shell d'une commande, parmi les descendants du CLI. Aucun CLI n'annonce son numéro.
  *
  * Par le texte de la commande d'abord. Claude ne l'écrit pas dans la ligne de son shell (il la lui
- * dicte par l'entrée) : si c'est la `seule` commande en cours, on accepte alors le SEUL shell ouvert.
+ * dicte par l'entrée) : si c'est la `seule` commande possible, on accepte alors le SEUL shell ouvert, ou
+ * le seul qui ait lancé un programme : Claude garde un shell d'avance, vide, pour la commande suivante.
  * Au moindre doute, `null` : suivre le shell d'une autre commande ferait passer un travail vivant
  * pour figé.
  */
@@ -243,7 +314,12 @@ export function trouverLeShell(
     cherchee.length < LONGUEUR_COMPARABLE
       ? []
       : shells.filter((p) => essentiel(p.commande).includes(cherchee))
-  const candidats = parTexte.length > 0 ? parTexte : seule ? shells : []
+  const occupes = (): ProcessusLu[] =>
+    shells.filter(({ pid, creeA }) =>
+      decouperArbre(photo, { processus: { pid, noteA: creeA } })?.some((p) => !PASSIF.test(p.nom))
+    )
+  const candidats =
+    parTexte.length > 0 ? parTexte : !seule ? [] : shells.length > 1 ? occupes() : shells
   return candidats.length === 1 ? candidats[0].pid : null
 }
 
@@ -281,6 +357,8 @@ export interface Sonde {
     seule: boolean,
     reglages?: ReglagesAttentes
   ) => Promise<number | null>
+  /** `undefined` : on ne sait pas, et on ne conclut rien. */
+  cliVivant?: (pid: number) => boolean | undefined
 }
 
 /** Pour les tests : une sonde à soi, dont on fournit la photo. L'app n'emploie que `sonderSiMuette`. */
@@ -316,8 +394,12 @@ export function creerSondeComplete(prendre: typeof photographier = photographier
       const { lanceeA, photo } = photoPartagee(reglages.delaiSondeMs)
       const lue = await withHardDeadline(photo, reglages.delaiSondeMs, 'délai dépassé')
       const a = horloge() - Math.round(performance.now() - lanceeA)
+      const programmes = await lireLesProgrammes(decouperArbre(lue, attente) ?? [], attente)
       return (
-        mesurerArbre(lue, attente, a) ?? { a: horloge(), echec: 'numéro de processus réattribué' }
+        mesurerArbre(lue, attente, a, programmes) ?? {
+          a: horloge(),
+          echec: 'numéro de processus réattribué'
+        }
       )
     } catch (erreur) {
       const motif = erreur instanceof Error ? erreur.message.split('\n')[0].slice(0, 120) : 'erreur'
@@ -340,7 +422,18 @@ export function creerSondeComplete(prendre: typeof photographier = photographier
 }
 
 /** La sonde de l'app : toutes les attentes partagent ses photos. */
-export const sonde: Sonde = creerSondeComplete()
+export const sonde: Sonde = {
+  ...creerSondeComplete(),
+  // Une simple question au système, sans rien lancer. Un numéro réattribué répond « vivant » : on n'agit pas.
+  cliVivant: (pid) => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch (erreur) {
+      return (erreur as NodeJS.ErrnoException).code === 'ESRCH' ? false : undefined
+    }
+  }
+}
 
 /**
  * Mesure l'arbre d'une commande muette, ou rend `undefined` s'il n'y a pas lieu de sonder. Ne rejette

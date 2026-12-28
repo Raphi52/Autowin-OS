@@ -10,6 +10,8 @@ import {
   relireLesAttentes,
   type Observation
 } from './memoire-des-attentes'
+import type { couperCommande } from './couper-commande'
+import { reglerAgir } from './interrupteur-attentes'
 import { suivreLAppelRepris } from './reprise-des-attentes'
 import { signesDeLaLigne } from './signes-du-flux'
 import type { Sonde } from './sonde-processus'
@@ -65,6 +67,8 @@ function suivre(provider: string, sonde: Sonde, suite: Partial<OptionsDuSuivi> =
     emettre: (ligne) => lignes.push(ligne),
     sonde,
     dossier,
+    // Chaque dossier neuf est « allumé » : jamais de vrai arrêt depuis ces tests.
+    couper: async () => ({ faite: false, refus: 'essai' }),
     ...suite
   })
   return { suivi, lignes, derniere: () => lireLigneDAttente(lignes.at(-1) ?? '') }
@@ -148,7 +152,7 @@ describe.each(Object.entries(FLUX))('%s', (provider, { ouvre, ferme, muet }) => 
     suivi.arreter()
   })
 
-  it('note une commande sans activité sans rien arrêter', async () => {
+  it('note une commande sans activité, une seule fois', async () => {
     const tuer = vi.spyOn(process, 'kill')
     const { suivi, derniere } = suivre(provider, dort)
     suivi.lireLigne(JSON.stringify(ouvre))
@@ -169,7 +173,7 @@ describe.each(Object.entries(FLUX))('%s', (provider, { ouvre, ferme, muet }) => 
     })
     // Un même silence ne remplit pas le journal, même s'il dure.
     await attendre(5 * MIN)
-    expect((await journal()).filter((n) => n.etat === 'fige')).toHaveLength(1)
+    expect((await journal()).filter((n) => n.etat === 'fige' && !n.coupure)).toHaveLength(1)
     expect(tuer).not.toHaveBeenCalled()
     suivi.arreter()
     tuer.mockRestore()
@@ -245,7 +249,7 @@ describe('ce qui ne prouve pas un avancement, et ce qui n’est pas un blocage',
     )
     suivi.lireLigne(JSON.stringify({ type: 'result' }))
     await attendre(10 * MIN)
-    expect(derniere()?.etat).toBe('attente-legitime')
+    expect(derniere()?.etat).toBe('fond')
     expect(derniere()?.phrase).toContain('une tâche de fond depuis 10 min')
     suivi.arreter()
   })
@@ -336,6 +340,15 @@ describe('ce que Claude fait quand rien de visible n’arrive', () => {
     suivi.arreter()
   })
 
+  it('laisse parler la ligne d’une nouvelle tentative annoncée', async () => {
+    const { suivi, lignes } = suivre('claude', travaille)
+    const reessaie = { type: 'system', subtype: 'api_retry', retry_delay_ms: 20 * S }
+    suivi.lireLigne(JSON.stringify(reessaie))
+    await attendre(20 * S)
+    expect(lignes).toEqual([])
+    suivi.arreter()
+  })
+
   it('se tait tant que du texte ou une pensée lisible s’affiche', async () => {
     const { suivi, lignes } = suivre('claude', travaille)
     for (let i = 0; i < 10; i += 1) {
@@ -351,6 +364,214 @@ describe('ce que Claude fait quand rien de visible n’arrive', () => {
     expect(lignes).toEqual([])
     suivi.arreter()
   })
+})
+
+describe('le filet sait si le suivi le couvre', () => {
+  const agir = vi.fn()
+  const EN_FOND = {
+    type: 'system',
+    subtype: 'task_started',
+    task_id: 'f',
+    is_backgrounded: true,
+    description: 'npm run dev'
+  }
+
+  it('une commande qui calcule sans rien écrire reste couverte une heure', async () => {
+    const { suivi } = suivre('codex', travaille, { agir })
+    suivi.lireLigne(JSON.stringify(FLUX.codex!.ouvre))
+    for (let i = 0; i < 12; i += 1) {
+      await attendre(5 * MIN)
+      expect(suivi.couvre()).toBe(true)
+    }
+    suivi.arreter()
+    expect(suivi.couvre()).toBe(false)
+  })
+
+  it('surveillant en panne : chaque regard échoue, il ne couvre plus', async () => {
+    const plainte = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    let enPanne = false
+    const { suivi } = suivre('codex', travaille, {
+      agir,
+      horloge: () => {
+        if (enPanne) throw new Error('panne')
+        return Date.now()
+      }
+    })
+    suivi.lireLigne(JSON.stringify(FLUX.codex!.ouvre))
+    await attendre(5 * MIN)
+    expect(suivi.couvre()).toBe(true)
+    enPanne = true
+    await attendre(5 * MIN)
+    expect(suivi.couvre()).toBe(false)
+    expect(plainte).toHaveBeenCalled()
+    suivi.arreter()
+    plainte.mockRestore()
+  })
+
+  it('éteint dans les réglages : l’ancien détecteur garde la main', async () => {
+    await reglerAgir(false, dossier)
+    const { suivi } = suivre('claude', dort, { agir })
+    await attendre(5 * MIN)
+    expect(suivi.couvre()).toBe(false)
+    expect(agir).not.toHaveBeenCalled()
+    suivi.arreter()
+  })
+
+  it('modèle muet derrière un serveur de fond, ou commande que rien n’arrête : pas couvert', async () => {
+    const modele = suivre('claude', dort, { agir })
+    modele.suivi.lireLigne(JSON.stringify(EN_FOND))
+    await attendre(5 * MIN)
+    expect(modele.suivi.couvre()).toBe(false)
+    modele.suivi.arreter()
+    // `couper` refuse trois fois : la commande reste figée.
+    const commande = suivre('codex', dort, { agir })
+    commande.suivi.lireLigne(JSON.stringify(FLUX.codex!.ouvre))
+    await attendre(5 * MIN)
+    expect(commande.suivi.couvre()).toBe(false)
+    commande.suivi.arreter()
+  })
+})
+
+describe('rendre la main à l’agent', () => {
+  const coupe = (faite = true) =>
+    vi.fn<typeof couperCommande>(async () =>
+      faite
+        ? { faite: true, raison: 'r', arretes: 2, prevenu: 'sortie' }
+        : { faite: false, refus: 'mesure impossible' }
+    )
+  const lancer = async (
+    provider: string,
+    couper: typeof couperCommande,
+    sonde = dort,
+    ouvre: object = FLUX[provider]!.ouvre
+  ) => {
+    const suite = suivre(provider, sonde, { couper, fil: 'conv-x' })
+    suite.suivi.lireLigne(JSON.stringify(ouvre))
+    await attendre(150 * S)
+    return suite
+  }
+
+  it.each(['claude', 'codex'])('%s : coupée une fois en 2 min 30, et dit', async (provider) => {
+    const couper = coupe()
+    const { suivi, lignes } = await lancer(provider, couper)
+    expect(couper).toHaveBeenCalledTimes(1)
+    expect(couper.mock.calls[0]![0]).toMatchObject({ pidCli: 1, fil: 'conv-x' })
+    expect(lignes.join()).toContain('Commande figée arrêtée')
+    await vi.waitFor(async () =>
+      expect((await journal()).at(-1)?.coupure ?? '').toContain('2 processus arrêtés')
+    )
+    await attendre(5 * MIN)
+    expect(couper).toHaveBeenCalledTimes(1)
+    suivi.arreter()
+  })
+
+  it('de deux commandes ouvertes, le shell occupé est celui de la première', async () => {
+    const localiser = vi.fn(async (..._recu: Parameters<Sonde['localiser']>) => null)
+    const { suivi } = suivre('claude', { ...dort, localiser })
+    suivi.lireLigne(JSON.stringify(outilClaude('a', 'Bash', { command: 'un' })))
+    suivi.lireLigne(JSON.stringify(outilClaude('b', 'Bash', { command: 'deux' })))
+    await attendre(70 * S)
+    const recu = localiser.mock.calls.map(([, commande, seule]) => `${commande} ${seule}`)
+    expect([...new Set(recu)]).toEqual(['un true', 'deux false'])
+    suivi.arreter()
+  })
+
+  it('une commande en file : le silence part de son vrai départ, pas de la demande', async () => {
+    const couper = coupe()
+    const vraiDepart = T0 + 130 * S
+    const sonde: Sonde = {
+      localiser: async (_cli, nom, seule) => (nom === 'deux' && seule ? 42 : null),
+      sonderSiMuette: async (...recu) => {
+        const mesure = (await dort.sonderSiMuette(...recu)) as MesureReussie
+        return { ...mesure, processus: [{ ...mesure.processus[0]!, creeA: vraiDepart }] }
+      }
+    }
+    const { suivi, derniere } = suivre('claude', sonde, { couper })
+    for (const nom of ['un', 'deux'])
+      suivi.lireLigne(JSON.stringify(outilClaude(nom, 'Bash', { command: nom })))
+    await attendre(130 * S)
+    // C'est la première qu'on attend, pas celle qui fait la queue.
+    expect(derniere()?.phrase).toContain('(un)')
+    const resultat = { content: [{ type: 'tool_result', tool_use_id: 'un' }] }
+    suivi.lireLigne(JSON.stringify({ type: 'user', message: resultat }))
+    await attendre(100 * S)
+    expect(couper).not.toHaveBeenCalled()
+    expect(derniere()?.phrase).toContain('(deux)')
+    // Son jumeau : le même silence, passé le délai, est bien rendu à l'agent.
+    await attendre(15 * S)
+    expect(couper).toHaveBeenCalledTimes(1)
+    expect(couper.mock.calls[0]![0].attente.dernierAvancement.a).toBe(vraiDepart)
+    suivi.arreter()
+  })
+
+  it('un refus se retente, trois fois au plus pour le même silence', async () => {
+    const couper = coupe(false)
+    const { suivi } = await lancer('claude', couper)
+    await attendre(5 * MIN)
+    expect(couper).toHaveBeenCalledTimes(3)
+    suivi.arreter()
+  })
+
+  it('éteint dans les réglages : observe et note, sans rien arrêter', async () => {
+    await reglerAgir(false, dossier)
+    const couper = coupe()
+    const { suivi } = await lancer('claude', couper)
+    expect(couper).not.toHaveBeenCalled()
+    expect((await journal()).at(-1)).toMatchObject({ etat: 'fige' })
+    suivi.arreter()
+  })
+
+  it.each(['agy', 'grok'])('%s, jamais essayé en vrai : observé seulement', async (provider) => {
+    const couper = coupe()
+    const { suivi } = await lancer(provider, couper)
+    expect(couper).not.toHaveBeenCalled()
+    suivi.arreter()
+  })
+
+  it('une commande qui calcule, ou lancée en tâche de fond, va au bout', async () => {
+    const couper = coupe()
+    const calcul = await lancer('claude', couper, travaille)
+    calcul.suivi.arreter()
+    const fond = {
+      type: 'system',
+      subtype: 'task_started',
+      task_id: 'f',
+      is_backgrounded: true,
+      description: 'npm run dev'
+    }
+    const serveur = await lancer('claude', couper, dort, fond)
+    serveur.suivi.arreter()
+    expect(couper).not.toHaveBeenCalled()
+  })
+
+  it('Codex reparle pendant qu’elle tourne : il ne l’attend plus, elle est laissée', async () => {
+    const couper = coupe()
+    const { suivi } = suivre('codex', dort, { couper })
+    suivi.lireLigne(JSON.stringify(FLUX.codex!.ouvre))
+    await attendre(15 * S)
+    const parole = { type: 'item.completed', item: { id: 'm', type: 'agent_message', text: 'ok' } }
+    suivi.lireLigne(JSON.stringify(parole))
+    await attendre(5 * MIN)
+    expect(couper).not.toHaveBeenCalled()
+    suivi.arreter()
+  })
+
+  it('le Stop de l’utilisateur annule une coupure déjà partie', async () => {
+    const couper = coupe()
+    const { suivi } = await lancer('claude', couper)
+    const { annulee } = couper.mock.calls[0]![0]
+    expect(annulee()).toBe(false)
+    suivi.arreter()
+    expect(annulee()).toBe(true)
+  })
+})
+
+it('Codex annonce sa commande dans un shell : seul ce qu’il a demandé se retrouve', () => {
+  const command = '"C:\\\\W\\\\powershell.exe" -Command \'npm run build\''
+  const item = { id: 'i', type: 'command_execution', command }
+  expect(signesDeLaLigne('codex', JSON.stringify({ type: 'item.started', item }))).toEqual([
+    expect.objectContaining({ type: 'ouvre', nom: 'npm run build' })
+  ])
 })
 
 describe('la mémoire', () => {

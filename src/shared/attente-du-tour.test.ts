@@ -5,6 +5,7 @@ import {
   estLigneDAttente,
   ligneDAttente,
   lireLigneDAttente,
+  prouveQueLeTourVit,
   sansMarqueDAttente
 } from './attente-du-tour'
 
@@ -22,6 +23,16 @@ describe('ligne d’attente', () => {
     )
     for (const ligne of ['Bash · Attente avance · x', 'Attente · x', 'Bash en cours - 2 min', ''])
       expect(estLigneDAttente(ligne)).toBe(false)
+  })
+
+  it('ne repousse un compte à rebours que si l’attente avance ou est voulue', () => {
+    const dit = (etat: Parameters<typeof ligneDAttente>[0]['etat']): boolean =>
+      prouveQueLeTourVit(ligneDAttente({ etat, phrase: 'x' }))
+    expect([dit('avance'), dit('attente-legitime')]).toEqual([true, true])
+    for (const etat of ['fond', 'inconnu', 'fige', 'mort', 'finie'] as const)
+      expect(dit(etat)).toBe(false)
+    expect(prouveQueLeTourVit('Bash · npm test')).toBe(true)
+    expect(prouveQueLeTourVit(undefined)).toBe(true)
   })
 
   it('perd sa marque dans une note de travail délégué, avec ou sans modèle devant', () => {

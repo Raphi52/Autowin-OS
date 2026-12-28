@@ -1,7 +1,7 @@
 /**
  * LES CANAUX DU DIAGNOSTIC DE PRÉREQUIS, sortis de `src/main/index.ts`.
  *
- * Quatre canaux : lire les gênes des agents, réparer un prérequis rouge d'un clic (connexion OAuth, démarrage du brain_server),
+ * Cinq canaux : lire les gênes des agents, permettre d'arrêter une commande figée, réparer un prérequis rouge d'un clic (connexion OAuth, démarrage du brain_server),
  * relancer le diagnostic, relire le dernier résultat connu.
  *
  * Déplacement MÉCANIQUE depuis `index.ts` : corps identiques, mêmes gardes d'expéditeur, même
@@ -22,6 +22,7 @@ import { GENES_AFFICHEES, type GenesDesAgents } from '../../shared/genes'
 import { dernieresGenes } from '../runs/genes-store'
 import { lireMurs } from '../runs/murs-store'
 import { genesParOutil } from '../veille/murs-recurrents'
+import { agirPermis, reglerAgir } from '../attentes/interrupteur-attentes'
 
 /** Ce que les canaux de prérequis prenaient dans `index.ts` — désormais passé explicitement. */
 export type PreflightIpcDeps = {
@@ -60,6 +61,11 @@ export function registerPreflightIpc({ preflightProviderOptions }: PreflightIpcD
       mesurees: genesParOutil(lireMurs(), Date.now()),
       signalees: dernieresGenes(GENES_AFFICHEES)
     }
+  })
+  // L'interrupteur « Débloquer un agent qui n’avance plus » : lu sans argument, réglé par un booléen.
+  ipcMain.handle('attentes:agir', (event, permis?: unknown): boolean | Promise<boolean> => {
+    assertTrustedRendererSender(event, 'Attentes figées')
+    return typeof permis === 'boolean' ? reglerAgir(permis) : agirPermis()
   })
   ipcMain.handle('preflight:current', (event) => {
     assertTrustedRendererSender(event, 'Preflight')

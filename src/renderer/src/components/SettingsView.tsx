@@ -13,6 +13,7 @@ import { GenesDesAgents } from './GenesDesAgents'
 import { RulesView } from './RulesView'
 import { InterfaceView } from './InterfaceView'
 import { ModeAutoSeuilsSettings } from './ModeAutoSeuilsSettings'
+import { AttentesFigeesReglage } from './AttentesFigeesReglage'
 import { RouterView } from './RouterView'
 import { ShadowRoutingPilotSettings } from './ShadowRoutingPilotSettings'
 import { useProvidersAReconnecter } from './useProvidersAReconnecter'
@@ -205,6 +206,7 @@ export function SettingsView({
             <>
               <BehaviourView />
               <ModeAutoSeuilsSettings />
+              <AttentesFigeesReglage />
             </>
           )}
           {section === 'interface' && <InterfaceView />}

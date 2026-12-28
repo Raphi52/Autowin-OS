@@ -6,7 +6,17 @@ import type { Attachment, SendResult } from '../providers/types'
 import { guardAttachments } from '../ipc/ipc-guards'
 import { decodeRoleBinding, nonEmptyString } from '../profil/role-store'
 import { isReasoningEffort, type RoleBinding } from '../profil/roles'
-import { recoverDetachedProviderResult, recoverDetachedQuotaRefusal } from './run-reattach'
+import { REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
+import type { SilenceDuModele } from '../attentes/relancer-modele'
+import {
+  attacherEvidenceALErreur,
+  evidenceDeLErreur
+} from '../providers/evidence-portee-par-erreur'
+import {
+  recoverDetachedProviderResult,
+  recoverDetachedQuotaRefusal,
+  recoverDetachedSilence
+} from './run-reattach'
 import { survivableExitCode, survivableExitCodeAsync } from './stdout-journal'
 import {
   isTurnFinished,
@@ -18,7 +28,7 @@ import {
 } from './turn-journal'
 
 /** Apres le plafond reel des appels directs (40 min), un journal muet sans recu est orphelin. */
-const MAX_UNCERTIFIED_CHAT_RECOVERY_AGE_MS = 2 * 60 * 60_000
+const MAX_UNCERTIFIED_CHAT_RECOVERY_AGE_MS = REGLAGES_ATTENTES.repriseSansRecuMs
 
 function providerJournalActivityAt(path: string, fallback: number): number {
   try {
@@ -502,11 +512,86 @@ export function tourCoupeParLeQuota(
   consignes: readonly string[] = []
 ): TourCoupe | undefined {
   const refus = recoverDetachedQuotaRefusal(call.provider, call.journalPath)
-  if (!refus) return undefined
+  return refus && tourCoupe(call, events, consignes, refus)
+}
+
+/** Son modèle s'est tu pendant l'absence de l'app, ou depuis : la même session reprend, une seule fois. */
+export function tourCoupeParLeSilence(
+  call: RecoverableChatProviderCall,
+  events: readonly TurnJournalEvent[],
+  consignes: readonly string[],
+  silence: SilenceDuModele
+): TourCoupe {
+  const erreur = recoverDetachedSilence(call.provider, call.journalPath, silence)
+  const avant = premierEssai(call, events)
+  if (avant)
+    attacherEvidenceALErreur(erreur, [
+      ...(evidenceDeLErreur(avant) ?? []),
+      ...(evidenceDeLErreur(erreur) ?? [])
+    ])
   return {
-    ...refus,
+    ...tourCoupe(call, events, consignes, { erreur, texte: erreur.texte, finiA: Date.now() }),
+    affiche: streamedPrefixForProviderCall(events, call.streamId)
+  }
+}
+
+/** Le silence qui a précédé cet appel, quand il en est déjà la relance. */
+function premierEssai(
+  call: RecoverableChatProviderCall,
+  events: readonly TurnJournalEvent[]
+): ReturnType<typeof recoverDetachedSilence> | undefined {
+  const rang = events.findLastIndex((e) => e.kind === 'provider-journal' && e.token === call.token)
+  const avant = events
+    .slice(0, Math.max(0, rang))
+    .findLast(
+      (e) =>
+        e.kind === 'provider-journal' &&
+        e.streamId === call.streamId &&
+        e.provider === call.provider
+    )
+  // Un compte vide laisse aussi un premier essai : le suivant a tout repris, il n'y a rien à recoller.
+  if (!nonEmptyString(avant?.journalPath)) return undefined
+  if (recoverDetachedQuotaRefusal(call.provider, avant.journalPath)) return undefined
+  return recoverDetachedSilence(call.provider, avant.journalPath, {
+    cause: 'modele-muet',
+    silenceMs: 0,
+    gestes: []
+  })
+}
+
+/**
+ * LA RELANCE N'A ÉCRIT QUE LA SUITE. L'app l'aurait recollée au début en direct ; fermée entre-temps, elle le
+ * fait ici. Sans cela, la réponse ne commence plus par ce que le fil montre déjà, et elle est écartée.
+ */
+export function recollerLaRelance(
+  call: RecoverableChatProviderCall,
+  events: readonly TurnJournalEvent[],
+  resultat: SendResult
+): SendResult {
+  const avant = premierEssai(call, events)
+  if (!avant) return resultat
+  const debut = avant.texte.trimEnd()
+  const affiche = streamedPrefixForProviderCall(events, call.streamId)
+  const preuves = [...(evidenceDeLErreur(avant) ?? []), ...(resultat.executionEvidence ?? [])]
+  return {
+    ...resultat,
+    ...(debut && affiche.startsWith(debut)
+      ? { text: `${debut}\n\n${resultat.text.trimStart()}` }
+      : {}),
+    ...(preuves.length ? { executionEvidence: preuves } : {})
+  }
+}
+
+function tourCoupe(
+  call: RecoverableChatProviderCall,
+  events: readonly TurnJournalEvent[],
+  consignes: readonly string[],
+  coupure: Pick<TourCoupe, 'erreur' | 'texte' | 'finiA'>
+): TourCoupe {
+  return {
+    ...coupure,
     // Écrite pendant l'absence de l'app, cette sortie n'a pas été masquée, et elle repart chez un modèle.
-    texte: masquerSortie(refus.texte),
+    texte: masquerSortie(coupure.texte),
     fournisseur: call.provider,
     compte: call.compte,
     modele: call.modele,

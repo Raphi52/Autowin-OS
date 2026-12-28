@@ -13,7 +13,7 @@ import {
   type Usage
 } from './types'
 import { resolveProviderTimeoutMs, withIdleDeadline } from './watchdog'
-import { estLigneDAttente } from '../../shared/attente-du-tour'
+import { prouveQueLeTourVit } from '../../shared/attente-du-tour'
 import { estRefusDeConnexion } from '../../shared/refus-de-connexion'
 import { estMurDeQuota, instantDeRetourAnnonce, modeleDeLaLimite } from '../../shared/reprise-quota'
 import type { ExecutionSupervisor } from '../orchestration/execution-supervisor'
@@ -31,23 +31,21 @@ import { lireModeleClaude } from './claude-advisor'
 import { cumulerUsage } from './claude-workflow'
 import { attacherEvidenceALErreur, evidenceDeLErreur } from './evidence-portee-par-erreur'
 import { masquerErreur, masquerSortie } from './sortie-masquee'
+import { REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
+import { avecUneRelance, ModeleMuet } from '../attentes/relancer-modele'
 
 type ResoudreCibleFast = (
   provider: string,
   opts: SendOptions
 ) => { model: string; fastMode: boolean } | undefined
 
-/**
- * Plafond DUR de coordination : même si un adaptateur défaille (promesse jamais réglée, event `close`
- * qui ne tire pas après un kill de zombie), `send` REJETTE au bout de ce délai → l'orchestrateur ne
- * pend JAMAIS indéfiniment. Volontairement TRÈS large : c'est un ultime filet, pas le vrai plafond —
- * l'inactivité/le cap total des adaptateurs (watchdog de flux) tranchent bien avant sur un vrai figé.
- * Réglable via AUTOWIN_SUBAGENT_CEILING_MS.
+/*
+ * FILET ULTIME DE COORDINATION (`filetDeLAppelMs`) : même si un adaptateur défaille (promesse jamais
+ * réglée, event `close` qui ne tire pas après un kill de zombie), `send` REJETTE au bout de ce délai →
+ * l'orchestrateur ne pend JAMAIS indéfiniment. Volontairement TRÈS large : le surveillant des attentes,
+ * puis le filet de flux des adaptateurs, tranchent bien avant. Il ne compte que le silence, et une
+ * attente que le surveillant voit avancer n'en est pas un.
  */
-const COORDINATION_CEILING_MS = ((): number => {
-  const raw = Number(process.env.AUTOWIN_SUBAGENT_CEILING_MS)
-  return Number.isFinite(raw) && raw > 0 ? raw : 45 * 60_000
-})()
 
 /** Grâce bornée laissée à l'adaptateur pour se régler après l'abort de coordination. */
 const COORDINATION_DRAIN_GRACE_MS = ((): number => {
@@ -943,6 +941,21 @@ export class ProviderRegistry {
     opts: SendOptions = {},
     onChunk?: (c: StreamChunk) => void
   ): Promise<SendResult> {
+    const { appelCoupe } = opts
+    // Muet avant un redémarrage : le compte n'est pas vide, la même session y reprend.
+    let dejaMuet =
+      appelCoupe?.erreur instanceof ModeleMuet
+        ? { erreur: appelCoupe.erreur, affiche: appelCoupe.affiche ?? '' }
+        : undefined
+    if (appelCoupe && dejaMuet) {
+      const { compte: servi, modele, fournisseur } = appelCoupe
+      opts = {
+        ...opts,
+        model: modele ?? opts.model,
+        // Sans compte branché, l'appel est noté au nom du fournisseur : ce n'est pas un compte.
+        ...(servi && servi !== fournisseur ? { compteImpose: servi } : {})
+      }
+    }
     const route = this.resolve(id, opts)
     // L'appelant a construit ses callbacks avant que le registre ne choisisse un fallback local.
     // Publier la route AVANT tout spawn garantit que pid/journal portent l'exécuteur causal réel.
@@ -989,7 +1002,7 @@ export class ProviderRegistry {
       // La limite d'un modèle laisse au compte ses autres modèles ; les autres refus le ferment en entier.
       refusees.add(refus.limite ? cle : this.quotaWallKey(cible.fournisseur, cible.compte))
     }
-    if (opts.appelCoupe) {
+    if (opts.appelCoupe && !dejaMuet) {
       noterLEchec(acquis, opts.appelCoupe.erreur)
       const essai = this.relireLAppelCoupe(opts.appelCoupe, depart, filDeLAppel(route.opts))
       noterLeRefus(essai)
@@ -1040,7 +1053,7 @@ export class ProviderRegistry {
       quittee = cible
       const finDeLAppel = this.suivreLAppel(route.opts, depart, cible)
       try {
-        const resultat = await this.envoyer(
+        const routeDeLaCible =
           cleDeCible(cible) === cleDeCible(depart)
             ? route
             : // Un relais refait sa route : le droit Fast dépend du compte et du modèle.
@@ -1050,13 +1063,29 @@ export class ProviderRegistry {
                 // Un effort choisi pour un modèle précis ne vaut rien sur le modèle par défaut.
                 reasoningEffort: cible.modele ? route.opts.reasoningEffort : undefined,
                 compteImpose: cible.compte === depart.compte ? compteImpose : cible.compte
-              }),
+              })
+        const resultat = await avecUneRelance({
+          envoyer: (aEnvoyer, optsDeLEssai, recevoir) =>
+            this.envoyer(
+              { id: routeDeLaCible.id, opts: optsDeLEssai },
+              aEnvoyer,
+              cible.compte,
+              recevoir
+            ),
           messages,
-          cible.compte,
-          transmettre
-        )
+          opts: routeDeLaCible.opts,
+          onChunk: transmettre,
+          dejaMuet,
+          avantLaRelance: (premier) => {
+            noterLEchec(acquis, premier)
+            // Du travail est fait : un autre compte ne repart plus en silence de la demande.
+            texteTransmis = true
+          },
+          aSaPropreSuite: (erreur) => lireRefus(erreur, cible.modele) !== undefined
+        })
         return resultatAvecLAcquis(resultat, acquis)
       } catch (error) {
+        dejaMuet = undefined
         noterLEchec(acquis, error)
         if (opts.signal?.aborted) throw avecLAcquis(error, acquis)
         const refus = lireRefus(error, cible.modele)
@@ -1229,8 +1258,8 @@ export class ProviderRegistry {
         // Une fois l'appel annulé, continuer à drainer le générateur pour observer sa vraie fin,
         // mais ne plus livrer de delta à une conversation déjà clôturée.
         if (!effectiveOptions.signal.aborted && !spawnFailure) {
-          // Une ligne d'attente vient de l'app, pas du modèle : elle ne prouve aucun avancement.
-          if (!estLigneDAttente(step.value.status)) battreCoordination()
+          // Une ligne d'attente vient de l'app : elle ne compte que si elle a vu le travail avancer.
+          if (prouveQueLeTourVit(step.value.status)) battreCoordination()
           // Entrée unique de la sortie des moteurs : une valeur du coffre n'atteint ni le fil ni le
           // journal de tour (`sortie-masquee.ts`).
           onChunk?.(masquerSortie(step.value))
@@ -1275,7 +1304,7 @@ export class ProviderRegistry {
       })
     const coordinationCeilingMs = resolveProviderTimeoutMs(
       route.opts.execution?.providerTimeoutMs,
-      COORDINATION_CEILING_MS
+      REGLAGES_ATTENTES.filetDeLAppelMs
     )
     const coordination = withIdleDeadline(
       trackedPump,

@@ -22,7 +22,9 @@ import { envDuCoffre } from './cles-du-coffre'
 import { ENV_PYTHON } from './env-python'
 import { promptDuFil } from './prompt-du-fil'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
+import { agirPermis } from '../attentes/interrupteur-attentes'
 import { suivreLesAttentes } from '../attentes/suivi-des-attentes'
+import { ModeleMuet, type SilenceDuModele } from '../attentes/relancer-modele'
 import { filDuLancement } from '../../../scripts/places-de-tests.mjs'
 import { randomUUID } from 'node:crypto'
 
@@ -122,8 +124,12 @@ export class GrokAdapter implements ProviderAdapter {
     const model = opts.model && opts.model !== 'default' ? opts.model : undefined
     const dossier = mkdtempSync(join(tmpdir(), 'autowin-grok-'))
     const fichier = join(dossier, 'prompt.txt')
-    writeFileSync(fichier, promptDuFil(messages, opts.system), 'utf8')
+    const reprise = opts.relanceDuMuet ? opts.resumeSessionId : undefined
+    // Grok ne dit le numéro de sa session qu'à la fin : le choisir ici permet de la reprendre s'il se tait.
+    const session = reprise ?? (agirPermis() ? randomUUID() : undefined)
+    writeFileSync(fichier, promptDuFil(messages, reprise ? undefined : opts.system), 'utf8')
     const args = ['--prompt-file', fichier, '--output-format', 'streaming-json', '--no-auto-update']
+    if (session) args.push(reprise ? '--resume' : '--session-id', session)
     if (model) args.push('--model', model)
     if (opts.execution?.cwd) args.push('--cwd', opts.execution.cwd, '--always-approve')
     // LA COPIE DU FIL S'OUVRE À SA PREMIÈRE ÉCRITURE : le contrôle personnel de Grok
@@ -157,6 +163,7 @@ export class GrokAdapter implements ProviderAdapter {
     let reveil: (() => void) | undefined
     let fini = false
     let reste = ''
+    let silence: SilenceDuModele | undefined
     const pousser = (l: LigneGrok): void => {
       file.push(l)
       reveil?.()
@@ -169,6 +176,11 @@ export class GrokAdapter implements ProviderAdapter {
       fil: opts.conversationId?.trim() || filDuLancement(process.env),
       emettre: (ligne) => {
         lignesDAttente.push(ligne)
+        reveil?.()
+      },
+      relance: opts.relanceDuMuet,
+      agir: (constat) => {
+        silence = constat
         reveil?.()
       }
     })
@@ -196,7 +208,7 @@ export class GrokAdapter implements ProviderAdapter {
         while (lignesDAttente.length > 0) yield { delta: '', status: lignesDAttente.shift()! }
         const l = file.shift()
         if (!l) {
-          if (fini) break
+          if (fini || silence) break
           await new Promise<void>((r) => (reveil = r))
           reveil = undefined
           continue
@@ -229,6 +241,16 @@ export class GrokAdapter implements ProviderAdapter {
         }
       }
       if (opts.signal?.aborted) throw new Error('grok : tour interrompu')
+      if (silence) {
+        throw new ModeleMuet({
+          provider: this.id,
+          silence,
+          session,
+          texte,
+          modele: model ?? 'default',
+          pid: enfant.pid
+        })
+      }
       throw new Error('grok : le programme s’est arrêté sans rendre de résultat')
     } finally {
       attentes.arreter()

@@ -17,7 +17,6 @@ import {
 } from './verify-command'
 import { LIGNE_DE_COMMANDE_MAX, sourceDuLanceurVitest } from './lanceur-vitest'
 import { refusAvecIssue } from '../chat/issue-de-refus'
-import { TESTS_COUPES } from '../../shared/echec-publication'
 import { sansSequencesAnsi } from '../../shared/ansi'
 import { readTestsCitant } from '../git/git-read-main'
 import type { VerificationAvantPublication } from '../runs/run-autoclose'
@@ -33,6 +32,7 @@ import {
 } from '../verify/envoi-allege'
 import { declareVitest, dossierDeTests, parDossierDeTests } from '../verify/projet-de-tests'
 import { testsCiblesDuProjet } from '../verify/tests-cibles-du-projet'
+import { verdictDUneCoupure } from '../verify/tests-coupes'
 import { controleANoter, vientDeLotsOuverts } from '../orchestration/controle-d-un-lot'
 import { restaurer } from './publication'
 import type { MesureVerifiee } from './publication'
@@ -167,10 +167,11 @@ async function suiteDuProjet(
     return { statut: 'non-verifie', raison: mesure.reason ?? 'suite du projet indisponible' }
   if (mesure.ok)
     return { statut: 'vert', commande: mesure.command, testsJoues: 0, suiteDuProjet: true }
+  if (mesure.exitCode === null) return verdictDUneCoupure(mesure.command, mesure.output)
   return {
     statut: 'echec',
     commande: mesure.command,
-    detail: mesure.exitCode === null ? TESTS_COUPES : `code de sortie ${mesure.exitCode}`,
+    detail: `code de sortie ${mesure.exitCode}`,
     testsEnEchec: []
   }
 }
@@ -214,14 +215,7 @@ async function verifierLaPortee(
   if (!mesure.allowed) {
     return { statut: 'non-verifie', raison: mesure.reason ?? 'vérification indisponible' }
   }
-  if (mesure.exitCode === null) {
-    return {
-      statut: 'echec',
-      commande: mesure.command,
-      detail: TESTS_COUPES,
-      testsEnEchec: []
-    }
-  }
+  if (mesure.exitCode === null) return verdictDUneCoupure(mesure.command, mesure.output)
   const rapport = echecsDuRapport(mesure.rapport, fichierExiste)
   if (mesure.ok) {
     // Un exit 0 sans test joué n'est pas un vert : rien n'a été mesuré.
@@ -365,15 +359,15 @@ function reunirLesMesures(mesures: readonly MesureVerifiee[]): MesureVerifiee {
     }
   }
   const rapport = fusionnerRapportsVitest(mesures.map((m) => m.rapport))
-  // Un lancement mort sans rapport explique seul l'échec : la sortie des autres le noierait.
-  const muettes = mesures.filter((m) => !m.ok && !m.rapport)
+  const coupee = mesures.some((m) => m.exitCode === null)
+  // Un lancement mort sans rapport explique seul l'échec : la sortie des autres le noierait. Après une
+  // coupure, elles restent toutes : l'une peut nommer un test rouge.
+  const muettes = coupee ? [] : mesures.filter((m) => !m.ok && !m.rapport)
   return {
     allowed: true,
     // Un lot coupé au plafond rend la mesure entière coupée : aucun artefact n'est complet.
     ok: mesures.every((m) => m.ok),
-    exitCode: mesures.some((m) => m.exitCode === null)
-      ? null
-      : (mesures.find((m) => m.exitCode !== 0)?.exitCode ?? 0),
+    exitCode: coupee ? null : (mesures.find((m) => m.exitCode !== 0)?.exitCode ?? 0),
     command: `${mesures[0].command} (${mesures.length} lancements)`,
     output: (muettes.length ? muettes : mesures).map((m) => m.output).join('\n'),
     parPortee: mesures.every((m) => m.parPortee),

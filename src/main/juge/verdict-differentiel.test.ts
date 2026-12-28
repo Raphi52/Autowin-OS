@@ -293,6 +293,39 @@ describe('verdictDifferentiel — ne refuser que les échecs NOUVEAUX', () => {
    *
    * ENTREE QUI DOIT FAIRE ECHOUER CE TEST : traiter une baseline a 0 test comme une baseline valide.
    */
+  describe('un dossier temporaire au nom tiré au hasard', () => {
+    const absent = (chemin: string) => [
+      {
+        fichier: 'src/a.test.ts',
+        nom: 'lit la trace',
+        raison: `Error: ENOENT: no such file or directory, open '${chemin}'`
+      }
+    ]
+    const verdict = (avant: string, apres: string) =>
+      verdictDifferentiel(
+        false,
+        echecsDuRapport(rapport(absent(apres))),
+        echecsDuRapport(rapport(absent(avant)))
+      )
+
+    it.each([
+      ['C:\\Users\\moi\\AppData\\Local\\Temp\\cle-envoi-', '\\ssh.txt'],
+      ['/tmp/cle-envoi-', '/ssh.txt']
+    ])('le même échec sous %s est DÉJÀ là', (debut, fin) => {
+      expect(verdict(`${debut}eK9ddL${fin}`, `${debut}Zq81Xa${fin}`).publiable).toBe(true)
+    })
+
+    it.each([
+      ['un autre fichier', '/tmp/cle-envoi-Zq81Xa/autre.txt'],
+      ['un autre dossier', '/tmp/copie-Zq81Xa/ssh.txt'],
+      ['hors du dossier temporaire', '/srv/cle-envoi-Zq81Xa/ssh.txt']
+    ])('%s reste un échec NOUVEAU', (_cas, chemin) => {
+      const lu = verdict('/tmp/cle-envoi-eK9ddL/ssh.txt', chemin)
+      expect(lu.publiable).toBe(false)
+      expect(lu.nouvelles).toHaveLength(1)
+    })
+  })
+
   it('REFUSE une baseline qui n’a joué AUCUN test, sans accuser l’édition', () => {
     const baselineVide = JSON.stringify({
       success: true,

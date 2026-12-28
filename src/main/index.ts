@@ -3079,12 +3079,15 @@ app.whenReady().then(async () => {
         undefined,
         undefined,
         // Le plafond compte le SILENCE du journal, pas la durée de l'étape : une construction de
-        // plus de 10 min n'est plus déclarée « interrompue » en plein travail (2026-10-09).
+        // plus de 10 min n'est plus déclarée « interrompue » en plein travail (2026-10-09), ni une
+        // commande muette que le surveillant voit travailler.
         async () => {
           const latest = (await os.resumableOrchestrationsHorsFil()).find(
             (candidate) => candidate.runId === resumableRun.runId
           )
-          return runJournalProgressMark(latest, await releverDatesDesJournaux(latest))
+          const ecritA = runJournalProgressMark(latest, await releverDatesDesJournaux(latest))
+          const vivantA = relais?.vivantA()
+          return vivantA === undefined ? ecritA : Math.max(ecritA ?? 0, vivantA)
         }
       ).then(async (action) => {
         await relais?.arreter()
@@ -3094,9 +3097,10 @@ app.whenReady().then(async () => {
         if (action !== 'relancer' || !latest) {
           if ((action === 'ignorer' || action === 'bloquer') && latest) {
             const reason =
-              action === 'bloquer'
+              relais?.cause() ??
+              (action === 'bloquer'
                 ? 'Appel provider terminé sans preuve récupérable — relance bloquée pour éviter un double coût.'
-                : 'Rattachement expiré sans preuve de fin — aucun appel provider n’a été relancé.'
+                : 'Rattachement expiré sans preuve de fin — aucun appel provider n’a été relancé.')
             const conversationId = latest.conversationId ?? '__autonomous__'
             os.terminalizeAbandonedOrchestration(
               latest.runId,

@@ -82,6 +82,8 @@ export interface SendOptions {
    * confié à l'appelant (`ProviderCallError.basculeVers`).
    */
   appelCoupe?: AppelCoupe
+  /** Cet appel relance, dans `resumeSessionId`, un modèle devenu muet (`attentes/relancer-modele.ts`). */
+  relanceDuMuet?: boolean
   /** Plafond dur transmis au provider quand son transport sait l'appliquer avant la depense. */
   maxBudgetUsd?: number
   /**
@@ -448,6 +450,8 @@ export interface AppelCoupe extends Pick<Cible, 'fournisseur' | 'modele'> {
   erreur: Error
   /** Quand il a fini : l'heure de retour citée par le refus se compte de là, pas du redémarrage. */
   finiA: number
+  /** Modèle muet seulement : ce que le fil montre déjà du texte de l'appel. */
+  affiche?: string
 }
 
 export class ProviderCallError extends Error {

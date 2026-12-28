@@ -12,13 +12,15 @@
  * une commande illisible (« O="$LOCALAPPDATA/Temp/… »).
  */
 import { stat } from 'node:fs/promises'
-import { lireLigneDAttente } from '../../shared/attente-du-tour'
+import { lireLigneDAttente, prouveQueLeTourVit } from '../../shared/attente-du-tour'
 import { estLigneDEtape } from '../../shared/etapes-du-tour'
+import { ModeleMuet } from '../attentes/relancer-modele'
 import { suivreLAppelRepris } from '../attentes/reprise-des-attentes'
 import { masquerValeurs } from '../app/coffre-cles'
 import { battementDOrchestration, VERIFY_BATTEMENT_MS } from '../verify/verify-battement'
 import { actionsOf, textOf } from './journal-replay'
 import { LignesDuFluxAgy, LignesDuFluxClaude, type RelaisAppelRepris } from './relais-appel-repris'
+import { finirLAppelRepris } from './silence-d-un-repris'
 import { estFragmentDeFlux, tailJournalOnce, tailJsonLines } from './stdout-journal'
 
 export interface AgentARelayer {
@@ -116,7 +118,22 @@ class SuiviDAgent {
   }
 }
 
-/** Suit les agents encore actifs d'un run rattaché jusqu'à `arreter()`. Ne lève jamais. */
+export interface RelaisRunRepris extends RelaisAppelRepris {
+  /** Pourquoi un agent a été arrêté pendant l'attente ; absent si personne ne l'a été. */
+  cause: () => string | undefined
+  /**
+   * Dernière fois où le surveillant a vu une attente avancer, ou l'a sue voulue. Une commande muette
+   * n'écrit rien dans le journal : sans cette heure, un agent au travail serait abandonné.
+   */
+  vivantA: () => number | undefined
+}
+
+/**
+ * Suit les agents encore actifs d'un run rattaché jusqu'à `arreter()`. Ne lève jamais.
+ *
+ * Un agent muet est arrêté, pas relancé : l'étape qui l'attendait est morte avec l'app, et la rejouer
+ * referait ses gestes. Sans reçu de sortie, `resumeActionFor` rend alors `bloquer`, donc la main.
+ */
 export function relayerRunRepris(options: {
   agents: readonly AgentARelayer[]
   /** Départ du run, avant le redémarrage : le temps affiché est celui du travail, pas de l'app. */
@@ -124,9 +141,13 @@ export function relayerRunRepris(options: {
   diffuser: (nouvelle: NouvelleDuRun) => void
   pasMs?: number
   pollMs?: number
-}): RelaisAppelRepris {
+  finir?: typeof finirLAppelRepris
+}): RelaisRunRepris {
   const pollMs = options.pollMs ?? 500
+  const finir = options.finir ?? finirLAppelRepris
   let fini = false
+  let cause: string | undefined
+  let vivantA: number | undefined
   /** Plusieurs agents en parallèle : la ligne montre le dernier qui a écrit. */
   let courant: SuiviDAgent | undefined
   const diffuser = (nouvelle: NouvelleDuRun): void => {
@@ -168,7 +189,23 @@ export function relayerRunRepris(options: {
       const attentes = suivreLAppelRepris({
         provider: agent.provider ?? '',
         journalPath: agent.journalPath as string,
-        emettre: (ligne) => suivi.attendre(ligne)
+        emettre: (ligne) => {
+          suivi.attendre(ligne)
+          if (prouveQueLeTourVit(ligne)) vivantA = Date.now()
+        },
+        agir: (silence) => {
+          if (fini) return
+          if (silence.cause !== 'resultat-ecrit')
+            cause ??= new ModeleMuet({
+              provider: agent.provider ?? 'agent',
+              silence,
+              suite:
+                'Son étape ne peut pas être reprise après un redémarrage : elle n’a pas été rejouée.'
+            }).message
+          void finir(agent.journalPath as string, silence).catch((erreur: unknown) =>
+            console.warn('[relais-run-repris] agent muet non arrêté', erreur)
+          )
+        }
       })
       while (!fini) {
         try {
@@ -182,7 +219,8 @@ export function relayerRunRepris(options: {
       }
       attentes.arreter()
     })
-  if (suivis.length === 0) return { arreter: async () => undefined }
+  if (suivis.length === 0)
+    return { arreter: async () => undefined, cause: () => undefined, vivantA: () => undefined }
 
   const battement = setInterval(() => {
     if (courant) diffuser({ note: courant.ligneDeVie(Date.now() - options.debutRun) })
@@ -190,6 +228,8 @@ export function relayerRunRepris(options: {
   battement.unref?.()
 
   return {
+    cause: () => cause,
+    vivantA: () => vivantA,
     arreter: async () => {
       fini = true
       clearInterval(battement)

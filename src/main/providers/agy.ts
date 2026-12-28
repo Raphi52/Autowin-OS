@@ -49,6 +49,7 @@ import { redactTrace } from '../../shared/trace-redact'
 import { gardeEveil } from '../app/garder-eveille'
 import { preparerGardesTour } from './gardes-tour'
 import { suivreLesAttentes } from '../attentes/suivi-des-attentes'
+import { ModeleMuet, type SilenceDuModele } from '../attentes/relancer-modele'
 import { filDuLancement } from '../../../scripts/places-de-tests.mjs'
 import { creerCoupeBoucle, erreurDeBoucle } from '../chat/coupe-boucle'
 import { addedLineFingerprints, exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
@@ -1291,6 +1292,7 @@ export class AgyAdapter implements ProviderAdapter {
     let resultatRecu = false
     let arretDemande = false
     let motifTerminaison: string | undefined
+    let silence: SilenceDuModele | undefined
     let reste = ''
     let stderrTail = ''
     let conversationIdAgy: string | undefined
@@ -1321,6 +1323,11 @@ export class AgyAdapter implements ProviderAdapter {
       fil: opts.conversationId?.trim() || filDuLancement(env),
       emettre: (ligne) => {
         lignesDAttente.push(ligne)
+        reveil?.()
+      },
+      relance: opts.relanceDuMuet,
+      agir: (constat) => {
+        silence = constat
         reveil?.()
       }
     })
@@ -1410,7 +1417,8 @@ export class AgyAdapter implements ProviderAdapter {
         const entreeFile = file.shift()
         if (!entreeFile) {
           for (const chunk of await drainerTranscript(fini)) yield chunk
-          if ((fini || opts.signal?.aborted || motifTerminaison) && file.length === 0) break
+          if ((fini || opts.signal?.aborted || motifTerminaison || silence) && file.length === 0)
+            break
           if (file.length > 0) continue
           await new Promise<void>((r) => (reveil = r))
           reveil = undefined
@@ -1617,6 +1625,17 @@ export class AgyAdapter implements ProviderAdapter {
       }
       if (motifTerminaison) throw new Error(motifTerminaison)
       if (opts.signal?.aborted) throw new Error('agy : tour interrompu')
+      if (silence) {
+        throw new ModeleMuet({
+          provider: this.id,
+          silence,
+          session: conversationIdAgy ?? resumeSessionId,
+          texte: texte || texteFinish,
+          usage: normaliserUsageAgy(derniereEtapeUsage, derniereEtapeUsage),
+          modele: modeleSurErreur,
+          pid: enfant.pid
+        })
+      }
       const detailStderr = stderrTail
         .trim()
         .split(/[\r\n]+/)

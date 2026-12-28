@@ -53,9 +53,9 @@ const immobile = (s: number): Mesure | undefined => (s >= 60 ? mesure(s) : undef
 const rien = (): undefined => undefined
 
 describe('commande', () => {
-  it('sans sortie, processeur ni disque : figée à 2 min, pas avant', () => {
-    expect(suivre(attente(), 110, immobile).etats).not.toContain('fige')
-    expect(suivre(attente(), 120, immobile)).toMatchObject({
+  it('sans sortie, processeur ni disque : figée avant 2 min, mais pas avant 105 s', () => {
+    expect(suivre(attente(), 100, immobile).etats).not.toContain('fige')
+    expect(suivre(attente(), 110, immobile)).toMatchObject({
       etat: 'fige',
       motif: 'ni sortie, ni processeur, ni disque'
     })
@@ -70,6 +70,17 @@ describe('commande', () => {
     const { etats, attente: fin } = suivre(attente(), 25 * 60, mesures)
     expect(new Set(etats)).toEqual(new Set(['avance']))
     expect(fin.dernierAvancement.nature).not.toBe('debut')
+  })
+
+  it('un shell au repos consomme sans avancer ; un shell qui calcule avance', () => {
+    const avecShell = (msParSeconde: number) => (s: number) => {
+      const m = mesure(s)
+      const [programme] = m.processus
+      const shell = { ...programme!, pid: 9, nom: 'bash.exe', relais: true }
+      return { ...m, processus: [programme!, { ...shell, processeurMs: s * msParSeconde }] }
+    }
+    expect(suivre(attente(), 200, avecShell(3)).etat).toBe('fige')
+    expect(suivre(attente(), 200, avecShell(12)).etats).not.toContain('fige')
   })
 
   it('un filet de processeur s’additionne entre deux mesures', () => {
@@ -122,8 +133,8 @@ describe('commande', () => {
   it('une pause annoncée ne protège que sa durée', () => {
     const pause = { reconnue: { motif: 'pause volontaire (sleep)', dureeMs: 300 * S } }
     const mesures = (s: number): Mesure | undefined => (s >= 60 ? mesure(s, {}, pause) : undefined)
-    expect(suivre(attente(), 410, mesures).etat).toBe('attente-legitime')
-    expect(suivre(attente(), 420, mesures).etat).toBe('fige')
+    expect(suivre(attente(), 400, mesures).etat).toBe('attente-legitime')
+    expect(suivre(attente(), 410, mesures).etat).toBe('fige')
   })
 
   it('lancée en tâche de fond : jamais figée', () => {
@@ -168,9 +179,9 @@ describe('sonde demandée seulement quand il le faut', () => {
 })
 
 describe('autres attentes', () => {
-  it('modèle muet : figé à 4 min, pas avant', () => {
-    expect(suivre(attente('modele'), 230, rien).etat).toBe('avance')
-    expect(suivre(attente('modele'), 240, rien).etat).toBe('fige')
+  it('modèle muet : figé avant 4 min, mais pas avant 3 min 50', () => {
+    expect(suivre(attente('modele'), 220, rien).etat).toBe('avance')
+    expect(suivre(attente('modele'), 230, rien).etat).toBe('fige')
   })
 
   it('humain et fichier réservé : légitimes sans limite', () => {
@@ -243,8 +254,8 @@ describe('réglages', () => {
 
   it('défauts du cadrage', () => {
     expect(R).toMatchObject({
-      commandeFigeeMs: 120_000,
-      modeleMuetMs: 240_000,
+      commandeFigeeMs: 105_000,
+      modeleMuetMs: 230_000,
       processusMortMs: 30_000,
       silenceAvantSondeMs: 60_000
     })
@@ -254,7 +265,7 @@ describe('réglages', () => {
     'valeur invalide %j : défaut, sans rien dire',
     (valeur) => {
       const dire = vi.fn()
-      expect(lireReglagesAttentes({ [V]: valeur }, dire).commandeFigeeMs).toBe(120_000)
+      expect(lireReglagesAttentes({ [V]: valeur }, dire).commandeFigeeMs).toBe(105_000)
       expect(dire).not.toHaveBeenCalled()
     }
   )

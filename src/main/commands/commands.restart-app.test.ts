@@ -137,6 +137,9 @@ describe('restart_app', () => {
     expect(data.enFile).toBe(true)
     expect(data.attend).toEqual(['conv-303'])
     expect(data.detail).toMatch(/ne demande rien à l’utilisateur/)
+    // L'attente peut durer des heures : seul ce qui a besoin du nouveau code s'y suspend.
+    expect(data.detail).toMatch(/peut durer des heures/)
+    expect(data.detail).toMatch(/continue maintenant tout ce qui n’a pas besoin du nouveau code/)
     vi.runAllTimers()
     expect(relance).not.toHaveBeenCalled()
     expect(demandes).toHaveLength(1)

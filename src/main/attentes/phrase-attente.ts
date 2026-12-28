@@ -30,7 +30,7 @@ export function dureeEnMots(ms: number): string {
 }
 
 /** Première ligne utile de la commande, sans le `cd …` qui la précède presque toujours. */
-function nomCourt(nom: string): string {
+export function nomCourt(nom: string): string {
   const ligne = nom
     .replace(/^\s*cd\s+(?:"[^"]*"|\S+)\s*(?:&&|;)\s*/u, '')
     .split('\n')[0]!
@@ -99,7 +99,10 @@ export function phraseDAttente(
       }
     case 'attente-legitime':
       return attente.qui === 'commande'
-        ? { etat, phrase: `${base}, ${motif}, ${dernierSigne}${nom}` }
+        ? {
+            etat: attente.enArrierePlan ? 'fond' : etat,
+            phrase: `${base}, ${motif}, ${dernierSigne}${nom}`
+          }
         : { etat, phrase: base }
     case 'inconnu':
       return { etat, phrase: `${base}, activité impossible à vérifier, ${dernierSigne}${nom}` }

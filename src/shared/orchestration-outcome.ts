@@ -1652,7 +1652,11 @@ export const CONSIGNE_RELANCE_APRES_ARRET =
   'clôture en nommant la cause et ce qui manque.'
 
 /** Les blocages que la base lève d'elle-même, sans geste de l'agent ni arbitrage de l'utilisateur. */
-const BLOCAGES_QUI_SE_LEVENT_SEULS = new Set(['base-dirty', 'base-in-progress'])
+const BLOCAGES_QUI_SE_LEVENT_SEULS = new Set([
+  'base-dirty',
+  'base-in-progress',
+  'controle-indisponible'
+])
 const RAISON_D_INTEGRATION_EN_COURS = 'intégration locale non terminée'
 
 /**

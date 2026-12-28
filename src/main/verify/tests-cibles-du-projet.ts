@@ -8,6 +8,7 @@ import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import type { VerificationAvantPublication } from '../runs/run-autoclose'
 import { chronometrer } from './passages-de-controle'
 import { scriptsDeclares } from './projet-de-tests'
+import { verdictDUneCoupure } from './tests-coupes'
 
 /**
  * LES TESTS CIBLÉS QU'UN PROJET SANS VITEST DÉCLARE. Sans eux, le moindre fichier d'un lot de plan, une
@@ -81,7 +82,7 @@ export async function testsCiblesDuProjet(
     })
     if (mesure.coupure) return { statut: 'non-verifie', raison: `${commande} : ${mesure.coupure}.` }
     // Coupée, la commande a pu écrire un rapport partiel : il ne se lit pas.
-    if (mesure.exitCode === null) return echec('tests coupés au plafond de temps', [])
+    if (mesure.exitCode === null) return verdictDUneCoupure(commande, mesure.output)
     const rapport = await lireLeRapport(versLeRapport)
     if (!mesure.ok || rapport?.enEchec.length) {
       const rouges = rapport?.enEchec ?? []

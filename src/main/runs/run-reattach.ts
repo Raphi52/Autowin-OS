@@ -22,6 +22,8 @@ import {
   type CodexExecItem
 } from '../providers/codex'
 import { attacherEvidenceALErreur } from '../providers/evidence-portee-par-erreur'
+import { REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
+import { ModeleMuet, type SilenceDuModele } from '../attentes/relancer-modele'
 import { lireRefus } from '../providers/registry'
 import {
   extrairePreuveOutilAgy,
@@ -255,7 +257,7 @@ function agentSilenceMs(
  * Se tromper en déclarant « muet » un agent qui travaille coûte un message inexact ; l'inverse — ce
  * qu'on avait — coûte une attente sans fin.
  */
-export const SILENCE_TOLERE_MS = 10 * 60_000
+export const SILENCE_TOLERE_MS = REGLAGES_ATTENTES.repriseMuetteMs
 /**
  * Même horizon pour une reprise dont aucune preuve de processus ou de sortie n'arrive. Ce sont des
  * sondes CONSÉCUTIVES SANS ÉCRITURE du journal : un silence, jamais une durée totale (voir
@@ -1273,6 +1275,41 @@ export function recoverDetachedQuotaRefusal(
   const erreur = codexStructuralFailure(new Error(`codex exec échec\n${codex}`))
   attacherEvidenceALErreur(erreur, executionEvidence)
   return { erreur, texte: messages.join('\n\n'), finiA }
+}
+
+/** Ce qu'un appel devenu muet pendant l'absence de l'app avait écrit, fait et coûté, et sa session. */
+export function recoverDetachedSilence(
+  provider: string,
+  journalPath: string,
+  silence: SilenceDuModele
+): ModeleMuet {
+  const lines = journalLines(journalPath) ?? []
+  if (provider === 'agy') {
+    const { texte, executionEvidence: preuves, usage } = relireAgy(lines)
+    const session = lines.map(lireConversationIdAgy).find(Boolean)
+    return new ModeleMuet({ provider, silence, session, texte, usage, preuves })
+  }
+  if (provider === 'codex') {
+    const { messages, executionEvidence: preuves } = detachedCodexItems(lines)
+    const session = dernierEvenement(lines, 'thread.started')?.thread_id
+    return new ModeleMuet({
+      provider,
+      silence,
+      session: typeof session === 'string' ? session : undefined,
+      texte: messages.at(-1),
+      preuves
+    })
+  }
+  if (provider !== 'claude') return new ModeleMuet({ provider, silence })
+  const session = dernierEvenement(lines, 'system')?.session_id
+  return new ModeleMuet({
+    provider,
+    silence,
+    session: typeof session === 'string' ? session : undefined,
+    texte: detachedClaudeText(lines, true),
+    modele: modeleServiParClaude(lines),
+    preuves: detachedClaudeEvidence(lines)
+  })
 }
 
 function detachedSingleAgent(state: OrchestrationRunState): {
