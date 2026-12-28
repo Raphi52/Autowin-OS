@@ -293,6 +293,79 @@ describe('ce qui ne prouve pas un avancement, et ce qui n’est pas un blocage',
   })
 })
 
+describe('ce que Claude fait quand rien de visible n’arrive', () => {
+  const morceau = (event: object): string =>
+    JSON.stringify({ type: 'stream_event', event, session_id: 's', parent_tool_use_id: null })
+  const delta = (d: object): string => morceau({ type: 'content_block_delta', index: 2, delta: d })
+  const debutDOutil = (name: string): string =>
+    morceau({ type: 'content_block_start', index: 2, content_block: { type: 'tool_use', name } })
+  const ecrire = (caracteres: number): string =>
+    delta({ type: 'input_json_delta', partial_json: 'x'.repeat(caracteres) })
+
+  // conv-529, 28/12/2026 : 64 s de bloc vide pendant l'écriture d'une commande de 16 861 caractères.
+  it('dit la commande qu’il écrit, et sa taille qui monte', async () => {
+    const { suivi, derniere } = suivre('claude', travaille)
+    suivi.lireLigne(delta({ type: 'text_delta', text: 'J’écris 100 idées.' }))
+    suivi.lireLigne(debutDOutil('Bash'))
+    const lues: Array<string | undefined> = []
+    for (let i = 0; i < 12; i += 1) {
+      suivi.lireLigne(ecrire(1_400))
+      await attendre(5 * S)
+      lues.push(derniere()?.phrase)
+    }
+    expect(lues[1]).toBe('Claude écrit sa prochaine action (Bash), 2 800 caractères')
+    expect(lues[11]).toBe('Claude écrit sa prochaine action (Bash), 16 800 caractères')
+    expect(derniere()?.etat).toBe('avance')
+
+    suivi.lireLigne(JSON.stringify(outilClaude('t', 'Bash', { command: 'node cent.mjs' })))
+    await attendre(5 * S)
+    expect(derniere()?.etat).toBe('finie')
+    suivi.arreter()
+  })
+
+  it('dit qu’il réfléchit quand sa pensée arrive vide', async () => {
+    const { suivi, derniere } = suivre('claude', travaille)
+    for (let i = 0; i < 3; i += 1) {
+      suivi.lireLigne(delta({ type: 'thinking_delta', thinking: '', estimated_tokens: 50 }))
+      await attendre(5 * S)
+    }
+    expect(derniere()).toEqual({ etat: 'avance', phrase: 'Claude réfléchit' })
+    suivi.arreter()
+  })
+
+  it('dit qu’on attend sa réponse avant le premier signe', async () => {
+    const { suivi, derniere } = suivre('claude', travaille)
+    await attendre(10 * S)
+    expect(derniere()).toEqual({ etat: 'avance', phrase: 'Claude prépare sa réponse' })
+    suivi.arreter()
+  })
+
+  it('laisse parler la ligne d’une nouvelle tentative annoncée', async () => {
+    const { suivi, lignes } = suivre('claude', travaille)
+    const reessaie = { type: 'system', subtype: 'api_retry', retry_delay_ms: 20 * S }
+    suivi.lireLigne(JSON.stringify(reessaie))
+    await attendre(20 * S)
+    expect(lignes).toEqual([])
+    suivi.arreter()
+  })
+
+  it('se tait tant que du texte ou une pensée lisible s’affiche', async () => {
+    const { suivi, lignes } = suivre('claude', travaille)
+    for (let i = 0; i < 10; i += 1) {
+      suivi.lireLigne(
+        delta(
+          i % 2
+            ? { type: 'text_delta', text: 'mot ' }
+            : { type: 'thinking_delta', thinking: 'je compare' }
+        )
+      )
+      await attendre(5 * S)
+    }
+    expect(lignes).toEqual([])
+    suivi.arreter()
+  })
+})
+
 describe('le filet sait si le suivi le couvre', () => {
   const agir = vi.fn()
   const EN_FOND = {

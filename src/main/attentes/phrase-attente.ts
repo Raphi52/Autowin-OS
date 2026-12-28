@@ -55,6 +55,20 @@ function quiOnAttend(attente: Attente): string {
   }
 }
 
+const NOMBRE = new Intl.NumberFormat('fr-FR')
+
+/** Ce que fait le modèle quand rien ne s'affiche. Sans `activite`, il n'a encore rien envoyé. */
+export function phraseDuTravailInvisible(
+  nom: string,
+  activite?: { outil?: string; caracteres: number }
+): string {
+  if (!activite) return `${nom} prépare sa réponse`
+  if (activite.outil === undefined) return `${nom} réfléchit`
+  // Espace ordinaire : celle d'Intl est une espace fine insécable.
+  const taille = NOMBRE.format(activite.caracteres).replace(/\s/gu, ' ')
+  return `${nom} écrit sa prochaine action (${nomCourt(activite.outil)}), ${taille} caractères`
+}
+
 /** `precision` : ce qu'une autre source sait de cette attente (le rang dans la file des tests). */
 export function phraseDAttente(
   { etat, motif, attente }: VerdictAttente,
