@@ -27,6 +27,7 @@ import {
   type PlanDuVillage
 } from './plan-du-village'
 import { creerCiel, creerMer, ImageDeVille } from './ville-image'
+import type { TourLointaine } from './ville-lointain'
 import { MaisonsEn3d, type MaisonAllumee } from './ville-maisons'
 import { COUCHE_SANS_REFLET, creerBruits, liberer, MER, vecteur, type Temps } from './ville-monde'
 import { Nuages, type DemandeSurNuage, type SurNuage } from './ville-nuages'
@@ -36,7 +37,6 @@ import {
   creerRelief,
   creerVerdure,
   type Relief,
-  type TourLointaine,
   type VilleVoisine
 } from './ville-relief'
 
