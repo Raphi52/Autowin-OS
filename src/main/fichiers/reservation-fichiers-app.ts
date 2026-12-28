@@ -7,6 +7,7 @@ import {
   refusCommitReserve,
   reserverOuRefuser,
   verrouillerReservations,
+  type BailCede,
   type IoCommitReserve,
   type IoReservation
 } from '../../shared/reservation-fichiers'
@@ -126,4 +127,43 @@ export function refusReservationEdition(
     maintenant,
     process.platform === 'win32'
   )
+}
+
+/** Un lot fini : son fil, et l'heure de sa fin. */
+export interface LotFini {
+  fil: string
+  fin: number
+}
+
+/**
+ * Les lots finis d'un plan cèdent leurs fichiers aux autres fils du plan (`cedeA`) ; un lot reparti au
+ * travail reprend les siens. Rien n'est effacé : un fil étranger au plan reste refusé jusqu'au commit ou
+ * à la fin du bail. Un fichier modifié dans le fil du lot APRÈS sa fin est un autre travail : il n'est
+ * pas cédé.
+ */
+export function cederReservationsDuPlan(finis: readonly LotFini[], fils: readonly string[]): void {
+  const registre = cheminRegistreReservations()
+  if (ioNode.lire(registre) === undefined) return
+  const fins = new Map(finis.map((l) => [l.fil, l.fin]))
+  const liberer = verrouillerReservations(registre)
+  try {
+    const baux = JSON.parse(ioNode.lire(registre) || '{}') as Record<
+      string,
+      { fil: string; at: number } & BailCede
+    >
+    let change = false
+    for (const bail of Object.values(baux)) {
+      if (!bail || !fils.includes(bail.fil)) continue
+      const fin = fins.get(bail.fil)
+      const cedeA =
+        fin !== undefined && bail.at <= fin ? fils.filter((f) => f !== bail.fil) : undefined
+      if (JSON.stringify(cedeA) === JSON.stringify(bail.cedeA)) continue
+      if (cedeA) bail.cedeA = cedeA
+      else delete bail.cedeA
+      change = true
+    }
+    if (change) ioNode.ecrire(registre, JSON.stringify(baux))
+  } finally {
+    liberer()
+  }
 }

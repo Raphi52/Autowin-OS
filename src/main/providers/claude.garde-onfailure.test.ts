@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { scriptHookGardes } from '../../shared/garde-git-destructeur'
 import { refusReglageProd } from '../prod/prod-run-guard'
-import { gardeNpmDuDepot, gardeNpmDuLancement, reglagesCliAutowin } from './claude'
+import { envFiletElectronAgent, gardeNpmDuDepot, gardeNpmDuLancement, reglagesCliAutowin } from './claude'
 import { cliAuMoins, jouerLeVraiCli, VERSION, type ResultatOutil } from './vrai-cli.harness'
 
 /** Le garde npm RÉEL du dépôt Autowin (`scripts/garde-npm-modules.mjs`). */
@@ -212,5 +212,54 @@ describe.skipIf(!CLI_AVEC_ONFAILURE)(`vrai CLI ${VERSION?.[0] ?? '(introuvable o
     expect(t.resultat, t.sortie.slice(-2000)).toBeDefined()
     expect(t.resultat!.is_error, String(t.resultat!.content)).not.toBe(true)
     expect(t.temoinCree).toBe(true)
+  }, 60_000)
+})
+
+/**
+ * PACKAGE.JSON CASSÉ DANS LE DOSSIER DE L'AGENT. Le filet Electron voyage dans NODE_OPTIONS, donc
+ * jusqu'aux gardes : chargé par `--require`, Node lisait le package.json du dossier courant avant tout
+ * script, et un fichier vide faisait planter chaque garde — donc refuser chaque outil, réparation comprise.
+ * Entrée qui rougit si la correction est fausse : `Write` de package.json quand il est vide.
+ */
+describe.skipIf(!CLI_AVEC_ONFAILURE)('vrai CLI — package.json illisible dans le dossier de travail', () => {
+  const filet = envFiletElectronAgent(resolve(__dirname, '..', '..', '..', 'mods', 'autowin'), {})
+
+  it.each([
+    ['vide', ''],
+    ['coupé', '{ "name": "x",']
+  ])('%s : l’agent le répare, et une commande interdite reste refusée', async (_, casse) => {
+    expect(filet.NODE_OPTIONS, 'filet Electron non posé').toBeDefined()
+    const dir = mkdtempSync(join(tmpdir(), 'autowin-os-settings-'))
+    try {
+      const cwd = join(dir, 'projet')
+      mkdirSync(cwd)
+      const paquet = join(cwd, 'package.json')
+      writeFileSync(paquet, casse, 'utf8')
+      const garde = join(dir, 'garde.mjs')
+      writeFileSync(garde, scriptHookGardes(refusReglageProd), 'utf8')
+      const settings = join(dir, 'settings.json')
+      writeFileSync(settings, JSON.stringify(reglagesCliAutowin(garde)), 'utf8')
+      const { resultats, sortie } = await jouerLeVraiCli({
+        dir,
+        settings,
+        cwd,
+        gitBash: true,
+        envEnPlus: filet,
+        appels: () => [
+          { name: 'Bash', input: { command: 'git reset --hard', description: 'interdite' } },
+          { name: 'Read', input: { file_path: paquet } },
+          { name: 'Write', input: { file_path: paquet, content: '{}' } }
+        ]
+      })
+      expect(resultats, sortie.slice(-2000)).toHaveLength(3)
+      // Refusée par la RÈGLE, pas par une garde en panne.
+      expect(resultats[0].is_error).toBe(true)
+      expect(String(resultats[0].content)).not.toMatch(/Invalid package config|onFailure/)
+      expect(String(resultats[0].content)).toMatch(/reset --hard/)
+      expect(resultats[2].is_error, JSON.stringify(resultats[2].content)).not.toBe(true)
+      expect(readFileSync(paquet, 'utf8')).toBe('{}')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   }, 60_000)
 })

@@ -359,7 +359,7 @@ export function promptDeReveil(
   if (avis?.etat === 'indisponible')
     return [
       ...entete,
-      'Les lots sont faits, mais le plan reste bloqué. Explique à l’utilisateur ce qui empêche la clôture. Vérifie le problème signalé. Ajoute un lot ciblé seulement si la correction est réalisable dans les limites du plan. Si le délai est passé ou si les essais sont épuisés, rends le résultat vérifié avec ses limites. Aucun second jugement ne part automatiquement sur le même travail.'
+      'Les lots sont faits, mais le plan reste bloqué. Explique à l’utilisateur ce qui empêche la clôture. Vérifie le problème signalé. Ajoute un lot ciblé seulement si la correction est réalisable dans les limites du plan. Si le délai est passé ou si les essais sont épuisés, rends le résultat vérifié avec ses limites. Aucun second jugement ne part automatiquement sur le même travail : dans le tableau des lots, l’utilisateur peut « Refaire la relecture » ou « Terminer sans relecture ».'
     ].join('\n')
   const aRecevoir = lotsARecevoir(plan)
   return [

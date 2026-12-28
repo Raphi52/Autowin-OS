@@ -48,6 +48,8 @@ import {
   refuserLot,
   relancerLot,
   relireAuDemarrage,
+  refaireLaRelecture,
+  renoncerALaRelecture,
   reprendrePlan,
   repriseAbandonnee as repriseAbandonneeDuPlan,
   repriseParOrdre,
@@ -55,6 +57,7 @@ import {
   suivreLesPublications,
   validerLot
 } from '../../shared/plan-de-lots-transitions'
+import type { LotFini } from '../fichiers/reservation-fichiers-app'
 import type { TravailGarde } from '../../shared/plan-de-lots-travail-garde'
 import type { ControleDUnLot } from './controle-d-un-lot'
 import type { IssueDeSuiteComplete } from './suite-complete-du-plan'
@@ -184,6 +187,11 @@ export interface DepsPlans {
    * par le quota suspend le plan.
    */
   comptesLibres?: () => Promise<number>
+  /**
+   * Les lots finis cèdent leurs fichiers réservés aux autres fils du plan (`cederReservationsDuPlan`).
+   * Absent : ils restent réservés à un fil qui ne travaille plus, jusqu'au commit ou 30 min.
+   */
+  cederReservations?: (finis: readonly LotFini[], fils: readonly string[]) => void
   /** Prévient l'écran (tableau d'avancement). */
   signaler?: () => void
   stockage?: {
@@ -251,6 +259,17 @@ function jugementAAnnoncer(plan: PlanDeLots): boolean {
     (avis?.etat === 'refuse' || avis?.etat === 'indisponible') &&
     !avis.chefPrevenu
   )
+}
+
+/** Qui cède à qui dans ce plan ; rien quand chaque lot écrit dans sa copie. */
+function cessionDuPlan(plan: PlanDeLots | undefined): { finis: LotFini[]; fils: string[] } {
+  if (!plan || plan.copiesSeparees) return { finis: [], fils: [] }
+  return {
+    finis: plan.lots.flatMap(({ fil, fin, etat }) =>
+      fil && fin !== undefined && (etat === 'fait' || etat === 'a-recevoir') ? [{ fil, fin }] : []
+    ),
+    fils: [plan.chef, ...plan.lots.flatMap((l) => (l.fil ? [l.fil] : []))]
+  }
 }
 
 type ArgumentsOutil = Record<string, unknown>
@@ -371,11 +390,26 @@ export class CoordinateurDesPlans {
   /** Remplace le plan (même id), enregistre, prévient l'écran. */
   #poser(plan: PlanDeLots, exigerEcriture = false): PlanDeLots {
     const i = this.#plans.findIndex((p) => p.id === plan.id)
+    const avant = this.#plans[i]
     if (i >= 0) this.#plans[i] = plan
     else this.#plans.push(plan)
+    this.#cederLesReservations(avant, plan)
     if (!this.#enregistrer() && exigerEcriture) throw new Error('Écriture du plan impossible.')
     this.#deps.signaler?.()
     return plan
+  }
+
+  /** À chaque fin, renvoi ou départ de lot, AVANT que l'agent suivant n'écrive. Jamais bloquant. */
+  #cederLesReservations(avant: PlanDeLots | undefined, plan: PlanDeLots): void {
+    const ancienne = cessionDuPlan(avant)
+    const cession = cessionDuPlan(plan)
+    if (!ancienne.finis.length && !cession.finis.length) return
+    if (JSON.stringify(ancienne) === JSON.stringify(cession)) return
+    try {
+      this.#deps.cederReservations?.(cession.finis, cession.fils)
+    } catch (e) {
+      this.#journal(`fichiers des lots finis du plan ${plan.id} non cédés`, e)
+    }
   }
 
   #plan(id: string): PlanDeLots | undefined {
@@ -634,6 +668,25 @@ export class CoordinateurDesPlans {
     for (const { rang } of plan.lots) this.#relancesSurUnCompte.delete(`${plan.id}:${rang}`)
     const { apres } = await this.#appliquer(r.plan)
     return { ok: true, plan: apres, detail: bilanDuPlan(apres).texte }
+  }
+
+  /** L'utilisateur se passe de la relecture finale (tableau) : l'outil de l'agent n'y donne pas accès. */
+  terminerSansRelecture(chef: string, planId: string): ResultatPlan {
+    const plan = this.#planDuChef(chef, planId)
+    if ('erreur' in plan) return { ok: false, erreur: plan.erreur }
+    const r = renoncerALaRelecture(plan, this.#maintenant())
+    if (!r.ok) return r
+    return { ok: true, plan: this.#poser(r.plan), detail: 'plan terminé sans relecture finale.' }
+  }
+
+  /** L'utilisateur fait rejouer la relecture finale seule (tableau), sans lot factice. */
+  async refaireRelecture(chef: string, planId: string): Promise<ResultatPlan> {
+    const plan = this.#planDuChef(chef, planId)
+    if ('erreur' in plan) return { ok: false, erreur: plan.erreur }
+    const r = refaireLaRelecture(plan)
+    if (!r.ok) return r
+    const { apres } = await this.#appliquer(r.plan)
+    return { ok: true, plan: apres, detail: 'relecture finale relancée.' }
   }
 
   /**

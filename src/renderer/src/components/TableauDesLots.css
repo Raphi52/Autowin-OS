@@ -60,6 +60,7 @@
 
 .tdl-statut--suspendu-quota,
 .tdl-statut--interrompu,
+.tdl-statut--sans-relecture,
 .tdl-statut--attente-accord {
   color: var(--warn);
 }

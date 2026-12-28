@@ -219,6 +219,8 @@ export type JugementFinal =
       /** Arrêt par la suite complète de fin de plan : aucun juge n'a été appelé. */
       avantLeJuge?: true
     }
+  /** L'utilisateur se passe de la relecture : le plan finit SANS avis favorable, et cela se lit. */
+  | { etat: 'renonce'; detail: string; le: number; avisEcarte: string }
 
 export interface PlanDeLots {
   id: string
@@ -329,12 +331,20 @@ export const LIBELLE_STATUT: Record<StatutDuPlan, string> = {
 }
 
 export const LIBELLE_SUSPENDU_CONNEXION = 'suspendu : connexion à rétablir'
+export const LIBELLE_TERMINE_SANS_RELECTURE = 'terminé sans relecture finale'
 
-/** Le statut tel qu'il se lit : une suspension dit sa vraie cause. */
-export const libelleDuStatut = (plan: Pick<PlanDeLots, 'statut' | 'suspension'>): string =>
-  plan.statut === 'suspendu-quota' && plan.suspension === 'connexion'
+export const termineSansRelecture = (plan: Pick<PlanDeLots, 'statut' | 'jugementFinal'>): boolean =>
+  plan.statut === 'termine' && plan.jugementFinal?.etat === 'renonce'
+
+/** Le statut tel qu'il se lit : une suspension dit sa vraie cause, une fin sans relecture aussi. */
+export const libelleDuStatut = (
+  plan: Pick<PlanDeLots, 'statut' | 'suspension' | 'jugementFinal'>
+): string => {
+  if (termineSansRelecture(plan)) return LIBELLE_TERMINE_SANS_RELECTURE
+  return plan.statut === 'suspendu-quota' && plan.suspension === 'connexion'
     ? LIBELLE_SUSPENDU_CONNEXION
     : LIBELLE_STATUT[plan.statut]
+}
 
 /** Le début du refus d'un geste sur un plan suspendu. */
 export const planSuspendu = (plan: PlanDeLots): string =>
@@ -413,7 +423,16 @@ export interface VuePlanDeLots {
  * « phrases » : ce que dit chaque lot, lecture seule, lots jamais ouverts compris.
  */
 export type GestePlanDeLots =
-  'voir' | 'anciens' | 'phrases' | 'accepter' | 'refuser' | 'arreter' | 'reprendre' | 'relancer'
+  | 'voir'
+  | 'anciens'
+  | 'phrases'
+  | 'accepter'
+  | 'refuser'
+  | 'arreter'
+  | 'reprendre'
+  | 'relancer'
+  | 'terminer-sans-relecture'
+  | 'refaire-relecture'
 
 /**
  * La sélection de candidats scout que le bouton du workflow intelligent confie au plan (geste
