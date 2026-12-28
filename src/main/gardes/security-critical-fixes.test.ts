@@ -1018,7 +1018,9 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     // 2026-12-28 (2) — 347 → 348 : un ajout, `attentes:agir` (`ipc/preflight.ts`), gardé « Attentes
     //   figées » dès sa PREMIÈRE ligne. Seul un booléen est admis ; il n'écrit qu'un fichier fixe
     //   (`attentes/reglage.json`), qui permet ou non d'arrêter une commande figée d'un agent.
-    expect(handlers).toHaveLength(348)
+    // 2026-12-28 (3) — 348 → 347 : un retrait, `perf:dureeHabituelle` : la mention « d’habitude »
+    //   débordait du bloc Raisonnement et ne servait pas.
+    expect(handlers).toHaveLength(347)
     expect(unguarded).toEqual([])
   })
 
