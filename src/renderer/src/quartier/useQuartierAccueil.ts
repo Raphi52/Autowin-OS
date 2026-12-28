@@ -48,7 +48,12 @@ import {
   type AgentCollegue,
   type ModeVillage
 } from './agents-collegues'
-import { piloteQuartier, type CibleQuartier, type RectQuartier } from './quartier-pont'
+import {
+  piloteQuartier,
+  rectDeLaTour,
+  type CibleQuartier,
+  type RectQuartier
+} from './quartier-pont'
 import {
   abonnerTuilesSorties,
   basculerTuileSortie,
@@ -75,7 +80,9 @@ function transformDepuisTour(tuile: DOMRect, surface: DOMRect, tour: RectQuartie
 }
 
 interface Options {
-  /** Le fond choisi est le Quartier, et l'Accueil est affiché. */
+  /** L'Accueil est affiché, sur le village ou sur la ville : ses widgets sortent et rentrent. */
+  affiche: boolean
+  /** Le village est ce qu'on voit : ses gestes et son partage tournent. */
   actif: boolean
   surfaceRef: RefObject<HTMLDivElement | null>
   /** L'étiquette qui suit la souris : sa position s'écrit sans repasser par React. */
@@ -117,6 +124,7 @@ export interface SceneAccueil {
 }
 
 export function useQuartierAccueil({
+  affiche,
   actif,
   surfaceRef,
   etiquetteRef,
@@ -143,7 +151,7 @@ export function useQuartierAccueil({
     (id: HomeWidgetId, retour: boolean, fin?: () => void): void => {
       const surface = surfaceRef.current
       const tuile = surface?.querySelector<HTMLElement>(`[data-widget="${id}"]`)
-      const tour = piloteQuartier()?.rectDeLaTour(id)
+      const tour = rectDeLaTour(id)
       if (!surface || !tuile || !tour || typeof tuile.animate !== 'function') {
         fin?.()
         return
@@ -181,9 +189,9 @@ export function useQuartierAccueil({
 
   // Un widget vient de sortir : il faut qu'il existe à l'écran pour partir de la tour.
   useLayoutEffect(() => {
-    if (actif) for (const id of sorties) if (!precedentes.current.has(id)) animer(id, false)
+    if (affiche) for (const id of sorties) if (!precedentes.current.has(id)) animer(id, false)
     precedentes.current = sorties
-  }, [sorties, actif, animer])
+  }, [sorties, affiche, animer])
 
   /** Sort un widget de sa tour, ou l'y fait rentrer. */
   const basculerTuile = useCallback(

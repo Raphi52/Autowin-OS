@@ -11,8 +11,10 @@
 import * as T from 'three'
 import { fenetreAuRepos } from '../repos-fenetre'
 import { creerCadence } from '../components/decor-cadence'
+import type { HomeWidgetId } from '../components/home-layout'
 import { libererMoteur3d } from '../components/moteur-3d-liberation'
 import { formaterNombre } from '../langue'
+import type { RectQuartier } from '../quartier/quartier-pont'
 import { pourcent, type QuartierEnVille } from './plan-de-ville'
 import {
   bord,
@@ -34,6 +36,7 @@ import {
   creerRelief,
   creerVerdure,
   type Relief,
+  type TourLointaine,
   type VilleVoisine
 } from './ville-relief'
 
@@ -50,7 +53,8 @@ export interface Lieu {
   /** Le rang du quartier ; `null` : le nuage des demandes sans fichier. */
   rang: number | null
 }
-export type CibleDeVille = { demande: string } | { fichier: string } | { projet: string } | Lieu
+export type CibleDeVille =
+  { demande: string } | { fichier: string } | { projet: string } | { widget: HomeWidgetId } | Lieu
 
 export interface SceneDeVille {
   /** La ville du projet et ses voisines ; le décor n'est refait que s'il change vraiment. */
@@ -60,6 +64,10 @@ export interface SceneDeVille {
   /** Ce que les panneaux couvrent, en pixels : la ville se cadre dans le reste. */
   marges(m: { haut: number; droite: number; bas: number }): void
   cibleSous(clientX: number, clientY: number): CibleDeVille | null
+  /** Les tours du fond dont le widget est dehors restent allumées. */
+  allumerTours(sorties: ReadonlySet<HomeWidgetId>): void
+  /** Où est la tour de ce widget, en pixels de la fenêtre : celle que la souris vient de toucher. */
+  rectDeLaTour(widget: HomeWidgetId): RectQuartier | null
   /** Va près d'un lieu, et en repart si on y est déjà ; `null` : revient à toute la ville. */
   approcher(lieu: Lieu | null): void
   recadrer(): void
@@ -136,6 +144,7 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
   let quartiers: readonly QuartierEnVille[] = []
   let quartierDe = new Map<string, number>()
   let voisines: readonly VoisineEnScene[] = []
+  let sorties: ReadonlySet<HomeWidgetId> = new Set()
   let liste: readonly DemandeEnScene[] = []
   let montree: string | null = null
   let lieu: Lieu | null = null
@@ -290,6 +299,7 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
     if (quartiers.length) {
       plan = planDuVillage(quartiers)
       relief = creerRelief(plan, voisines, matieres)
+      relief.allumerTours(sorties)
       mer = creerMer(temps, bruits.plan, relief.rivage, image)
       scene.add(relief.groupe, mer)
       quartiers.forEach((_, rang) => {
@@ -492,6 +502,14 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
     const b = ecran(w.setFromMatrixPosition(x.groupe.matrixWorld))
     const demi = 0.6 * x.taille * x.nuage.groupe.scale.x * k
     return [a.x - demi, a.y, demi * 2, Math.max(4, b.y - a.y)]
+  }
+  /** Le rectangle d'une tour du fond à l'écran ; `null` : elle n'est pas dans ce qu'on voit. */
+  function cadreDeTour(t: TourLointaine): [number, number, number, number] | null {
+    const pied = ecran(v.copy(t.pied))
+    if (!pied.devant || pied.x < 0 || pied.x > largeur - bords.droite) return null
+    const demi = t.demi / pixel(t.pied)
+    const haut = ecran(v.copy(t.pied).setY(t.pied.y + t.haut))
+    return [pied.x - demi, haut.y, demi * 2, pied.y - haut.y]
   }
   /** Un nom passe derrière la montagne quand son quartier est caché. */
   function cacher(): void {
@@ -751,11 +769,31 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
           .sort((a, b) => a.h - b.h)
         if (typeof socle?.quartier === 'number') return { lieu: 'quartier', rang: socle.quartier }
       }
+      if (!sol)
+        for (const t of relief.tours) {
+          const cadre = cadreDeTour(t)
+          if (cadre && sous(cadre)) return { widget: t.widget }
+        }
       const [grappe] = relief.voisines
         .map((g) => ({ cle: g.cle, loin: visee.ray.distanceToPoint(g.centre) / g.rayon }))
         .filter((g) => g.loin < 1)
         .sort((a, b) => a.loin - b.loin)
       return grappe && !sousLaVille(sol) ? { projet: grappe.cle } : null
+    },
+    allumerTours(dehors) {
+      sorties = dehors
+      relief?.allumerTours(dehors)
+    },
+    rectDeLaTour(widget) {
+      if (!relief || !largeur) return null
+      const x = (souris.x * 0.5 + 0.5) * largeur
+      const [cadre] = relief.tours
+        .flatMap((t) => (t.widget === widget ? [cadreDeTour(t)] : []))
+        .filter((c) => c !== null)
+        .sort((a, b) => Math.abs(a[0] - x) - Math.abs(b[0] - x))
+      if (!cadre) return null
+      const r = toile.getBoundingClientRect()
+      return { x: r.left + cadre[0], y: r.top + cadre[1], w: cadre[2], h: cadre[3] }
     },
     approcher,
     recadrer() {

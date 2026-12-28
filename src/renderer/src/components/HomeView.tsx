@@ -373,6 +373,7 @@ export function HomeView({
   useEffect(ecouterLesTours, [])
   const scene = useQuartierAccueil({
     etiquetteRef,
+    affiche: active,
     // La ville couvre le village : ses gestes ne doivent plus atteindre la scène du dessous.
     actif: active && !enVille,
     surfaceRef,
@@ -1134,6 +1135,8 @@ export function HomeView({
             actif={active}
             ouvrirConversation={ouvrirConversation}
             onNavigate={onNavigate}
+            titreWidget={titreWidget}
+            basculerTuile={scene.basculerTuile}
           />
         </Suspense>
       ) : null}
@@ -1337,7 +1340,7 @@ export function HomeView({
           tourner son contenu (l'assistant tient un micro). L'agencement, lui, n'est PAS touche —
           rallumer une tuile la rend exactement ou elle etait. */}
       {layout
-        .filter((box) => !enVille && estVisible(visibilite, box.id))
+        .filter((box) => estVisible(visibilite, box.id))
         .map((box) => (
           <section
             key={box.id}

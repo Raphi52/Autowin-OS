@@ -13,6 +13,8 @@ const scene = vi.hoisted(() => ({
   demandes: vi.fn(),
   marges: vi.fn(),
   cibleSous: vi.fn(),
+  allumerTours: vi.fn(),
+  rectDeLaTour: vi.fn(),
   approcher: vi.fn(),
   recadrer: vi.fn(),
   activer: vi.fn(),
@@ -35,6 +37,7 @@ vi.mock('./ville-scene', () => ({
 
 import { DECOR_VEILLE_MS } from '../components/decor-veille'
 import { HomeView } from '../components/HomeView'
+import { CLE_TUILES_SORTIES, oublierTuilesSorties } from '../quartier/quartier-tuiles'
 import { reinitialiserModeAccueil } from './mode-accueil'
 import VilleAccueil from './VilleAccueil'
 import { noterEvenement, reinitialiserLeDirect } from './ville-en-direct'
@@ -113,12 +116,14 @@ async function changer(id: string, valeur: string): Promise<void> {
     liste.dispatchEvent(new Event('change', { bubbles: true }))
   })
 }
-async function monter(
-  element: React.JSX.Element = createElement(VilleAccueil, {
-    actif: true,
-    ouvrirConversation: ouvrir
+const laVille = (actif = true): React.JSX.Element =>
+  createElement(VilleAccueil, {
+    actif,
+    ouvrirConversation: ouvrir,
+    titreWidget: (id) => id,
+    basculerTuile: vi.fn()
   })
-): Promise<void> {
+async function monter(element: React.JSX.Element = laVille()): Promise<void> {
   hote = document.createElement('div')
   document.body.appendChild(hote)
   racine = createRoot(hote)
@@ -141,33 +146,25 @@ afterEach(async () => {
 
 describe('le mode Ville', () => {
   it('garde sa vue 3D quand React la monte deux fois, comme dans l’app de développement', async () => {
-    await monter(
-      createElement(
-        StrictMode,
-        null,
-        createElement(VilleAccueil, { actif: true, ouvrirConversation: ouvrir })
-      )
-    )
+    await monter(createElement(StrictMode, null, laVille()))
     expect(scene.liberer).toHaveBeenCalledTimes(1)
     expect(trouver('ville-toile').hidden).toBe(false)
     expect(trouver('ville-toile').querySelectorAll('canvas')).toHaveLength(1)
   })
 
   it('loin de l’Accueil, la 3D rend sa mémoire ; au retour elle revient, le projet choisi avec', async () => {
-    const vue = (actif: boolean): React.JSX.Element =>
-      createElement(VilleAccueil, { actif, ouvrirConversation: ouvrir })
-    await monter(vue(true))
+    await monter(laVille())
     await changer('ville-projet', 'jeu')
     vi.useFakeTimers()
     try {
-      await act(async () => racine?.render(vue(false)))
+      await act(async () => racine?.render(laVille(false)))
       await act(async () => vi.advanceTimersByTime(DECOR_VEILLE_MS - 1_000))
       expect(scene.liberer).not.toHaveBeenCalled()
       await act(async () => vi.advanceTimersByTime(2_000))
       expect(scene.liberer).toHaveBeenCalledTimes(1)
       expect(trouver('ville-toile').querySelector('canvas')).toBeNull()
       scene.poser.mockClear()
-      await act(async () => racine?.render(vue(true)))
+      await act(async () => racine?.render(laVille(true)))
       expect(trouver('ville-toile').querySelectorAll('canvas')).toHaveLength(1)
       expect(scene.poser).toHaveBeenCalled()
       expect(scene.activer).toHaveBeenLastCalledWith(true)
@@ -328,5 +325,35 @@ describe('l’Accueil', () => {
     await act(async () => trouver('home-mode-village').click())
     expect(trouver('ville')).toBeNull()
     expect(scene.liberer).toHaveBeenCalled()
+  })
+
+  it('une tour au loin de la ville sort son widget sur place, puis l’y rentre', async () => {
+    window.localStorage.setItem(CLE_TUILES_SORTIES, '[]')
+    oublierTuilesSorties()
+    await monter(createElement(HomeView, { active: true }))
+    await act(async () => trouver('home-mode-ville').click())
+    await vi.waitFor(() => expect(trouver('ville-toile')).not.toBeNull())
+    expect(trouver('home-widget-agenda')).toBeNull()
+
+    await cliquer({ widget: 'agenda' })
+    expect(trouver('ville')).not.toBeNull()
+    expect(trouver('home-widget-agenda')).not.toBeNull()
+    expect([...(scene.allumerTours.mock.lastCall?.[0] ?? [])]).toEqual(['agenda'])
+
+    await cliquer({ widget: 'agenda' })
+    expect(trouver('home-widget-agenda')).toBeNull()
+    expect([...(scene.allumerTours.mock.lastCall?.[0] ?? [])]).toEqual([])
+  })
+
+  it('la bulle nomme le widget de la tour survolée', async () => {
+    await monter(createElement(HomeView, { active: true }))
+    await act(async () => trouver('home-mode-ville').click())
+    await vi.waitFor(() => expect(trouver('ville-toile')).not.toBeNull())
+    scene.cibleSous.mockReturnValue({ widget: 'agenda' })
+    await act(async () => {
+      trouver('ville-toile').dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
+    })
+    const bulle = hote.querySelector('.ville__bulle')
+    expect(bulle?.textContent).toBe('AgendaSortir le widget de sa tour')
   })
 })

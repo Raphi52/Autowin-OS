@@ -37,6 +37,21 @@ export interface PiloteQuartier {
 
 let pilote: PiloteQuartier | null = null
 
+/** La Ville couvre le village : tant qu'elle est là, les widgets sortent de SES tours. */
+export type ToursDevant = Pick<PiloteQuartier, 'rectDeLaTour'>
+let toursDevant: ToursDevant | null = null
+
+export function brancherTours(t: ToursDevant): () => void {
+  toursDevant = t
+  return () => {
+    if (toursDevant === t) toursDevant = null
+  }
+}
+
+export function rectDeLaTour(widget: HomeWidgetId): RectQuartier | null {
+  return (toursDevant ?? pilote)?.rectDeLaTour(widget) ?? null
+}
+
 export function brancherQuartier(p: PiloteQuartier): void {
   pilote = p
 }

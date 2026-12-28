@@ -5,6 +5,7 @@
  * scène : refaire le décor ne recompile rien.
  */
 import * as T from 'three'
+import type { HomeWidgetId } from '../components/home-layout'
 import {
   bord,
   dedans,
@@ -43,8 +44,10 @@ import {
   modeleDeMaison,
   piece,
   torii,
+  tourDuWidget,
   troncDe,
-  VIVES
+  VIVES,
+  WIDGETS_DES_TOURS
 } from './ville-pieces'
 
 export interface VilleVoisine {
@@ -69,6 +72,7 @@ export interface Matieres {
   pierre: T.Material
   mousse: T.Material
   lointain: T.Material
+  lointainAllume: T.Material
   encre: T.Material
 }
 export function creerMatieres(temps: Temps, volume: T.Data3DTexture): Matieres {
@@ -96,6 +100,14 @@ export function creerMatieres(temps: Temps, volume: T.Data3DTexture): Matieres {
         color: 0x9a9a9a,
         emissive: 0xbcdcf2,
         emissiveIntensity: 0.36
+      })
+    ),
+    // La tour dont le widget est dehors : elle perce la brume.
+    lointainAllume: partager(
+      new T.MeshLambertMaterial({
+        vertexColors: true,
+        emissive: 0xffc861,
+        emissiveIntensity: 0.42
       })
     ),
     encre: partager(new T.LineBasicMaterial({ color: 0x24160f, transparent: true, opacity: 0.55 }))
@@ -543,8 +555,19 @@ function autresVilles(
   return { grappes, cotes }
 }
 
+/** Une des tours du fond : son pied, sa hauteur, sa demi-largeur. */
+export interface TourLointaine {
+  widget: HomeWidgetId
+  pied: T.Vector3
+  haut: number
+  demi: number
+}
+/** Les sept widgets, six fois : où que tourne la vue, chacun a sa tour devant. */
+const COURONNES = 6
+const TAILLE_DE_TOUR = 5.5
+
 /** La côte et ses tours de couleur, tout au fond, dans la brume. */
-function horizon(chantier: Chantier, m: Matieres): void {
+function horizon(chantier: Chantier, m: Matieres): Pick<Relief, 'tours' | 'allumerTours'> {
   const tirer = hasard(7)
   const brume = new T.Color(0xbcdcf2)
   const voile = (c: number, k: number): T.Color => new T.Color(c).lerp(brume, k)
@@ -584,21 +607,36 @@ function horizon(chantier: Chantier, m: Matieres): void {
       -a
     ])
   }
-  VIVES.forEach((_, i) => {
-    const tours = semer(
-      chantier.groupe,
-      modeleDeMaison(8 + i),
-      m.lointain,
-      [0, 1, 2],
-      (o, tour) => {
-        const a = -0.75 + i * 0.21 + tour * 2.1
-        o.position.set(Math.sin(a) * 250, MER, -Math.cos(a) * 250)
-        o.rotation.y = -a
-        o.scale.set(5.5, 5.4 + (i % 3) * 1.1, 5.5)
-      }
-    )
-    if (tours) tours.castShadow = tours.receiveShadow = false
+  const tours: TourLointaine[] = []
+  const pieces = new Map<HomeWidgetId, T.InstancedMesh>()
+  WIDGETS_DES_TOURS.forEach((widget, i) => {
+    const forme = tourDuWidget(widget)
+    const etirement = TAILLE_DE_TOUR + (i % 3) * 0.9
+    const couronnes = Array.from({ length: COURONNES }, (_, k) => k)
+    const rangee = semer(chantier.groupe, forme, m.lointain, couronnes, (o, k) => {
+      const rang = i - (WIDGETS_DES_TOURS.length - 1) / 2 + k * WIDGETS_DES_TOURS.length
+      const a = (rang * TOUR) / (COURONNES * WIDGETS_DES_TOURS.length)
+      o.position.set(Math.sin(a) * 250, MER, -Math.cos(a) * 250)
+      o.rotation.y = -a
+      o.scale.set(TAILLE_DE_TOUR, etirement, TAILLE_DE_TOUR)
+      tours.push({
+        widget,
+        pied: o.position.clone(),
+        haut: (forme.boundingBox as T.Box3).max.y * etirement,
+        demi: 0.75 * TAILLE_DE_TOUR
+      })
+    })
+    if (!rangee) return
+    rangee.castShadow = rangee.receiveShadow = false
+    pieces.set(widget, rangee)
   })
+  return {
+    tours,
+    allumerTours(sorties) {
+      for (const [widget, rangee] of pieces)
+        rangee.material = sorties.has(widget) ? m.lointainAllume : m.lointain
+    }
+  }
 }
 
 /** La profondeur de l'eau autour des côtes : le turquoise et l'écume en naissent. */
@@ -631,6 +669,9 @@ export interface Relief {
   sol: T.Mesh
   rivage: Rivage
   voisines: GrappeVoisine[]
+  tours: readonly TourLointaine[]
+  /** Les tours dont le widget est dehors. */
+  allumerTours(sorties: ReadonlySet<HomeWidgetId>): void
   /** L'écume et la roue, à l'instant donné. */
   animer(secondes: number): void
 }
@@ -662,7 +703,7 @@ export function creerRelief(
   const roue = objet(groupe, m, 'roue', piece('roue', engrenage), { x, y: h + 0.5, z }, 0, 1.15)
 
   const { grappes, cotes } = autresVilles(chantier, m, voisines)
-  horizon(chantier, m)
+  const fond = horizon(chantier, m)
   const { roc, sol } = chantier.finir()
 
   const bulles = plan.cascades.flatMap((c, i) => {
@@ -690,6 +731,7 @@ export function creerRelief(
     sol,
     rivage: profondeurs([...socles, ...cotes]),
     voisines: grappes,
+    ...fond,
     animer(s) {
       roue.rotation.z = s * 0.25
       if (!mousse) return

@@ -4,6 +4,7 @@
  */
 import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import type { HomeWidgetId } from '../components/home-layout'
 import { MODELES_DE_MAISON, type Espece, type Gabarit } from './plan-du-village'
 import { hasard, modifier, type Temps } from './ville-monde'
 
@@ -382,13 +383,12 @@ const MAISONS: readonly (() => T.BufferGeometry)[] = [
     return t.fin()
   }
 ]
-/** La tour d'un dossier, à sa couleur, comme les tours de l'horizon du village. */
-function tour(q: number): T.BufferGeometry {
-  const c = VIVES[q],
-    t = new Tas()
-      .b(1.3, 0.2, 1.3, 0, 0, 0, C.pierre)
-      .b(1, 3, 1, 0, 0.2, 0, c)
-      .b(1.12, 0.12, 1.12, 0, 3.2, 0, c, undefined, 0.8)
+/** Le corps d'une tour, à sa couleur : ce qui la coiffe dit à quoi elle sert. */
+function corpsDeTour(c: number): Tas {
+  const t = new Tas()
+    .b(1.3, 0.2, 1.3, 0, 0, 0, C.pierre)
+    .b(1, 3, 1, 0, 0.2, 0, c)
+    .b(1.12, 0.12, 1.12, 0, 3.2, 0, c, undefined, 0.8)
   for (let i = 0; i < 8; i++)
     for (const [x, z, w, d] of [
       [0, 0.51, 0.72, 0.02],
@@ -409,13 +409,88 @@ function tour(q: number): T.BufferGeometry {
       )
   for (const x of [-0.18, 0.18])
     for (const s of [-1, 1]) t.b(0.07, 2.6, 0.03, x, 0.45, s * 0.515, c)
-  t.b(0.18, 0.4, 0.18, 0, 3.3, 0, c, undefined, 0.8)
+  return t.b(0.18, 0.4, 0.18, 0, 3.3, 0, c, undefined, 0.8)
+}
+/** La tour d'un dossier. */
+function tour(q: number): T.BufferGeometry {
+  const c = VIVES[q],
+    t = corpsDeTour(c)
   if (q % 3 === 0)
     t.t(0.34, 0.09, 0, 4, 0, c).c(0.24, 0.24, 0.08, 0, 4, -0.04, C.creme, 18, [1.57, 0, 0])
   else if (q % 3 === 1) t.b(0.8, 0.52, 0.16, 0, 3.7, 0, c).b(0.62, 0.36, 0.18, 0, 3.78, 0, C.creme)
   else t.c(0.03, 0.42, 0.7, 0, 3.6, 0, c, 6).s(0.12, 0, 4.36, 0, C.or)
   return t.fin()
 }
+/** Les tours du fond, une par widget : la couleur et l'emblème de sa tour au village. */
+const TOURS_DES_WIDGETS: Readonly<
+  Record<HomeWidgetId, readonly [number, (t: Tas, c: number) => Tas]>
+> = {
+  conversations: [
+    0x2f6db5,
+    (t, c) => {
+      t.s(0.62, 0, 4.2, 0, c, [1.15, 0.85, 0.2]).s(0.52, 0, 4.2, 0.05, C.creme, [1.15, 0.82, 0.2])
+      for (const x of [-0.27, 0, 0.27]) t.s(0.08, x, 4.2, 0.16, c)
+      return t
+    }
+  ],
+  mails: [
+    0xdc3a26,
+    (t, c) =>
+      t
+        .b(1.3, 0.92, 0.16, 0, 3.66, 0, c)
+        .b(1.12, 0.74, 0.18, 0, 3.75, 0, C.creme)
+        .b(0.07, 0.68, 0.2, -0.53, 4.45, 0.01, c, [0, 0, -2.18])
+        .b(0.07, 0.68, 0.2, 0.53, 4.45, 0.01, c, [0, 0, 2.18])
+  ],
+  agenda: [
+    0xf0c02c,
+    (t, c) =>
+      t
+        .t(0.56, 0.12, 0, 4.25, 0, c)
+        .c(0.5, 0.5, 0.1, 0, 4.25, -0.05, C.creme, 24, [1.57, 0, 0])
+        .b(0.08, 0.4, 0.05, 0, 4.22, 0.08, C.boisF)
+        .b(0.08, 0.28, 0.05, 0, 4.25, 0.08, C.boisF, [0, 0, -1.9])
+  ],
+  jarvis: [
+    0x23966a,
+    (t, c) =>
+      t.t(0.52, 0.15, 0, 4.2, 0, c).t(0.52, 0.07, 0, 4.2, 0.12, C.creme).s(0.16, 0, 4.2, 0, C.or)
+  ],
+  notifications: [
+    0x7038b8,
+    (t, c) =>
+      t
+        .c(0.3, 0.42, 0.55, 0, 3.4, 0, C.creme)
+        .c(0.46, 0.46, 0.08, 0, 3.95, 0, c)
+        .c(0.27, 0.27, 0.42, 0, 4.03, 0, C.lampe, 12, undefined, 1.25)
+        .c(0.02, 0.46, 0.5, 0, 4.45, 0, c)
+  ],
+  enregistrements: [
+    0xe0588f,
+    (t, c) =>
+      t
+        .t(0.46, 0.07, 0, 4.12, 0, c)
+        .s(0.3, 0, 4.34, 0, C.creme, [1, 1.6, 1])
+        .b(0.62, 0.07, 0.62, 0, 4.24, 0, c)
+  ],
+  routines: [
+    0xe8742a,
+    (t, c) =>
+      t
+        .b(0.13, 1.1, 0.13, -0.4, 3.3, 0, c)
+        .b(0.13, 1.1, 0.13, 0.4, 3.3, 0, c)
+        .b(1.15, 0.12, 0.14, 0, 3.98, 0, c)
+        .b(1.5, 0.17, 0.22, 0, 4.36, 0, c)
+        .b(1.6, 0.07, 0.28, 0, 4.53, 0, C.ardoise)
+  ]
+}
+/** De gauche à droite, dans l'ordre des tours du village. */
+export const WIDGETS_DES_TOURS = Object.keys(TOURS_DES_WIDGETS) as HomeWidgetId[]
+export const tourDuWidget = (id: HomeWidgetId): T.BufferGeometry =>
+  piece(`tour/${id}`, () => {
+    const [couleur, coiffer] = TOURS_DES_WIDGETS[id]
+    return coiffer(corpsDeTour(couleur), couleur).fin()
+  })
 export const gong = (): T.BufferGeometry =>
   new Tas()
     .b(0.18, 2.5, 0.18, -0.95, 0, 0, C.bois)

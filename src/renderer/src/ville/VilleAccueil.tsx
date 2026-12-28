@@ -23,6 +23,7 @@ import {
   ouvrirChezLeCollegue
 } from '../components/chat-collegue-choisi'
 import { useDecorEnVeille } from '../components/decor-veille'
+import type { HomeWidgetId } from '../components/home-layout'
 import { formaterDate } from '../langue'
 import {
   abonnerAgentsCollegues,
@@ -31,7 +32,10 @@ import {
 } from '../quartier/agents-collegues'
 import { abonnerAgentsQuartier, lireAgentsQuartier } from '../quartier/agents-quartier'
 import { useMonAnimal } from '../quartier/mon-animal'
+import { brancherTours } from '../quartier/quartier-pont'
+import { abonnerTuilesSorties, lireTuilesSorties } from '../quartier/quartier-tuiles'
 import { autowinStorageKey } from '../storage-keys'
+import { useTextesAccueil } from '../textes-ecrans/accueil'
 import { useTextesVille, type CleVille } from '../textes-ecrans/ville'
 import { signalerSceneSousLaBarre } from '../theme-mode'
 import { cleDuJour, joursDesDemandes, joursDeVille } from './jours-de-ville'
@@ -149,13 +153,19 @@ function useVille(actif: boolean): {
 export default function VilleAccueil({
   actif,
   ouvrirConversation,
-  onNavigate
+  onNavigate,
+  titreWidget,
+  basculerTuile
 }: {
   actif: boolean
   ouvrirConversation: (id: string) => void
   onNavigate?: (vue: string) => void
+  titreWidget: (id: HomeWidgetId) => string
+  basculerTuile: (id: HomeWidgetId) => void
 }): React.JSX.Element {
   const { t } = useTextesVille()
+  const { t: tAccueil } = useTextesAccueil()
+  const sorties = useSyncExternalStore(abonnerTuilesSorties, lireTuilesSorties, lireTuilesSorties)
   const { ville, lueLe, erreur } = useVille(actif)
   const direct = useSyncExternalStore(abonnerAuDirect, lireLeDirect, lireLeDirect)
   const collegues = useSyncExternalStore(
@@ -314,6 +324,11 @@ export default function VilleAccueil({
   useEffect(() => (actif ? suivreAgentsCollegues() : undefined), [actif])
 
   useEffect(() => sceneRef.current?.poser(quartiers, voisines), [quartiers, voisines, montee])
+  useEffect(() => sceneRef.current?.allumerTours(sorties), [sorties, montee])
+  useEffect(
+    () => brancherTours({ rectDeLaTour: (id) => sceneRef.current?.rectDeLaTour(id) ?? null }),
+    []
+  )
   useEffect(() => sceneRef.current?.demandes(enScene, montree), [enScene, montree, montee])
 
   /* ---- Revoir le jour, une demande après l'autre ---- */
@@ -397,6 +412,7 @@ export default function VilleAccueil({
       setChoisie(null)
       return sceneRef.current?.approcher(cible)
     }
+    if ('widget' in cible) return basculerTuile(cible.widget)
     if ('projet' in cible) return changerDeProjet(cible.projet)
     if ('demande' in cible) return choisir(cible.demande)
     const [auteur] = auteursDe(cible.fichier)
@@ -443,6 +459,14 @@ export default function VilleAccueil({
     auteurs: ReturnType<typeof auteursDe>
   } | null => {
     if (!survol || 'projet' in survol || 'lieu' in survol) return null
+    if ('widget' in survol) {
+      const dehors = sorties.has(survol.widget)
+      return {
+        titre: titreWidget(survol.widget),
+        note: tAccueil(dehors ? 'quartier.rentrer' : 'quartier.sortir'),
+        auteurs: []
+      }
+    }
     if ('fichier' in survol) {
       const batiment = projet.batiments?.[survol.fichier]
       const auteurs = auteursDe(survol.fichier)
