@@ -1,41 +1,42 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import ts from 'typescript'
+import {
+  appels,
+  auChargement,
+  filetAutourDe,
+  lireLeCode
+} from './app/structure-du-code.test-helpers'
 
-/*
- * AUCUN ARRET MUET AU DEMARRAGE.
+/**
+ * AUCUN ARRÊT MUET AU DÉMARRAGE. Une lecture de disque qui lève dans le corps du module principal, avant
+ * `app.whenReady`, laisse un processus vivant sans fenêtre ni message : l'utilisateur voit
+ * « l'application ne se lance plus », sans piste. Chaque chargement bloquant doit donc nommer sa cause
+ * et sortir.
  *
- * Deux fois le 2026-09-06, le meme mode d'echec a coute des heures : une lecture de disque leve
- * dans le CORPS du module principal, donc AVANT `app.whenReady` et avant les filets de crash. La
- * boucle Electron tourne alors a vide — process VIVANT, aucune fenetre, aucun port de pilotage,
- * aucun message. L'utilisateur voit « l'application ne se lance plus », sans la moindre piste.
- *
- *  1. `loadAgentTopology` sur un profil vierge (aucun modele en cache) ;
- *  2. `persistConversations` sur un `conversations.json` dont un message porte un `status` hors
- *     contrat — reproduit par bissection sur le binaire packagé, gel a 78 ms.
- *
- * Les deux chargements bloquants du demarrage doivent donc NOMMER leur cause et SORTIR. Ce test
- * epingle cette forme : si un futur remaniement retire le filet, l'echec redevient muet.
+ * Par structure : ce corps de module démarre l'application, aucun test ne peut l'importer.
  */
-const source = readFileSync(join(process.cwd(), 'src', 'main', 'index.ts'), 'utf8')
+const code = lireLeCode('src/main/index.ts')
 
-const APPELS_A_PROTEGER = ['loadAgentTopology(', 'persistConversations(']
-
-describe('demarrage : aucun echec muet avant la fenetre', () => {
-  it.each(APPELS_A_PROTEGER)('%s est entoure d un filet qui nomme la cause et sort', (appel) => {
-    const position = source.indexOf(appel)
-    expect(position, `${appel} introuvable dans index.ts`).toBeGreaterThan(0)
-    // Le filet vit juste autour de l'appel : on lit une fenetre large plutot que tout le fichier,
-    // sinon un `try` sans rapport, ailleurs dans le module, ferait passer le test pour rien.
-    const fenetre = source.slice(Math.max(0, position - 1200), position + 1200)
-
-    expect(fenetre).toContain('try {')
-    expect(fenetre).toMatch(/console\.error\(/)
-    expect(fenetre).toMatch(/app\.exit\(\d+\)/)
+describe('démarrage : aucun échec muet avant la fenêtre', () => {
+  it.each([
+    ['la topologie', () => appels(code, 'loadAgentTopology').filter(auChargement)],
+    ['l’historique', () => appels(code, 'persistConversations')]
+  ])('%s : un échec nomme sa cause et sort', (_cas, lectures) => {
+    expect(lectures().length).toBeGreaterThan(0)
+    for (const lecture of lectures()) {
+      const filet = filetAutourDe(lecture)
+      expect(filet, 'lecture sans filet').toBeDefined()
+      expect(appels(filet!, 'console.error').length).toBeGreaterThan(0)
+      expect(appels(filet!, 'app.exit').length).toBeGreaterThan(0)
+    }
   })
 
-  it('les deux filets sortent avec des codes DISTINCTS : la cause se lit dans le code de sortie', () => {
-    const codes = [...source.matchAll(/app\.exit\((\d+)\)/g)].map((trouve) => trouve[1])
+  it('chaque sortie a son code : la cause se lit dans le code de sortie', () => {
+    const codes = appels(code, 'app.exit').flatMap((sortie) => {
+      const [valeur] = sortie.arguments ?? []
+      return valeur && ts.isNumericLiteral(valeur) ? [valeur.text] : []
+    })
+    expect(codes.length).toBeGreaterThan(1)
     expect(new Set(codes).size).toBe(codes.length)
   })
 })

@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import { creerSuiviDesPublications, PLAFOND_PUBLICATION_MS } from './publications-en-vol'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import ts from 'typescript'
+import {
+  affectations,
+  appelUnique,
+  appels,
+  chercher,
+  lireLeCode,
+  option
+} from '../app/structure-du-code.test-helpers'
 
 /**
  * LE REDÉMARRAGE ATTEND LA PUBLICATION D'UN TOUR FINI (maintenance du 2026-11-01).
@@ -96,51 +104,26 @@ describe('publications en vol', () => {
   })
 })
 
-describe('câblage dans le processus principal', () => {
-  const source = sourceProcessPrincipal().replace(/\r\n/g, '\n')
+/**
+ * Le reste est joué : la file git attend la publication (`ipc/chat-travaux-d-agents.test.ts`), et la
+ * publication d'un tour est comptée jusqu'à sa fin (`ipc/chat-tour.deroule.test.ts`).
+ */
+describe('branchement dans index.ts, qu’aucun test ne peut exécuter', () => {
+  const code = lireLeCode('src/main/index.ts')
+  /** La variable qui rend les fils occupés, quel que soit son nom : celle que lit `restart_app`. */
+  const occupees = affectations(code, 'bus.conversationsEnVol')[0]!.right.getText()
+  const declaration = (nom: string): ts.Node =>
+    chercher(code, ts.isVariableDeclaration).find((v) => v.name.getText() === nom)!.initializer!
 
-  it('la relance au repos attend les publications', () => {
-    const auRepos = source.slice(
-      source.indexOf('auRepos: () =>'),
-      source.indexOf('annoncer: (text)')
-    )
-    expect(auRepos).toContain('conversationsOccupees()')
-    expect(source).toMatch(
-      /const conversationsOccupees = [\s\S]{0,160}publicationsEnVol\.conversations\(\)/
-    )
+  it('restart_app et la relance au repos comptent un tour en cours ET une publication en vol', () => {
+    expect(appels(declaration(occupees), 'publicationsEnVol.conversations')).toHaveLength(1)
+    expect(appels(declaration(occupees), 'activeChatTurns.inFlightConversations')).toHaveLength(1)
+    const auRepos = option(appelUnique(code, 'armerRelanceAutoMoteur'), 'auRepos')!
+    expect(appels(auRepos, occupees)).toHaveLength(1)
   })
 
-  it('« Quitter » et la mise à jour posent la même question, et « Laisser finir » est tenu', () => {
-    const debut = source.indexOf('const demanderLaSortie = async')
-    expect(debut).toBeGreaterThan(-1)
-    expect(source.slice(debut, debut + 1_000)).toContain('publicationsEnVol.laisserFinir()')
-    expect(source).toContain('sortieConfirmee: demanderLaSortie')
-    expect(source).toContain('ctx.demanderLaSortie()')
-  })
-
-  it('restart_app voit les mêmes publications', () => {
-    expect(source).toContain('bus.conversationsEnVol = conversationsOccupees')
-  })
-
-  /*
-   * Vécu le 06/11/2026 : tour fini à 19:39:47, passe « publier les fils finis » à 19:41:55 qui
-   * conclut « rien publié », puis la publication du même tour pousse son commit à 19:44:33. Deux
-   * blocs git qui se contredisent dans le fil : la passe n'attendait que le TOUR, pas sa publication.
-   */
-  it('la passe git après un fil attend aussi la publication de ce fil', () => {
-    const file = source.slice(source.indexOf('suiviGitApresFil.file = new FileGitApresFil({'))
-    const occupe = file.slice(file.indexOf('filOccupe: (fil) =>'), file.indexOf('lireAmont:'))
-    expect(occupe).toContain('publicationsEnVol.conversations().includes(fil)')
-  })
-
-  it('la publication du tour est comptée, et sa fin l’est quoi qu’il arrive', () => {
-    const debut = source.indexOf('const finPublication = publicationsEnVol.debut(')
-    // Sans ce constat, l'écran et « Quitter » ne sauraient pas qu'un travail entre dans son projet.
-    expect(source.slice(debut, debut + 160)).toContain('os.tourLaisseDuTravail(')
-    const lancement = source.indexOf('.publishChatTurn({')
-    const fin = source.indexOf('.finally(finPublication)')
-    expect(debut).toBeGreaterThan(-1)
-    expect(debut).toBeLessThan(lancement)
-    expect(fin).toBeGreaterThan(lancement)
+  it('« Quitter » pose la question, et « Laisser finir » est tenu', () => {
+    const sortie = option(appelUnique(code, 'createWindowing'), 'sortieConfirmee')!.getText()
+    expect(appels(declaration(sortie), 'publicationsEnVol.laisserFinir')).toHaveLength(1)
   })
 })

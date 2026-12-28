@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import ts from 'typescript'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PlanDeLots } from '../../shared/plan-de-lots'
 import { controlerRetourDuLot } from '../chat/controle-lot-direct'
@@ -9,6 +10,13 @@ import { AppCommandBus } from '../commands/commands'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { CoordinateurDesPlans } from '../orchestration/plans-de-lots-app'
 import type { AutoCloseReport, VerificationAvantPublication } from '../runs/run-autoclose'
+import {
+  appelUnique,
+  appels,
+  chercher,
+  lireLeCode,
+  option
+} from '../app/structure-du-code.test-helpers'
 import { controleurCommunDUnArbre } from '../store/controle-de-la-fusion-du-run'
 import { controlerAvantPublication } from './controles-de-publication'
 
@@ -270,20 +278,28 @@ describe('tests ciblés déclarés par un projet sans vitest', () => {
   })
 })
 
-/** Les branchements : sans eux, tout ce qui précède est vert et l'app joue toujours la suite entière. */
+/**
+ * Les branchements qu'aucun test n'exécute : sans eux, tout ce qui précède est vert et l'app joue toujours
+ * la suite entière. Les autres sont joués : `ipc/chat-tour.deroule.test.ts`, `ipc/chat-menage.test.ts` et
+ * `ipc/chat-plans-et-taches.test.ts`.
+ */
 describe('branchements de l’app', () => {
-  const source = (chemin: string): string => readFileSync(join(process.cwd(), chemin), 'utf8')
-  it.each([
-    [
-      'src/main/ipc/chat-tour.ts',
-      /bus\.verifierAvantPublication\([^)]*\[\s*conversationId\s*\]\s*\)/g,
-      2
-    ],
-    ['src/main/ipc/chat-menage.ts', /bus\.verifierAvantPublication\(repo, fichiers, \[fil\]\)/g, 1],
-    ['src/main/index.ts', /bus\.verifierAvantPublication\(racine, fichiers, fils\)/g, 1],
-    ['src/main/app/os.ts', /filsDuRun: \(runId\) => this\.filsDuRun\(runId\)/g, 1],
-    ['src/main/ipc/chat-plans-et-taches.ts', /jouerSuiteComplete: \(plan, dossier\) =>/g, 1]
-  ])('%s', (chemin, motif, attendus) => {
-    expect(source(chemin).match(motif)?.length ?? 0).toBe(attendus)
+  it('le contrôle d’une fusion transmet les fils à la vérification', () => {
+    const verifier = option(
+      appelUnique(lireLeCode('src/main/index.ts'), 'controleurCommunDUnArbre'),
+      'verifier'
+    ) as ts.ArrowFunction
+    const recus = verifier.parameters.map((p) => p.name.getText())
+    const appel = appelUnique(verifier, 'bus.verifierAvantPublication')
+    expect(recus).toHaveLength(3)
+    expect(appel.arguments!.map((a) => a.getText())).toEqual(recus)
+  })
+
+  it('le contrôle d’un run connaît les fils du run', () => {
+    const lectures = chercher(lireLeCode('src/main/app/os.ts'), ts.isPropertyAssignment).filter(
+      (p) => p.name.getText() === 'filsDuRun'
+    )
+    expect(lectures).toHaveLength(1)
+    expect(appels(lectures[0]!, '<ThisKeyword>.filsDuRun')).toHaveLength(1)
   })
 })

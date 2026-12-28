@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { ActiveChatTurns } from './active-chat-turns'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
 
 /**
  * FAUX « Réponse interrompue avant la fin » (un fil le 2026-09-23, puis un fil le 2026-09-26 :
@@ -109,27 +108,5 @@ describe('une demande reçue compte comme en cours pendant sa préparation', () 
     const turns = new ActiveChatTurns()
     await expect(turns.trackPreparation(undefined, async () => 1)).resolves.toBe(1)
     await expect(turns.trackPreparation('  ', async () => 2)).resolves.toBe(2)
-  })
-})
-
-/** Câblage : le seul point que l'exécution ci-dessus n'atteint pas, `runPilotChat` étant une closure de index.ts. */
-describe('câblage dans index.ts', () => {
-  const source = sourceProcessPrincipal()
-
-  it('runPilotChat enveloppe le rangement ET le lancement du tour', () => {
-    const pilote = source.slice(source.indexOf('const tourCompteDesReception: typeof lancerTour'))
-    // Le lancement AVEC rangement : `await lancerTour` (le rangement tourne a cote).
-    const entete = pilote.slice(0, pilote.indexOf('return await lancerTour(...args)'))
-    expect(entete).toContain('activeChatTurns.trackPreparation(args[2]')
-    expect(entete.indexOf('trackPreparation')).toBeLessThan(
-      entete.indexOf('rangerSurLePremierMessage')
-    )
-  })
-
-  it('la sonde de l’écran et l’état de l’agent lisent la même vérité', () => {
-    expect(source).toContain('return { active: activeChatTurns.isInFlight(conversationId) }')
-    expect(source).toContain(
-      'bus.tourDeChatActif = (conversationId) => activeChatTurns.isInFlight(conversationId)'
-    )
   })
 })

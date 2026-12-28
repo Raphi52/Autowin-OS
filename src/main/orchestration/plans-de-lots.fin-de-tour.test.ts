@@ -8,7 +8,14 @@ import {
 } from '../chat/run-pilot-chat'
 import { CoordinateurDesPlans } from './plans-de-lots-app'
 import type { IssueDuTour } from '../../shared/plan-de-lots'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import ts from 'typescript'
+import {
+  appelUnique,
+  appels,
+  chercher,
+  lireLeCode,
+  option
+} from '../app/structure-du-code.test-helpers'
 
 /*
  * CHEF OCCUPÉ, AVEC LE VRAI REGISTRE DES TOURS (2026-10-26, objection du juge).
@@ -484,94 +491,42 @@ describe('plans de lots — le plan suit l’agent qui a survécu au redémarrag
 })
 
 /*
- * Le site d'appel : la composition testée ci-dessus est celle d'index.ts. Si l'annonce repart de
- * `createRunPilotChat` (donc de l'intérieur de `trackPreparation`), ces deux tests restent verts
- * mais le chef de l'app réelle n'est plus réveillé : c'est ce que cette garde refuse.
+ * Le reste du branchement est joué : l'annonce après le décompte du tour dans
+ * `ipc/chat-tour.deroule.test.ts`, la reprise d'un appel dans
+ * `ipc/chat-reprise-des-appels.reservation.test.ts`. Ici, la seule partie qu'aucun test n'exécute : la
+ * boucle de démarrage d'`index.ts` sur les runs à reprendre.
  */
-describe('plans de lots — branchement de la fin de tour dans index.ts', () => {
-  const index = sourceProcessPrincipal()
+describe('un run repris au démarrage prévient son plan (index.ts)', () => {
+  const code = lireLeCode('src/main/index.ts')
+  const boucle = chercher(code, ts.isForOfStatement).find(
+    (b) => appels(b, 'suiviDuPlan.agentRepris').length > 0
+  )!
 
-  it('la fin de tour est annoncée autour du tour compté dès sa réception', () => {
-    expect(index).toMatch(
-      /const tourCompteDesReception: typeof lancerTour = \(\.\.\.args\) =>\s+activeChatTurns\.trackPreparation\(args\[2\],/
-    )
-    expect(index).toMatch(/const runPilotChat = suivreLaFinDuTour\(\s*tourCompteDesReception,/)
-  })
+  /** La reprise (`rattacher`, `relancer`…) qui commande cet appel. */
+  function commandePar(appel: ts.Node): string[] {
+    let n = appel
+    while (!ts.isIfStatement(n)) n = n.parent
+    return chercher(n.expression, ts.isStringLiteral).map((texte) => texte.text)
+  }
 
-  it('un tour REPRIS est rejoué sans annonce, puis annoncé `repris` APRÈS le relâchement de sa réservation', () => {
-    const debut = index.indexOf(
-      'const reprendreAppelChat = (call: RecoverableChatProviderCall): void => {'
-    )
-    expect(debut).toBeGreaterThan(0)
-    const reprise = index.slice(debut, index.indexOf('\n  }\n', debut))
-    expect(reprise).toContain('await tourCompteDesReception(')
-    expect(reprise).not.toContain('await runPilotChat(')
-    const fin = reprise.slice(reprise.indexOf('} finally {'))
-    const relache = fin.indexOf('activeChatTurns.delete(call.conversationId, recoveryController)')
-    const annonce = fin.indexOf('repris: true')
-    expect(relache).toBeGreaterThan(0)
-    expect(annonce).toBeGreaterThan(relache)
-    // Chaque clôture sans rejeu porte aussi son issue (sinon un lot adopté resterait en cours).
-    expect(reprise).toMatch(
-      /const closeWithoutRecovery = \(event: ChatTurnEvent\): void => \{\s+issueDeReprise = issueDeCloture\(event\)/
-    )
-  })
-
-  /*
-   * Index.ts ne se démarre pas sous test. Le comportement est prouvé plus haut et dans
-   * `relaunch-resumable-run.test.ts` ; ici, le branchement des deux chemins de reprise.
-   */
-  it('une reprise d’appel chat prévient le plan dès qu’elle réserve le fil', () => {
-    const debut = index.indexOf(
-      'const reprendreAppelChat = (call: RecoverableChatProviderCall): void => {'
-    )
-    const reprise = index.slice(debut, index.indexOf('\n  }\n', debut))
-    const reserve = reprise.indexOf('activeChatTurns.setRecovered(')
-    const adopte = reprise.indexOf('suiviDesPlans.coordinateur?.agentRepris(')
-    expect(reserve).toBeGreaterThan(0)
-    expect(adopte).toBeGreaterThan(reserve)
-  })
-
-  it('un run repris au démarrage est suivi avant toute attente : rattaché adopté, relancé marqué en file', () => {
-    const debut = index.indexOf('for (const resumableRun of resumableRuns) {')
-    const boucle = index.slice(debut, index.indexOf('const preflightStartedAt', debut))
-    expect(boucle).toMatch(/reprise === 'rattacher'[\s\S]{0,80}suiviDuPlan\.agentRepris\(/)
+  it('avant toute attente : rattaché, il est adopté ; relancé, il est marqué en file', () => {
+    const adopte = appelUnique(boucle, 'suiviDuPlan.agentRepris')
+    const enFile = appelUnique(boucle, 'suiviDuPlan.repriseEnFile')
+    expect(commandePar(adopte)).toEqual(['rattacher'])
     // Une relance attend dans la file sans que rien ne tourne : son lot reste relançable.
-    expect(boucle).toMatch(/reprise === 'relancer'[\s\S]{0,80}suiviDuPlan\.repriseEnFile\(/)
-    const attente = boucle.indexOf(
-      'void waitUntilRunCanResume(',
-      boucle.indexOf("if (reprise === 'rattacher') {")
-    )
-    expect(boucle.indexOf('suiviDuPlan.agentRepris(')).toBeLessThan(attente)
-    expect(boucle.indexOf('suiviDuPlan.repriseEnFile(')).toBeLessThan(
-      boucle.indexOf('mettreEnFile(')
-    )
+    expect(commandePar(enFile)).toEqual(['relancer'])
+    const attente = appels(boucle, 'waitUntilRunCanResume').at(-1)!
+    expect(adopte.pos).toBeLessThan(attente.pos)
+    expect(enFile.pos).toBeLessThan(appels(boucle, 'mettreEnFile')[0]!.pos)
   })
 
-  it('un rattachement clos sans relance annonce sa fin au plan', () => {
-    const debut = index.indexOf('for (const resumableRun of resumableRuns) {')
-    const boucle = index.slice(debut, index.indexOf('const preflightStartedAt', debut))
-    const rattache = boucle.slice(boucle.indexOf("if (reprise === 'rattacher') {"))
-    expect(rattache.match(/annoncerFinDuRunRepris\(/g)?.length).toBeGreaterThanOrEqual(2)
+  it('un rattachement clos sans relance annonce sa fin, refusé ou illisible', () => {
+    expect(appels(boucle, 'annoncerFinDuRunRepris').length).toBeGreaterThanOrEqual(2)
   })
 
-  it('la relance d’un run reçoit le suivi du plan', () => {
-    const appel = index.slice(index.indexOf('creerRelanceDeRunReprenable({'))
-    const deps = appel.slice(0, appel.indexOf('\n  })\n'))
-    expect(deps).toContain('plansDeLots: suiviDuPlan')
-    const debut = index.indexOf('const suiviDuPlan: SuiviDuPlan = {')
-    const suivi = index.slice(debut, index.indexOf('\n  }\n', debut))
-    expect(suivi).toContain('suiviDesPlans.coordinateur?.agentRepris(')
-    expect(suivi).toContain('annoncerLaFinDuTour(observateurDesPlans,')
-    // Le démarrage et l'enregistrement des canaux n'ont pas la même portée : le suivi passe par ici.
-    // l’enregistrement reçoit désormais l’état du démarrage : registerChatIpc(contexteIpcChat()).
-    expect(index).toContain('const suiviDuPlan = registerChatIpc(')
-  })
-
-  it('la fabrique du tour ne reçoit plus l’observateur de fin (il annoncerait trop tôt)', () => {
-    const appel = index.slice(index.indexOf('createRunPilotChat({'))
-    const fabrique = appel.slice(0, appel.indexOf('\n  })\n'))
-    expect(fabrique.length).toBeGreaterThan(0)
-    expect(fabrique).not.toMatch(/surFinDeTour/)
+  it('la relance d’un run reçoit le suivi que rend l’enregistrement des canaux', () => {
+    const recu = option(appelUnique(code, 'creerRelanceDeRunReprenable'), 'plansDeLots')!.getText()
+    const suivi = appelUnique(code, 'registerChatIpc').parent
+    expect(ts.isVariableDeclaration(suivi) && suivi.name.getText()).toBe(recu)
   })
 })
