@@ -1,7 +1,8 @@
 /**
  * TRI PAR GLISSEMENT (/swipe) : une page du fil qui montre des propositions UNE PAR UNE. À droite on garde,
  * à gauche on refuse ; les deux listes se remplissent dessous, un clic sur une miniature remet sa carte en grand
- * pour la rejuger, puis un bouton pose le tri dans la saisie.
+ * pour la rejuger, puis un bouton pose le tri dans la saisie. Chaque carte peut recevoir une remarque écrite,
+ * gardée ou refusée : elle part dans le message (« Remarque « nom » : … ») et reste dans liste.json.
  *
  * Usage :
  *   node scripts/swipe.mjs <cartes.json> [--out <tour.md>]     fabrique la page (à poser par `montrer_bloc`)
@@ -103,6 +104,10 @@ const CSS = `
 .tr #tr-oui{color:var(--ok);border-color:currentColor}
 .tr #tr-oui svg{fill:currentColor}
 .tr button[aria-pressed=true]{outline:3px solid currentColor;outline-offset:3px}
+.tr-note{display:block;box-sizing:border-box;width:min(400px,86%);margin:0 auto 14px;padding:9px 16px;font:inherit;color:var(--text);background:transparent;border:1px solid var(--trait);border-radius:999px;user-select:text}
+.tr-note::placeholder{color:var(--text-dim);opacity:1}
+.tr-note:focus{outline:2px solid var(--gold-clair);outline-offset:1px}
+.tr-note:disabled{opacity:.35}
 .tr-listes{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:16px 0 12px}
 .tr-titre{display:flex;gap:6px;align-items:baseline;padding-bottom:6px;border-bottom:1px solid var(--trait)}
 .tr-liste{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));align-items:start;gap:8px;margin-top:8px}
@@ -123,17 +128,22 @@ function piloter(titre, cartes) {
   const $ = (id) => document.getElementById(id)
   const pile = $('tr-pile')
   const CLE = 'swipe'
+  const CLE_REMARQUES = 'swipe-remarques'
   const SEUIL = 90
   let choix = []
   /** Carte triée rouverte en grand, ou null : la file normale. */
   let revue = null
   const avant = []
+  /** Remarque écrite par carte, par son numéro : elle survit à un changement d'avis. */
+  let remarques = {}
   try {
     const lu = JSON.parse(localStorage.getItem(CLE) || '[]')
     if (Array.isArray(lu)) choix = lu.filter((c) => cartes[c.i])
+    remarques = JSON.parse(localStorage.getItem(CLE_REMARQUES) || '{}') || {}
   } catch {
     choix = []
   }
+  const remarqueDe = (i) => (remarques[i] || '').replace(/\s+/g, ' ').trim()
   const restantes = () => cartes.map((_, i) => i).filter((i) => !choix.some((c) => c.i === i))
   const courante = () => revue ?? restantes()[0]
   const avisDe = (i) => choix.find((c) => c.i === i)?.oui
@@ -147,7 +157,10 @@ function piloter(titre, cartes) {
     const reste = restantes()
     return (
       `Tri « ${titre} » — GARDÉS (${oui.length}) : ${noms(oui)} — REFUSÉS (${non.length}) : ${noms(non)}` +
-      (reste.length ? ` — PAS VUS (${reste.length}) : ${noms(reste)}` : '')
+      (reste.length ? ` — PAS VUS (${reste.length}) : ${noms(reste)}` : '') +
+      cartes
+        .map((c, i) => (remarqueDe(i) ? ` — Remarque « ${c.nom} » : ${remarqueDe(i)}` : ''))
+        .join('')
     )
   }
 
@@ -167,7 +180,8 @@ function piloter(titre, cartes) {
         bouton.append(lettre)
       }
       const nom = document.createElement('span')
-      nom.textContent = cartes[i].nom
+      nom.textContent = (remarqueDe(i) ? '✎ ' : '') + cartes[i].nom
+      if (remarqueDe(i)) bouton.title += ` · ${remarqueDe(i)}`
       bouton.append(nom)
       bouton.onclick = () => rouvrir(i)
       zone.append(bouton)
@@ -194,6 +208,7 @@ function piloter(titre, cartes) {
   function peindreListes() {
     try {
       localStorage.setItem(CLE, JSON.stringify(choix))
+      localStorage.setItem(CLE_REMARQUES, JSON.stringify(remarques))
     } catch {
       // Stockage indisponible : le tri reste dans la page ouverte.
     }
@@ -255,6 +270,8 @@ function piloter(titre, cartes) {
   function peindreCarte() {
     pile.querySelectorAll('.tr-carte:not(.part),.tr-dessous,.tr-fin').forEach((e) => e.remove())
     const carte = cartes[courante()]
+    $('tr-remarque').disabled = !carte
+    $('tr-remarque').value = remarques[courante()] || ''
     const e = document.createElement('div')
     // Le dos d'une carte dépasse tant qu'il en reste une autre à trier.
     if (carte && restantes().some((i) => i !== courante())) {
@@ -310,7 +327,16 @@ function piloter(titre, cartes) {
   $('tr-non').onclick = () => trier(false)
   $('tr-retour').onclick = revenir
   $('tr-envoyer').onclick = () => window.autowin.remplirSaisie(message())
+  $('tr-remarque').oninput = (ev) => {
+    remarques[courante()] = ev.target.value
+    peindreListes()
+  }
   document.addEventListener('keydown', (ev) => {
+    if (ev.target === $('tr-remarque')) {
+      // Dans le champ, les touches écrivent ; Entrée en sort et rend les flèches au tri.
+      if (ev.key === 'Enter') ev.target.blur()
+      return
+    }
     if (ev.key === 'ArrowRight') trier(true)
     else if (ev.key === 'ArrowLeft') trier(false)
     else if (ev.key === 'Backspace') revenir()
@@ -330,6 +356,15 @@ function encreSur(fond) {
   return 0.2126 * r + 0.7152 * v + 0.0722 * b > 0.179 ? '#16121f' : '#ffffff'
 }
 
+/**
+ * Longueur d'une remarque telle que le message tienne toujours dans la saisie : au-delà de 4000 caractères
+ * (MAX_TEXTE_SAISIE, page-interactive.ts), l'app l'ignore sans rien dire. Chaque nom y paraît deux fois.
+ */
+export function longueurRemarque(cartes) {
+  const noms = cartes.reduce((n, c) => n + c.nom.length, 0)
+  return Math.min(300, Math.floor((3700 - 2 * noms) / cartes.length) - 25)
+}
+
 /** Le bloc complet ; les `image` sont déjà des adresses `data:`. */
 export function blocDuTri(spec) {
   const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c')
@@ -346,6 +381,7 @@ ${spec.css ?? ''}</style>
 <div class="tr-haut"><span class="aw-kicker">${echapper(spec.titre)}</span><span id="tr-compte" class="aw-chiffre"></span></div>
 <div id="tr-jauge" class="tr-jauge" aria-hidden="true"></div>
 <div id="tr-pile" class="tr-pile"></div>
+<input id="tr-remarque" class="tr-note" type="text" maxlength="${longueurRemarque(spec.cartes)}" autocomplete="off" aria-label="Remarque sur cette carte" placeholder="Une remarque ? (facultatif)">
 <div class="tr-gestes">
 ${geste('tr-non', 'Refuser', '<path d="M6 6l12 12M18 6L6 18"/>')}
 ${geste('tr-retour', 'Annuler', '<path d="M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/>')}
@@ -376,7 +412,17 @@ export function lireMessage(message) {
   return gardes && refuses ? { gardes, refuses } : null
 }
 
-/** Ajoute un tri à la liste ; une carte retriée change de camp. Rend `{ liste, erreurs }`. */
+/** Les « — Remarque « nom » : texte » du message, par nom. */
+export function lireRemarques(message) {
+  return new Map(
+    [...message.matchAll(/ — Remarque « (.+?) » : (.+?)(?= — Remarque « |\n|$)/g)].map((m) => [
+      m[1],
+      m[2].trim()
+    ])
+  )
+}
+
+/** Ajoute un tri à la liste ; une carte retriée change de camp et garde sa remarque sauf nouvelle. Rend `{ liste, erreurs }`. */
 export function noterTri(liste, spec, message, le) {
   const tri = lireMessage(message)
   if (!tri)
@@ -389,11 +435,13 @@ export function noterTri(liste, spec, message, le) {
     .filter((n, i) => !connues.has(n) || nommees.indexOf(n) !== i)
     .map((n) => `« ${n} » : carte inconnue ou citée deux fois`)
   if (erreurs.length) return { liste, erreurs }
+  const remarques = lireRemarques(message)
   const camp = (anciennes, noms) => [
     ...anciennes.filter((c) => !nommees.includes(c.nom)),
     ...noms.map((nom) => {
-      const { resume, image } = connues.get(nom)
-      return { nom, resume, image, le }
+      const { resume, image, remarque: ancienne } = connues.get(nom)
+      const remarque = remarques.get(nom) ?? ancienne
+      return { nom, resume, image, le, ...(remarque ? { remarque } : {}) }
     })
   ]
   return {
