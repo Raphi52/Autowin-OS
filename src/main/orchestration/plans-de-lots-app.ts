@@ -32,7 +32,7 @@ import {
 } from '../../shared/plan-de-lots-couts'
 import { annonceDAccord, correctionDuJuge } from '../../shared/plan-de-lots-correction'
 import { refusDAttenteSansMotif } from '../../shared/plan-de-lots-enchainement'
-import { fichiersBloquesParLaBase, RAISON_BASE_OCCUPEE } from '../../shared/plan-de-lots-preuves'
+import { attendLaRepriseDeLApp, fichiersBloquesParLaBase } from '../../shared/plan-de-lots-preuves'
 import { estMurDeQuota } from '../../shared/reprise-quota'
 import {
   adopterLotRepris,
@@ -1054,8 +1054,7 @@ export class CoordinateurDesPlans {
     lot: LotDuPlan,
     fichiers: readonly string[]
   ): Promise<void> {
-    // Dossier seulement occupé : aucun fichier n'attend de commit.
-    if (lot.raison === RAISON_BASE_OCCUPEE) return
+    if (attendLaRepriseDeLApp(lot.raison)) return
     if (!this.#deps.proprietaires || !this.#deps.ordonner || !lot.fil) return
     let fils: string[]
     try {

@@ -41,7 +41,7 @@ const RAISON_HORS_DU_TRAVAIL = /quota|rate.?limit|annul|cancel|canary|flaky|time
  * fusion en cours (`base-in-progress`). Le contrôle final n'écrit ces raisons qu'après un vert
  * (`orchestrator.ts`, garde `green && !integrated`). `merge-failed` (un conflit) reste un défaut.
  */
-const INTEGRATION_BLOQUEE_PAR_LA_BASE = /\bbase-(?:dirty|in-progress)\b/u
+const INTEGRATION_BLOQUEE_PAR_LA_BASE = /\b(?:base-(?:dirty|in-progress)|controle-indisponible)\b/u
 
 /**
  * LA CLASSE D'UN RUN ALLÉ AU BOUT MAIS REFUSÉ PAR LE CONTRÔLE FINAL (piste 1). La mémoire
@@ -72,7 +72,8 @@ export function classeTerminaleDEchec(erreur: unknown, annule: boolean): 'extern
  * CE RUN VALIDÉ ATTEND-IL SEULEMENT SA PUBLICATION ? (2026-11-03)
  *
  * Vrai quand la finalisation a refusé la fusion parce que la BASE était occupée — le travail non
- * commité d'un autre fil (`base-dirty`) ou une opération git en cours (`base-in-progress`). Ces deux
+ * commité d'un autre fil (`base-dirty`) ou une opération git en cours (`base-in-progress`) —, ou parce que
+ * le contrôle de la fusion n'a pas pu finir (`controle-indisponible`). Ces
  * causes disparaissent d'elles-mêmes, et le coordinateur garde ce travail `green / blocked` pour sa
  * reprise automatique (`CAUSES_REESSAYABLES`, `repechage-automatique.ts`).
  *

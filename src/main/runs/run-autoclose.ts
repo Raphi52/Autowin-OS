@@ -1065,8 +1065,8 @@ export interface AutoCloseReport {
 /**
  * Verdict des tests rejoués par le commit automatique du chat avant de pousser.
  *  - `vert`        : la portée a joué au moins un test, tous verts → on publie ;
- *  - `echec`       : rouge, ou coupé au plafond de temps → rien n'est commité ;
- *  - `non-verifie` bloque la publication. Seule une absence établie de tests est sans objet.
+ *  - `echec`       : rouge → rien n'est commité ;
+ *  - `non-verifie` (suite coupée au plafond de temps comprise) bloque la publication. Seule une absence établie de tests est sans objet.
  */
 export type VerificationAvantPublication =
   | {
