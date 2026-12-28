@@ -137,6 +137,26 @@ describe('passages de contrôle d’un envoi', () => {
     expect(second.tester).toHaveBeenCalledOnce()
   })
 
+  it('nomme les suites en alerte sous leur cause, et n’ajoute rien à un vert sans réserve', async () => {
+    const arbre = commiter('un')
+    const alertes = {
+      instablesSousCharge: ['instable.test.ts'],
+      dejaRouges: ['ancien.test.ts'],
+      rougesDAilleurs: ['voisin.test.ts']
+    }
+    await controle({ ...VERT, ...alertes }).passer(arbre)
+    expect(notes().at(-1)).toMatchObject({ passage: 'tests', issue: 'vert', alertes })
+    expect(notes().at(-1)).not.toHaveProperty('cle')
+
+    const testsEnEchec = ['casse.test.ts']
+    await controle({ statut: 'echec', commande: 'v', detail: 'd', testsEnEchec }).passer(arbre)
+    expect(notes().at(-1)).toMatchObject({ issue: 'echec', alertes: { testsEnEchec } })
+
+    await controle({ ...VERT, dejaRouges: [] }).passer(arbre)
+    expect(notes().at(-1)).toHaveProperty('cle')
+    expect(notes().at(-1)).not.toHaveProperty('alertes')
+  })
+
   it('la tête bouge pendant les tests : ce vert ne resservira pas', async () => {
     const arbre = commiter('un')
     const tete = git('rev-parse', 'HEAD')
