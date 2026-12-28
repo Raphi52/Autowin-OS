@@ -213,13 +213,19 @@ describe('vrais processus : ce qui autorise et ce qui interdit', () => {
       expect.arrayContaining([
         'pause Perl',
         'setTimeout simple',
-        'silencieux 75 s, en file derrière une autre'
+        'silencieux 75 s, en file derrière une autre',
+        'recherche faite par un service Windows',
+        'objet COM d’un autre programme',
+        'fichier guetté (fs.watch)',
+        'réponse attendue sur un tuyau Windows'
       ])
     )
+    const temoins = REPRESENTANTS.filter((r) => r.temoin)
+    expect(temoins.some((r) => r.message?.({ d: 'd' }).fond)).toBe(true)
     const terrain = { d: 'd', port: 1 }
-    for (const { nom, script, message } of REPRESENTANTS.filter((r) => r.temoin)) {
+    for (const { nom, script, message } of temoins) {
       const jouee = script ? script(terrain) : message(terrain).commandes.at(-1)
-      expect(jouee, nom).not.toMatch(/setTimeout|sleep/iu)
+      expect(jouee, nom).not.toMatch(/setTimeout|sleep|pipe|listen|watch/iu)
     }
   })
 

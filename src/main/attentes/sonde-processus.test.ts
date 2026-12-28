@@ -11,6 +11,7 @@ import {
   trouverLeShell,
   type Photo
 } from './sonde-processus'
+import type { Programmes } from './programme-interprete'
 import {
   jugerAttente,
   noterAvancement,
@@ -137,9 +138,33 @@ describe('découpe de l’arbre', () => {
       ]
       return mesurerArbre(photo(lignes), commande(), T0)
     }
-    for (const nom of ['ping.exe', 'gh.exe', 'ruby.exe', 'jeu.exe'])
+    for (const nom of [
+      'git-lfs.exe',
+      'git-remote-https.exe',
+      'ping.exe',
+      'gh.exe',
+      'ruby.exe',
+      'jeu.exe'
+    ])
       expect(avec(nom), nom).toHaveProperty('aveugle')
     expect(avec('git.exe')).not.toHaveProperty('aveugle')
+  })
+
+  it('un partage réseau, un guet, npm sans enfant : inconnu', () => {
+    const avec = (nom: string, ligne: string, programmes?: Programmes): unknown => {
+      const p = photo([
+        [10, 1, 'bash.exe'],
+        [11, 10, nom]
+      ])
+      p.processus.get(11)!.commande = ligne
+      return mesurerArbre(p, commande(), T0, programmes)
+    }
+    expect(avec('find.exe', 'find //serveur/partage -name x')).toHaveProperty('aveugle')
+    expect(avec('esbuild.exe', 'esbuild a.ts --watch')).toHaveProperty('aveugle')
+    expect(avec('find.exe', 'find C:/x -name x')).not.toHaveProperty('aveugle')
+    expect(avec('cp.exe', '"C:\\x\\cp.exe" a C:\\\\b\\\\c')).not.toHaveProperty('aveugle')
+    const npm = new Map([[11, { lanceur: true }]])
+    expect(avec('node.exe', 'npm install', npm)).toHaveProperty('aveugle')
   })
 
   it('numéro réattribué avant la première photo : pas de mesure, donc inconnu', async () => {
@@ -217,8 +242,10 @@ describe('sonde partagée', () => {
   })
 })
 
-/** Vraiment bloqué : il écoute un tuyau où personne ne parlera. Un `setTimeout` serait une pause. */
-const BLOQUE =
+/** Vraiment bloqué : il lit une entrée ouverte où personne n'écrira. */
+const BLOQUE = 'process.stdin.resume()'
+/** Celui-ci attend un autre programme, par un tuyau : rien ne prouve qu'il soit bloqué. */
+const TUYAU =
   's=String.fromCharCode(92);require("net").createServer().listen(s+s+"."+s+"pipe"+s+"sonde-"+process.pid)'
 
 const GIT_BASH = 'C:/Program Files/Git/bin/bash.exe'
@@ -275,6 +302,7 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
   it('figé, calcul muet et sleep : seul le premier est figé', { timeout: 120_000 }, async () => {
     const verdicts = await jugerLesVrais({
       fige: [process.execPath, ['-e', BLOQUE]],
+      tuyau: [process.execPath, ['-e', TUYAU]],
       pause: [process.execPath, ['-e', 'setTimeout(() => {}, Number(12e4))']],
       calcul: [process.execPath, ['-e', 'for (const t = Date.now(); Date.now() - t < 12e4; );']],
       sleep: ['powershell.exe', ['-NoProfile', '-Command', 'Start-Sleep -Seconds 120']]
@@ -283,6 +311,7 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
       etat: 'fige',
       motif: 'ni sortie, ni processeur, ni disque'
     })
+    expect(verdicts.tuyau.etat).toBe('inconnu')
     expect(verdicts.pause.etat).toBe('inconnu')
     expect(verdicts.calcul.etat).toBe('avance')
     expect(verdicts.calcul.attente.dernierAvancement.nature).toBe('processeur')
@@ -312,7 +341,7 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
         ],
         sleep: [GIT_BASH, ['-c', 'env sleep 120 | cat; echo']],
         // Le shell a fini son travail ; un enfant oublié garde sa sortie ouverte.
-        sortieTenue: [GIT_BASH, ['-c', `("${node}" -e '${BLOQUE}' &) | cat; echo`]]
+        sortieTenue: [GIT_BASH, ['-c', `("${node}" -e '${BLOQUE}' <&0 &) | cat; echo`]]
       })
       expect(verdicts.sortieTenue.etat).toBe('fige')
       expect(verdicts.fige.etat).toBe('fige')
@@ -324,6 +353,15 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
 })
 
 describe('trouver le shell d’une commande', () => {
+  const trouver = (
+    p: Photo,
+    pidCli: number,
+    texte: string,
+    seule: boolean,
+    fonds = 0,
+    depuis = T0
+  ): number | null => trouverLeShell(p, pidCli, { commande: texte, seule, fonds, depuis })
+
   const avecCommandes = (
     ...shells: Array<[pid: number, parent: number, commande: string]>
   ): Photo =>
@@ -350,12 +388,12 @@ describe('trouver le shell d’une commande', () => {
 
   it('par le texte, quels que soient les guillemets', () => {
     const p = avecCommandes([10, 1, 'bash -c "npm run \\"build\\""'], [11, 1, 'bash -c autre'])
-    expect(trouverLeShell(p, 1, "npm run 'build'", false)).toBe(10)
+    expect(trouver(p, 1, "npm run 'build'", false)).toBe(10)
   })
 
   it('le seul shell ouvert, quand la commande n’y est pas écrite', () => {
     const p = avecCommandes([10, 1, 'bash -c eval'], [11, 10, 'bash -c eval'])
-    expect(trouverLeShell(p, 1, 'npm run build', true)).toBe(10)
+    expect(trouver(p, 1, 'npm run build', true)).toBe(10)
   })
 
   it('le shell qui a lancé un programme, pas celui que Claude garde d’avance', () => {
@@ -368,28 +406,56 @@ describe('trouver le shell d’une commande', () => {
         [21, 20, 'bash.exe'],
         ...programmes
       ])
-    expect(trouverLeShell(arbre([12, 11, 'node.exe']), 1, 'npm run build', true)).toBe(10)
-    expect(trouverLeShell(arbre(), 1, 'npm run build', true)).toBeNull()
+    expect(trouver(arbre([12, 11, 'node.exe']), 1, 'npm run build', true)).toBe(10)
+    expect(trouver(arbre(), 1, 'npm run build', true)).toBeNull()
     const deux = arbre([12, 11, 'node.exe'], [22, 21, 'node.exe'])
-    expect(trouverLeShell(deux, 1, 'npm run build', true)).toBeNull()
+    expect(trouver(deux, 1, 'npm run build', true)).toBeNull()
     // Une commande plus ancienne est ouverte : le shell occupé est le sien.
-    expect(trouverLeShell(arbre([12, 11, 'node.exe']), 1, 'npm run build', false)).toBeNull()
+    expect(trouver(arbre([12, 11, 'node.exe']), 1, 'npm run build', false)).toBeNull()
+  })
+
+  describe('pendant qu’une tâche de fond tourne', () => {
+    /** 10 : le shell de fond, lancé à T0. 20 : la commande, demandée à T0 + 60 s. */
+    const arbre = (fond: Ligne[], devant: Ligne[]): Photo =>
+      photo([[1, 0, 'claude.exe'], [10, 1, 'bash.exe'], [20, 1, 'bash.exe'], ...fond, ...devant])
+    const A60 = T0 + 60 * S
+    const chercher = (p: Photo, texte = 'npm run build', depuis = A60): number | null =>
+      trouver(p, 1, texte, true, 1, depuis)
+
+    it('c’est le shell dont les programmes sont nés après la demande', () => {
+      const p = arbre([[11, 10, 'node.exe', T0]], [[21, 20, 'node.exe', A60]])
+      expect(chercher(p)).toBe(20)
+    })
+    it('le seul shell occupé est celui du fond, même s’il vient de relancer un programme', () => {
+      expect(chercher(arbre([[11, 10, 'node.exe', T0]], []))).toBeNull()
+      expect(chercher(arbre([[11, 10, 'node.exe', A60]], []))).toBeNull()
+    })
+    it('deux candidats : le texte de leurs programmes départage, sinon aucun', () => {
+      const p = arbre([[11, 10, 'node.exe', A60]], [[21, 20, 'powershell.exe', A60]])
+      expect(chercher(p)).toBeNull()
+      p.processus.get(21)!.commande = '"C:\\x\\powershell.exe" -Command "Get-Date -Format o"'
+      const texte = 'date; powershell -Command "Get-Date -Format o"; echo'
+      expect(chercher(p, texte)).toBe(20)
+      // Le même programme lancé des deux côtés : le doute revient.
+      p.processus.get(11)!.commande = p.processus.get(21)!.commande
+      expect(chercher(p, texte)).toBeNull()
+    })
   })
 
   it('jamais le relais de l’app, dont l’arbre contient le CLI lui-même', () => {
     // Suivi à la place du shell, il ferait passer l'activité du CLI pour celle de la commande.
     const relais = 'powershell -File C:\\x\\windows-survivable-runner-v13.ps1 -ProgrammeB64 eA=='
     const p = avecCommandes([5, 1, relais], [10, 5, 'bash -c eval'])
-    expect(trouverLeShell(p, 1, 'npm run build', true)).toBe(10)
-    expect(trouverLeShell(avecCommandes([5, 1, relais]), 1, 'npm run build', true)).toBeNull()
+    expect(trouver(p, 1, 'npm run build', true)).toBe(10)
+    expect(trouver(avecCommandes([5, 1, relais]), 1, 'npm run build', true)).toBeNull()
   })
 
   it('aucun, dès qu’un doute existe', () => {
     const deux = avecCommandes([10, 1, 'bash -c eval'], [11, 1, 'bash -c eval'])
-    expect(trouverLeShell(deux, 1, 'npm run build', true)).toBeNull()
+    expect(trouver(deux, 1, 'npm run build', true)).toBeNull()
     // Une autre commande est en cours : ce shell est peut-être le sien.
     const un = avecCommandes([10, 1, 'bash -c eval'])
-    expect(trouverLeShell(un, 1, 'npm run build', false)).toBeNull()
-    expect(trouverLeShell(un, 99, 'npm run build', true)).toBeNull()
+    expect(trouver(un, 1, 'npm run build', false)).toBeNull()
+    expect(trouver(un, 99, 'npm run build', true)).toBeNull()
   })
 })

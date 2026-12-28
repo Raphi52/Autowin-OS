@@ -380,19 +380,47 @@ s.send('question', Number(process.argv[2]), '127.0.0.1')
 setTimeout(() => process.exit(), ${LIMITE_S}e3)
 `
 
-/** Bloqué pour de bon : il écoute un tuyau où personne ne parlera. Aucun minuteur, contrairement à une pause. */
-const BLOQUE = `
-import { createServer } from 'node:net'
-createServer().listen('\\\\\\\\.\\\\pipe\\\\rejeu-bloque-' + process.pid)
+/** Le travail se fait dans le service WMI ; ce PowerShell ne fait plus rien. En boucle : le disque peut être petit. */
+const PS1_SERVICE = `1..99 | ForEach-Object { @(Get-CimInstance CIM_DataFile -Filter "FileSize > 999999999999 and Version = 'zz'").Count }\n`
+/** Piloté comme Excel, par COM : l'objet répondra quand un autre programme aura agi. */
+const PS1_COM = `$wmi = (New-Object -ComObject WbemScripting.SWbemLocator).ConnectServer()
+$wmi.ExecNotificationQuery("SELECT * FROM __InstanceCreationEvent WITHIN 9 WHERE TargetInstance ISA 'Win32_Process' AND TargetInstance.Name = 'rejeu-zz.exe'").NextEvent()
 `
-/** Toutes les commandes annoncées d'un coup, puis lancées l'une après l'autre. `repondApresS` : la dernière reçoit alors une ligne. */
+const GUET = `
+import { watch } from 'node:fs'
+watch(process.argv[2], () => process.exit())
+`
+const attendreLeTuyau = (tuyau) => `
+import { connect } from 'node:net'
+connect(${JSON.stringify(tuyau)}).on('data', () => process.exit())
+`
+
+/** Bloqué pour de bon, sans rien attendre du dehors : un verrou qu'il tient déjà. */
+const BLOQUE = `import threading
+verrou = threading.Lock()
+verrou.acquire()
+verrou.acquire()
+`
+/**
+ * Une tâche de fond d'abord, s'il y en a une ; puis toutes les commandes annoncées d'un coup et lancées l'une après
+ * l'autre. Leur texte n'est pas dans la ligne du shell, comme chez Claude quand il le dicte. `repondApresS` : la
+ * dernière reçoit alors une ligne.
+ */
 const FAUX_CLI = `
 import { spawn } from 'node:child_process'
-const { commandes, repondApresS } = JSON.parse(process.argv[2])
+const { commandes, repondApresS, fond } = JSON.parse(process.argv[2])
 const dire = (type, contenu) => console.log(JSON.stringify({ type, message: { content: [contenu] } }))
+const lancer = (commande) =>
+  spawn(${JSON.stringify(GIT_BASH)}, ['-c', 'eval "$REJEU_COMMANDE"'], {
+    env: { ...process.env, REJEU_COMMANDE: commande }, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true
+  })
+if (fond) {
+  lancer(fond)
+  console.log(JSON.stringify({ type: 'system', subtype: 'task_started', task_id: 'f', is_backgrounded: true, description: 'fond' }))
+}
 commandes.forEach((command, i) => dire('assistant', { type: 'tool_use', id: 'c' + i, name: 'Bash', input: { command } }))
 for (const [i, commande] of commandes.entries()) {
-  const shell = spawn(${JSON.stringify(GIT_BASH)}, ['-c', commande], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true })
+  const shell = lancer(commande)
   if (repondApresS && i === commandes.length - 1) setTimeout(() => shell.stdin.end('suite\\n'), repondApresS * 1000)
   await new Promise((fini) => shell.on('exit', fini))
   dire('user', { type: 'tool_result', tool_use_id: 'c' + i })
@@ -506,6 +534,31 @@ export const REPRESENTANTS = [
     inconnuAttendu: true,
     script: () => `ping -n 2 -w ${LIMITE_S}000 192.0.2.1; date`
   },
+  // LE TRAVAIL SE FAIT AILLEURS, chez un service ou un programme que la commande ne fait qu'attendre.
+  {
+    famille: 'PowerShell',
+    nom: 'recherche faite par un service Windows',
+    inconnuAttendu: true,
+    script: ({ d }) => `powershell -NoProfile -ExecutionPolicy Bypass -File ${d}/service.ps1`
+  },
+  {
+    famille: 'PowerShell',
+    nom: 'objet COM d’un autre programme',
+    inconnuAttendu: true,
+    script: ({ d }) => `powershell -NoProfile -ExecutionPolicy Bypass -File ${d}/com.ps1`
+  },
+  {
+    famille: 'programme Node',
+    nom: 'fichier guetté (fs.watch)',
+    inconnuAttendu: true,
+    script: ({ d }) => `node ${d}/guet.mjs ${d}/guette`
+  },
+  {
+    famille: 'programme Node',
+    nom: 'réponse attendue sur un tuyau Windows',
+    inconnuAttendu: true,
+    script: ({ d }) => `node ${d}/tuyau.mjs`
+  },
   // Il ne se tait que 75 s, mais sa demande en a alors 170 : seul son vrai départ compte.
   {
     famille: 'script Python',
@@ -518,10 +571,18 @@ export const REPRESENTANTS = [
   {
     temoin: true,
     nom: 'programme bloqué, en file derrière une autre',
-    message: ({ d }) => ({ commandes: ['sleep 30', `node ${d}/bloque.mjs; date`] })
+    message: ({ d }) => ({ commandes: ['sleep 30', `python ${d}/bloque.py; date`] })
+  },
+  {
+    temoin: true,
+    nom: 'programme bloqué, pendant qu’une tâche de fond tourne',
+    message: ({ d }) => ({
+      fond: `until [ $SECONDS -ge ${LIMITE_S} ]; do sleep 10; done`,
+      commandes: [`python ${d}/bloque.py; date`]
+    })
   },
   // `env` détache l'enfant de son parent Windows, comme le font tubes et scripts sous Git Bash.
-  { temoin: true, nom: 'programme bloqué', script: ({ d }) => `env node ${d}/bloque.mjs; date` },
+  { temoin: true, nom: 'programme bloqué', script: ({ d }) => `env python ${d}/bloque.py; date` },
   {
     temoin: true,
     nom: 'verrou pris deux fois',
@@ -544,7 +605,11 @@ async function preparerTerrain(moteur) {
   poser('pause.ps1', PS1_PAUSE)
   poser('parcours.mjs', NODE_PARCOURS)
   poser('udp.mjs', UDP)
-  poser('bloque.mjs', BLOQUE)
+  poser('bloque.py', BLOQUE)
+  poser('service.ps1', PS1_SERVICE)
+  poser('com.ps1', PS1_COM)
+  poser('guet.mjs', GUET)
+  mkdirSync(join(d, 'guette'), { recursive: true })
   poser('saisie.py', 'input()\n')
   poser('faux-cli.mjs', FAUX_CLI)
 
@@ -567,13 +632,19 @@ await prendreUnePlace({ ...${JSON.stringify(file)}, env: {}, attenteMaxMs: ${LIM
   poser('reservations.json.en-cours', JSON.stringify({ [tenu]: { fil: 'conv-b', at: Date.now() } }))
 
   // Le client arrêté au ménage coupe sa connexion : attendu.
-  const serveur = createServer((client) => client.on('error', () => {})).unref()
+  const muet = () => createServer((client) => client.on('error', () => {})).unref()
+  const serveur = muet()
   await new Promise((pret) => serveur.listen(0, '127.0.0.1', pret))
+  const tuyau = `\\\\.\\pipe\\rejeu-muet-${process.pid}`
+  const serveurDuTuyau = muet()
+  await new Promise((pret) => serveurDuTuyau.listen(tuyau, pret))
+  poser('tuyau.mjs', attendreLeTuyau(tuyau))
   return {
     d,
     port: serveur.address().port,
     ranger: async () => {
       serveur.close()
+      serveurDuTuyau.close()
       await place.liberer()
       // Un dossier encore tenu par un processus qui finit de mourir survit au premier passage, parfois sans erreur.
       for (let passe = 0; passe < 10 && existsSync(d); passe++) {

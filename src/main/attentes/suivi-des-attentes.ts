@@ -252,9 +252,16 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
     try {
       if (!attente.processus && appel.pidCli) {
         // Claude lance ses commandes dans l'ordre : le shell occupé est celui de la plus ancienne.
-        const [premiere] = [...ouvertes.values()].filter((o) => o.attente.qui === 'commande')
-        const seule = premiere === ouverte
-        const pid = await sonde.localiser(appel.pidCli, attente.nom, seule, reglages)
+        // Une tâche de fond n'y compte pas : elle ne retient personne.
+        const commandes = [...ouvertes.values()].filter((o) => o.attente.qui === 'commande')
+        const premiere = commandes.find((o) => !o.attente.enArrierePlan)
+        const cherchee = {
+          commande: attente.nom,
+          depuis: attente.depuis,
+          seule: premiere === ouverte,
+          fonds: commandes.filter((o) => o.attente.enArrierePlan).length
+        }
+        const pid = await sonde.localiser(appel.pidCli, cherchee, reglages)
         if (pid === null || ouvertes.get(id) !== ouverte) return
         ouverte.attente = { ...ouverte.attente, processus: { pid, noteA: horloge() } }
         aEnregistrer = true

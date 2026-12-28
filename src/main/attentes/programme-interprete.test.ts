@@ -42,16 +42,36 @@ describe('le script lancé', () => {
     expect(await lire('node absent.mjs')).toEqual({ illisible: true })
   })
 
+  it('un script ordinaire (calcul, fichiers, clavier) est lu en entier', async () => {
+    const texte = `import { readFileSync } from 'node:fs'
+import { longueur } from './c.mjs'
+const lignes = readFileSync(0, 'utf8').split('\\n').map((l) => l.trim())
+for (const l of lignes) console.log(longueur(l))`
+    await writeFile(join(dossier, 'c.mjs'), 'export const longueur = (l) => l.length')
+    await writeFile(join(dossier, 'lit.mjs'), texte)
+    const lu = await lire('node lit.mjs')
+    expect(lu?.texte).toContain(texte)
+    expect(lu).not.toHaveProperty('illisible')
+    // Son jumeau : le même, dont le voisin guette un fichier.
+    await writeFile(
+      join(dossier, 'c.mjs'),
+      "import { watch } from 'node:fs'\nexport const longueur = (l) => watch(l)"
+    )
+    expect(await lire('node lit.mjs')).toMatchObject({ illisible: true })
+  })
+
   const python = 'python.exe'
   const powershell = 'powershell.exe'
   it.each([
     ['node.exe', 'node C:\\p\\node_modules\\eslint\\bin\\eslint.js a.mjs'],
     ['node.exe', 'node -e "x"'],
-    ['node.exe', "node -e \"require('net').createServer().listen('x')\""],
+    ['node.exe', 'node -e "process.stdin.resume()"'],
+    ['node.exe', `node -e "const {readFileSync}=require('fs'); console.log(readFileSync(0))"`],
     [python, 'python -c "import threading; l = threading.Lock(); l.acquire(); l.acquire()"'],
     [powershell, 'powershell -NoProfile -Command "[Console]::ReadLine()"'],
+    [powershell, 'powershell -Command "$n = Get-Content a.txt | Measure-Object; git log -1"'],
     ['perl.exe', 'perl -ne "print"']
-  ])('lu en entier, sans minuteur, il se juge sur ses mesures : %s, %s', async (nom, commande) => {
+  ])('lu en entier, appels connus, il se juge sur ses mesures : %s, %s', async (nom, commande) => {
     expect((await lireLesProgrammes([{ pid: 7, nom, commande }], { nom: '', dossier })).size).toBe(
       0
     )
@@ -75,6 +95,74 @@ describe('le script lancé', () => {
     await writeFile(join(dossier, 'perdu.mjs'), "import x from './absent.mjs'")
     const lus = await lireLesProgrammes([{ pid: 7, nom, commande }], { nom: '', dossier })
     expect(lus.get(7)).toMatchObject({ illisible: true })
+  })
+  /** Il attend un autre programme : service Windows, Excel, tuyau, fichier. Rien ne le montre chez lui. */
+  it.each([
+    [powershell, 'Get-CimInstance CIM_DataFile -Filter \\"FileSize > 9 and Version = \'zz\'\\"'],
+    [powershell, '$n=@(Get-CimInstance CIM_DataFile).Count; $n'],
+    [powershell, 'if ($x) { return Get-WmiObject Win32_Product }'],
+    [powershell, "[wmi]'Win32_Service.Name=''x'''"],
+    [powershell, '$e = New-Object -ComObject Excel.Application; $e.Workbooks.Open(1)'],
+    [powershell, 'Restart-Service Spooler'],
+    [powershell, 'Repair-WindowsImage -Online -RestoreHealth'],
+    [powershell, 'Write-Output $(Get-WinEvent -LogName System)'],
+    [powershell, "& 'C:\\outils\\x.exe'"],
+    [powershell, 'Get-Content \\\\serveur\\partage\\a.txt'],
+    [powershell, '[IO.Pipes.NamedPipeClientStream]::new(1)'],
+    ['node.exe', "require('fs').watch('.', () => process.exit())"],
+    ['node.exe', "const { watch } = require('fs'); [1].forEach(watch)"],
+    ['node.exe', "const { watch: g } = require('fs'); const f = (x) => x; f(g)"],
+    ['node.exe', "require('fs')['watch']('.')"],
+    ['node.exe', "require('net').connect('\\\\.\\pipe\\x')"],
+    ['node.exe', "require('net').createServer().listen(1)"],
+    ['node.exe', "require('fs').readFileSync('\\\\.\\pipe\\x')"],
+    ['node.exe', "new Function('go()')()"],
+    ['node.exe', "process.on('message', console.log)"],
+    [python, "import win32com.client; win32com.client.Dispatch('Excel.Application')"],
+    [python, "open(r'\\\\.\\pipe\\x').read()"],
+    [python, "import ctypes; ctypes.windll.user32.MessageBoxW(0, 'a', 'b', 0)"],
+    [python, 'import platform; platform.uname()'],
+    [python, 'from os import startfile as s; print(s)'],
+    [python, 'import threading; l = threading.Lock(); l.acquire(True, 170)'],
+    ['perl.exe', 'use Win32::OLE; Win32::OLE->new(1)']
+  ])('ce qui attend un autre programme est inconnu : %s, %s', async (nom, code) => {
+    const commande = `${nom} ${nom === powershell ? '-Command' : nom === python ? '-c' : '-e'} "${code}"`
+    const lus = await lireLesProgrammes([{ pid: 7, nom, commande }], { nom: '', dossier })
+    expect(lus.get(7)).toEqual({ illisible: true })
+  })
+  it.each(['tsc.js --noEmit -w', 'tsc.js --watch --noEmit'])(
+    'un outil qui guette les fichiers : inconnu (%s)',
+    async (suite) => {
+      expect(await lire(`node C:\\p\\node_modules\\typescript\\lib\\${suite}`)).toEqual({
+        illisible: true
+      })
+    }
+  )
+  it('npm n’attend que son enfant', async () => {
+    const npm = 'node C:\\n\\node_modules\\npm\\bin\\npm-cli.js install'
+    expect(await lire(npm)).toEqual({ lanceur: true })
+  })
+  it('un script encodé, un code dicté par l’entrée : mêmes règles', async () => {
+    const encoder = (code: string): string =>
+      `powershell -enc ${Buffer.from(code, 'utf16le').toString('base64')}`
+    const lireEncode = async (code: string): Promise<unknown> =>
+      (
+        await lireLesProgrammes([{ pid: 7, nom: powershell, commande: encoder(code) }], {
+          nom: '',
+          dossier
+        })
+      ).get(7)
+    expect(await lireEncode('Get-CimInstance Win32_Product')).toEqual({ illisible: true })
+    expect(await lireEncode('[Console]::ReadLine()')).toBeUndefined()
+    const dicte = async (code: string): Promise<unknown> =>
+      (
+        await lireLesProgrammes([{ pid: 7, nom: python, commande: 'python -' }], {
+          nom: `cd /c/x && python - <<'E'\n${code}\nE`,
+          dossier
+        })
+      ).get(7)
+    expect(await dicte('import win32com')).toMatchObject({ illisible: true })
+    expect(await dicte('print(input())')).not.toHaveProperty('illisible')
   })
   it('donné par l’entrée : c’est le texte de la commande', async () => {
     expect((await lire('node -', 'node - <<E\nawait sleep(5)\nE'))?.texte).toContain('sleep(5)')
