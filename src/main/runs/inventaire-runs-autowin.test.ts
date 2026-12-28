@@ -48,9 +48,9 @@ describe('vue Plugins — le mod Autowin', () => {
     const mod = p.find((x) => x.id === 'autowin-mod')!
     expect(mod.enabled).toBe(true)
     expect(mod.description).toContain('bureau caché')
-    // Les trois événements du module que nomme hooks.json (register.js), dont le retrait du compte
+    // Les quatre événements du module que nomme hooks.json (register.js), dont le retrait du compte
     // à rebours de tokens (piste 12 du scout).
-    expect(mod.description).toContain('Événements : tool.call, prompt.attachment, tool.describe.')
+    expect(mod.description).toContain('Événements : tool.call, prompt.attachment, tool.describe, turn.step.')
   })
   // fix-ok: 3 édits pour poser un seul cas (imports, afterEach, cas) ; cause mesurée avant correctif : modsAutowin lisait hooks/register.mjs en dur et rendait « leurre.mort »
   it('lit le module nommé par hooks.json, pas un nom écrit en dur', () => {
