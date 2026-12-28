@@ -4,7 +4,6 @@ import type {
   IssueMiseEnCorbeille,
   IssueRestauration
 } from '../shared/corbeille-conversations'
-import type { DureeHabituelle } from '../shared/duree-habituelle'
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { ApparenceDuPoste } from '../shared/apparence-du-poste'
 import type { ReponseServeursMcp, ServeurMcpUtilisateur } from '../main/providers/mcp-servers'
@@ -476,9 +475,6 @@ const api = {
   // Mesures d'arene deja journalisees, agregees par workflow (lecture seule, aucun rejeu).
   arenaDuelsParWorkflow: (derniers?: number) =>
     ipcRenderer.invoke('arena:duelsParWorkflow', derniers),
-  /** La fourchette habituelle de la commande de ce tour ; `null` sous 10 tours mesurés. */
-  dureeHabituelle: (turnId: string): Promise<DureeHabituelle | null> =>
-    ipcRenderer.invoke('perf:dureeHabituelle', turnId),
   // Résultats RÉELS de chaque workflow, relus dans la trace causale (lecture seule).
   workflowResultatsReels: () => ipcRenderer.invoke('workflows:resultatsReels'),
   // Depose une tache longue du thread d'interface dans le journal de gels commun.

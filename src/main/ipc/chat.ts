@@ -278,7 +278,7 @@ export function registerChatIpc(
   // Les canaux de la vue Tests vivent dans src/main/ipc/tests-view.ts.
   registerTestsViewIpc({ os, pickDirectory })
   // Les canaux de l'onglet Latence vivent dans src/main/ipc/perf.ts.
-  registerPerfIpc({ appDataRoot, conversations: os.conversations })
+  registerPerfIpc({ appDataRoot })
   // Clôture des runs et copies de travail : src/main/ipc/chat-cloture-des-runs.ts.
   registerClotureDesRunsIpc(ctx, { suiviDesPlans })
   // Topologie, workflows, modèles et fabric : src/main/ipc/chat-modeles-et-topologie.ts.
