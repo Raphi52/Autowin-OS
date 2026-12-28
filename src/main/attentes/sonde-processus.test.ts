@@ -1,0 +1,267 @@
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { afterAll, describe, expect, it, vi } from 'vitest'
+import { lireReglagesAttentes } from './reglages-attentes'
+import {
+  creerSonde,
+  lirePhoto,
+  mesurerArbre,
+  reconnaitreAttente,
+  sonderSiMuette,
+  type Photo
+} from './sonde-processus'
+import {
+  jugerAttente,
+  noterAvancement,
+  noterMesure,
+  nouvelleAttente,
+  type Attente,
+  type VerdictAttente
+} from './verdict-attente'
+
+const R = lireReglagesAttentes({})
+const T0 = 1_800_000_000_000
+const S = 1000
+const enFiletime = (ms: number): number => (ms + 11_644_473_600_000) * 10_000
+
+type Ligne = [pid: number, parent: number, nom: string, creeA?: number]
+
+const photo = (lignes: Ligne[], connexions: number[] = [], msys: string[] = []): Photo =>
+  lirePhoto(
+    JSON.stringify({
+      processus: lignes.map(([pid, parent, nom, creeA = T0]) => [
+        pid,
+        parent,
+        nom,
+        nom,
+        enFiletime(creeA),
+        0,
+        0,
+        0,
+        0
+      ]),
+      connexions,
+      msys
+    })
+  )
+
+const commande = (pid = 10): Attente =>
+  nouvelleAttente({ id: 'a', qui: 'commande', nom: 'x', pid }, T0)
+const pids = (p: Photo, a: Attente = commande()): number[] | undefined =>
+  mesurerArbre(p, a, T0)
+    ?.processus.map((x) => x.pid)
+    .sort((x, y) => x - y)
+
+describe('découpe de l’arbre', () => {
+  it('garde les descendants et leurs connexions, pas les voisins', () => {
+    const p = photo(
+      [
+        [10, 1, 'cmd.exe'],
+        [11, 10, 'node.exe'],
+        [12, 11, 'git.exe'],
+        [20, 1, 'chrome.exe']
+      ],
+      [12, 20, 20]
+    )
+    expect(pids(p)).toEqual([10, 11, 12])
+    expect(mesurerArbre(p, commande(), T0)?.connexions).toBe(1)
+  })
+
+  it('un parent plus jeune que son enfant est un numéro réattribué', () => {
+    const p = photo([
+      [10, 1, 'cmd.exe'],
+      [11, 10, 'vieux.exe', T0 - S]
+    ])
+    expect(pids(p)).toEqual([10])
+  })
+
+  it('suit le vrai parent donné par Git Bash quand celui de Windows est mort', () => {
+    const lignes: Ligne[] = [
+      [10, 1, 'bash.exe'],
+      [12, 999, 'node.exe']
+    ]
+    const table = [
+      '      PID    PPID    PGID     WINPID   TTY         UID    STIME COMMAND',
+      '     1936       1    1936         10  ?         197609 09:12:01 /usr/bin/bash',
+      'S    1940    1936    1936         12  ?         197609 09:12:02 /c/node'
+    ].join('\n')
+    expect(pids(photo(lignes))).toEqual([10])
+    expect(pids(photo(lignes, [], [table]))).toEqual([10, 12])
+  })
+
+  it('un descendant déjà vu reste suivi après la mort de ses parents', () => {
+    const avant = photo([
+      [10, 1, 'cmd.exe'],
+      [11, 10, 'node.exe']
+    ])
+    const suivie = noterMesure(commande(), mesurerArbre(avant, commande(), T0 + S)!, R)
+    expect(pids(photo([[11, 10, 'node.exe']]), suivie)).toEqual([11])
+    expect(pids(photo([[11, 1, 'autre.exe', T0 + 9 * S]]), suivie)).toEqual([])
+  })
+
+  it('numéro réattribué avant la première photo : pas de mesure, donc inconnu', async () => {
+    const p = photo([[10, 1, 'innocent.exe', T0 + 30 * S]])
+    expect(mesurerArbre(p, commande(), T0 + 60 * S)).toBeNull()
+    const sonder = creerSonde(async () => p)
+    expect(await sonder(commande(), () => T0 + 60 * S, R)).toHaveProperty('echec')
+  })
+})
+
+describe('attentes reconnues', () => {
+  const encodee = Buffer.from('Start-Sleep -Seconds 90', 'utf16le').toString('base64')
+  it.each([
+    ['sleep.exe', 'sleep 300', null],
+    ['timeout.exe', 'C:\\Windows\\system32\\timeout.exe /t 30 /nobreak', null],
+    ['docker.exe', 'docker build .', null],
+    ['powershell.exe', 'powershell -Command Start-Sleep 300', 300_000],
+    ['powershell.exe', 'powershell -c "Start-Sleep -Milliseconds 500; Start-Sleep -s 2"', 2500],
+    ['powershell.exe', 'powershell -c "while(1){Start-Sleep 5}"', null],
+    ['powershell.exe', 'powershell -c "Start-Sleep $n"', null],
+    ['powershell.exe', `powershell -EncodedCommand ${encodee}`, 90_000],
+    ['powershell.exe', 'powershell -File C:\\d\\scripts\\attendre-fin.ps1', null],
+    ['python.exe', 'python -c "import time; time.sleep(60)"', 60_000]
+  ])('%s : %s', (nom, ligne, dureeMs) => {
+    expect(reconnaitreAttente({ nom, commande: ligne })).toMatchObject({ dureeMs })
+  })
+
+  it.each([
+    ['node.exe', 'node vitest'],
+    ['timeout.exe', '"C:\\Program Files\\Git\\usr\\bin\\timeout.exe" 120 npx vitest'],
+    ['bash.exe', 'bash -c "sleep 2; node x"'],
+    ['powershell.exe', 'powershell -Command Get-Date']
+  ])('rien à reconnaître dans %s : %s', (nom, ligne) => {
+    expect(reconnaitreAttente({ nom, commande: ligne })).toBeNull()
+  })
+})
+
+describe('sonde partagée', () => {
+  const p = photo([
+    [10, 1, 'a.exe'],
+    [20, 1, 'b.exe']
+  ])
+  const a60 = (): number => T0 + 60 * S
+
+  it('dix attentes muettes ensemble ne prennent qu’une photo', async () => {
+    const prendre = vi.fn(async () => p)
+    const sonder = creerSonde(prendre)
+    const mesures = await Promise.all(
+      Array.from({ length: 10 }, (_, i) => sonder(commande(i % 2 ? 10 : 20), a60, R))
+    )
+    expect(prendre).toHaveBeenCalledTimes(1)
+    expect(mesures.every((m) => m && 'processus' in m && m.processus.length === 1)).toBe(true)
+  })
+
+  it('avant 60 s de silence, aucune photo', async () => {
+    const prendre = vi.fn(async () => p)
+    expect(await creerSonde(prendre)(commande(), () => T0 + 59 * S, R)).toBeUndefined()
+    expect(prendre).not.toHaveBeenCalled()
+  })
+
+  it('photo refusée, illisible ou sans fin : échec dit, jamais une exception', async () => {
+    const refusee = creerSonde(() => Promise.reject(new Error('accès refusé')))
+    expect(await refusee(commande(), a60, R)).toEqual({ a: a60(), echec: 'accès refusé' })
+    expect(() => lirePhoto('')).toThrow()
+    expect(() =>
+      lirePhoto('{"processus":[[1,0,"x","",0,null,0,0,0]],"connexions":[],"msys":[]}')
+    ).toThrow('mesure illisible')
+
+    const prendre = vi.fn(() => new Promise<Photo>(() => undefined))
+    const sansFin = creerSonde(prendre)
+    const court = { ...R, delaiSondeMs: 20 }
+    expect(await sansFin(commande(), a60, court)).toMatchObject({ echec: 'délai dépassé' })
+    await sansFin(commande(), a60, court)
+    expect(prendre).toHaveBeenCalledTimes(1)
+  })
+})
+
+const GIT_BASH = 'C:/Program Files/Git/bin/bash.exe'
+
+describe.runIf(process.platform === 'win32')('vrais processus', () => {
+  const aArreter = new Set<number>()
+  afterAll(() => {
+    for (const pid of aArreter) {
+      try {
+        process.kill(pid, 'SIGKILL')
+      } catch {
+        // Déjà sorti.
+      }
+    }
+  })
+
+  /** Processus et mesures réels ; seule l'horloge avance plus vite que le temps. */
+  async function jugerLesVrais(
+    lancements: Record<string, [string, string[]]>
+  ): Promise<Record<string, VerdictAttente>> {
+    const base = Date.now()
+    let avance = 0
+    const horloge = (): number => Date.now() + avance
+    let suivis = Object.entries(lancements).map(([id, [programme, args]]) => {
+      const enfant = spawn(programme, args, { stdio: ['pipe', 'ignore', 'ignore'] })
+      aArreter.add(enfant.pid!)
+      return nouvelleAttente({ id, qui: 'commande', nom: id, pid: enfant.pid }, Date.now())
+    })
+    // Le démarrage consomme, et la photo du test précédent ignore encore ces processus.
+    await new Promise((fini) => setTimeout(fini, 5500))
+    let verdicts: VerdictAttente[] = []
+    for (const secondes of [65, 95, 130]) {
+      avance = Math.max(avance, base + secondes * S - Date.now())
+      suivis = await Promise.all(
+        suivis.map(async (suivi) => {
+          const mesure = await sonderSiMuette(suivi, horloge, R)
+          if (!mesure) return suivi
+          expect(mesure).not.toHaveProperty('echec')
+          if ('processus' in mesure) mesure.processus.forEach((x) => aArreter.add(x.pid))
+          return noterMesure(suivi, mesure, R)
+        })
+      )
+      verdicts = suivis.map((suivi) => jugerAttente(suivi, horloge(), R))
+      suivis = verdicts.map((v) => v.attente)
+      // Au-delà de la durée de vie d'une photo partagée.
+      if (secondes < 130) await new Promise((fini) => setTimeout(fini, 5500))
+    }
+    return Object.fromEntries(verdicts.map((v) => [v.attente.id, v]))
+  }
+
+  it('figé, calcul muet et sleep : seul le premier est figé', { timeout: 120_000 }, async () => {
+    const verdicts = await jugerLesVrais({
+      fige: [process.execPath, ['-e', 'setTimeout(() => {}, 12e4)']],
+      calcul: [process.execPath, ['-e', 'for (const t = Date.now(); Date.now() - t < 12e4; );']],
+      sleep: ['powershell.exe', ['-NoProfile', '-Command', 'Start-Sleep -Seconds 120']]
+    })
+    expect(verdicts.fige).toMatchObject({
+      etat: 'fige',
+      motif: 'ni sortie, ni processeur, ni disque'
+    })
+    expect(verdicts.calcul.etat).toBe('avance')
+    expect(verdicts.calcul.attente.dernierAvancement.nature).toBe('processeur')
+    expect(verdicts.sleep).toMatchObject({
+      etat: 'attente-legitime',
+      motif: 'pause volontaire (sleep)'
+    })
+    // Le flux parle à nouveau : le verdict tombe aussitôt.
+    const { attente } = verdicts.fige
+    expect(jugerAttente(noterAvancement(attente, attente.vuA), attente.vuA, R).etat).toBe('avance')
+  })
+
+  it.runIf(existsSync(GIT_BASH))(
+    'mêmes verdicts sous Git Bash, qui détache ses enfants de leur parent Windows',
+    { timeout: 120_000 },
+    async () => {
+      const node = process.execPath.replaceAll('\\', '/')
+      const verdicts = await jugerLesVrais({
+        fige: [GIT_BASH, ['-c', `env "${node}" -e 'setTimeout(() => {}, 12e4)' | cat; echo`]],
+        calcul: [
+          GIT_BASH,
+          [
+            '-c',
+            `env "${node}" -e 'for (const t = Date.now(); Date.now() - t < 12e4; );' | cat; echo`
+          ]
+        ],
+        sleep: [GIT_BASH, ['-c', 'env sleep 120 | cat; echo']]
+      })
+      expect(verdicts.fige.etat).toBe('fige')
+      expect(verdicts.calcul.etat).toBe('avance')
+      expect(verdicts.sleep.etat).toBe('attente-legitime')
+    }
+  )
+})
