@@ -4,6 +4,12 @@ import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileS
 import { dirname, join, resolve } from 'node:path'
 import { autowinAppDataRoot } from '../app/app-data'
 import {
+  gesteAttente,
+  noterRefusReservation,
+  refusSommeilReservation,
+  scriptAttente
+} from '../../shared/attente-fichier-reserve'
+import {
   refusCommitReserve,
   reserverOuRefuser,
   verrouillerReservations,
@@ -26,7 +32,7 @@ export function cheminRegistreReservations(racine = autowinAppDataRoot()): strin
   return join(racine, 'reservations-fichiers.json')
 }
 
-const ioNode: IoReservation = {
+const ioNode: IoReservation & Required<Pick<IoReservation, 'verrouiller'>> = {
   actif: existsSync,
   verrouiller: (p) => {
     mkdirSync(dirname(p), { recursive: true })
@@ -120,13 +126,34 @@ export function refusReservationEdition(
   chemin: string,
   maintenant = Date.now()
 ): string | undefined {
-  return reserverOuRefuser(
+  const registre = cheminRegistreReservations()
+  const windows = process.platform === 'win32'
+  const refus = reserverOuRefuser(
     ioNode,
-    { fil, registre: cheminRegistreReservations() },
+    { fil, registre, geste: (c) => gesteAttente(registre, scriptAttente(), fil, c) },
     resolve(chemin),
     maintenant,
-    process.platform === 'win32'
+    windows
   )
+  if (refus?.startsWith('Fichier réservé'))
+    noterRefusReservation(ioNode, { fil, registre }, resolve(chemin), maintenant, windows)
+  return refus
+}
+
+/** Refus d'une pause lancée par `run` pour attendre une réservation : même règle que le hook. */
+export function refusPauseDeReservation(
+  fil: string,
+  commande: string,
+  maintenant = Date.now()
+): string | undefined {
+  try {
+    const registre = cheminRegistreReservations()
+    return refusSommeilReservation(ioNode, { fil, registre }, { commande }, maintenant, (c) =>
+      gesteAttente(registre, scriptAttente(), fil, c)
+    )
+  } catch {
+    return undefined
+  }
 }
 
 /** Un lot fini : son fil, et l'heure de sa fin. */
