@@ -128,8 +128,27 @@ const EXCLUSIONS = [
  * la seule couleur du run : un motif trop large exclut d'`unite` sans etre repris par le groupe
  * git, et fait DISPARAITRE des fichiers en silence (mesure : 1184 au lieu de 1218).
  */
+/*
+ * Ces fichiers portent un nom `worktree-*` mais ne lancent aucun git (compte par `GIT_TRACE2_PERF` le
+ * 2026-12-28) : ils se jouent avec les tests unitaires.
+ * Chaque nom vaut aussi pour ses variantes (`run-state` sort `run-state.sans-gel`). Tout autre
+ * `worktree-*`, meme nouveau, entre dans le groupe.
+ */
+const WORKTREE_SANS_GIT = [
+  'balayage-periodique',
+  'manager-outils.message-commit',
+  'manager.appartenance-un-seul-sondage',
+  'manager.fabrique-worker',
+  'manager.restauration-async',
+  'manager.sondage-hors-fil-principal',
+  'operation-donnees',
+  'repository',
+  'run-state',
+  'windows-hide',
+  'worker-isolation'
+]
 const GIT_LOURDS = [
-  'src/main/store/worktree-*.test.ts',
+  `src/main/store/worktree-!(${WORKTREE_SANS_GIT.join('|')}).test.ts`,
   'src/main/store/bandeau-sur-le-contenu.test.ts',
   'src/main/store/bureau-publie-ne-revient-pas.test.ts',
   'src/main/store/travail-detache-*.test.ts',
@@ -144,6 +163,10 @@ const GIT_LOURDS = [
   'src/main/verify/typage-avant-publication-reel.test.ts',
   // Un vrai dépôt et ses commits par cas : deux ont dépassé 20 s parmi les tests unitaires.
   'src/main/verify/passages-de-controle.test.ts',
+  // Joues a trois, leur pire cas prenait plus des trois quarts de son delai (55 s sur 60, 78 s sur 90) ;
+  // seul, le premier tombe a 20 s (2026-12-28). Les treize autres suites longues mesurees gardaient de la marge.
+  'src/main/git/photo-du-code.test.ts',
+  'src/main/chat/fin-de-tour.travail-separe.test.ts',
   // Copie propre de 4 000 fichiers ET une mesure de boucle en ms : seule, pour ne pas mesurer la
   // charge des autres workers (/gel conv-1118).
   'src/main/git/comparaison-a-la-base.sans-gel.test.ts'
@@ -226,7 +249,7 @@ export default defineConfig({
      *
      * Relever ce budget aurait masque la contention ET affaibli une garde de PRODUCTION qui
      * protege l'app d'un git pendu. On retire donc la contention a sa source : ces fichiers
-     * forment un groupe joue en un seul worker, pendant que le reste garde ses quatre.
+     * forment un groupe joue un fichier a la fois, une fois le reste termine.
      */
     projects: [
       {
@@ -257,21 +280,19 @@ export default defineConfig({
            * Garde : `tests/global-nettoyage-une-seule-fois.test.ts`.
            */
           include: GIT_LOURDS,
-          // Joue APRES tout le reste (groupOrder 1), dans UN SEUL thread : plus aucun autre
-          // worker ne cree de depot git pendant qu'ils tournent.
           /*
-           * MESURE du 2026-09-07 (conv-334) : `singleThread: true` joue ce groupe DANS LE
-           * PROCESSUS PRINCIPAL de vitest. En fin de suite complete, ce processus porte deja les
-           * ~10 700 resultats du groupe `unite` : il est proche du plafond V8 (4288 Mo mesures),
-           * et le groupe git mourait aussitot sur `ERR_WORKER_OUT_OF_MEMORY` (2 par passage).
-           * Consequence invisible : AUCUN des 19 fichiers git n'etait joue dans un run complet
-           * (verifie en `--reporter=verbose` : pas une seule ligne `git-lourd`), alors que joue
-           * SEUL le groupe passe sans aucune coupure. La suite sortait en exit 1 sans jamais dire
-           * qu'elle avait saute des fichiers.
-           * `maxThreads/minThreads: 1` garde la serialisation — un seul depot git a la fois — mais
-           * sort du processus principal, donc le groupe demarre avec une memoire vierge.
+           * Joue APRES `unite` (groupOrder 1), UN FICHIER A LA FOIS.
+           *
+           * Un `poolOptions.threads.maxThreads: 1` pose ici ne sert a rien : vitest 3.2.7 n'ouvre qu'un
+           * pool de threads pour tous les groupes et ne lit que les `poolOptions` de la RACINE. MESURE du
+           * 2026-12-28 : trois fichiers du groupe tournaient ensemble. Deux autres voies sont fermees :
+           * `singleThread` joue tout le groupe dans un seul appel et mourait sur `ERR_WORKER_OUT_OF_MEMORY`
+           * en fin de suite, fichiers sautes en silence (mesure du 2026-09-07) ; `forks` laisse expirer
+           * `onTaskUpdate` (voir plus haut). Ce pool donne donc les fichiers un par un aux threads
+           * ordinaires, chacun dans un thread neuf.
+           * Garde, sur une vraie execution : `tests/git-lourds-en-serie.test.ts`.
            */
-          poolOptions: { threads: { maxThreads: 1, minThreads: 1 } },
+          pool: './tests/pool-un-fichier-a-la-fois.ts',
           sequence: { groupOrder: 1 }
         }
       },
