@@ -13,17 +13,20 @@ import { registerProvidersIpc } from './providers'
 import { registerSkillsIpc } from './skills'
 import { registerWhisperIpc } from './whisper'
 import { registerDiarisationIpc } from './diarisation'
-import { app, shell, ipcMain } from 'electron'
+import { app, BrowserWindow, shell, ipcMain } from 'electron'
 import { join } from 'path'
 import { valeurPersistee } from '../app/env-reload'
+import { emitToLiveWindows } from '../app/renderer-emit'
 import {
   createRunPilotChat,
   refusCouncilNonEnregistre,
   type RunPilotChat
 } from '../chat/run-pilot-chat'
 import { catalogueCouncil, viseCouncil } from '../chat/council-tour'
+import { ligneDAttente, type LigneDAttente } from '../../shared/attente-du-tour'
 import { estTentativeCouncil } from '../../shared/council'
 import { creerAvisAvantTour } from '../chat/avis-avant-tour'
+import type { RetenueDesDeparts } from '../chat/retenue-des-departs'
 import { buildContinuationProviderHistory } from '../chat/chat-continuation'
 import { type SuiviDuPlan } from '../runs/relaunch-resumable-run'
 import { assertTrustedRendererSender } from './ipc-senders'
@@ -80,12 +83,45 @@ import type {
   SuiviGitApresFil
 } from './chat-boites'
 
+/** Sans tour encore : la ligne va à la réponse vide que l'écran affiche déjà dans ce fil. */
+function direLAttente(conversationId: string, ligne: LigneDAttente): void {
+  emitToLiveWindows(BrowserWindow.getAllWindows(), 'pilot:event', {
+    kind: 'provider-status',
+    text: ligneDAttente(ligne),
+    conversationId
+  })
+}
+
 /** Arrêté avant d'être parti : aucun tour n'a existé. */
 const departAnnule = (): Awaited<ReturnType<RunPilotChat>> => ({
   ok: false,
   cancelled: true,
   turnId: randomUUID()
 })
+
+/**
+ * Seules les suites du mode auto attendent un redémarrage en file : elles se relaient sans pause.
+ * Ce qu'une personne envoie part toujours.
+ */
+const estUneSuiteAuto = (messages: unknown): boolean =>
+  Array.isArray(messages) && messages.at(-1)?.suiteDuModeAuto === true
+
+async function retenirLaSuiteAuto(
+  departs: RetenueDesDeparts,
+  conversationId: string,
+  messages: Parameters<RunPilotChat>[1],
+  partir: () => ReturnType<RunPilotChat>
+): ReturnType<RunPilotChat> {
+  const depart = departs.passer({ conversationId, messages, depuisLEcran: true })
+  direLAttente(conversationId, {
+    etat: 'attente-legitime',
+    phrase:
+      'Autowin attend de redémarrer : cette suite automatique partira juste après. Stop l’annule.'
+  })
+  const parti = await depart
+  direLAttente(conversationId, { etat: 'finie', phrase: '' })
+  return parti ? partir() : departAnnule()
+}
 
 export function enregistrerEnvoiChat(
   activeChatTurns: ContexteIpcChat['activeChatTurns'],
@@ -123,15 +159,16 @@ export function enregistrerEnvoiChat(
       }
       throw new Error(motif)
     }
-    // Un conseil ne se rejoue pas après un redémarrage (sa tentative vit dans l'écran) : il part.
-    if (activeChatTurns.departs.active && !cle && typeof conversationId === 'string') {
-      const { departs } = activeChatTurns
-      return departs
-        .passer({ conversationId, messages, depuisLEcran: true })
-        .then((parti) =>
-          parti ? runPilotChat(event.sender, messages, conversationId) : departAnnule()
-        )
-    }
+    // Un conseil part toujours : sa tentative vit dans l'écran, un redémarrage la perdrait.
+    if (
+      activeChatTurns.departs.active &&
+      !cle &&
+      typeof conversationId === 'string' &&
+      estUneSuiteAuto(messages)
+    )
+      return retenirLaSuiteAuto(activeChatTurns.departs, conversationId, messages, () =>
+        runPilotChat(event.sender, messages, conversationId)
+      )
     const tour = runPilotChat(event.sender, messages, conversationId)
     if (cle) {
       enCours.set(cle, Promise.withResolvers<string | undefined>())
@@ -162,7 +199,7 @@ export function reprendreLesDepartsRetenus(
 ): void {
   const file = new StartupResumeQueue(FILS_EN_PARALLELE_MAX)
   for (const { depart, retirer } of activeChatTurns.departs.heritage()) {
-    const { conversationId, messages, modele, depuisLEcran, continuation } = depart
+    const { conversationId, messages, modele, depuisLEcran } = depart
     const partir = async (): Promise<void> => {
       await os.waitUntilReady()
       await activeChatTurns.get(conversationId)?.completion
@@ -170,16 +207,7 @@ export function reprendreLesDepartsRetenus(
       retirer()
       if (!os.conversations.get(conversationId)) return
       await os.executionSupervisor.runOutsideCurrent(() =>
-        runPilotChat(
-          depuisLEcran ? 'message-retenu' : undefined,
-          messages,
-          conversationId,
-          modele,
-          undefined,
-          undefined,
-          undefined,
-          continuation
-        )
+        runPilotChat(depuisLEcran ? 'message-retenu' : undefined, messages, conversationId, modele)
       )
     }
     void file
@@ -408,15 +436,6 @@ export function registerChatIpc(
       content: message.content
     }))
     const messages = buildContinuationProviderHistory(history)
-    if (
-      !(await activeChatTurns.departs.passer({
-        conversationId,
-        messages,
-        depuisLEcran: true,
-        continuation: true
-      }))
-    )
-      return departAnnule()
     return runPilotChat(
       event.sender,
       messages,

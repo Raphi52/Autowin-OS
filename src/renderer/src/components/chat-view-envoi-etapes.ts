@@ -309,6 +309,7 @@ type MessageEnvoye = {
   council?: SendOptions['council']
   tentativeCouncil?: string
   automatique?: boolean
+  suiteDuModeAuto?: boolean
 }
 
 /**
@@ -352,7 +353,8 @@ export function chargeDuTour(
   contenuOuSources: string | MentionSources,
   council?: SendOptions['council'],
   automatique?: boolean,
-  tentativeCouncil?: string
+  tentativeCouncil?: string,
+  suiteDuModeAuto?: boolean
 ): MessageEnvoye[] {
   const payload = history.slice(0, -1).map(messageTransmis)
   const demande = payload[payload.length - 1]
@@ -360,6 +362,7 @@ export function chargeDuTour(
   if (council) demande.council = council
   if (council && tentativeCouncil) demande.tentativeCouncil = tentativeCouncil
   if (automatique) demande.automatique = true
+  if (suiteDuModeAuto) demande.suiteDuModeAuto = true
   // Mentions `@run:` / `@fichier:` : le fil garde le texte TAPÉ (lisible), le prompt ENVOYÉ porte
   // en plus le bloc de cibles résolues — désigner au lieu de décrire, sans polluer l'affichage.
   demande.content =

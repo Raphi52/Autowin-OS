@@ -33,9 +33,9 @@ describe('index.ts — la reprise des fils coupés par le quota', () => {
       'undefined'
     ])
     // Un message retenu avant un redémarrage repart au nom de la personne, seulement s'il vient de
-    // l'écran : les deux canaux de la fenêtre sont les seuls à poser cette marque.
+    // l'écran : seul l'envoi de la fenêtre pose cette marque (« Continuer » n'est jamais retenu).
     expect(source).toMatch(/runPilotChat\(\s*depuisLEcran \? 'message-retenu' : undefined,/u)
-    expect(source.match(/depuisLEcran: true/gu)).toHaveLength(2)
+    expect(source.match(/depuisLEcran: true/gu)).toHaveLength(1)
   })
 
   it('réactiver un fil relit les fils coupés, sauf dans une instance de test', () => {

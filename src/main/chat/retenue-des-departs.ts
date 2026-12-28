@@ -9,7 +9,8 @@ import type { RunPilotChat } from './run-pilot-chat'
  *
  * Un redémarrage en file attend que plus aucun agent ne tourne : des agents qui se relaient sans
  * pause l'empêchaient d'arriver. Passé un délai (`relance-auto-moteur.ts`), les tours en cours
- * finissent et les nouveaux attendent ici.
+ * finissent et les nouveaux départs d'AGENTS attendent ici. Ce qu'une personne envoie n'y passe pas
+ * (`ipc/chat.ts`) : elle resterait sans réponse tant que le plus long tour en cours n'a pas fini.
  *
  * Un message retenu n'est encore écrit dans aucun fil : il est donc posé sur le DISQUE avant
  * d'attendre, et rejoué à l'ouverture suivante si l'app s'est relancée entre-temps, quelle que soit
@@ -19,10 +20,8 @@ export interface DepartRetenu {
   conversationId: string
   messages: Parameters<RunPilotChat>[1]
   modele?: RoleBinding
-  /** Envoyé depuis l'écran par une personne, et non par un agent. */
+  /** Envoyé depuis l'écran (suite du mode auto), et non par l'agent d'un autre fil. */
   depuisLEcran?: true
-  /** « Continuer » d'une réponse interrompue, et non un nouveau message. */
-  continuation?: true
 }
 
 interface Attente {

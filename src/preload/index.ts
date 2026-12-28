@@ -1335,6 +1335,7 @@ const api = {
       council?: import('../shared/council').MembreCouncil[]
       tentativeCouncil?: string
       automatique?: boolean
+      suiteDuModeAuto?: boolean
     }>,
     conversationId?: string
   ): Promise<{

@@ -148,9 +148,41 @@ export function marquerLance(
     agentAdopte: undefined,
     raison: undefined,
     debut: premierDebut ?? maintenant,
-    fin: undefined
+    fin: undefined,
+    passage: maintenant,
+    alertesDeLenteur: undefined
   })
   return { ...p, toursLances: plan.toursLances + 1 }
+}
+
+/** Un lot qui retient d'autres lots est signalé au chef à 2 h de travail, puis toutes les 2 h. */
+export const LOT_QUI_TRAINE_MS = 2 * 60 * 60_000
+
+/**
+ * LES LOTS QUI AVANCENT SANS FINIR. Le chef n'était réveillé qu'à la FIN d'un lot : le lot 23 de
+ * plan-39b038a7 (28/12/2026) a passé 5 h 15 sur 6 h 18 à attendre ses propres simulations, onze lots
+ * derrière lui, et c'est l'utilisateur qui l'a vu. Rien n'est coupé ici : le chef tranche.
+ * Un lot que personne n'attend, ou dont la reprise est en file (rien ne tourne), ne compte pas.
+ */
+export function lotsQuiTrainent(plan: PlanDeLots, maintenant: number): LotDuPlan[] {
+  if (plan.statut !== 'en-cours') return []
+  return plan.lots.filter(
+    (lot) =>
+      lot.etat === 'en-cours' &&
+      !lot.repriseEnFile &&
+      lot.passage !== undefined &&
+      maintenant - lot.passage >= LOT_QUI_TRAINE_MS * ((lot.alertesDeLenteur ?? 0) + 1) &&
+      plan.lots.some((l) => l.etat === 'a-faire' && prerequisDe(l).includes(lot.rang))
+  )
+}
+
+/** Les paliers de 2 h déjà franchis sont comptés d'un coup : un chef longtemps occupé n'a qu'un réveil. */
+export function noterLenteur(plan: PlanDeLots, rang: number, maintenant: number): PlanDeLots {
+  const passage = plan.lots.find((l) => l.rang === rang)?.passage
+  if (passage === undefined) return plan
+  return avecLot(plan, rang, {
+    alertesDeLenteur: Math.floor((maintenant - passage) / LOT_QUI_TRAINE_MS)
+  })
 }
 
 /** Le tour du lot est connu (le lancement rend la main au DÉMARRAGE du tour). */

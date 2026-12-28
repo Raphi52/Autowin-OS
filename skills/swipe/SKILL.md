@@ -21,12 +21,14 @@ description: Montre des propositions UNE PAR UNE, en grand, à glisser à droite
    `images.plusPetiteLargeur` sous 300 = floues en grand : moins de cartes.
 5. **Montre** : outil `montrer_bloc` avec le chemin de `tour.md`, puis une phrase. Jamais de `ask` : il clôt le tour.
    L'utilisateur glisse, ou utilise les boutons ou les flèches du clavier ; un clic sur une miniature triée la
-   remet en grand pour la rejuger ; le bouton du bas pose son tri dans la saisie.
+   remet en grand pour la rejuger ; un champ sous la carte prend une remarque, qu'il garde ou refuse ;
+   le bouton du bas pose son tri dans la saisie.
 
 ## Quand le tri revient
 Message « Tri « titre » — GARDÉS (n) : … — REFUSÉS (n) : … » :
 1. `node scripts/swipe.mjs <cartes.json> --noter "<message>"` met `liste.json` à jour (code 0 exigé). Fais-le AVANT de
-   remplacer `cartes.json`.
+   remplacer `cartes.json`. Les « — Remarque « nom » : … » y entrent aussi : chacune est une demande sur SA carte,
+   à traiter dans la fournée suivante.
 2. Dis en deux lignes ce que les gardés ont en commun et ce qui fait refuser les autres : une hypothèse, qu'il corrige.
 3. Propose une fournée dans cet esprit si la liste n'est pas complète. Les « PAS VUS » y reviennent d'abord ; une carte
    triée ne revient jamais (le script la refuse).

@@ -40,9 +40,11 @@ import {
   jugementFinalAttendu,
   lotsAPartir,
   marquerEchec,
+  lotsQuiTrainent,
   marquerLance,
   noterDemandeDeCommit,
   noterFinDeTour,
+  noterLenteur,
   noterRepriseEnFile,
   noterTourDuLot,
   refuserLot,
@@ -73,6 +75,7 @@ import {
   etatPourOutil,
   messageDeDecision,
   messageDeDemandeDeCommit,
+  promptDeLenteur,
   promptDeReveil,
   promptDuLot,
   reponseOutil,
@@ -1223,6 +1226,38 @@ export class CoordinateurDesPlans {
       for (const rang of rangs) this.#noterAttente(chef, plan.id, rang)
       this.#journal(`réveil du chef ${chef} non lancé`, r.error)
     } else if (annoncerJugement) this.#confirmerAnnonce(plan)
+  }
+
+  /**
+   * Passe périodique (`ipc/chat-plans-et-taches.ts`) : réveille le chef d'un lot qui traîne. Chef
+   * occupé, ou tour refusé : rien n'est noté, la passe suivante réessaie. Ne lève jamais.
+   */
+  async signalerLesLotsQuiTrainent(): Promise<void> {
+    for (const { id } of [...this.#plans]) {
+      try {
+        const plan = this.#plan(id)
+        const maintenant = this.#maintenant()
+        const lots = plan ? lotsQuiTrainent(plan, maintenant) : []
+        if (!plan || !lots.length || !this.#deps.existe(plan.chef)) continue
+        if (this.#deps.fermetureEngagee?.()) return
+        if (this.#reveilEnCours.has(plan.chef) || this.#tourActif(plan.chef)) continue
+        this.#reveilEnCours.add(plan.chef)
+        const r = await tenterLancement(() =>
+          this.#deps.lancer(plan.chef, promptDeLenteur(plan, lots, maintenant))
+        )
+        if (!r.ok) {
+          this.#reveilEnCours.delete(plan.chef)
+          this.#journal(`lot qui traîne non signalé au chef ${plan.chef}`, r.error)
+          continue
+        }
+        // Le plan a pu bouger pendant le lancement : la note se pose sur sa version actuelle.
+        const actuel = this.#plan(id)
+        if (actuel)
+          this.#poser(lots.reduce((p, lot) => noterLenteur(p, lot.rang, maintenant), actuel))
+      } catch (e) {
+        this.#journal(`lots qui traînent du plan ${id} non examinés`, e)
+      }
+    }
   }
 
   #confirmerAnnonce(plan: PlanDeLots): void {

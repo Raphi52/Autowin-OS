@@ -320,7 +320,7 @@ export function armerRelanceAutoMoteur(
       ) {
         retenirDeparts(true)
         deps.annoncer(
-          'Autowin attend de redémarrer depuis trop longtemps : les agents en cours finissent, les nouveaux messages partiront après le redémarrage.'
+          'Autowin attend de redémarrer depuis trop longtemps : les agents en cours finissent, les relances automatiques partiront après le redémarrage. Tes messages partent normalement.'
         )
       }
       if (finPreavis !== null) {
@@ -340,9 +340,7 @@ export function armerRelanceAutoMoteur(
       if (!interfaceTraitee(maintenant)) return
       finPreavis = maintenant + reglages.preavisMs
       const secondes = Math.round(reglages.preavisMs / 1000)
-      const suite = departsRetenus
-        ? 'Un message envoyé d’ici là partira après le redémarrage.'
-        : "Un message envoyé d'ici là reporte le redémarrage."
+      const suite = "Un message envoyé d'ici là reporte le redémarrage."
       deps.annoncer(
         demande
           ? `Redémarrage demandé (${demande.cause}) : Autowin redémarre dans ${secondes} s (aucun agent ne tourne). ${suite}`
