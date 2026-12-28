@@ -14,6 +14,12 @@ import {
   nomDuFichierGrow
 } from './garde-grow-avant-travail'
 import {
+  gesteAttente,
+  noterRefusReservation,
+  refusSommeilReservation,
+  scriptAttente
+} from './attente-fichier-reserve'
+import {
   refusCommitReserve,
   reserverOuRefuser,
   verrouillerReservations
@@ -401,6 +407,12 @@ export const GARDES_DU_HOOK: readonly { fn: string; label: string; description: 
     label: "Commit qui emporte le travail d'un autre fil",
     description:
       'Refuse un git commit qui emporterait un fichier réservé par un autre fil (commit -a, git add -A, fichier nommé ou déjà indexé), en nommant ce fil (conv-1083).'
+  },
+  {
+    fn: 'refusPauseDeReservation',
+    label: 'Pause pour attendre un fichier réservé',
+    description:
+      "Refuse un sleep ou une boucle lancés pour attendre un fichier réservé par un autre fil, et donne la commande qui rend la main dès que le fichier est libre. Les autres pauses restent libres."
   }
 ]
 
@@ -474,6 +486,10 @@ const nomDuFichierGrow = ${nomDuFichierGrow.toString()};
 const reserverOuRefuser = ${reserverOuRefuser.toString()};
 const verrouillerReservations = ${verrouillerReservations.toString()};
 const refusCommitReserve = ${refusCommitReserve.toString()};
+const noterRefusReservation = ${noterRefusReservation.toString()};
+const refusSommeilReservation = ${refusSommeilReservation.toString()};
+const gesteAttente = ${gesteAttente.toString()};
+const sourceAttente = ${JSON.stringify(scriptAttente())};
 const lignesDuJournal = ${lignesDuJournal.toString()};
 const livrerMessagesEnAttente = ${livrerMessagesEnAttente.toString()};
 const livrerOrientationsEnAttente = ${livrerOrientationsEnAttente.toString()};
@@ -529,7 +545,23 @@ const refusFichierReserve = (j, chemin, fichiers, etape) => {
   const conf = confReservation();
   if (!conf) return undefined;
   const path = process.getBuiltinModule('node:path');
-  return reserverOuRefuser(ioReservation(etape, j.tool_use_id), conf, fichiers || path.resolve(chemin), Date.now(), process.platform === 'win32');
+  const windows = process.platform === 'win32';
+  // Le fichier refusé, retenu pour le rang d'attente : c'est celui dont le refus donne le geste.
+  let refuse;
+  const geste = (c) => { refuse = c; return gesteAttente(conf.registre, sourceAttente, conf.fil, c); };
+  const motif = reserverOuRefuser(ioReservation(etape, j.tool_use_id), { ...conf, geste }, fichiers || path.resolve(chemin), Date.now(), windows);
+  if (motif && refuse) noterRefusReservation(ioReservation(), conf, refuse, Date.now(), windows);
+  return motif;
+};
+// Une pause lancée pour attendre une réservation part avec la commande d'attente à la place.
+const refusPauseDeReservation = (j, shell) => {
+  if (!/sleep/i.test(shell)) return undefined;
+  try {
+    const conf = confReservation();
+    if (!conf) return undefined;
+    const description = String((j.tool_input && j.tool_input.description) || '');
+    return refusSommeilReservation(ioReservation(), conf, { commande: shell, description }, Date.now(), (c) => gesteAttente(conf.registre, sourceAttente, conf.fil, c));
+  } catch { return undefined; }
 };
 // Le COMMIT d'un agent consulte le même registre (objection du contrôle final, conv-1083) : refus
 // d'un commit qui emporterait le travail non commité d'un autre fil.
@@ -736,7 +768,8 @@ export function controlerAppel(j, fichiers, confirme) {
       let h = [];
       try { h = JSON.parse(fs.readFileSync(p, 'utf8')); } catch {}
       const cle = String(j.tool_name || '') + ' ' + JSON.stringify(j.tool_input || {});
-      motifBoucle = refusBoucle(h, cle);
+      // La commande d'attente se relance à l'identique tant que le fichier est tenu : son refus le demande.
+      if (!/\\.attendre\\.mjs"? /.test(cmd)) motifBoucle = refusBoucle(h, cle);
       fs.writeFileSync(p, JSON.stringify(h.concat([cle]).slice(-20)));
     }
   } catch {}
@@ -775,6 +808,7 @@ export function controlerAppel(j, fichiers, confirme) {
   }
   if (!fichiers) motif ||= refusFichierReserve(j, chemins[0]);
   motif ||= refusCommitDeFichierReserve(j, shell);
+  motif ||= refusPauseDeReservation(j, shell);
   if (motif) return sortieDuRefus(motif);
   // UNE ORIENTATION DEMANDE LA COUPE (« ultrathink » tapé pendant le tour) : le niveau de réflexion du
   // CLI se fixe à son lancement, donc l'appel s'arrête ici et Autowin le relance plus haut avec
