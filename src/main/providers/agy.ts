@@ -48,6 +48,9 @@ import { estMurDeQuota } from '../../shared/reprise-quota'
 import { redactTrace } from '../../shared/trace-redact'
 import { gardeEveil } from '../app/garder-eveille'
 import { preparerGardesTour } from './gardes-tour'
+import { suivreLesAttentes } from '../attentes/suivi-des-attentes'
+import { ModeleMuet, type SilenceDuModele } from '../attentes/relancer-modele'
+import { filDuLancement } from '../../../scripts/places-de-tests.mjs'
 import { creerCoupeBoucle, erreurDeBoucle } from '../chat/coupe-boucle'
 import { addedLineFingerprints, exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
 import { artifactsFromExecutionEvidence } from './artifacts'
@@ -1289,6 +1292,7 @@ export class AgyAdapter implements ProviderAdapter {
     let resultatRecu = false
     let arretDemande = false
     let motifTerminaison: string | undefined
+    let silence: SilenceDuModele | undefined
     let reste = ''
     let stderrTail = ''
     let conversationIdAgy: string | undefined
@@ -1311,6 +1315,22 @@ export class AgyAdapter implements ProviderAdapter {
       arreter()
     })
 
+    const lignesDAttente: string[] = []
+    const attentes = suivreLesAttentes({
+      provider: this.id,
+      cle: spawnToken,
+      pidCli: enfant.pid,
+      fil: opts.conversationId?.trim() || filDuLancement(env),
+      emettre: (ligne) => {
+        lignesDAttente.push(ligne)
+        reveil?.()
+      },
+      relance: opts.relanceDuMuet,
+      agir: (constat) => {
+        silence = constat
+        reveil?.()
+      }
+    })
     const pousser = (brute: string, l: LigneAgy): void => {
       if (l.kind === 'raisonnement' || (l.kind === 'texte' && Boolean(l.raisonnement))) {
         raisonnementDirectVu = true
@@ -1320,6 +1340,7 @@ export class AgyAdapter implements ProviderAdapter {
     }
     const traiterLigneBrute = (ligneBrute: string): void => {
       if (!conversationIdAgy) conversationIdAgy = lireConversationIdAgy(ligneBrute)
+      attentes.lireLigne(ligneBrute)
       pousser(ligneBrute, lireLigneAgy(ligneBrute))
     }
     const terminer = (): void => {
@@ -1392,10 +1413,12 @@ export class AgyAdapter implements ProviderAdapter {
 
     try {
       for (;;) {
+        while (lignesDAttente.length > 0) yield { delta: '', status: lignesDAttente.shift()! }
         const entreeFile = file.shift()
         if (!entreeFile) {
           for (const chunk of await drainerTranscript(fini)) yield chunk
-          if ((fini || opts.signal?.aborted || motifTerminaison) && file.length === 0) break
+          if ((fini || opts.signal?.aborted || motifTerminaison || silence) && file.length === 0)
+            break
           if (file.length > 0) continue
           await new Promise<void>((r) => (reveil = r))
           reveil = undefined
@@ -1602,6 +1625,17 @@ export class AgyAdapter implements ProviderAdapter {
       }
       if (motifTerminaison) throw new Error(motifTerminaison)
       if (opts.signal?.aborted) throw new Error('agy : tour interrompu')
+      if (silence) {
+        throw new ModeleMuet({
+          provider: this.id,
+          silence,
+          session: conversationIdAgy ?? resumeSessionId,
+          texte: texte || texteFinish,
+          usage: normaliserUsageAgy(derniereEtapeUsage, derniereEtapeUsage),
+          modele: modeleSurErreur,
+          pid: enfant.pid
+        })
+      }
       const detailStderr = stderrTail
         .trim()
         .split(/[\r\n]+/)
@@ -1616,6 +1650,7 @@ export class AgyAdapter implements ProviderAdapter {
       if (executionEvidence.length > 0) attacherEvidenceALErreur(erreur, executionEvidence)
       throw erreur
     } finally {
+      attentes.arreter()
       libererEveil()
       clearInterval(sondeTranscript)
       opts.signal?.removeEventListener('abort', arreter)

@@ -25,7 +25,11 @@ const source = zoneDuTourDeChat()
 describe('veilleur d’inactivité du tour de chat', () => {
   it('tout évènement du pilote compte comme un SIGNE DE VIE', () => {
     // Sans cette remise à zéro, un tour actif mais long serait coupé — on tuerait du travail réel.
-    expect(source).toMatch(/signeDeVie\(pilotEvent\) \{\s*dernierSigneDeVie = Date\.now\(\)/u)
+    // Seule exception : la ligne d'attente, que l'app écrit elle-même quand plus rien n'arrive.
+    const corps = source.slice(source.indexOf('signeDeVie(pilotEvent) {'))
+    expect(corps).toMatch(
+      /^signeDeVie\(pilotEvent\) \{\s*(?:\/\/[^\n]*\s*)?if \(pilotEvent\.kind === 'provider-status' && estLigneDAttente\(pilotEvent\.text\)\)\s*return Date\.now\(\)\s*dernierSigneDeVie = Date\.now\(\)/u
+    )
     expect(source).toContain('signeDeVie: veilleur.signeDeVie')
     // Dès la réception, avant tout tri : un évènement écarté ensuite prouve quand même que le tour vit.
     const reception = source.slice(source.indexOf('readonly recevoir = (entree: PilotEvent)'))

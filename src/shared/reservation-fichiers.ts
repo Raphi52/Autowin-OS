@@ -16,6 +16,9 @@
  *   renouvelle 30 min, et seule la fin du bail le libère (voulu, testé : rien ne prouve qu'il est
  *   sauvegardé ailleurs).
  *
+ * - un lot de plan FINI cède ses baux aux fils de son plan (`cedeA`, `cederReservationsDuPlan`) : le
+ *   lot suivant les reprend, un fil étranger reste refusé.
+ *
  * Le bail, 30 min : un tour de chat sans signe de vie est coupé à 20 min (veilleur d'inactivité,
  * `main/chat/run-pilot-chat.ts`) ; un fil qui n'a plus touché le fichier depuis 30 min a fini son tour.
  *
@@ -40,6 +43,9 @@
  */
 
 export const BAIL_RESERVATION_MS = 30 * 60_000
+
+/** Les fils qui peuvent reprendre ce bail : il n'est plus tenu que face aux autres. */
+export type BailCede = { cedeA?: string[] }
 
 export interface IoReservation {
   /** Codex vérifie avant la modification et ne la confirme qu'après son exécution. */
@@ -127,13 +133,15 @@ export function verrouillerReservations(registre: string): () => void {
 
 export function reserverOuRefuser(
   io: IoReservation,
-  conf: { fil: string; registre: string },
+  // `geste` : la commande qui attend ce fichier (`attente-fichier-reserve.ts`), recopiée dans le refus.
+  conf: { fil: string; registre: string; geste?: (chemin: string) => string | undefined },
   cibles: string | readonly string[],
   maintenant: number,
   windows: boolean,
   bailMs = 1_800_000
 ): string | undefined {
-  type Bail = { fil: string; at: number; lancement?: string; appel?: string }
+  // `attribue` : remis au premier de la file d'attente, pas encore modifié.
+  type Bail = { fil: string; at: number; lancement?: string; appel?: string; attribue?: number }
   const provisoire = conf.registre + '.en-cours'
   function lire(chemin: string): Record<string, Bail> {
     const baux: Record<string, Bail> = Object.create(null)
@@ -155,6 +163,12 @@ export function reserverOuRefuser(
       baux[cle] = v
     }
     return baux
+  }
+  const attendre = (chemin: string): string => {
+    const commande = conf.geste?.(chemin)
+    return commande
+      ? `Rien d'autre à faire en attendant ? Pas de sleep : lance au premier plan ${commande} — elle rend la main dès que le fichier est libre et te le garde. `
+      : ''
   }
   let liberer: (() => void) | undefined
   try {
@@ -184,9 +198,14 @@ export function reserverOuRefuser(
         continue
       }
       if (attente && attente.fil !== conf.fil)
-        return `Fichier réservé par ${attente.fil} : une modification est en cours (${chemin}).`
+        return `Fichier réservé par ${attente.fil} : une modification est en cours (${chemin}). ${attendre(chemin)}`.trim()
       const entree = suivant[cle]
-      if (!entree || entree.fil === conf.fil || io.estPropre(chemin) === true) {
+      if (
+        !entree ||
+        entree.fil === conf.fil ||
+        (entree as BailCede).cedeA?.includes(conf.fil) ||
+        io.estPropre(chemin) === true
+      ) {
         const bail = { fil: conf.fil, at: maintenant }
         if (io.correctif === 'verification')
           attentes[cle] = { ...bail, lancement: io.lancement, appel: io.appel }
@@ -196,9 +215,13 @@ export function reserverOuRefuser(
       const ilYA = Math.max(0, Math.round((maintenant - entree.at) / 60_000))
       const reste = Math.max(1, Math.ceil((entree.at + bailMs - maintenant) / 60_000))
       return (
-        `Fichier réservé par ${entree.fil} : ce fil l'a modifié il y a ${ilYA} min et son travail n'est pas encore commité (${chemin}). ` +
+        `Fichier réservé par ${entree.fil} : ` +
+        (entree.attribue
+          ? `ce fil l'attendait et vient de le recevoir (${chemin}). `
+          : `ce fil l'a modifié il y a ${ilYA} min et son travail n'est pas encore commité (${chemin}). `) +
         `Deux fils sur le même fichier non commité, c'est une publication bloquée pour les deux. ` +
         `Travaille sur un autre fichier : la réservation tombe dès que ${entree.fil} commite ce fichier, ou dans ${reste} min sans nouvelle édition de sa part. ` +
+        attendre(chemin) +
         `Si ce fichier est indispensable à ta tâche, dis-le à l'utilisateur en nommant ${entree.fil}. ` +
         // L'utilisateur recopiait le message d'un fil à l'autre (26 refus en deux jours).
         // « Si tu en disposes » : un agent d'étape de run n'a pas les outils de l'app.
@@ -280,6 +303,7 @@ export function refusCommitReserve(
       v &&
       typeof v.fil === 'string' &&
       v.fil !== conf.fil &&
+      !(v as BailCede).cedeA?.includes(conf.fil) &&
       typeof v.at === 'number' &&
       maintenant - v.at < bailMs
   ) as [string, { fil: string; at: number }][]

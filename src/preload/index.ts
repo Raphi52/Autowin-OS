@@ -6,6 +6,7 @@ import type {
 } from '../shared/corbeille-conversations'
 import type { DureeHabituelle } from '../shared/duree-habituelle'
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
+import type { ApparenceDuPoste } from '../shared/apparence-du-poste'
 import type { ReponseServeursMcp, ServeurMcpUtilisateur } from '../main/providers/mcp-servers'
 import type { EtatCoffre, ReponseGesteCoffre } from '../main/app/coffre-cles'
 import type { InventaireDisque } from '../main/store/inventaire-disque'
@@ -568,6 +569,10 @@ const api = {
   // La langue choisie dans Settings · Interface, pour la langue des réponses de l'agent.
   setLangue: (langue: 'fr' | 'en'): Promise<'fr' | 'en'> =>
     ipcRenderer.invoke('app:langue:ecrire', langue),
+  // Le thème et l'apparence gardés dans un fichier : le stockage local dépend du port de l'interface.
+  lireApparence: (): Promise<ApparenceDuPoste | null> => ipcRenderer.invoke('app:apparence:lire'),
+  ecrireApparence: (apparence: ApparenceDuPoste): Promise<void> =>
+    ipcRenderer.invoke('app:apparence:ecrire', apparence),
   // Auto-update git au démarrage.
   checkUpdate: (): Promise<{
     available: boolean
@@ -674,6 +679,8 @@ const api = {
   /** Réglages › Diagnostic : les outils qui bloquent le plus de fils, et les gênes signalées. */
   genesDesAgents: (): Promise<import('../shared/genes').GenesDesAgents> =>
     ipcRenderer.invoke('preflight:genes'),
+  /** L'app arrête-t-elle une commande figée ? Avec `permis`, l'enregistre d'abord. */
+  attentesAgir: (permis?: boolean): Promise<boolean> => ipcRenderer.invoke('attentes:agir', permis),
   /** Le moteur qui tourne contient-il encore les sources ? Voir `shared/moteur-perime`. */
   etatDuMoteur: (): Promise<import('../shared/moteur-perime').EtatDuMoteurAffiche> =>
     ipcRenderer.invoke('os:moteur:etat'),

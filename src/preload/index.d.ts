@@ -1,3 +1,4 @@
+import type { ApparenceDuPoste } from '../shared/apparence-du-poste'
 import type { DemandeDeTimeline, PageDeTimeline } from '../shared/timeline-multi-fils'
 import type {
   ContenuDeLaCorbeille,
@@ -211,6 +212,8 @@ interface ChatApi {
   recheckPreflight: (force?: boolean) => Promise<PreflightResult>
   /** Réglages › Diagnostic : les outils qui bloquent le plus de fils, et les gênes signalées. */
   genesDesAgents: () => Promise<import('../shared/genes').GenesDesAgents>
+  /** L'app arrête-t-elle une commande figée ? Avec `permis`, l'enregistre d'abord. */
+  attentesAgir: (permis?: boolean) => Promise<boolean>
   /** Le moteur qui tourne contient-il encore les sources ? Voir `shared/moteur-perime`. */
   etatDuMoteur: () => Promise<import('../shared/moteur-perime').EtatDuMoteurAffiche>
   /** Redémarrer dès la fin des agents en cours, ou laisser repartir ceux que l'attente retient. */
@@ -386,6 +389,9 @@ interface ChatApi {
   setPaletteCarteFinDeTour: (palette: Record<string, string>) => Promise<boolean>
   /** La langue choisie dans Settings · Interface ; rend celle que le moteur a enregistrée. */
   setLangue: (langue: 'fr' | 'en') => Promise<'fr' | 'en'>
+  /** Le thème et l'apparence gardés dans un fichier ; `null` tant que rien n'a été choisi. */
+  lireApparence: () => Promise<ApparenceDuPoste | null>
+  ecrireApparence: (apparence: ApparenceDuPoste) => Promise<void>
   checkUpdate: () => Promise<{
     available: boolean
     behind: number

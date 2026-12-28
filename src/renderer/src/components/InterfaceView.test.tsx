@@ -9,6 +9,7 @@ import { LANGUE_STORAGE_KEY, appliquerLangue } from '../langue'
 vi.mock('./CapabilitiesView', () => ({ CapabilitiesView: () => null }))
 vi.mock('./BehaviourView', () => ({ BehaviourView: () => null }))
 vi.mock('./ShadowRoutingPilotSettings', () => ({ ShadowRoutingPilotSettings: () => null }))
+vi.mock('./AttentesFigeesReglage', () => ({ AttentesFigeesReglage: () => null }))
 
 ;(
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }

@@ -42,6 +42,41 @@ const A = { fil: 'conv-A', registre: REGISTRE }
 const B = { fil: 'conv-B', registre: REGISTRE }
 
 describe('reserverOuRefuser', () => {
+  it('un bail cédé par un lot fini se reprend par un fil du plan, jamais par un fil étranger', () => {
+    const cede = JSON.stringify({
+      'd:/autowinos/src/x.ts': { fil: 'conv-A', at: T0, cedeA: ['conv-B'] }
+    })
+    const r = io(false, cede)
+    const C = { fil: 'conv-C', registre: REGISTRE }
+    expect(reserverOuRefuser(r.acces, C, X, T0 + 1, true)).toContain('conv-A')
+    expect(reserverOuRefuser(r.acces, B, X, T0 + 2, true)).toBeUndefined()
+    // Repris : le bail redevient exclusif, y compris pour le lot qui l'avait cédé.
+    expect(r.registre()['d:/autowinos/src/x.ts']).toEqual({ fil: 'conv-B', at: T0 + 2 })
+    expect(reserverOuRefuser(r.acces, A, X, T0 + 3, true)).toContain('conv-B')
+  })
+
+  it('le commit suit la cession : permis au fil du plan, refusé au fil étranger', () => {
+    const lire = (): string =>
+      JSON.stringify({ 'd:/autowinos/src/x.ts': { fil: 'conv-A', at: T0, cedeA: ['conv-B'] } })
+    const sonde: IoCommitReserve = {
+      lire,
+      estPropre: () => false,
+      estIndexe: () => false,
+      racineDepot: () => 'D:/AutoWinOS'
+    }
+    const commit = (fil: string): string | undefined =>
+      refusCommitReserve(
+        sonde,
+        { fil, registre: REGISTRE },
+        'git commit -m x -- src/x.ts',
+        'D:/AutoWinOS',
+        T0 + 1,
+        true
+      )
+    expect(commit('conv-C')).toContain('conv-A')
+    expect(commit('conv-B')).toBeUndefined()
+  })
+
   it('un fichier libre est réservé au fil qui l’édite', () => {
     const r = io()
     expect(reserverOuRefuser(r.acces, A, X, T0, true)).toBeUndefined()

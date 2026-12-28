@@ -33,6 +33,7 @@ export const TEXTES_FR = {
   'lots.statut.attente-accord': 'en attente de ton accord',
   'lots.statut.en-cours': 'en cours',
   'lots.statut.termine': 'terminé',
+  'lots.statut.termine-sans-relecture': 'terminé sans relecture finale',
   'lots.statut.suspendu-quota': 'suspendu : limite de quota',
   'lots.statut.suspendu-connexion': 'suspendu : connexion à rétablir',
   'lots.statut.bloque': 'bloqué',
@@ -89,6 +90,12 @@ export const TEXTES_FR = {
     'Chaque lot ouvre un fil et coûte au moins un tour de modèle IA. Rien ne part sans ce clic.',
   'lots.reprendre': 'Reprendre',
   'lots.arreter': 'Arrêter (aucun nouveau lot)',
+  'lots.relecture.refaire': 'Refaire la relecture',
+  'lots.relecture.refaire.titre':
+    'Tous les lots sont faits : rejoue seulement le contrôle final (coûte un tour de modèle IA)',
+  'lots.relecture.terminer': 'Terminer sans relecture',
+  'lots.relecture.terminer.titre':
+    'Clôt le plan sans avis favorable : il s’affichera « terminé sans relecture finale »',
   'lots.reduire': 'Réduire',
   'lots.reduire.titre': 'Réduire le tableau à sa ligne de titre — le plan continue',
   'lots.agrandir': 'Agrandir',
@@ -335,6 +342,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'lots.statut.attente-accord': 'waiting for your approval',
   'lots.statut.en-cours': 'running',
   'lots.statut.termine': 'finished',
+  'lots.statut.termine-sans-relecture': 'finished without final review',
   'lots.statut.suspendu-quota': 'paused: quota limit',
   'lots.statut.suspendu-connexion': 'paused: sign-in needed',
   'lots.statut.bloque': 'blocked',
@@ -390,6 +398,12 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
     'Each batch opens a thread and costs at least one AI model turn. Nothing starts without this click.',
   'lots.reprendre': 'Resume',
   'lots.arreter': 'Stop (no new batch)',
+  'lots.relecture.refaire': 'Run the review again',
+  'lots.relecture.refaire.titre':
+    'Every batch is done: only the final check runs again (costs one AI model turn)',
+  'lots.relecture.terminer': 'Finish without review',
+  'lots.relecture.terminer.titre':
+    'Closes the plan without approval: it will read “finished without final review”',
   'lots.reduire': 'Collapse',
   'lots.reduire.titre': 'Collapse the board to its title line — the plan keeps running',
   'lots.agrandir': 'Expand',

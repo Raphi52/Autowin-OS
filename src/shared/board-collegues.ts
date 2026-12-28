@@ -26,6 +26,8 @@ export interface DemandeDuFichier {
   statut: StatutDuFichier
   constat: string
   date?: string
+  /** Le dernier signe de vie de son agent ; absent d'un fichier écrit avant la frise des heures. */
+  dernierSigne?: string
   demandeur?: { nom: string; email?: string }
   workItems?: { sourceId: string; id: string; titre?: string }[]
   /** Les fichiers du projet qu'elle a écrits, relatifs au projet : ses briques dans la ville. */

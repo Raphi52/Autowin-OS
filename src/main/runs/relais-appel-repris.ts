@@ -34,6 +34,9 @@ import { lireLigneAgy, SuiviEtapesAgy } from '../providers/agy'
 import { masquerSortie } from '../providers/sortie-masquee'
 import { masquerValeurs } from '../app/coffre-cles'
 import type { RecoverableChatProviderCall } from './chat-provider-recovery'
+import { suivreLAppelRepris } from '../attentes/reprise-des-attentes'
+import type { SilenceDuModele } from '../attentes/relancer-modele'
+import { estLigneDAttente } from '../../shared/attente-du-tour'
 import { estFragmentDeFlux, tailJsonLines } from './stdout-journal'
 import { appendTurnEvent, readTurnJournal, type TurnJournalEvent } from './turn-journal'
 import { dureeLisible } from '../../shared/duree-lisible'
@@ -292,6 +295,8 @@ export function lignesDejaAuFil(
       continue
     }
     if (evenement.kind !== 'provider-status' || typeof evenement.text !== 'string') continue
+    // Aucun flux ne la produit : l'aligner avec le rattrapage ferait croire tout le reste nouveau.
+    if (estLigneDAttente(evenement.text)) continue
     const cible = cibleEntiereDe(evenement.data)
     lignes.push({ text: evenement.text, ...(cible ? { target: cible } : {}) })
   }
@@ -433,6 +438,8 @@ export function relayerAppelChatRepris(
     actionsEnregistrees: () => readonly string[] | undefined
     enregistrer: (lignes: string[]) => void
     versLeFil: (evenement: StatutRelaye) => void
+    /** Le modèle repris ne répondra plus. */
+    agir?: (silence: SilenceDuModele) => void
   }
 ): RelaisAppelRepris {
   let dejaAuFil: LigneDAction[] = []
@@ -445,7 +452,19 @@ export function relayerAppelChatRepris(
     /* journal illisible : tout ce que le CLI a écrit repart, au pire en double */
   }
   const env = withClaudeAccountEnv(process.env, claudeCompteDuFil(call.conversationId)?.env)
-  return relayerAppelRepris({
+  const attentes = suivreLAppelRepris({
+    provider: call.provider,
+    journalPath: call.journalPath,
+    agir: deps.agir,
+    emettre: (text) =>
+      deps.versLeFil({
+        kind: 'provider-status',
+        iteration: call.iteration,
+        text: masquerSortie(text),
+        at: Date.now()
+      })
+  })
+  const relais = relayerAppelRepris({
     provider: call.provider,
     journalPath: call.journalPath,
     dejaAuFil,
@@ -467,4 +486,10 @@ export function relayerAppelChatRepris(
       }
     }
   })
+  return {
+    arreter: () => {
+      attentes.arreter()
+      return relais.arreter()
+    }
+  }
 }

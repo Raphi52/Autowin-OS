@@ -4,9 +4,16 @@ import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileS
 import { dirname, join, resolve } from 'node:path'
 import { autowinAppDataRoot } from '../app/app-data'
 import {
+  gesteAttente,
+  noterRefusReservation,
+  refusSommeilReservation,
+  scriptAttente
+} from '../../shared/attente-fichier-reserve'
+import {
   refusCommitReserve,
   reserverOuRefuser,
   verrouillerReservations,
+  type BailCede,
   type IoCommitReserve,
   type IoReservation
 } from '../../shared/reservation-fichiers'
@@ -25,7 +32,7 @@ export function cheminRegistreReservations(racine = autowinAppDataRoot()): strin
   return join(racine, 'reservations-fichiers.json')
 }
 
-const ioNode: IoReservation = {
+const ioNode: IoReservation & Required<Pick<IoReservation, 'verrouiller'>> = {
   actif: existsSync,
   verrouiller: (p) => {
     mkdirSync(dirname(p), { recursive: true })
@@ -119,11 +126,71 @@ export function refusReservationEdition(
   chemin: string,
   maintenant = Date.now()
 ): string | undefined {
-  return reserverOuRefuser(
+  const registre = cheminRegistreReservations()
+  const windows = process.platform === 'win32'
+  const refus = reserverOuRefuser(
     ioNode,
-    { fil, registre: cheminRegistreReservations() },
+    { fil, registre, geste: (c) => gesteAttente(registre, scriptAttente(), fil, c) },
     resolve(chemin),
     maintenant,
-    process.platform === 'win32'
+    windows
   )
+  if (refus?.startsWith('Fichier réservé'))
+    noterRefusReservation(ioNode, { fil, registre }, resolve(chemin), maintenant, windows)
+  return refus
+}
+
+/** Refus d'une pause lancée par `run` pour attendre une réservation : même règle que le hook. */
+export function refusPauseDeReservation(
+  fil: string,
+  commande: string,
+  maintenant = Date.now()
+): string | undefined {
+  try {
+    const registre = cheminRegistreReservations()
+    return refusSommeilReservation(ioNode, { fil, registre }, { commande }, maintenant, (c) =>
+      gesteAttente(registre, scriptAttente(), fil, c)
+    )
+  } catch {
+    return undefined
+  }
+}
+
+/** Un lot fini : son fil, et l'heure de sa fin. */
+export interface LotFini {
+  fil: string
+  fin: number
+}
+
+/**
+ * Les lots finis d'un plan cèdent leurs fichiers aux autres fils du plan (`cedeA`) ; un lot reparti au
+ * travail reprend les siens. Rien n'est effacé : un fil étranger au plan reste refusé jusqu'au commit ou
+ * à la fin du bail. Un fichier modifié dans le fil du lot APRÈS sa fin est un autre travail : il n'est
+ * pas cédé.
+ */
+export function cederReservationsDuPlan(finis: readonly LotFini[], fils: readonly string[]): void {
+  const registre = cheminRegistreReservations()
+  if (ioNode.lire(registre) === undefined) return
+  const fins = new Map(finis.map((l) => [l.fil, l.fin]))
+  const liberer = verrouillerReservations(registre)
+  try {
+    const baux = JSON.parse(ioNode.lire(registre) || '{}') as Record<
+      string,
+      { fil: string; at: number } & BailCede
+    >
+    let change = false
+    for (const bail of Object.values(baux)) {
+      if (!bail || !fils.includes(bail.fil)) continue
+      const fin = fins.get(bail.fil)
+      const cedeA =
+        fin !== undefined && bail.at <= fin ? fils.filter((f) => f !== bail.fil) : undefined
+      if (JSON.stringify(cedeA) === JSON.stringify(bail.cedeA)) continue
+      if (cedeA) bail.cedeA = cedeA
+      else delete bail.cedeA
+      change = true
+    }
+    if (change) ioNode.ecrire(registre, JSON.stringify(baux))
+  } finally {
+    liberer()
+  }
 }

@@ -12,11 +12,15 @@
  * une commande illisible (« O="$LOCALAPPDATA/Temp/… »).
  */
 import { stat } from 'node:fs/promises'
+import { lireLigneDAttente } from '../../shared/attente-du-tour'
 import { estLigneDEtape } from '../../shared/etapes-du-tour'
+import { ModeleMuet } from '../attentes/relancer-modele'
+import { suivreLAppelRepris } from '../attentes/reprise-des-attentes'
 import { masquerValeurs } from '../app/coffre-cles'
 import { battementDOrchestration, VERIFY_BATTEMENT_MS } from '../verify/verify-battement'
 import { actionsOf, textOf } from './journal-replay'
 import { LignesDuFluxAgy, LignesDuFluxClaude, type RelaisAppelRepris } from './relais-appel-repris'
+import { finirLAppelRepris } from './silence-d-un-repris'
 import { estFragmentDeFlux, tailJournalOnce, tailJsonLines } from './stdout-journal'
 
 export interface AgentARelayer {
@@ -71,6 +75,8 @@ function raisonnementDe(ligne: string): string {
 class SuiviDAgent {
   private phrase = ''
   private outil = ''
+  /** Qui l'agent attend, quand le silence dure : passe devant sa dernière phrase. */
+  private attente = ''
   private readonly flux: { recevoir(ligne: string, enDirect: boolean): Array<{ text: string }> }
 
   constructor(private readonly agent: AgentARelayer) {
@@ -96,7 +102,13 @@ class SuiviDAgent {
     return { reasoning, ...(this.agent.phase ? { reasoningPhase: this.agent.phase } : {}) }
   }
 
+  attendre(ligne: string): void {
+    const lue = lireLigneDAttente(masquerValeurs(ligne))
+    this.attente = lue && lue.etat !== 'finie' ? lue.phrase : ''
+  }
+
   ligneDeVie(ecouleMs: number): string {
+    if (this.attente) return battementDOrchestration(this.attente, ecouleMs, this.agent.phase)
     const signe = !this.phrase
       ? this.outil
       : this.outil
@@ -106,7 +118,17 @@ class SuiviDAgent {
   }
 }
 
-/** Suit les agents encore actifs d'un run rattaché jusqu'à `arreter()`. Ne lève jamais. */
+export interface RelaisRunRepris extends RelaisAppelRepris {
+  /** Pourquoi un agent a été arrêté pendant l'attente ; absent si personne ne l'a été. */
+  cause: () => string | undefined
+}
+
+/**
+ * Suit les agents encore actifs d'un run rattaché jusqu'à `arreter()`. Ne lève jamais.
+ *
+ * Un agent muet est arrêté, pas relancé : l'étape qui l'attendait est morte avec l'app, et la rejouer
+ * referait ses gestes. Sans reçu de sortie, `resumeActionFor` rend alors `bloquer`, donc la main.
+ */
 export function relayerRunRepris(options: {
   agents: readonly AgentARelayer[]
   /** Départ du run, avant le redémarrage : le temps affiché est celui du travail, pas de l'app. */
@@ -114,9 +136,12 @@ export function relayerRunRepris(options: {
   diffuser: (nouvelle: NouvelleDuRun) => void
   pasMs?: number
   pollMs?: number
-}): RelaisAppelRepris {
+  finir?: typeof finirLAppelRepris
+}): RelaisRunRepris {
   const pollMs = options.pollMs ?? 500
+  const finir = options.finir ?? finirLAppelRepris
   let fini = false
+  let cause: string | undefined
   /** Plusieurs agents en parallèle : la ligne montre le dernier qui a écrit. */
   let courant: SuiviDAgent | undefined
   const diffuser = (nouvelle: NouvelleDuRun): void => {
@@ -155,6 +180,24 @@ export function relayerRunRepris(options: {
     .filter((agent) => agent.active !== false && agent.journalPath)
     .map(async (agent) => {
       const suivi = new SuiviDAgent(agent)
+      const attentes = suivreLAppelRepris({
+        provider: agent.provider ?? '',
+        journalPath: agent.journalPath as string,
+        emettre: (ligne) => suivi.attendre(ligne),
+        agir: (silence) => {
+          if (fini) return
+          if (silence.cause !== 'resultat-ecrit')
+            cause ??= new ModeleMuet({
+              provider: agent.provider ?? 'agent',
+              silence,
+              suite:
+                'Son étape ne peut pas être reprise après un redémarrage : elle n’a pas été rejouée.'
+            }).message
+          void finir(agent.journalPath as string, silence).catch((erreur: unknown) =>
+            console.warn('[relais-run-repris] agent muet non arrêté', erreur)
+          )
+        }
+      })
       while (!fini) {
         try {
           await suivre(agent, suivi)
@@ -165,8 +208,9 @@ export function relayerRunRepris(options: {
           await new Promise((resolve) => setTimeout(resolve, pollMs))
         }
       }
+      attentes.arreter()
     })
-  if (suivis.length === 0) return { arreter: async () => undefined }
+  if (suivis.length === 0) return { arreter: async () => undefined, cause: () => undefined }
 
   const battement = setInterval(() => {
     if (courant) diffuser({ note: courant.ligneDeVie(Date.now() - options.debutRun) })
@@ -174,6 +218,7 @@ export function relayerRunRepris(options: {
   battement.unref?.()
 
   return {
+    cause: () => cause,
     arreter: async () => {
       fini = true
       clearInterval(battement)

@@ -13,6 +13,7 @@ import { validerModeleDeConversation } from '../chat/modele-de-conversation'
 import { etatPartageDuLot } from '../../shared/fils-partages'
 import { dernierReleveAffiche } from '../modeles/model-quotas'
 import { registerDemandesEntrePostesIpc } from './demandes-entre-postes'
+import { registerApparenceIpc } from './apparence'
 import { registerLangueIpc } from './langue'
 import { registerCaptureElementIpc } from './capture-element'
 import { creerMesureDesEcarts } from '../board/ecarts-des-fiches'
@@ -140,6 +141,7 @@ export function registerConversationsEtBoardIpc(
   registerChatArtifactsIpc({ os })
   // La langue de Settings · Interface : l'agent répond dans celle qui est choisie.
   registerLangueIpc()
+  registerApparenceIpc()
   // La capture de l'élément désigné par Alt+clic, jointe au brouillon du fil.
   registerCaptureElementIpc()
   // La carte des besoins : lecture seule, calculée ici où vivent tous les fils.

@@ -19,6 +19,7 @@ import {
 import { type FileHandle, open } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { delierLesDependances } from './dependances-copie-agent'
+import { lienGitMort, prouverLaCopieCoupee } from './preuve-de-copie-coupee'
 import { isSameProcessIdentity } from '../app/process-identity'
 import { parsePorcelainPaths } from '../runs/run-autoclose'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
@@ -929,7 +930,7 @@ interface FicheDeSuppression {
   naissance: number
 }
 
-type VerdictDeReprise = 'attendre' | 'laisser' | 'oublier' | 'finir' | 'retirer'
+type VerdictDeReprise = 'attendre' | 'laisser' | 'oublier' | 'finir' | 'prouver' | 'retirer'
 
 /**
  * L'identifiant de la copie d'agent posée à `chemin`, sous l'ancienne racine ou sous la racine unique.
@@ -1038,7 +1039,8 @@ function fichesDeSuppression(racine: string): FicheDeSuppression[] {
 
 /**
  * Ce que le passage suivant fait d'une fiche. Le dossier n'est touché que dans le cas `retirer` : fiche
- * présente, dossier de la même création, sans lien git, sans bail.
+ * présente, dossier de la même création, sans lien git, sans bail. `prouver` : le lien est resté mais ne mène
+ * plus nulle part ; `raisonDeGarderLaCopieCoupee` tranche.
  */
 function verdictDeReprise(
   this: WorktreeManager,
@@ -1053,8 +1055,30 @@ function verdictDeReprise(
   const naissance = naissanceDuDossier(chemin)
   if (naissance === undefined) return 'finir'
   if (fiche.naissance !== 0 && naissance !== fiche.naissance) return 'oublier'
-  if (existsSync(join(chemin, '.git'))) return 'laisser'
-  return 'retirer'
+  if (!existsSync(join(chemin, '.git'))) return 'retirer'
+  return lienGitMort(chemin) ? 'prouver' : 'laisser'
+}
+
+/** Pourquoi une copie au lien mort reste, ou `undefined` si tout son contenu est déjà dans le dépôt. */
+async function raisonDeGarderLaCopieCoupee(
+  this: WorktreeManager,
+  chemin: string
+): Promise<string | undefined> {
+  const dossierGit = await this.gitCommonDirDeLaBaseAsync()
+  if (dossierGit === undefined || !estCopieDuDepot(chemin, dossierGit))
+    return 'son lien git est mort et ne désigne pas ce dépôt'
+  try {
+    const { manquants } = await prouverLaCopieCoupee({
+      copie: chemin,
+      dossierGit,
+      ignoresARetenir: (sortie) => ignoresARetenir(sortie, chemin, this.baseRepo)
+    })
+    if (!manquants.length) return undefined
+    const suite = manquants.length > 3 ? '…' : ''
+    return `${manquants.length} fichier(s) absent(s) du dépôt : ${manquants.slice(0, 3).join(', ')}${suite}`
+  } catch (erreur) {
+    return `son contenu n’a pas pu être comparé au dépôt : ${message(erreur)}`
+  }
 }
 
 /**
@@ -1066,7 +1090,8 @@ export function reprendreSuppressionsCommencees(this: WorktreeManager): string[]
   for (const fiche of fichesDeSuppression(this.worktreeRoot)) {
     const chemin = this.pathFor(fiche.agentId)
     const verdict = verdictDeReprise.call(this, fiche, chemin)
-    if (verdict === 'attendre' || verdict === 'laisser') continue
+    // La preuve lit chaque fichier de la copie : elle attend le passage asynchrone, pour ne rien figer.
+    if (verdict === 'attendre' || verdict === 'laisser' || verdict === 'prouver') continue
     if (verdict === 'oublier') {
       retirerLaFiche(this.worktreeRoot, fiche.agentId)
       continue
@@ -1105,7 +1130,17 @@ export async function reprendreSuppressionsCommenceesAsync(
   const reprises: string[] = []
   for (const fiche of fichesDeSuppression(this.worktreeRoot)) {
     const chemin = this.pathFor(fiche.agentId)
-    const verdict = verdictDeReprise.call(this, fiche, chemin)
+    let verdict = verdictDeReprise.call(this, fiche, chemin)
+    if (verdict === 'prouver') {
+      const raison = await raisonDeGarderLaCopieCoupee.call(this, chemin)
+      if (raison) {
+        this.noterEchecDeBalayage(chemin, raison)
+        continue
+      }
+      // La preuve a rendu la main : un agent a pu reprendre la copie, l'état est relu avant le retrait.
+      if (verdictDeReprise.call(this, fiche, chemin) !== 'prouver') continue
+      verdict = 'retirer'
+    }
     if (verdict === 'attendre' || verdict === 'laisser') continue
     if (verdict === 'oublier') {
       retirerLaFiche(this.worktreeRoot, fiche.agentId)
@@ -1712,7 +1747,12 @@ export function preservedIgnoredFiles(this: WorktreeManager, repo: string): stri
     '--',
     '.'
   ])
-  const base = resolve(this.baseRepo)
+  return ignoresARetenir(out, repo, this.baseRepo)
+}
+
+/** Parmi les entrées ignorées que git rend, celles dont la perte compterait. */
+function ignoresARetenir(out: string, repo: string, depot: string): string[] {
+  const base = resolve(depot)
   const estUneCopie = resolve(repo) !== base
   return parseNullSeparatedPaths(out).filter((chemin) => {
     // Une entrée repliée en dossier = zone déclarée jetable par `.gitignore`. Rien à protéger.

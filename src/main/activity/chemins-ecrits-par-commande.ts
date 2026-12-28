@@ -15,6 +15,9 @@ import { posix, win32 } from 'node:path'
  * Le corps d'un here-document et le texte entre guillemets ne sont jamais lus comme des opérateurs.
  * Un oubli laisse le fichier à la règle d'avant ; un chemin nommé à tort n'a d'effet que sur un
  * fichier déjà compté dans le tour du fil.
+ *
+ * Un script node ou python n'annonce pas ses fichiers dans ses arguments : `scriptsLances` dit quels
+ * scripts tournent, et `gestes-en-direct.ts` cherche dans leur texte et à l'heure des écritures.
  */
 
 type Jeton = { type: 'mot'; valeur: string } | { type: 'op'; valeur: string }
@@ -370,33 +373,91 @@ function cheminAbsolu(mot: string, dossier: string, chemins: typeof win32): stri
   return chemins.resolve(dossier, brut)
 }
 
-/**
- * Chemins ABSOLUS que `commande`, lancée dans `dossier`, écrit en les nommant. Un `cd <dossier>` en
- * tête d'une commande simple déplace la base des chemins relatifs qui suivent.
- */
+const INTERPRETE = /^(?:node|tsx|ts-node|bun|deno|py|python[\d.]*)$/
+const FICHIER_DE_SCRIPT = /\.(?:[cm]?[jt]s|py)$/i
+/** Options d'interpréteur qui consomment le mot suivant, à ne pas prendre pour le script. */
+const OPTIONS_D_INTERPRETE_A_VALEUR = new Set([
+  '-r',
+  '--require',
+  '--import',
+  '--loader',
+  '-W',
+  '-X'
+])
+const CODE_EN_ARGUMENT = /^(?:-[ecp]|-pe|--eval|--print)$/
+
+/** Le script que joue ce programme : son fichier, `'-'` si la commande le porte elle-même, ou rien. */
+function scriptDuProgramme(argv: readonly string[]): string | undefined {
+  const [programme = '', ...args] = argv
+  // `sansEnveloppe` a déjà retiré `node` devant son script.
+  if (FICHIER_DE_SCRIPT.test(programme)) return programme
+  if (!INTERPRETE.test(nomDeProgramme(programme))) return undefined
+  for (let k = 0; k < args.length; k++) {
+    if (args[k] === '-' || CODE_EN_ARGUMENT.test(args[k])) return '-'
+    if (args[k] === '-m') return undefined
+    if (OPTIONS_D_INTERPRETE_A_VALEUR.has(args[k])) k++
+    else if (FICHIER_DE_SCRIPT.test(args[k])) return args[k]
+  }
+  return args.every((a) => a.startsWith('-')) ? '-' : undefined
+}
+
+/** Les scripts node ou python que `commande` lance ; un paquet installé n'est pas un script du fil. */
+export function scriptsLances(
+  commande: string,
+  dossier: string,
+  plateforme: NodeJS.Platform = process.platform
+): { dansLaCommande: boolean; fichiers: string[] } {
+  let dansLaCommande = false
+  const fichiers = new Set<string>()
+  for (const { programme, absolu } of programmesLances(commande, dossier, plateforme)) {
+    const script = scriptDuProgramme(programme)
+    if (script === '-') dansLaCommande = true
+    const fichier = script && script !== '-' ? absolu(script) : undefined
+    if (fichier && !/[\\/]node_modules[\\/]/.test(fichier)) fichiers.add(fichier)
+  }
+  return { dansLaCommande, fichiers: [...fichiers] }
+}
+
+interface ProgrammeLance {
+  programme: string[]
+  cibles: readonly string[]
+  /** Résout un mot depuis le dossier où ce programme tourne. */
+  absolu: (mot: string) => string | undefined
+}
+
+/** Les programmes d'une commande, dans l'ordre. Un `cd <dossier>` déplace la base de ceux qui suivent. */
+function* programmesLances(
+  commande: string,
+  dossier: string,
+  plateforme: NodeJS.Platform
+): Generator<ProgrammeLance> {
+  const chemins = plateforme === 'win32' ? win32 : posix
+  let courant = dossier
+  for (const { argv, cibles } of commandesSimples(decouper(commande))) {
+    const base = courant
+    const absolu = (mot: string): string | undefined => cheminAbsolu(mot, base, chemins)
+    const programme = sansEnveloppe(argv)
+    yield { programme, cibles, absolu }
+    const nom = nomDeProgramme(programme[0])
+    if ((nom === 'cd' || nom === 'pushd') && programme.length === 2)
+      courant = absolu(programme[1]) ?? courant
+  }
+}
+
+/** Chemins ABSOLUS que `commande`, lancée dans `dossier`, écrit en les nommant. */
 export function cheminsEcritsParCommande(
   commande: string,
   dossier: string,
   plateforme: NodeJS.Platform = process.platform
 ): string[] {
-  const chemins = plateforme === 'win32' ? win32 : posix
   const ecrits = new Map<string, string>()
-  let courant = dossier
-  const ajouter = (mot: string): void => {
-    const absolu = cheminAbsolu(mot, courant, chemins)
-    if (!absolu) return
-    const cle = plateforme === 'win32' ? absolu.toLowerCase() : absolu
-    if (!ecrits.has(cle)) ecrits.set(cle, absolu)
-  }
-  for (const { argv, cibles } of commandesSimples(decouper(commande))) {
-    for (const cible of cibles) ajouter(cible)
-    const programme = sansEnveloppe(argv)
-    const nom = nomDeProgramme(programme[0])
-    if ((nom === 'cd' || nom === 'pushd') && programme.length === 2) {
-      courant = cheminAbsolu(programme[1], courant, chemins) ?? courant
-      continue
+  for (const { programme, cibles, absolu } of programmesLances(commande, dossier, plateforme)) {
+    for (const mot of [...cibles, ...fichiersEcritsParLeProgramme(programme)]) {
+      const chemin = absolu(mot)
+      if (!chemin) continue
+      const cle = plateforme === 'win32' ? chemin.toLowerCase() : chemin
+      if (!ecrits.has(cle)) ecrits.set(cle, chemin)
     }
-    for (const fichier of fichiersEcritsParLeProgramme(programme)) ajouter(fichier)
   }
   return [...ecrits.values()]
 }

@@ -136,6 +136,50 @@ describe('TableauDesLots', () => {
     fin()
   })
 
+  it('relecture finale en échec : la refaire ou s’en passer se fait d’un clic ; jamais avec un lot ouvert', async () => {
+    const p = plan()
+    const faits: PlanDeLots = {
+      ...p,
+      statut: 'bloque',
+      lots: p.lots.map((l) => ({ ...l, etat: 'fait' })),
+      jugementFinal: { etat: 'indisponible', detail: 'service hors ligne' }
+    }
+    poserApi({
+      'conv-1': { plan: faits, role: 'chef' },
+      'conv-2': {
+        plan: { ...faits, lots: faits.lots.map((l, i) => (i ? l : { ...l, etat: 'echec' })) },
+        role: 'chef'
+      }
+    })
+    const { hote, fin } = await monter('conv-1')
+    const bouton = (texte: string): HTMLButtonElement | undefined =>
+      [...hote.querySelectorAll('button')].find((b) => b.textContent === texte)
+    await act(async () => bouton('Refaire la relecture')!.click())
+    expect(appels.at(-1)).toEqual(['refaire-relecture', 'conv-1', 'plan-a'])
+    await act(async () => bouton('Terminer sans relecture')!.click())
+    expect(appels.at(-1)).toEqual(['terminer-sans-relecture', 'conv-1', 'plan-a'])
+    fin()
+    const autre = await monter('conv-2')
+    expect(autre.hote.textContent).not.toContain('relecture')
+    autre.fin()
+  })
+
+  it('un plan clos sans relecture le dit, sans le vert d’un plan accepté', async () => {
+    const p = plan()
+    const jugementFinal = {
+      etat: 'renonce' as const,
+      detail: 'x',
+      le: 1,
+      avisEcarte: 'service hors ligne'
+    }
+    poserApi({ 'conv-1': { plan: { ...p, statut: 'termine', jugementFinal }, role: 'chef' } })
+    const { hote, fin } = await monter('conv-1')
+    const statut = hote.querySelector('.tdl-statut')!
+    expect(statut.textContent).toBe('terminé sans relecture finale')
+    expect(statut.classList.contains('tdl-statut--termine')).toBe(false)
+    fin()
+  })
+
   it('jumeau : une raison qui ne vient pas du juge reste écrite sous le titre', async () => {
     const raison = 'le lot 1 (échec) bloque le lot 2'
     poserApi({ 'conv-1': { plan: { ...plan(), statut: 'bloque', raison }, role: 'chef' } })

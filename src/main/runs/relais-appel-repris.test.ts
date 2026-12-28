@@ -10,6 +10,7 @@ import {
   relayerAppelRepris,
   type LigneDAction
 } from './relais-appel-repris'
+import { actionsAvantReprise } from '../chat/pilot-activite'
 
 /**
  * tour 7fa28264, 2026-11-04 : l'app redémarre 12 s après la 2e action ; le CLI continue
@@ -376,5 +377,19 @@ describe('relayerAppelRepris — le fil voit le CLI repris', () => {
       ligneDEtape('1', 'completed', 'Lire le code'),
       ligneDEtape('2', 'in_progress', 'Corriger le bug')
     ])
+  })
+})
+
+describe('les lignes d’attente ne sont pas des actions', () => {
+  const statut = (text: string): never => ({ kind: 'provider-status', text }) as never
+  const evenements = [
+    statut('Bash · npm test'),
+    statut('Attente avance · Attend les tests depuis 1 min'),
+    statut('Bash terminé - 2 min')
+  ]
+  it('le journal d’actions et le rattrapage restent alignés sur le flux', () => {
+    const attendues = ['Bash · npm test', 'Bash terminé - 2 min']
+    expect(actionsAvantReprise(evenements)).toEqual(attendues)
+    expect(lignesDejaAuFil(evenements, 'x').map((l) => l.text)).toEqual(attendues)
   })
 })

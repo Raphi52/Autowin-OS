@@ -1,5 +1,6 @@
 /** Le cycle de vie du tour garde la réservation, la préparation, le choix du
  * pilote et la libération. Chaque invocation possède son journal et ses compteurs. */
+import { estLigneDAttente } from '../../shared/attente-du-tour'
 import { estCompteRenduLook } from '../../shared/decodage-image-codex'
 import { estTentativeCouncil, type MembreCouncil, type ModeleCouncil } from '../../shared/council'
 import { consulterCouncil, extraitCouncil, lireDemandeCouncil, viseCouncil } from './council-tour'
@@ -525,6 +526,9 @@ function surveillerTour(controller: AbortController): {
   veilleur.unref()
   return {
     signeDeVie(pilotEvent) {
+      // L'app dit qui elle attend : ce n'est pas le modèle qui avance.
+      if (pilotEvent.kind === 'provider-status' && estLigneDAttente(pilotEvent.text))
+        return Date.now()
       dernierSigneDeVie = Date.now()
       if (pilotEvent.kind === 'command') commandesEnVol += 1
       if (pilotEvent.kind === 'result') commandesEnVol = Math.max(0, commandesEnVol - 1)

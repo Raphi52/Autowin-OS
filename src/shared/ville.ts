@@ -29,6 +29,8 @@ export interface DemandeDeVille {
   titre: string
   statut: StatutDemande
   debut?: number
+  /** Quand son agent a donné signe de vie pour la dernière fois (ms epoch). */
+  dernierSigne?: number
   personne: PersonneDeVille
   /** Relatifs au projet, avec des `/`. */
   fichiers: string[]

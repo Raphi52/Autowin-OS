@@ -22,6 +22,7 @@ vi.mock('./ExecutionWorkspaceSettings', () => ({ ExecutionWorkspaceSettings: () 
 vi.mock('./BrainSettings', () => ({ BrainSettings: () => null }))
 vi.mock('./McpServersSettings', () => ({ McpServersSettings: () => null }))
 vi.mock('./RouterView', () => ({ RouterView: () => null }))
+vi.mock('./AttentesFigeesReglage', () => ({ AttentesFigeesReglage: () => null }))
 
 import { SettingsView } from './SettingsView'
 import type { SettingsSection } from '../tabs'

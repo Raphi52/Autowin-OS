@@ -392,6 +392,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Une attente : seule sur la ligne, dans la police du titre, plus étroite : en chasse fixe et après
+   la légende, « depuis 3 min » tombait hors de la capsule. */
+.cadre-anneau .anneau-l2 .thinking-status--attente {
+  color: var(--text-dim);
+  font-family: var(--font);
+}
+.cadre-anneau .anneau-l2 .thinking-status--inquiet {
+  color: var(--warn);
+}
 /* -- LE VERDICT EN CAPSULE DE VERRE (« Rond de verre », « le highlight des actions verte
    rouge aussi est tres basique ») : deux cases, la commande puis le code, sur le verre des
    pastilles de duree. Le CODE est teinte : vert reussi, rouge echec, ambre refus (« je preferais

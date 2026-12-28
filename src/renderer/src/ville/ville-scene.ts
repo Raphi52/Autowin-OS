@@ -56,13 +56,21 @@ export interface Lieu {
 export type CibleDeVille =
   { demande: string } | { fichier: string } | { projet: string } | { widget: HomeWidgetId } | Lieu
 
+/** `volet` : jusqu'où descend le panneau de droite ; en dessous, l'image est libre sur toute la largeur. */
+export interface MargesDeVille {
+  haut: number
+  droite: number
+  bas: number
+  volet: number
+}
+
 export interface SceneDeVille {
   /** La ville du projet et ses voisines ; le décor n'est refait que s'il change vraiment. */
   poser(quartiers: readonly QuartierEnVille[], voisines: readonly VoisineEnScene[]): void
   /** Les demandes du jour, une par animal, et celle qu'on montre seule (`null` = toutes). */
   demandes(liste: readonly DemandeEnScene[], montree: string | null): void
   /** Ce que les panneaux couvrent, en pixels : la ville se cadre dans le reste. */
-  marges(m: { haut: number; droite: number; bas: number }): void
+  marges(m: MargesDeVille): void
   cibleSous(clientX: number, clientY: number): CibleDeVille | null
   /** Les tours du fond dont le widget est dehors restent allumées. */
   allumerTours(sorties: ReadonlySet<HomeWidgetId>): void
@@ -165,6 +173,8 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
     ou: (vers: T.Vector3) => T.Vector3
     ecarts: readonly number[]
     projet?: string
+    /** La demi-largeur du lieu nommé, quand il dépasse de son nom. */
+    rayon?: number
     /** Un nom de la ville passe derrière la montagne avec elle. */
     cache: boolean
     large: number
@@ -191,7 +201,7 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
   /* ---- La caméra : elle tourne autour d'un point, au centre de la place laissée libre ---- */
   let largeur = 0
   let hauteur = 0
-  let bords = { haut: 0, droite: 0, bas: 0 }
+  let bords: MargesDeVille = { haut: 0, droite: 0, bas: 0, volet: 0 }
   let zoom = 1
   /** Où va la vue, et où elle en est. */
   const but = { c: vecteur(0, 6, -5), d: 70, lacet: 0, tangage: TANGAGE }
@@ -309,10 +319,11 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
         const ou = vecteur(pied.x, MER + 0.2, pied.z)
         ecriteaux.push(etiquette('ville__quartier', '', ou, [0, 18, -18, 34, -34, 50], couleur))
       })
-      for (const { cle, centre } of relief.voisines) {
-        const ou = vecteur(centre.x, MER + 0.2, centre.z + 7)
-        const e = etiquette('ville__ile', '', ou, [2, -20, 20, -40, 38])
+      for (const { cle, centre, rayon, sommet } of relief.voisines) {
+        const ou = vecteur(centre.x, sommet, centre.z)
+        const e = etiquette('ville__ile', '', ou, [-26, -48, -4, -70, 18, 40, 62])
         e.projet = cle
+        e.rayon = rayon
         ecriteaux.push(e)
       }
     }
@@ -511,31 +522,40 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
     const haut = ecran(v.copy(t.pied).setY(t.pied.y + t.haut))
     return [pied.x - demi, haut.y, demi * 2, pied.y - haut.y]
   }
-  /** Un nom passe derrière la montagne quand son quartier est caché. */
+  /**
+   * Un nom passe derrière la montagne quand son lieu est caché. Seule la ville cache une île du large :
+   * les rochers de l'île, devant son nom, l'effaceraient presque toujours.
+   */
   function cacher(): void {
     if (!relief) return
     for (const e of ecriteaux) {
-      v.copy(e.ou(w)).setY(1.5).sub(camera.position)
+      v.copy(e.ou(w))
+      if (!e.projet) v.setY(1.5)
+      v.sub(camera.position)
       const loin = v.length()
       visee.set(camera.position, v.normalize())
       visee.far = loin - 1.5
-      e.cache = visee.intersectObject(relief.roc, false).length > 0
+      const roches = visee.intersectObject(relief.roc, false)
+      e.cache = e.projet ? roches.some(sousLaVille) : roches.length > 0
     }
     visee.far = Infinity
   }
   function ranger(): void {
     const pris: [number, number, number, number][] = []
-    const droite = largeur - bords.droite
     for (const e of [...parts, ...ecriteaux]) {
       // Un nom de lieu ne passe jamais devant un animal.
       if (e === ecriteaux[0]) pris.push(...nuages.animaux.map(boite))
       e.cadre = null
       e.large ||= e.el.offsetWidth
       const p = ecran(e.ou(w))
-      const x = Math.max(4, Math.min(droite - e.large - 4, p.x - e.large / 2))
-      if (!e.cache && p.devant && p.x > -20 && p.x < droite + 20)
+      // Une île à demi sortie, ou à demi sous le panneau, garde son nom sur la part qu'on voit.
+      const demi = e.rayon ? e.rayon / pixel(e.ou(w)) : 20
+      if (!e.cache && p.devant && p.x > -demi)
         for (const ecart of e.ecarts) {
           const y = p.y + ecart
+          const bout = y < bords.volet ? largeur - bords.droite : largeur
+          if (p.x > bout + demi) continue
+          const x = Math.max(4, Math.min(bout - e.large - 4, p.x - e.large / 2))
           const visible = y > 4 && y < hauteur - bords.bas - 22
           const seul = pris.every(
             ([a, b, l, h]) => x >= a + l + 4 || x + e.large + 4 <= a || y >= b + h || y + 21 <= b
@@ -547,7 +567,7 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
       e.el.style.visibility = e.cadre ? 'visible' : 'hidden'
       if (!e.cadre) continue
       pris.push(e.cadre)
-      e.el.style.transform = `translate(${x.toFixed(1)}px, ${e.cadre[1].toFixed(1)}px)`
+      e.el.style.transform = `translate(${e.cadre[0].toFixed(1)}px, ${e.cadre[1].toFixed(1)}px)`
     }
   }
 

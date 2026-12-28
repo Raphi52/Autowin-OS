@@ -243,7 +243,7 @@ async function rangerHistoriqueDeLaCopieRetiree(entree: {
 const jourDe = (instant: number): string => new Date(instant).toISOString().slice(0, 10)
 
 /** L'instant de création du dossier ; `undefined` si le disque ne le dit pas. */
-function ouvertureSurLeDisque(chemin: string): number | undefined {
+export function ouvertureSurLeDisque(chemin: string): number | undefined {
   try {
     const info = statSync(chemin)
     return info.birthtimeMs > 0 ? info.birthtimeMs : info.mtimeMs

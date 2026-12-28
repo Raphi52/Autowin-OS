@@ -105,8 +105,10 @@ export async function jouerLeVraiCli(entree: {
   outils?: string
   /** Sous Windows, certains outils n'existent qu'avec Git Bash, que le CLI du banc ne trouve pas seul. */
   gitBash?: boolean
+  /** Variables de plus, comme celles qu'Autowin pose à l'environnement de l'agent. */
+  envEnPlus?: Record<string, string>
 }): Promise<{ resultats: ResultatOutil[]; sortie: string }> {
-  const { dir, settings, cwd, appels, outils, gitBash } = entree
+  const { dir, settings, cwd, appels, outils, gitBash, envEnPlus } = entree
   let resultats: ResultatOutil[] = []
   let requetes = 0
   const serveur = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -150,7 +152,8 @@ export async function jouerLeVraiCli(entree: {
     CLAUDE_CONFIG_DIR: join(dir, 'config-cli'),
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     DISABLE_AUTOUPDATER: '1',
-    ...(gitBash ? { CLAUDE_CODE_GIT_BASH_PATH: resoudreBash().split('\\').join('/') } : {})
+    ...(gitBash ? { CLAUDE_CODE_GIT_BASH_PATH: resoudreBash().split('\\').join('/') } : {}),
+    ...envEnPlus
   }
   delete env.CLAUDE_CODE_OAUTH_TOKEN
   delete env.ANTHROPIC_AUTH_TOKEN

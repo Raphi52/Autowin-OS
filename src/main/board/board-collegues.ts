@@ -89,6 +89,8 @@ function demandeLue(v: unknown): DemandeDuFichier | null {
   const entier = texte(o.texte)
   const messageId = texte(o.messageId, 200)
   const d = date(o.date)
+  // Absent d'un Autowin plus ancien : la frise des heures se rabat alors sur `date`.
+  const dernierSigne = date(o.dernierSigne)
   const demandeur = personne(o.demandeur)
   const workItems = Array.isArray(o.workItems)
     ? o.workItems.slice(0, 50).flatMap((w) => {
@@ -115,6 +117,7 @@ function demandeLue(v: unknown): DemandeDuFichier | null {
     statut: s,
     constat,
     ...(d ? { date: d } : {}),
+    ...(dernierSigne ? { dernierSigne } : {}),
     ...(demandeur ? { demandeur } : {}),
     ...(workItems.length ? { workItems } : {}),
     ...(fichiers.length ? { fichiers } : {})

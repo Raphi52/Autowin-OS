@@ -15,7 +15,7 @@ import { refusGitDestructeur } from '../../shared/garde-git-destructeur'
 import { refusTacheWindows } from '../../shared/garde-tache-windows'
 import { refusEcriturePythonCrlf } from '../../shared/garde-python-crlf'
 import { refusReglageProd, cibleSqlDeCommande } from '../prod/prod-run-guard'
-import { refusCommitDeFichierReserve } from '../fichiers/reservation-fichiers-app'
+import { refusCommitDeFichierReserve, refusPauseDeReservation } from '../fichiers/reservation-fichiers-app'
 import { poserReprise } from '../app/redemarrage-reprise'
 import { annoncerFermeture } from '../app/journal-arrets'
 import { identifiantBureauCacheChat } from '../consignes/consigne-bureau-cache'
@@ -135,6 +135,8 @@ export async function executerApplication(
       if (conversationId) {
         const refusCommit = refusCommitDeFichierReserve(conversationId, shell, cwd)
         if (refusCommit) return { lance: false, detail: `Commande refusée : ${refusCommit}` }
+        const refusPause = refusPauseDeReservation(conversationId, shell)
+        if (refusPause) return { lance: false, detail: `Commande refusée : ${refusPause}` }
       }
       // Les guillemets GROUPENT : `decouperArguments` respecte `-m "trois mots"` là où un
       // `split(/\s+/)` en faisait trois arguments et laissait les guillemets dans le texte.

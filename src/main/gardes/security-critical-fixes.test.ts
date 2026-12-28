@@ -1012,7 +1012,13 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   ligne. Il liste les fichiers de test sans en jouer ; la racine reçue doit être au registre.
     // 2026-12-26 (2) — 344 → 345 : un ajout, `os:timelineDesFils` (`ipc/chat-traces.ts`), gardé dès sa
     //   PREMIÈRE ligne. Lecture seule : l'écran donne une période et des versions, jamais un chemin.
-    expect(handlers).toHaveLength(345)
+    // 2026-12-28 — 345 → 347 : deux ajouts, `app:apparence:lire` et `app:apparence:ecrire`
+    //   (`ipc/apparence.ts`), gardés dès leur PREMIÈRE ligne. Le fichier est fixe (`apparence.json`) ;
+    //   seule une apparence de forme valide (codes courts, taille en nombre) est écrite.
+    // 2026-12-28 (2) — 347 → 348 : un ajout, `attentes:agir` (`ipc/preflight.ts`), gardé « Attentes
+    //   figées » dès sa PREMIÈRE ligne. Seul un booléen est admis ; il n'écrit qu'un fichier fixe
+    //   (`attentes/reglage.json`), qui permet ou non d'arrêter une commande figée d'un agent.
+    expect(handlers).toHaveLength(348)
     expect(unguarded).toEqual([])
   })
 
