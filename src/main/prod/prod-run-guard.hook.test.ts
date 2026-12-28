@@ -32,6 +32,6 @@ describe('hook du CLI — réglages de la protection de prod', () => {
   it('le hook est branché sur les outils d’édition et reçoit la garde prod au site d’appel', () => {
     const m = (reglagesCliAutowin('x') as { hooks: { PreToolUse: { matcher: string }[] } }).hooks.PreToolUse[0].matcher
     for (const t of ['Bash', 'PowerShell', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']) expect(m.split('|')).toContain(t)
-    expect(readFileSync(join(__dirname, '../providers/claude.ts'), 'utf8')).toMatch(/scriptHookGardes\(refusReglageProd[,)]/)
+    expect(readFileSync(join(__dirname, '../providers/claude.ts'), 'utf8')).toMatch(/scriptHookGardes\(\s*refusReglageProd\s*[,)]/)
   })
 })

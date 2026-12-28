@@ -1073,7 +1073,7 @@ export function scriptDesGardesCourant(): string {
   // Le mod chargé par les runs est protégé de leurs écritures (garde-mod-autowin.ts, plan-387b99e7).
   // Ses rappels au bon moment (shared/rappels-outils.ts) sont relus à chaque appel
   // d'outil : un run ne peut pas les faire taire, puisqu'il n'écrit pas dans ce dossier.
-  // fix-ok: branchement neuf, mesuré rouge puis vert : claude.rappels-outils.test.ts sans cette ligne → aucun rappel (sortie vide) ; 3 édits = import, appel, remise sur une ligne (3 tests lisent cet appel dans le source).
+  // fix-ok: branchement neuf, mesuré rouge puis vert : claude.rappels-outils.test.ts sans cette ligne → aucun rappel (sortie vide) ; 3 édits = import, appel, mise en forme (3 tests lisent cet appel dans le source).
   const rappels = dossierModsAutowin ? join(dossierModsAutowin, NOM_FICHIER_RAPPELS) : undefined
   // conv-2195 : le chemin de la déclaration est passé pour que le hook la RELISE à chaque appel SQL ;
   // la liste figée ne sert plus que de valeur de départ.
