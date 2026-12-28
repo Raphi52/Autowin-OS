@@ -1,6 +1,7 @@
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { tailJournalOnce, tailJsonLines } from '../runs/stdout-journal'
+import { gestesNonConfirmes } from './gestes-externes'
 import { dossierDesAttentes, relireLesAttentes } from './memoire-des-attentes'
 import { saitLireLesAttentes } from './signes-du-flux'
 import { suivreLesAttentes, type OptionsDuSuivi } from './suivi-des-attentes'
@@ -18,10 +19,10 @@ const AMORCE_OCTETS = 1_000_000
 export function suivreLAppelRepris(
   appel: Pick<
     OptionsDuSuivi,
-    'provider' | 'emettre' | 'horloge' | 'sonde' | 'pasMs' | 'dossier'
+    'provider' | 'emettre' | 'agir' | 'horloge' | 'sonde' | 'pasMs' | 'dossier'
   > & { journalPath: string; pollMs?: number }
 ): { arreter(): void } {
-  const { journalPath, pollMs = 500, dossier = dossierDesAttentes(), ...suite } = appel
+  const { journalPath, pollMs = 500, dossier = dossierDesAttentes(), agir, ...suite } = appel
   if (!saitLireLesAttentes(suite.provider)) return { arreter: () => undefined }
   const cle = basename(journalPath).replace(/\.stdout\.jsonl$/u, '')
   let fini = false
@@ -34,7 +35,20 @@ export function suivreLAppelRepris(
       () => 0
     )
     if (fini) return
-    const enCours = suivreLesAttentes({ ...suite, cle, dossier, reprises })
+    const enCours = suivreLesAttentes({
+      ...suite,
+      cle,
+      dossier,
+      reprises,
+      // L'amorce ne relit que la fin : un envoi plus ancien resté sans réponse serait oublié.
+      agir:
+        agir &&
+        ((silence) =>
+          void readFile(journalPath, 'utf8')
+            .then((sortie) => gestesNonConfirmes(suite.provider, sortie.split('\n')))
+            .catch(() => ['sortie illisible : gestes inconnus'])
+            .then((gestes) => agir({ ...silence, gestes })))
+    })
     suivi = enCours
     while (!fini) {
       try {

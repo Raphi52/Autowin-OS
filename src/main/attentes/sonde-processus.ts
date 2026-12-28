@@ -337,6 +337,8 @@ export interface Sonde {
     seule: boolean,
     reglages?: ReglagesAttentes
   ) => Promise<number | null>
+  /** `undefined` : on ne sait pas, et on ne conclut rien. */
+  cliVivant?: (pid: number) => boolean | undefined
 }
 
 /** Pour les tests : une sonde à soi, dont on fournit la photo. L'app n'emploie que `sonderSiMuette`. */
@@ -400,7 +402,18 @@ export function creerSondeComplete(prendre: typeof photographier = photographier
 }
 
 /** La sonde de l'app : toutes les attentes partagent ses photos. */
-export const sonde: Sonde = creerSondeComplete()
+export const sonde: Sonde = {
+  ...creerSondeComplete(),
+  // Une simple question au système, sans rien lancer. Un numéro réattribué répond « vivant » : on n'agit pas.
+  cliVivant: (pid) => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch (erreur) {
+      return (erreur as NodeJS.ErrnoException).code === 'ESRCH' ? false : undefined
+    }
+  }
+}
 
 /**
  * Mesure l'arbre d'une commande muette, ou rend `undefined` s'il n'y a pas lieu de sonder. Ne rejette

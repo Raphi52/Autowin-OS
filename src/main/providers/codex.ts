@@ -37,6 +37,7 @@ import {
 } from './codex-comptes'
 import { armerGardesCodex } from './gardes-tour-codex'
 import { suivreLesAttentes } from '../attentes/suivi-des-attentes'
+import { ModeleMuet, relanceDuModeleActive } from '../attentes/relancer-modele'
 import { filDuLancement } from '../../../scripts/places-de-tests.mjs'
 import { dossierModAutowin, gardeNpmDuDepot, materializeClaudeAttachments } from './claude'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
@@ -420,13 +421,17 @@ export function codexExecSpec(
     config?: readonly string[]
     controlesVerifies?: VerdictControlesCodex
     fastMode?: boolean
+    /** Garde la session sur le disque, pour pouvoir la reprendre si le modèle se tait. */
+    garderLaSession?: boolean
+    /** Reprend cette session au lieu d'en ouvrir une. */
+    reprendre?: string
   } = {}
 ): CodexExecSpec {
   const controles = extras.controlesVerifies
   const commonArgs = [
     'exec',
     '--json',
-    '--ephemeral',
+    ...(extras.garderLaSession ? [] : ['--ephemeral']),
     // Un fil de chat peut travailler dans un dossier hors git, que `codex exec` refuse sinon.
     '--skip-git-repo-check',
     /*
@@ -486,6 +491,8 @@ export function codexExecSpec(
     // https://learn.chatgpt.com/docs/config-file/config-reference — le CLI traduit fast en priority.
     // --ephemeral et --ignore-user-config : sans demande, le prochain exec repart en Standard.
     ...(extras.fastMode === true ? ['-c', 'service_tier="fast"'] : []),
+    // Après `--sandbox` et `--cd` : `codex exec resume` ne les connaît pas (codex-cli 0.180.0).
+    ...(extras.reprendre ? ['resume', extras.reprendre] : []),
     '-'
   ]
   const launcher = codexLauncher(appData, entrypointExists)
@@ -865,6 +872,8 @@ async function executerCodex(
     // fix-ok: un contrôle inconnu ajouté pendant la préparation échappe à la première vérification.
     const { controles } = verifier()
     const droit = opts.fastMode === true ? droitFastCodex(model, opts, 'codex-exec') : undefined
+    const garderLaSession = relanceDuModeleActive()
+    const reprendre = opts.relanceDuMuet ? opts.resumeSessionId : undefined
     const spec = codexExecSpec(
       execution.cwd,
       model,
@@ -883,11 +892,14 @@ async function executerCodex(
           ...gardes.config
         ],
         controlesVerifies: controles,
-        fastMode: Boolean(droit)
+        fastMode: Boolean(droit),
+        garderLaSession,
+        reprendre
       }
     )
     const prompt = [
-      opts.system,
+      // La session reprise porte déjà les consignes.
+      reprendre ? undefined : opts.system,
       ...messages.filter((message) => message.role !== 'system').map((m) => m.content),
       pieces?.promptSuffix.trim()
     ]
@@ -965,8 +977,40 @@ async function executerCodex(
       paragrapheCommence = true
     }
     let sessionId: string | undefined
+    let closed = false
+    let tourEchoue = false
     let usage: SendResult['usage']
     const executionEvidence: ExecutionEvidence[] = []
+    /** Rend la réponse reçue ; seul le premier appel compte, une promesse ne se règle qu'une fois. */
+    const conclure = async (): Promise<void> => {
+      if (!finalText.trim()) {
+        reject(new Error('codex exec terminé sans message final'))
+        return
+      }
+      if (mutationBefore) {
+        await appendWorkspaceMutationEvidence(mutationBefore, spec.cwd, executionEvidence)
+      }
+      attestIsolatedVerificationEvidence(
+        executionEvidence,
+        execution.causallyIsolated === true,
+        execution.learningOracles
+      )
+      const artifacts = artifactsFromExecutionEvidence(executionEvidence, {
+        provider: 'codex',
+        model,
+        workspaceRoot: spec.cwd
+      })
+      resolvePromise({
+        text: finalText,
+        provider: 'codex',
+        sessionId,
+        systemInjected: Boolean(opts.system),
+        usage,
+        executionEvidence,
+        thinking: joinThinking(reasoningFragments),
+        artifacts: artifacts.length ? artifacts : undefined
+      })
+    }
     // Anti-blocage : watchdog inactivité + cap total → kill en escalade + REJET (idempotent) même si
     // l'event `close` ne tire jamais (zombie). Remplace l'ancien kill-total-30min sans filet de rejet.
     // Plus de cap de durée totale (supprimé le 2026-09-20, voir `watchdog.ts`) : seul le SILENCE
@@ -1018,7 +1062,28 @@ async function executerCodex(
       pidCli: childPid,
       fil: opts.conversationId?.trim() || filDuLancement(env),
       dossierDuTour: spec.cwd,
-      emettre: (status) => onProgress?.({ delta: '', status })
+      emettre: (status) => onProgress?.({ delta: '', status }),
+      relance: opts.relanceDuMuet,
+      agir: (silence) => {
+        if (closed) return
+        arreterCli()
+        if (silence.cause === 'resultat-ecrit') {
+          if (tourEchoue) reject(codexStructuralFailure(new Error(lastStructuredError)))
+          else void conclure().catch(reject)
+          return
+        }
+        const muet = new ModeleMuet({
+          provider: 'codex',
+          silence,
+          session: garderLaSession ? sessionId : undefined,
+          texte: finalText,
+          usage,
+          modele: model,
+          preuves: executionEvidence,
+          pid: childPid
+        })
+        reject(muet)
+      }
     })
     arreterAttentes = () => attentes.arreter()
     const handleLine = (line: string): void => {
@@ -1033,6 +1098,7 @@ async function executerCodex(
           }
           if (event.type === 'thread.started' && typeof event.thread_id === 'string')
             sessionId = event.thread_id
+          tourEchoue = event.type === 'turn.failed'
           const item = event.item as (CodexExecItem & { text?: string; phase?: string }) | undefined
           if (event.type === 'item.started' && item) suivreAction?.(item)
           if (event.type === 'item.completed') {
@@ -1105,7 +1171,6 @@ async function executerCodex(
         }
       }
     }
-    let closed = false
     const tailSettled = run
       .tail(handleLine, { isComplete: () => closed, signal: opts.signal })
       .then(
@@ -1159,33 +1224,7 @@ async function executerCodex(
         reject(echec)
         return
       }
-      if (!finalText.trim()) {
-        reject(new Error('codex exec terminé sans message final'))
-        return
-      }
-      if (mutationBefore) {
-        await appendWorkspaceMutationEvidence(mutationBefore, spec.cwd, executionEvidence)
-      }
-      attestIsolatedVerificationEvidence(
-        executionEvidence,
-        execution.causallyIsolated === true,
-        execution.learningOracles
-      )
-      const artifacts = artifactsFromExecutionEvidence(executionEvidence, {
-        provider: 'codex',
-        model,
-        workspaceRoot: spec.cwd
-      })
-      resolvePromise({
-        text: finalText,
-        provider: 'codex',
-        sessionId,
-        systemInjected: Boolean(opts.system),
-        usage,
-        executionEvidence,
-        thinking: joinThinking(reasoningFragments),
-        artifacts: artifacts.length ? artifacts : undefined
-      })
+      await conclure()
     })
     // La couche commune remet le prompt par pipe, ou par fichier éphémère avec le relais Windows.
   }).finally(async () => {

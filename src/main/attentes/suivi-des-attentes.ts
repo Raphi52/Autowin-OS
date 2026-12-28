@@ -14,8 +14,10 @@ import {
   type AttentesEnregistrees,
   type Observation
 } from './memoire-des-attentes'
+import { GestesExternes } from './gestes-externes'
 import { lanceDesTests, nomCourt, nomDuModele, phraseDAttente } from './phrase-attente'
 import { REGLAGES_ATTENTES, type ReglagesAttentes } from './reglages-attentes'
+import { relanceDuModeleActive, type SilenceDuModele } from './relancer-modele'
 import { signesDeLaLigne, type Signe } from './signes-du-flux'
 import { sonde as sondeDeLApp, type Sonde } from './sonde-processus'
 import {
@@ -68,6 +70,11 @@ export interface OptionsDuSuivi extends AppelSuivi {
   cle: string
   /** Reçoit la ligne d'attente à afficher. */
   emettre: (ligne: string) => void
+  /**
+   * Le modèle ne répondra plus (`relancer-modele.ts`, éteint par défaut) : dit une seule fois, à
+   * l'appelant d'arrêter son programme et de finir l'appel.
+   */
+  agir?: (silence: SilenceDuModele) => void
   /** Les attentes d'avant un redémarrage. */
   reprises?: AttentesEnregistrees
   /** Dossier du tour, pour lire les scripts lancés par un chemin relatif. */
@@ -116,8 +123,16 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
   const appel: AppelSuivi = {
     provider,
     pidCli: options.pidCli ?? reprises?.pidCli,
-    fil: options.fil ?? reprises?.fil
+    fil: options.fil ?? reprises?.fil,
+    ...((options.relance ?? reprises?.relance) ? { relance: true } : {})
   }
+  const pasMs = options.pasMs ?? PAS_MS
+  const agir = relanceDuModeleActive() ? options.agir : undefined
+  const gestes = new GestesExternes()
+  let agi = false
+  let dernierSigneA = horloge()
+  let cliVuVivantA = horloge()
+  let regardeA = horloge()
   const ouvertes = new Map<string, Ouverte>()
   const notees = new Set<string>()
   let affichee: (LigneDAttente & { a: number }) | undefined
@@ -162,6 +177,8 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
   function recevoir(signe: Signe, enDirect: boolean): void {
     const maintenant = horloge()
     noterLaisseeTourner(signe, maintenant)
+    gestes.recevoir(signe)
+    if (enDirect && signe.type !== 'battement') dernierSigneA = maintenant
     switch (signe.type) {
       case 'ouvre': {
         // Annoncée deux fois (étape d'agy réémise) : c'est la même attente, pas une nouvelle.
@@ -197,7 +214,13 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
         if (!ouverte) return
         // Il reparle après sa fin (une tâche de fond l'a réveillé) : c'est une nouvelle attente.
         if (ouverte.attente.fin) attendreLeModele()
-        else if (enDirect) ouverte.attente = noterAvancement(ouverte.attente, maintenant)
+        else if (enDirect)
+          ouverte.attente = noterAvancement(
+            ouverte.attente,
+            maintenant,
+            undefined,
+            signe.patienceMs
+          )
         return
       }
       case 'fini': {
@@ -360,6 +383,41 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
     emettre(ligneDAttente({ etat, phrase }))
   }
 
+  /** Pourquoi plus rien ne viendra du modèle ; `undefined` au moindre doute. */
+  function silenceSansRetour(maintenant: number): SilenceDuModele['cause'] | undefined {
+    const modele = ouvertes.get(MODELE)
+    const fini = modele?.attente.fin !== undefined
+    const enVeille = maintenant - regardeA > reglages.sautHorlogeMs || maintenant < regardeA
+    regardeA = maintenant
+    const vivant = appel.pidCli ? sonde.cliVivant?.(appel.pidCli) : undefined
+    if (vivant !== false || enVeille) cliVuVivantA = maintenant
+    // Compté depuis la dernière fois où il vivait : jamais plus de 30 s après sa vraie mort.
+    else if (maintenant - Math.max(cliVuVivantA, dernierSigneA) >= reglages.processusMortMs)
+      return fini ? 'resultat-ecrit' : 'processus-mort'
+    // Une tâche de fond réveillera le modèle : c'est elle que le tour attend.
+    if (!modele || [...ouvertes.values()].some((o) => o.attente.enArrierePlan)) return undefined
+    const { fin, dernierSigne } = modele.attente
+    if (!fin) return modele.verdict?.etat === 'fige' ? 'modele-muet' : undefined
+    // Un regard d'avance : au regard suivant, les 30 s seraient dépassées.
+    return maintenant - Math.max(fin.a, dernierSigne) >= reglages.processusMortMs - pasMs
+      ? 'resultat-ecrit'
+      : undefined
+  }
+
+  function agirSIlLeFaut(maintenant: number): void {
+    if (!agir || agi) return
+    const cause = silenceSansRetour(maintenant)
+    if (!cause) return
+    agi = true
+    const muetDepuis = ouvertes.get(MODELE)?.attente.dernierAvancement.a ?? dernierSigneA
+    agir({
+      cause,
+      silenceMs: maintenant - muetDepuis,
+      gestes: gestes.nonConfirmes(),
+      ...(appel.relance ? { dejaRelance: true } : {})
+    })
+  }
+
   function regarder(): void {
     if (arrete) return
     const maintenant = horloge()
@@ -382,6 +440,8 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
       void sonder(id, ouverte).catch(() => undefined)
     }
     dire(maintenant)
+    agirSIlLeFaut(maintenant)
+    if (arrete) return
     if (dossier && (aEnregistrer || maintenant - enregistreA >= ENTRE_DEUX_ECRITURES_MS)) {
       aEnregistrer = false
       enregistreA = maintenant
@@ -406,7 +466,7 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
       // Un affichage de confort ne fait jamais tomber le tour qu'il observe.
       console.warn('[attentes] regard manqué', erreur)
     }
-  }, options.pasMs ?? PAS_MS)
+  }, pasMs)
   minuteur.unref?.()
 
   const lireLigne = (ligne: string, enDirect = true): void => {

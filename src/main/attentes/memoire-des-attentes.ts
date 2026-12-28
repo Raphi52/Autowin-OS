@@ -14,6 +14,8 @@ export interface AppelSuivi {
   provider: string
   pidCli?: number
   fil?: string
+  /** Cet appel est déjà la relance d'un modèle muet : il n'y en aura pas une seconde. */
+  relance?: boolean
 }
 
 export interface AttentesEnregistrees extends AppelSuivi {

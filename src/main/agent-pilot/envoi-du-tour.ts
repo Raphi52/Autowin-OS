@@ -22,6 +22,7 @@ import {
   statusEstUneLecture,
   statutComplet
 } from '../chat/chat-turn-messages'
+import { ModeleMuet } from '../attentes/relancer-modele'
 import { ecritUnFichierDeMemoire } from '../brain/lecon-non-retenue'
 import { basculeNouvelle } from '../orchestration/relais-de-quota'
 import type { Cible } from '../providers/bascule-auto'
@@ -327,6 +328,16 @@ export async function appelDuModele(
   }
   /** Compte actif au départ de l'envoi : c'est lui qui ouvre la session qu'il rendra. */
   let compteDeCetEnvoi = compteDuTour()
+  const retenirLaSession = (sessionId: string): void => {
+    etat.sessionEnCours = sessionId
+    etat.compteDeSession = compteDeCetEnvoi
+    if (!conversationId) return
+    // La clé reste celle du compte CHOISI, même servi par un relais du même fournisseur : le tour suivant
+    // repart de lui, et le registre lui ramène la session écrite ailleurs avant de la reprendre.
+    const cle = cleDeSession(etat.compteDeSession)
+    chatSessions.set(conversationId, { key: cle, sessionId })
+    persisterSession(conversationId, cle, sessionId)
+  }
   while (!res) {
     const streamId = `${i}:${attempt}`
     compteDeCetEnvoi = compteDuTour()
@@ -334,7 +345,7 @@ export async function appelDuModele(
     // depuis le nouveau dossier, on la lâche et le fil ENTIER part sur le compte actif.
     if (etat.sessionEnCours && compteDeCetEnvoi !== etat.compteDeSession) repartirSansSession()
     const visibleFilter = new VisibleStreamFilter()
-    let attemptStreamedPrefix = options.appelCoupe ? (coupe?.texte ?? '') : ''
+    let attemptStreamedPrefix = options.appelCoupe ? (coupe?.affiche ?? coupe?.texte ?? '') : ''
     let commandBoundarySeen = false
     etat.gesteDansLAppel = false
     etat.texteDepuisLeDernierGeste = ''
@@ -557,6 +568,14 @@ export async function appelDuModele(
       iter.successfulStreamedPrefix = attemptStreamedPrefix
       iter.successfulAttempt = attempt
     } catch (error) {
+      // Le tour s'arrête, pas la session : « continue » y retrouve tout ce que ce modèle a déjà fait.
+      if (
+        error instanceof ModeleMuet &&
+        error.session &&
+        providerResumes &&
+        error.fournisseur === provider
+      )
+        retenirLaSession(error.session)
       // Annulation, session abandonnée, relais sur un autre compte, repli après refus, rejeu :
       // agent-pilot/reprise-apres-erreur.ts (lot 4). Rend la tentative suivante, ou jette.
       attempt = await reprendreApresErreur(tour, {
@@ -607,23 +626,12 @@ export async function appelDuModele(
   // Après un redémarrage, c'est la réponse récupérée qui dit qui l'a jouée.
   const fournisseurServi = recoveredHere?.result?.provider ?? fournisseurDeLEnvoi()
   const sessionId = providerResumes && fournisseurServi === provider ? res.sessionId : undefined
-  if (sessionId) {
-    etat.sessionEnCours = sessionId
-    etat.compteDeSession = compteDeCetEnvoi
-  }
-  if (conversationId) {
-    if (sessionId) {
-      // La clé reste celle du compte CHOISI, même servi par un relais du même fournisseur : le tour suivant
-      // repart de lui, et le registre lui ramène la session écrite ailleurs avant de la reprendre.
-      const cle = cleDeSession(etat.compteDeSession)
-      chatSessions.set(conversationId, { key: cle, sessionId })
-      persisterSession(conversationId, cle, sessionId)
-    } else {
-      // Un provider qui ne rend pas de nouvelle session ne garantit pas que ce tour appartient
-      // à la précédente. La conserver ferait élider un historique qu'il n'a peut-être jamais reçu.
-      chatSessions.delete(conversationId)
-      oublierSession(conversationId)
-    }
+  if (sessionId) retenirLaSession(sessionId)
+  else if (conversationId) {
+    // Un provider qui ne rend pas de nouvelle session ne garantit pas que ce tour appartient
+    // à la précédente. La conserver ferait élider un historique qu'il n'a peut-être jamais reçu.
+    chatSessions.delete(conversationId)
+    oublierSession(conversationId)
   }
   const preuves = [...relais.preuves, ...(res.executionEvidence ?? [])]
   etat.tracesDuTour.push(...preuves)

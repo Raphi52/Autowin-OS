@@ -16,10 +16,15 @@ export type Signe =
       enArrierePlan?: boolean
       /** L'appel qui l'englobe (sous-agent) : c'est l'enfant qu'on attend vraiment. */
       parent?: string
+      /** L'appel d'outil qui a lancé cette tâche de fond. */
+      lancePar?: string
     }
-  | { type: 'ferme'; id: string }
-  /** Sans `id`, c'est le modèle qui parle. */
-  | { type: 'avance'; id?: string }
+  | { type: 'ferme'; id: string; echec?: true }
+  /**
+   * Sans `id`, c'est le modèle qui parle. `patienceMs` : il annonce lui-même une nouvelle tentative
+   * dans ce délai (service surchargé).
+   */
+  | { type: 'avance'; id?: string; patienceMs?: number }
   | { type: 'battement' }
   | { type: 'fini' }
 
@@ -61,6 +66,12 @@ function outil(
   return { ...base, qui: 'outil-app', nom }
 }
 
+const ferme = (id: string, echec: boolean): Signe => ({
+  type: 'ferme',
+  id,
+  ...(echec ? { echec: true as const } : {})
+})
+
 const deFond = (tache: unknown): string => `fond:${texte(tache)}`
 
 function lireClaude(o: Objet): Signe[] {
@@ -84,7 +95,9 @@ function lireClaude(o: Objet): Signe[] {
           // Un lancement en tâche de fond rend la main aussitôt : `task_started` ouvre la suivante.
           return [outil(texte(part.id), texte(part.name), entree, parent ? { parent } : {})]
         }
-        return part.type === 'tool_result' ? [{ type: 'ferme', id: texte(part.tool_use_id) }] : []
+        return part.type === 'tool_result'
+          ? [ferme(texte(part.tool_use_id), part.is_error === true)]
+          : []
       })
       return [...vie, ...signes]
     }
@@ -92,10 +105,25 @@ function lireClaude(o: Objet): Signe[] {
       if (o.subtype === 'task_started') {
         if (o.is_backgrounded !== true && o.task_type !== 'local_workflow') return []
         const nom = texte(o.description) || 'tâche de fond'
-        return [{ type: 'ouvre', id: deFond(o.task_id), qui: 'commande', nom, enArrierePlan: true }]
+        const lancePar = texte(o.tool_use_id)
+        return [
+          {
+            type: 'ouvre',
+            id: deFond(o.task_id),
+            qui: 'commande',
+            nom,
+            enArrierePlan: true,
+            ...(lancePar ? { lancePar } : {})
+          }
+        ]
       }
-      if (o.subtype === 'task_notification') return [{ type: 'ferme', id: deFond(o.task_id) }]
-      return /^(?:init|status|thinking_tokens|api_retry|compact_boundary)$/u.test(texte(o.subtype))
+      if (o.subtype === 'task_notification')
+        return [ferme(deFond(o.task_id), /^(?:failed|stopped|killed)$/u.test(texte(o.status)))]
+      if (o.subtype === 'api_retry') {
+        const patienceMs = Number(o.retry_delay_ms)
+        return patienceMs > 0 ? [{ type: 'avance', patienceMs }] : MODELE
+      }
+      return /^(?:init|status|thinking_tokens|compact_boundary)$/u.test(texte(o.subtype))
         ? MODELE
         : []
   }
@@ -106,16 +134,27 @@ function lireCodex(o: Objet): Signe[] {
   if (o.type === 'turn.completed' || o.type === 'turn.failed') return [{ type: 'fini' }]
   const item = objet(o.item)
   const type = texte(item.type)
-  if (/^(?:thread|turn)\.started$/u.test(texte(o.type))) return MODELE
+  // Une ligne `error` annonce une reconnexion (« Reconnecting… 2/5 ») : le CLI travaille encore.
+  if (/^(?:thread\.started|turn\.started|error)$/u.test(texte(o.type))) return MODELE
   if (!/^item\.(?:started|updated|completed)$/u.test(texte(o.type))) return []
   if (/^(?:agent_message|reasoning|todo_list|error)$/u.test(type)) return MODELE
   const id = texte(item.id)
-  if (o.type === 'item.completed') return [{ type: 'ferme', id }]
+  if (o.type === 'item.completed') {
+    const code = item.exit_code
+    const echec = item.status === 'failed' || (typeof code === 'number' && code !== 0)
+    return [ferme(id, echec)]
+  }
   if (o.type === 'item.updated') return [{ type: 'avance', id }]
   return [
     type === 'command_execution'
       ? outil(id, 'Bash', item)
-      : outil(id, texte(item.tool) || type || 'outil', {})
+      : outil(
+          id,
+          item.server
+            ? `mcp__${texte(item.server)}__${texte(item.tool)}`
+            : texte(item.tool) || type || 'outil',
+          {}
+        )
   ]
 }
 
@@ -126,7 +165,8 @@ function lireAgy(o: Objet): Signe[] {
   if (etape.step_type !== 'tool') return MODELE
   const id = `etape:${String(etape.step_index)}`
   // Tout autre état qu'ACTIVE clôt l'étape : DONE, mais aussi un échec ou une annulation.
-  if (etape.state !== 'ACTIVE') return [{ type: 'ferme', id }]
+  if (etape.state !== 'ACTIVE')
+    return [ferme(id, etape.state !== 'DONE' || etape.is_error === true)]
   const info = objet(etape.tool_info)
   const nom = texte(etape.tool_name) || texte(info.name) || 'outil'
   return [outil(id, nom, objet(info.parameters))]
@@ -141,7 +181,8 @@ function lireGrok(o: Objet): Signe[] {
   if (o.type !== 'tool_call' && o.type !== 'tool_call_update')
     return /^(?:text|thought|usage|plan)$/u.test(texte(o.type)) ? MODELE : []
   const id = texte(o.toolCallId)
-  if (/^(?:completed|failed|cancelled)$/u.test(texte(o.status))) return [{ type: 'ferme', id }]
+  if (/^(?:completed|failed|cancelled)$/u.test(texte(o.status)))
+    return [ferme(id, o.status !== 'completed')]
   return o.type === 'tool_call'
     ? [outil(id, texte(o.toolName) || texte(o.title) || 'outil', objet(o.rawInput))]
     : [{ type: 'avance', id }]

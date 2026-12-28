@@ -31,6 +31,7 @@ import { lireModeleClaude } from './claude-advisor'
 import { cumulerUsage } from './claude-workflow'
 import { attacherEvidenceALErreur, evidenceDeLErreur } from './evidence-portee-par-erreur'
 import { masquerErreur, masquerSortie } from './sortie-masquee'
+import { avecUneRelance, ModeleMuet } from '../attentes/relancer-modele'
 
 type ResoudreCibleFast = (
   provider: string,
@@ -943,6 +944,21 @@ export class ProviderRegistry {
     opts: SendOptions = {},
     onChunk?: (c: StreamChunk) => void
   ): Promise<SendResult> {
+    const { appelCoupe } = opts
+    // Muet avant un redémarrage : le compte n'est pas vide, la même session y reprend.
+    let dejaMuet =
+      appelCoupe?.erreur instanceof ModeleMuet
+        ? { erreur: appelCoupe.erreur, affiche: appelCoupe.affiche ?? '' }
+        : undefined
+    if (appelCoupe && dejaMuet) {
+      const { compte: servi, modele, fournisseur } = appelCoupe
+      opts = {
+        ...opts,
+        model: modele ?? opts.model,
+        // Sans compte branché, l'appel est noté au nom du fournisseur : ce n'est pas un compte.
+        ...(servi && servi !== fournisseur ? { compteImpose: servi } : {})
+      }
+    }
     const route = this.resolve(id, opts)
     // L'appelant a construit ses callbacks avant que le registre ne choisisse un fallback local.
     // Publier la route AVANT tout spawn garantit que pid/journal portent l'exécuteur causal réel.
@@ -989,7 +1005,7 @@ export class ProviderRegistry {
       // La limite d'un modèle laisse au compte ses autres modèles ; les autres refus le ferment en entier.
       refusees.add(refus.limite ? cle : this.quotaWallKey(cible.fournisseur, cible.compte))
     }
-    if (opts.appelCoupe) {
+    if (opts.appelCoupe && !dejaMuet) {
       noterLEchec(acquis, opts.appelCoupe.erreur)
       const essai = this.relireLAppelCoupe(opts.appelCoupe, depart, filDeLAppel(route.opts))
       noterLeRefus(essai)
@@ -1040,7 +1056,7 @@ export class ProviderRegistry {
       quittee = cible
       const finDeLAppel = this.suivreLAppel(route.opts, depart, cible)
       try {
-        const resultat = await this.envoyer(
+        const routeDeLaCible =
           cleDeCible(cible) === cleDeCible(depart)
             ? route
             : // Un relais refait sa route : le droit Fast dépend du compte et du modèle.
@@ -1050,13 +1066,29 @@ export class ProviderRegistry {
                 // Un effort choisi pour un modèle précis ne vaut rien sur le modèle par défaut.
                 reasoningEffort: cible.modele ? route.opts.reasoningEffort : undefined,
                 compteImpose: cible.compte === depart.compte ? compteImpose : cible.compte
-              }),
+              })
+        const resultat = await avecUneRelance({
+          envoyer: (aEnvoyer, optsDeLEssai, recevoir) =>
+            this.envoyer(
+              { id: routeDeLaCible.id, opts: optsDeLEssai },
+              aEnvoyer,
+              cible.compte,
+              recevoir
+            ),
           messages,
-          cible.compte,
-          transmettre
-        )
+          opts: routeDeLaCible.opts,
+          onChunk: transmettre,
+          dejaMuet,
+          avantLaRelance: (premier) => {
+            noterLEchec(acquis, premier)
+            // Du travail est fait : un autre compte ne repart plus en silence de la demande.
+            texteTransmis = true
+          },
+          aSaPropreSuite: (erreur) => lireRefus(erreur, cible.modele) !== undefined
+        })
         return resultatAvecLAcquis(resultat, acquis)
       } catch (error) {
+        dejaMuet = undefined
         noterLEchec(acquis, error)
         if (opts.signal?.aborted) throw avecLAcquis(error, acquis)
         const refus = lireRefus(error, cible.modele)
