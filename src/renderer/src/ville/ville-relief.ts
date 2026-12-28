@@ -56,6 +56,8 @@ export interface GrappeVoisine {
   cle: string
   centre: T.Vector3
   rayon: number
+  /** Son point le plus haut : son nom flotte au-dessus. */
+  sommet: number
 }
 
 export interface Matieres {
@@ -484,6 +486,9 @@ const AU_LARGE = [
   [128, -84]
 ] as const
 
+/** Loin, une maison à sa vraie taille ne se verrait plus ; le sommet de la grappe en tient compte. */
+const TAILLE_AU_LARGE = 1.35
+
 function autresVilles(
   chantier: Chantier,
   m: Matieres,
@@ -495,6 +500,7 @@ function autresVilles(
   const grappes = voisines.slice(0, AU_LARGE.length).map(({ cle, fichiers }, i): GrappeVoisine => {
     const [x, z] = AU_LARGE[i]
     const tirer = hasard(90 + i)
+    let sommet = 0
     const iles = Math.max(2, Math.min(5, 1 + Math.round(Math.log2(1 + fichiers) / 2)))
     for (let j = 0; j < iles; j += 1) {
       const p: Socle = {
@@ -512,10 +518,12 @@ function autresVilles(
         const modele = !k && !j ? 8 + ((i + 2) % 8) : Math.floor(tirer() * 8)
         const ou = bord(p, tirer() * TOUR, 0.2 + tirer() * 0.45)
         maisons.push({ modele, p: ou, sens: (tirer() - 0.5) * 1.4 })
+        const haut = modeleDeMaison(modele).boundingBox?.max.y ?? 0
+        sommet = Math.max(sommet, ou.y + haut * TAILLE_AU_LARGE)
       }
       for (let k = 0; k < 6; k += 1) arbres.push(bord(p, tirer() * TOUR, 0.7 + tirer() * 0.25))
     }
-    return { cle, centre: vecteur(x, 1, z), rayon: 10 }
+    return { cle, centre: vecteur(x, 1, z), rayon: 10, sommet }
   })
   for (const modele of new Set(maisons.map((x) => x.modele)))
     semer(
@@ -526,7 +534,7 @@ function autresVilles(
       (o, { p, sens }) => {
         o.position.set(p.x, p.y, p.z)
         o.rotation.y = sens
-        o.scale.setScalar(1.35)
+        o.scale.setScalar(TAILLE_AU_LARGE)
       }
     )
   semer(chantier.groupe, feuillage('rond'), m.feuille, arbres, (o, p) => {

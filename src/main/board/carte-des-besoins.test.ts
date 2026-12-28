@@ -111,6 +111,25 @@ describe('demandesDuFil — l’état suit la PREUVE, lu depuis le fil stocké',
     })
   })
 
+  it('le dernier signe de vie : la fin de la dernière réponse, jamais un simple rangement du fil', () => {
+    const fil = conv(
+      'c',
+      [
+        user('un', 1_000),
+        asst(1_000, [texte('ok')], { reasoningMs: 5_000 }),
+        user('précision', 3_000, { orientation: true }),
+        user('deux', 9_000),
+        asst(9_000, [texte('ok')])
+      ],
+      { updatedAt: 90_000 }
+    )
+    expect(demandesDuFil(fil).map((d) => d.dernierSigne)).toEqual([6_000, 9_000])
+    const enCours = conv('d', [user('un', 1_000), asst(1_000, [], { status: 'streaming' })], {
+      updatedAt: 8_000
+    })
+    expect(demandesDuFil(enCours).map((d) => d.dernierSigne)).toEqual([8_000])
+  })
+
   it('un refus d’envoi posé dans le tour d’une demande est porté par cette demande, pas par la suivante', () => {
     const refus = phraseDuRefus({
       titre: 'Envoi refusé',

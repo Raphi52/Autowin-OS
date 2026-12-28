@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type PointerEvent
 } from 'react'
 import type { DemandeDeVille, ProjetDeVille, VilleDuPoste } from '../../../shared/ville'
@@ -38,6 +39,7 @@ import { autowinStorageKey } from '../storage-keys'
 import { useTextesAccueil } from '../textes-ecrans/accueil'
 import { useTextesVille, type CleVille } from '../textes-ecrans/ville'
 import { signalerSceneSousLaBarre } from '../theme-mode'
+import { dernierSigneDe, friseDesHeures } from './heures-de-ville'
 import { cleDuJour, joursDesDemandes, joursDeVille } from './jours-de-ville'
 import { couleurDeLaDemande, partEcrite, pourcent, quartiersDeVille } from './plan-de-ville'
 import {
@@ -64,7 +66,11 @@ const RELECTURE_MS = 60_000
 const PAS_DE_LECTURE_MS = 2_600
 const ILES_MAX = 8
 const FICHIERS_MONTRES = 12
+/** Tant que la frise n'est pas mesurée (un test, un écran caché), elle s'étale sur cette largeur. */
+const LARGEUR_SANS_MESURE = 1_000
 const VIDE: ProjetDeVille = { cle: '', nom: '', demandes: [] }
+
+const pourCent = (part: number): string => `${(part * 100).toFixed(2)}%`
 
 function projetRetenu(): string | null {
   try {
@@ -268,6 +274,29 @@ export default function VilleAccueil({
     [ville, projet.cle, jour]
   )
 
+  /* ---- La frise des heures : chaque demande à l'heure de son dernier signe de vie ---- */
+  const heuresRef = useRef<HTMLDivElement | null>(null)
+  const [largeurDesHeures, setLargeurDesHeures] = useState(0)
+  const aDesDemandes = demandes.length > 0
+  useEffect(() => {
+    const frise = heuresRef.current
+    if (!frise) return
+    const mesurer = (): void => setLargeurDesHeures(frise.clientWidth || LARGEUR_SANS_MESURE)
+    mesurer()
+    if (typeof ResizeObserver !== 'function') return
+    const observateur = new ResizeObserver(mesurer)
+    observateur.observe(frise)
+    return () => observateur.disconnect()
+  }, [aDesDemandes])
+  const frise = useMemo(() => {
+    const signes = duJour.flatMap(({ d, cle }) => {
+      const moment = dernierSigneDe(d, lueLe)
+      return moment === undefined ? [] : [{ cle, moment }]
+    })
+    const duJourChoisi = jours.find((j) => j.cle === jour)?.moment ?? lueLe
+    return friseDesHeures(signes, duJourChoisi, largeurDesHeures)
+  }, [duJour, jours, jour, lueLe, largeurDesHeures])
+
   /* ---- La scène : montée une fois, puis tenue à jour ---- */
   // Loin de l'Accueil assez longtemps, elle rend sa mémoire à la carte graphique ; les choix faits
   // (projet, jour, personne) restent, et y revenir la rebâtit.
@@ -299,7 +328,7 @@ export default function VilleAccueil({
 
   // La place du volet et de la barre des jours, mesurée : la ville se centre dans ce qu'ils laissent.
   const voletRef = useRef<HTMLElement | null>(null)
-  const aDesDemandes = demandes.length > 0
+  const tempsRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     const toile = toileRef.current
     const volet = voletRef.current
@@ -309,10 +338,12 @@ export default function VilleAccueil({
       sceneRef.current?.marges({
         haut: 70,
         droite: volet.offsetWidth + 18,
-        bas: aDesDemandes ? 78 : 0
+        bas: tempsRef.current ? tempsRef.current.offsetHeight + 27 : 0,
+        volet: volet.offsetTop + volet.offsetHeight
       })
     })
     observateur.observe(volet)
+    if (tempsRef.current) observateur.observe(tempsRef.current)
     return () => observateur.disconnect()
   }, [aDesDemandes, montee])
   useEffect(() => sceneRef.current?.activer(actif), [actif, montee])
@@ -452,6 +483,25 @@ export default function VilleAccueil({
     const { lignes, total } = part
     return t('ville.part', { part: pourcent(lignes / total), lignes, total })
   }
+  /** « 01:12 », et le jour avec quand ce n'est plus celui qu'on regarde. */
+  const heureDe = (moment: number): string =>
+    formaterDate(
+      moment,
+      cleDuJour(moment) === jour
+        ? { timeStyle: 'short' }
+        : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }
+    )
+  /** Un repère de la frise montre son tanuki, et sa bulle se pose au-dessus de lui. */
+  const montrerLeRepere = (cle: string, repere: HTMLElement): void => {
+    const bulle = bulleRef.current
+    const ville = bulle?.offsetParent?.getBoundingClientRect()
+    if (bulle && ville) {
+      const r = repere.getBoundingClientRect()
+      const x = Math.max(8, Math.min(r.left - ville.left - 20, ville.width - 270))
+      bulle.style.transform = `translate(${x}px, ${r.top - ville.top - 8}px) translateY(-100%)`
+    }
+    setSurvol({ demande: cle })
+  }
   /** Ce que la souris montre, en mots. */
   const bulle = ((): {
     titre: string
@@ -480,7 +530,10 @@ export default function VilleAccueil({
       }
     }
     const x = duJour.find((y) => y.cle === survol.demande)
-    return x ? { titre: x.d.titre, note: bilanDe(x.d), auteurs: [] } : null
+    if (!x) return null
+    const signe = dernierSigneDe(x.d, lueLe)
+    const vu = signe === undefined ? '' : t('ville.dernierSigne', { heure: heureDe(signe) })
+    return { titre: x.d.titre, note: [vu, bilanDe(x.d)].filter(Boolean).join(' · '), auteurs: [] }
   })()
   const auTravail = duJour.filter(({ d }) => d.statut === 'en-cours').length
   const ecrits = new Set(duJour.flatMap(({ d }) => d.fichiers.map((f) => f.toLowerCase()))).size
@@ -683,27 +736,66 @@ export default function VilleAccueil({
       </aside>
 
       {demandes.length ? (
-        <div className="ville__temps">
+        <div className="ville__temps" ref={tempsRef}>
           <button type="button" onClick={jouer} disabled={!duJour.length} data-testid="ville-lire">
             {t(joue ? 'ville.pause' : 'ville.lire')}
           </button>
-          <div className="ville__jours" role="group" aria-label={t('ville.jours')}>
-            {jours.map((j) => (
-              <button
-                key={j.cle}
-                ref={j.cle === jour ? jourRef : undefined}
-                type="button"
-                aria-pressed={j.cle === jour}
-                data-jour={j.cle}
-                title={dire(j.moment, { dateStyle: 'full' })}
-                onClick={() => changerDeJour(j.cle)}
-              >
-                {j.cle === aujourdhui
-                  ? t('ville.aujourdhui')
-                  : dire(j.moment, { weekday: 'short', day: 'numeric', month: 'short' })}
-                <small>{j.demandes}</small>
-              </button>
-            ))}
+          <div className="ville__frises">
+            <span aria-hidden="true">{t('ville.jour')}</span>
+            <div className="ville__jours" role="group" aria-label={t('ville.jours')}>
+              {jours.map((j) => (
+                <button
+                  key={j.cle}
+                  ref={j.cle === jour ? jourRef : undefined}
+                  type="button"
+                  aria-pressed={j.cle === jour}
+                  data-jour={j.cle}
+                  title={dire(j.moment, { dateStyle: 'full' })}
+                  onClick={() => changerDeJour(j.cle)}
+                >
+                  {j.cle === aujourdhui
+                    ? t('ville.aujourdhui')
+                    : dire(j.moment, { weekday: 'short', day: 'numeric', month: 'short' })}
+                  <small>{j.demandes}</small>
+                </button>
+              ))}
+            </div>
+            <span aria-hidden="true">{t('ville.heure')}</span>
+            <div className="ville__heures" role="group" aria-label={t('ville.heures')}>
+              <div ref={heuresRef} data-testid="ville-heures">
+                {frise.graduations.map((g) => (
+                  <time key={g.moment} style={{ left: pourCent(g.part) }}>
+                    {dire(g.moment, { timeStyle: 'short' })}
+                  </time>
+                ))}
+                {frise.reperes.map((r) => {
+                  const x = duJour.find((y) => y.cle === r.cle)
+                  if (!x) return null
+                  // La liste des demandes est le chemin au clavier : ici, un arrêt par repère serait sans fin.
+                  return (
+                    <button
+                      key={r.cle}
+                      type="button"
+                      tabIndex={-1}
+                      aria-pressed={r.cle === choisieLue}
+                      aria-label={`${heureDe(r.moment)} · ${x.d.titre}`}
+                      data-statut={x.d.statut}
+                      data-montree={r.cle === montree || undefined}
+                      style={
+                        {
+                          left: pourCent(r.part),
+                          '--etage': r.etage,
+                          '--teinte': x.couleur
+                        } as CSSProperties
+                      }
+                      onPointerEnter={(e) => montrerLeRepere(r.cle, e.currentTarget)}
+                      onPointerLeave={() => setSurvol(null)}
+                      onClick={() => choisir(r.cle)}
+                    />
+                  )
+                })}
+              </div>
+            </div>
           </div>
           <button
             type="button"

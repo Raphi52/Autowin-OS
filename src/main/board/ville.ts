@@ -34,6 +34,7 @@ function rattacherLesRelances(demandes: readonly DemandeDeVille[]): DemandeDeVil
       ...d.fichiers.filter((f) => !connus.has(f.toLowerCase()))
     ]
     poursuivie.statut = d.statut
+    poursuivie.dernierSigne = d.dernierSigne ?? d.debut ?? poursuivie.dernierSigne
     poursuivie.suites = [...(poursuivie.suites ?? []), d.cle]
   }
   return gardees
@@ -78,6 +79,7 @@ export function villeDuPoste(
         titre: d.titre,
         statut: d.statut,
         ...(d.debut === undefined ? {} : { debut: d.debut }),
+        ...(d.dernierSigne === undefined ? {} : { dernierSigne: d.dernierSigne }),
         personne: { cle: d.demandeur?.cle ?? 'moi', nom: d.demandeur?.nom ?? '' },
         fichiers: d.fichiers ?? []
       })
@@ -87,6 +89,7 @@ export function villeDuPoste(
     for (const postIt of collegue.postIts)
       for (const d of postIt.demandes) {
         const debut = d.date === undefined ? NaN : Date.parse(d.date)
+        const dernierSigne = d.dernierSigne === undefined ? NaN : Date.parse(d.dernierSigne)
         ajouter(postIt.projet.libelle, {
           cle: `${collegue.poste}/${postIt.conversationId}/${cleDeLaDemande(d)}`,
           conversationId: postIt.conversationId,
@@ -94,6 +97,7 @@ export function villeDuPoste(
           titre: d.titre,
           statut: d.statut,
           ...(Number.isFinite(debut) ? { debut } : {}),
+          ...(Number.isFinite(dernierSigne) ? { dernierSigne } : {}),
           personne: { cle: `collegue:${collegue.poste.toLowerCase()}`, nom: collegue.nom },
           fichiers: d.fichiers ?? [],
           collegue: collegue.poste
