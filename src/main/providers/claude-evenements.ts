@@ -557,6 +557,8 @@ interface TacheDeFond {
   toolUseId: string
   /** Lancee en ARRIERE-PLAN : son resultat n'atteint pas le modele si le tour finit avant. */
   enFond: boolean
+  /** Partie au premier plan, poussee en arriere-plan par le CLI a son delai : meme risque de perte. */
+  basculee?: boolean
   /** Jamais vue `task_started` ICI : lancee par un tour PRECEDENT, signalee a la reprise. */
   precedente?: boolean
 }
@@ -623,7 +625,7 @@ class TachesClaude {
   retour(id: string, erreur: boolean): AppelShell | undefined {
     // Une commande de premier plan a rendu son résultat au modèle, même interrompue.
     for (const [cle, tache] of this.taches) {
-      if (!tache.enFond && tache.toolUseId === id) this.taches.delete(cle)
+      if (!tache.enFond && !tache.basculee && tache.toolUseId === id) this.taches.delete(cle)
     }
     const cible = this.appelsArret.get(id)
     if (cible !== undefined) {
@@ -646,6 +648,7 @@ class TachesClaude {
       type: connue?.type ?? '',
       toolUseId: connue?.toolUseId ?? '',
       enFond: connue?.enFond ?? false,
+      basculee: connue?.basculee,
       ...(connue ? {} : { precedente: true })
     })
   }
@@ -660,6 +663,18 @@ class TachesClaude {
         o.is_backgrounded === true ||
         (o.is_backgrounded === undefined && this.shells.get(toolUseId)?.enFond === true)
     })
+  }
+
+  /**
+   * Une commande de premier plan qui dépasse son délai est poussée en arrière-plan par le CLI
+   * (`task_updated`), puis son appel rend « moved to the background ». Sans cette marque, ce retour
+   * passait pour son résultat : si le tour finissait avant elle, sa perte n'était jamais dite.
+   * Elle n'est pas `enFond` : personne n'a demandé qu'elle survive au tour, la rejouer seule referait
+   * depuis le début une commande qui a déjà tourné longtemps, effets compris.
+   */
+  miseAJour(o: Evenement): void {
+    const tache = this.taches.get(String(o.task_id ?? ''))
+    if (tache && (o.patch as Evenement | undefined)?.is_backgrounded === true) tache.basculee = true
   }
 
   notification(o: Evenement, tenirEnVie: () => void): string {
@@ -1345,6 +1360,7 @@ export class FluxClaude {
 
   private systeme(o: Evenement): void {
     if (o.subtype === 'api_retry') this.tentative(o)
+    if (o.subtype === 'task_updated') this.taches.miseAJour(o)
     if (o.subtype === 'task_started' || o.subtype === 'task_notification') {
       const status = this.taches.notification(o, this.effets.tenirEnVie)
       this.effets.diffuser({ delta: '', status })

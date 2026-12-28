@@ -13,6 +13,7 @@ import {
   redirigerLancementGraphique,
   sessionAutowin
 } from './regles.js'
+import { outilsCourtsDAbord } from './outils-courts.js'
 
 /**
  * Session lancée par Autowin ? Le réglage administrateur charge aussi ce mod ailleurs (conv-1582).
@@ -56,5 +57,11 @@ export function register(on) {
     const r = await next(e)
     if (!(await dansAutowin($))) return r
     return { ...r, description: descriptionAvecRegle(r && r.description) }
+  })
+
+  // Mod 5 — un outil rapide de l'app n'attend plus la fin d'une commande du même message.
+  on('turn.step', async function* ($, e, next) {
+    if (!(await dansAutowin($))) return yield* next(e)
+    return yield* outilsCourtsDAbord(next(e), () => $.clock.now())
   })
 }
