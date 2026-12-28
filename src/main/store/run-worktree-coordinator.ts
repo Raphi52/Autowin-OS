@@ -483,6 +483,11 @@ export class RunWorktreeCoordinator {
     return this.finalisation.preserverEtLiberer(agentId)
   }
 
+  /** La fiche enregistrée d'une exécution, même finie et sortie du suivi. */
+  ficheEnregistree(runId: string): WorktreeRunRecord | undefined {
+    return this.suivi.stateStore?.get(runId)
+  }
+
   async balayerLesCopiesAbandonnees(): Promise<string[]> {
     return this.reconciliation.balayerLesCopiesAbandonnees()
   }
