@@ -1,4 +1,4 @@
-import { chmodSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs'
+import { chmodSync, lstatSync, readdirSync, rmdirSync, unlinkSync, type Stats } from 'node:fs'
 import { chmod, lstat, readdir, rmdir, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join, parse, resolve, sep } from 'node:path'
 
@@ -128,13 +128,11 @@ function retirerDossierVide(chemin: string): void {
 }
 
 function retirer(chemin: string, tentatives: number, pauseMs: number): void {
-  let infos
-  try {
-    infos = lstatSync(chemin)
-  } catch (erreur) {
-    if (code(erreur) === 'ENOENT') return
-    throw erreur
-  }
+  // Réessayé comme le reste : un fichier déjà supprimé mais encore ouvert ailleurs reste listé sous
+  // Node 20, et `lstat` y répond EPERM jusqu'à sa fermeture (Node 24 le retire de la liste aussitôt).
+  let infos: Stats | undefined
+  avecReessais(() => void (infos = lstatSync(chemin)), tentatives, pauseMs)
+  if (!infos) return
   // `lstat` NE SUIT PAS le lien : c'est toute la garde. Jamais `stat` ici.
   if (infos.isSymbolicLink()) {
     avecReessais(() => retirerLien(chemin), tentatives, pauseMs)
@@ -245,13 +243,9 @@ async function retirerDossierVideAsync(chemin: string): Promise<void> {
 }
 
 async function retirerAsync(chemin: string, tentatives: number, pauseMs: number): Promise<void> {
-  let infos
-  try {
-    infos = await lstat(chemin)
-  } catch (erreur) {
-    if (code(erreur) === 'ENOENT') return
-    throw erreur
-  }
+  let infos: Stats | undefined
+  await avecReessaisAsync(async () => void (infos = await lstat(chemin)), tentatives, pauseMs)
+  if (!infos) return
   // `lstat` NE SUIT PAS le lien : c'est toute la garde. Jamais `stat` ici.
   if (infos.isSymbolicLink()) {
     await avecReessaisAsync(() => retirerLienAsync(chemin), tentatives, pauseMs)

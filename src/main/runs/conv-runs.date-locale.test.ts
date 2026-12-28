@@ -41,7 +41,9 @@ globalThis.Date = class extends Reel {
   constructor(...a) { super(...(a.length ? a : [instant])) }
   static now() { return instant }
 }
-const m = await import(process.env.AOS_MODULE)
+const charge = await import(process.env.AOS_MODULE)
+// Sous Node 20, tsx range tous les exports d'un .ts dans « default ».
+const m = charge.createConvRun ? charge : charge.default
 const p = m.createConvRun('conv-1602', 'tâche lancée la nuit', process.env.AOS_RACINE, () => instant)
 await m.closeConvRun(p, 'green', 'clos la nuit')
 const { readFileSync } = await import('node:fs')

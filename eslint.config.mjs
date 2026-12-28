@@ -63,6 +63,21 @@ export default defineConfig(
     }
   },
   {
+    // Le Node 20 du poste joue les tests (contrôle avant envoi, suite de nuit) et n'a pas cette fonction ;
+    // celui d'Electron l'a, donc l'app marche et la nuit casse : une suite entière en est tombée.
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'Promise',
+          property: 'withResolvers',
+          message:
+            'Absent de Node 20 : utiliser `promesseOuverte` (src/shared/promesse-ouverte.ts).'
+        }
+      ]
+    }
+  },
+  {
     files: ['**/*.{ts,tsx}'],
     plugins: {
       'react-hooks': eslintPluginReactHooks,

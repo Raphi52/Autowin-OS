@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { JarvisWidget } from './JarvisWidget'
 import { ecrireNomJarvis, titreJarvis } from './jarvis-nom'
 import { ecouteInitiale, phraseDeJarvis } from './jarvis-voice'
+import { promesseOuverte } from '../../../shared/promesse-ouverte'
 
 ;(
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -613,7 +614,7 @@ describe('widget Jarvis', () => {
     })
 
     it('verrouiller le micro annule un ordre en calcul, même après déverrouillage', async () => {
-      const enCours = Promise.withResolvers<string>()
+      const enCours = promesseOuverte<string>()
       const whisperTranscrire = vi
         .fn(async () => 'Jarvis ouvre le chat')
         .mockReturnValueOnce(enCours.promise)

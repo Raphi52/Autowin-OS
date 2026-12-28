@@ -75,6 +75,7 @@ import { demarrerLeDispatchEtLaVeille } from './chat-veille'
 import { registerCourrierIpc } from './chat-courrier'
 import { registerTourEnCoursIpc } from './chat-tour-en-cours'
 import { registerTracesIpc } from './chat-traces'
+import { promesseOuverte } from '../../shared/promesse-ouverte'
 import type {
   RelanceTachesDeFond,
   ReparationDuRefus,
@@ -171,7 +172,7 @@ export function enregistrerEnvoiChat(
       )
     const tour = runPilotChat(event.sender, messages, conversationId)
     if (cle) {
-      enCours.set(cle, Promise.withResolvers<string | undefined>())
+      enCours.set(cle, promesseOuverte<string | undefined>())
       void tour.then(
         (r) => terminer(cle, r.councilNonEnregistre ? r.error : undefined),
         (erreur: unknown) =>

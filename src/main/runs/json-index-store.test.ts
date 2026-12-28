@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import { attendreFichier } from '../gel/ecriture-hors-fil'
 import { creerIndexStore } from './json-index-store'
 
@@ -13,7 +14,8 @@ beforeEach(() => {
   base = mkdtempSync(join(tmpdir(), 'jis-'))
   return async () => {
     await attendreFichier()
-    rmSync(base, { recursive: true, force: true })
+    // Une relecture peut encore tenir un fichier : la suppression attend sa fermeture sans tenir la boucle.
+    await supprimerArbreAsync(base)
   }
 })
 

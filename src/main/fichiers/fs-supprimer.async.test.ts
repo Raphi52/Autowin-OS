@@ -1,14 +1,17 @@
 import { type ChildProcess, spawn, execFileSync } from 'node:child_process'
 import {
   chmodSync,
+  closeSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   statSync,
   symlinkSync,
   writeFileSync
 } from 'node:fs'
+import { Worker } from 'node:worker_threads'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -198,5 +201,37 @@ describe('supprimerArbreAsync — mêmes cas limites que la forme synchrone', ()
     chmodSync(f, 0o444)
     await supprimerArbreAsync(f)
     expect(existsSync(f)).toBe(false)
+  })
+
+  /**
+   * Un fichier lu en arrière-plan pendant qu'on supprime son dossier : retiré, mais encore ouvert, il reste listé
+   * sous Node 20 et `lstat` y répond EPERM jusqu'à sa fermeture. Node 24 le retire de la liste aussitôt.
+   */
+  it('cas 12 fichier encore ouvert par une lecture : attend sa fermeture', async () => {
+    const d = join(bac(), 'lu')
+    mkdirSync(d)
+    writeFileSync(join(d, 'lu.txt'), 'x')
+    const lecture = openSync(join(d, 'lu.txt'), 'r')
+    setTimeout(() => closeSync(lecture), 150)
+    await supprimerArbreAsync(d)
+    expect(existsSync(d)).toBe(false)
+  })
+
+  it('cas 12, forme synchrone : la fermeture vient d’un autre fil', async () => {
+    const d = join(bac(), 'lu-ailleurs')
+    mkdirSync(d)
+    writeFileSync(join(d, 'lu.txt'), 'x')
+    const autreFil = new Worker(
+      `const fs = require('node:fs')
+       const { parentPort, workerData } = require('node:worker_threads')
+       const lecture = fs.openSync(workerData, 'r')
+       parentPort.postMessage('ouvert')
+       setTimeout(() => fs.closeSync(lecture), 150)`,
+      { eval: true, workerData: join(d, 'lu.txt') }
+    )
+    await new Promise((ouvert) => autreFil.once('message', ouvert))
+    supprimerArbre(d)
+    expect(existsSync(d)).toBe(false)
+    await autreFil.terminate()
   })
 })

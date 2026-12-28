@@ -93,7 +93,9 @@ function surveillerDansUnEnfant(
 ): SpawnSyncReturns<string> {
   const porte = pathToFileURL(resolve(__dirname, 'surveiller-dossier.ts')).href
   const script = [
-    `import { surveillerDossier } from '${porte}'`,
+    `import * as charge from '${porte}'`,
+    // Sous Node 20, tsx range tous les exports d'un .ts dans « default ».
+    'const { surveillerDossier } = charge.surveillerDossier ? charge : charge.default',
     "import { watch, writeFileSync } from 'node:fs'",
     "import { join } from 'node:path'",
     'const cible = process.argv[1]',
@@ -104,7 +106,7 @@ function surveillerDansUnEnfant(
   ].join('\n')
   return spawnSync(
     process.execPath,
-    ['--experimental-strip-types', '--input-type=module', '-e', script, cible],
+    ['--import', 'tsx', '--input-type=module', '-e', script, cible],
     { encoding: 'utf8', timeout: 30_000 }
   )
 }

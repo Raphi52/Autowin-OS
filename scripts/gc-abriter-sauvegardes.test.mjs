@@ -7,9 +7,10 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { purgerLesCorbeilles } from './gc-purger-corbeilles.mjs'
 
@@ -19,6 +20,8 @@ import { purgerLesCorbeilles } from './gc-purger-corbeilles.mjs'
  * la sauvegarde est intacte ailleurs, et rien d'autre n'a bougé.
  */
 const SCRIPT = fileURLToPath(new URL('./gc-abriter-sauvegardes.mjs', import.meta.url))
+/** Comme la commande documentée (`npx tsx`) ; en adresse complète, un cas part d'un autre dossier. */
+const TSX = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
 const JOUR = '2026-11-07'
 
 let racine
@@ -46,7 +49,9 @@ function ecrire(chemin, contenu) {
 }
 
 function lancer(...args) {
-  const r = spawnSync(process.execPath, ['--no-warnings', SCRIPT, ...args], { encoding: 'utf8' })
+  const r = spawnSync(process.execPath, ['--no-warnings', '--import', TSX, SCRIPT, ...args], {
+    encoding: 'utf8'
+  })
   return { code: r.status, sortie: r.stdout, erreur: r.stderr }
 }
 

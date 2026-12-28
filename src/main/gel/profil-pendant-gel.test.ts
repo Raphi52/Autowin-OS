@@ -14,7 +14,7 @@ import { DOSSIER_DES_PROFILS, INDEX_DES_PROFILS } from './profil-pendant-gel'
 /*
  * Le profileur ne voit que le thread PRINCIPAL du processus (`connectToMainThread`), et Vitest fait
  * tourner ce fichier dans un worker : le gel doit donc avoir lieu dans un processus à part, sur son
- * principal. L'enfant charge le vrai module (Node retire les types tout seul).
+ * principal. L'enfant charge le vrai module, par `tsx` : le Node 20 du poste ne lit pas le TypeScript seul.
  *
  * LE GEL À GARDER DURE UN TEMPS DE CALCUL, PAS UN TEMPS D'HORLOGE. Poste chargé, V8 attend que Windows
  * donne la main à son fil d'échantillonnage : `Profiler.start` a tenu le principal jusqu'à 11 s, pour
@@ -47,8 +47,11 @@ async function attendreLeProfil(depuis) {
 ${corps}`
   )
   return new Promise((ok, ko) =>
-    execFile(process.execPath, [script], { timeout: 170_000 }, (erreur, _sortie, erreurs) =>
-      erreur ? ko(new Error(`${erreur.message}\n${erreurs}`)) : ok()
+    execFile(
+      process.execPath,
+      ['--import', 'tsx', script],
+      { timeout: 170_000 },
+      (erreur, _sortie, erreurs) => (erreur ? ko(new Error(`${erreur.message}\n${erreurs}`)) : ok())
     )
   )
 }
@@ -63,9 +66,11 @@ const calculDe = (nom: string, ms: number): string =>
 
 const ETALON = `
 function etalon() { let x = 0; for (let i = 3e8; i > 0; i--) x += Math.sqrt(x + 1); return x }
-const depart = process.threadCpuUsage()
+// Node 20 ne mesure que le processus entier : rien d'autre n'y calcule pendant l'étalon.
+const calcul = (depuis) => (process.threadCpuUsage ?? process.cpuUsage).call(process, depuis)
+const depart = calcul()
 etalon()
-const cout = process.threadCpuUsage(depart)
+const cout = calcul(depart)
 const tours = (ms) => Math.ceil((3e8 * ms * 1000) / (cout.user + cout.system))
 `
 
