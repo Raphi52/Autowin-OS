@@ -405,7 +405,12 @@ export function demarrerLesPlansEtLesTaches(
   void demarrerPointEntreeLocal({
     dossierDonnees: ensureAutowinAppData(appDataRoot),
     catalogue: () => bus.catalog(),
-    exec: (nom, args) => bus.exec(nom, args)
+    exec: (nom, args, origine) => {
+      const envoyer = (): ReturnType<typeof bus.exec> => bus.exec(nom, args)
+      return origine?.parUnePersonne
+        ? activeChatTurns.departs.pourUnePersonne(String(args.conversationId).trim(), envoyer)
+        : envoyer()
+    }
   })
     .then((point) => {
       ctx.pointEntreeLocal = point

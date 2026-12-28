@@ -100,6 +100,24 @@ test('phrases comprises', () => {
 test('rouvrir la skill déjà ouverte n’envoie rien', () =>
   assert.deepEqual(comprendre('ouvre mon pilote'), { type: 'accueil' }))
 
+test('le nom de la skill redit pendant qu’elle est ouverte n’entre pas dans la demande', () => {
+  const envoi = (texte) => ({ type: 'envoi', texte })
+  assert.deepEqual(comprendre('alexa demande à mon pilote lis la réponse un'), {
+    type: 'lire',
+    n: 1
+  })
+  assert.deepEqual(comprendre('dis à mon pilote de lancer les tests'), envoi('lancer les tests'))
+  assert.deepEqual(
+    comprendre('demande à mon pilote prompt range le bureau'),
+    envoi('range le bureau')
+  )
+  assert.deepEqual(comprendre('demande à mon pilote'), { type: 'aide' })
+  assert.deepEqual(
+    comprendre('demande à mon frère de venir'),
+    envoi('demande à mon frère de venir')
+  )
+})
+
 test('la consigne ne dit pas « écran » à la place de l’utilisateur', () =>
   assert.doesNotMatch(CONSIGNE, /[ée]cran/i))
 
@@ -139,6 +157,7 @@ test('envoyer, lister, lire, continuer', async () => {
   const texte = (value) => ({ texte: { value } })
 
   const r = await parle('DemandeIntent', texte('donne la météo'))
+  assert.equal(envois[0].parUnePersonne, true)
   assert.match(r.outputSpeech.text, /C’est envoyé/)
   assert.equal(r.directives[0].slotToElicit, 'texte')
   assert.match(

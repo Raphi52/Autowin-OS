@@ -121,6 +121,15 @@ describe('depotCiteDansLeMessage', () => {
     expect(depotCiteDansLeMessage(`lis ${jetable}`, `${ACTIF}\\src`, existe)).toBeNull()
   })
 
+  it('une copie jetable citee depuis un AUTRE projet mene au projet qui la contient', () => {
+    const jetable = `${ACTIF}\\.autowin-tmp\\conv-1\\copie`
+    const existe = disque(ACTIF, `${ACTIF}\\.git`, jetable, `${jetable}\\.git`, `${jetable}\\src`)
+    expect(
+      depotCiteDansLeMessage(`commit de ${jetable}\\src`, 'D:\\Projets\\Contoso', existe)
+    ).toBe(ACTIF)
+    expect(depotCiteDansLeMessage(`commit de ${jetable}\\src`, ACTIF, existe)).toBeNull()
+  })
+
   it('passe le depot imbrique et prend le depot externe cite ensuite', () => {
     const jetable = `${ACTIF}\\.autowin-data\\essai-garde`
     const existe = disque(

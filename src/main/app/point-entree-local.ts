@@ -72,6 +72,15 @@ export function marquerLanceParScript(message: string): string {
     : `${MARQUE_SCRIPT}\n\n${message}`
 }
 
+/**
+ * D'où vient la demande. `parUnePersonne: true`, dit par le script dans les arguments de `chat_send` :
+ * quelqu'un l'a dictée et attend sa réponse (relais Alexa). Absent, c'est un automatisme, et il attend
+ * un redémarrage en file comme un message d'agent.
+ */
+export interface OrigineDuScript {
+  parUnePersonne: true
+}
+
 const refusHorsPerimetre = (nom: string): string =>
   `REFUSÉ — \`${nom}\` n'est pas servi par le point d'entrée local, qui ne sert que ` +
   `${COMMANDES_POINT_ENTREE.join(', ')}. L'appel n'a pas eu lieu.`
@@ -91,14 +100,18 @@ const filVise = (args: Record<string, unknown>): boolean =>
 export async function demarrerPointEntreeLocal(o: {
   dossierDonnees: string
   catalogue: () => readonly CommandSpec[]
-  exec: (nom: string, args: Record<string, unknown>) => Promise<CommandResult>
+  exec: (
+    nom: string,
+    args: Record<string, unknown>,
+    origine?: OrigineDuScript
+  ) => Promise<CommandResult>
   /** Injectable pour les tests ; par défaut le vrai serveur. */
   demarrer?: typeof demarrerServeurOutilsNoeudSkill
   pid?: number
 }): Promise<PointEntreeLocal> {
   const lanceur: LanceurCommandeSkill = {
     catalogue: () => o.catalogue().filter((c) => COMMANDES_POINT_ENTREE.includes(c.name)),
-    exec: async (nom, args) => {
+    exec: async (nom, { parUnePersonne, ...args }) => {
       // Seconde barrière : même si le filtre du serveur changeait, rien d'autre ne s'exécute ici.
       if (!COMMANDES_POINT_ENTREE.includes(nom))
         return { ok: false, error: refusHorsPerimetre(nom) }
@@ -108,7 +121,9 @@ export async function demarrerPointEntreeLocal(o: {
         nom === 'chat_send' && typeof args.message === 'string'
           ? { ...args, message: marquerLanceParScript(args.message) }
           : args
-      const r = await o.exec(nom, marques)
+      const r = await (nom === 'chat_send' && parUnePersonne === true
+        ? o.exec(nom, marques, { parUnePersonne })
+        : o.exec(nom, marques))
       // Les pièces jointes et cartes du fil ne concernent pas un script : on rend le seul résultat.
       return {
         ok: r.ok,

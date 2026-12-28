@@ -27,6 +27,7 @@ import {
 import { copieALaDemandePossible } from '../copies/copie-a-la-demande-possible'
 import { retrouverLaCopieDeTache, type DebutDuTour } from '../copies/copie-de-tache'
 import type { ReponseDeCopie } from '../../shared/copie-a-la-demande'
+import { projetDuDossierJetable } from '../../shared/copie-du-fil'
 import { messageLiaison } from '../store/dependances-copie-agent'
 import type { ContexteIpcChat } from '../index'
 
@@ -268,6 +269,11 @@ export function creerLeDossierDuTour(
     conversationId: string,
     messages: Message[]
   ): Promise<IssueDuPassage> => {
+    // Un fil déjà rattaché à une copie jetable y ferait entrer son travail, ou s'y verrait refuser
+    // sans fin : il retrouve son projet avant que la porte ne lise ce rattachement.
+    const rattache = copieOuTravailleLeFil(os.conversations.get(conversationId))
+    if (rattache && projetDuDossierJetable(rattache.depot) !== rattache.depot)
+      os.conversations.passerDansLaCopie(conversationId, rattache)
     const fil = os.conversations.get(conversationId)
     const demande = [...messages].reverse().find((m) => m.role === 'user')?.content
     const providerDuTour =

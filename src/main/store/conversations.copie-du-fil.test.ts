@@ -38,6 +38,16 @@ describe('ConversationStore — la copie du fil', () => {
     expect(fil?.updatedAt).toBe(1000)
   })
 
+  it('rattaché à une copie jetable, le fil est rendu au projet qui la contient', () => {
+    const store = new ConversationStore(() => 1000)
+    const jetable = `${DEPOT}\\.autowin-tmp\\conv-1\\copie`
+    const id = store.create({ title: 'T', provider: 'claude', projectPath: jetable }).id
+
+    const fil = store.passerDansLaCopie(id, { chemin: COPIE, depot: jetable })
+
+    expect(fil?.copieDuFil).toEqual({ chemin: COPIE, depot: DEPOT, dossierAvant: DEPOT })
+  })
+
   it('réglage éteint : le fil revient à son dossier d’avant, sa copie reste notée', () => {
     const store = new ConversationStore(() => 1000)
     const id = store.create({ title: 'T', provider: 'claude', projectPath: DEPOT }).id

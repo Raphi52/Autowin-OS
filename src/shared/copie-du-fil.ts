@@ -28,6 +28,15 @@ export function estDansLesDonneesDeLApp(chemin: string | null | undefined): bool
     .some((segment) => segment.toLowerCase() === DOSSIER_DES_DONNEES_DE_L_APP)
 }
 
+/**
+ * Le projet auquel appartient une copie jetable rangée sous `<projet>/.autowin-tmp/`. Elle a son propre
+ * `.git`, mais git l'ignore et `/gc` la purge : un travail qui y entrerait n'atteindrait jamais le projet.
+ * Un chemin hors de `.autowin-tmp` est rendu tel quel.
+ */
+export function projetDuDossierJetable(chemin: string): string {
+  return /^(.+?)[\\/]\.autowin-tmp(?:[\\/]|$)/iu.exec(chemin)?.[1] ?? chemin
+}
+
 /** Un identifiant de fil utilisable comme nom de dossier (même règle que les références git du fil). */
 const ID_DE_FIL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
 
