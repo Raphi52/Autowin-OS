@@ -35,14 +35,24 @@ const QUESTIONS = /^(?:AskUserQuestion|ExitPlanMode|ask_user_question|ask_questi
 /** L'attente d'un fichier tenu par un autre fil (`src/main/activity`, réservations). */
 const ATTEND_UN_FICHIER = /reservations-fichiers\.json\.attendre\.mjs/u
 
+/**
+ * Codex annonce « "…powershell.exe" -Command "x" ». Le shell n'est pas la commande, et il ajoute son
+ * propre prologue : seul `x` se retrouve dans la ligne du processus.
+ */
+const sansLeShell = (commande: string): string =>
+  /^(?:"[^"]+\.exe"|\S+\.exe)\s+(?:-\w+\s+)*-(?:Command|lc|c)\s+(['"]?)([\s\S]+)\1$/iu.exec(
+    commande
+  )?.[2] ?? commande
+
 function outil(
   id: string,
   nom: string,
   entree: Objet,
   suite: { enArrierePlan?: boolean; parent?: string } = {}
 ): Signe {
-  const commande =
+  const commande = sansLeShell(
     texte(entree.command) || texte(entree.CommandLine) || texte(objet(entree.input).command)
+  )
   const base = { type: 'ouvre' as const, id, ...suite }
   if (QUESTIONS.test(nom)) return { ...base, qui: 'humain', nom }
   if (commande && ATTEND_UN_FICHIER.test(commande))

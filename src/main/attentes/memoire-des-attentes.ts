@@ -1,11 +1,11 @@
 import { appendFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { Attente } from './verdict-attente'
+import type { Attente, EtatAttente } from './verdict-attente'
 
 /**
  * CE QUE LES ATTENTES LAISSENT SUR LE DISQUE, sous `<données>/attentes/` :
  * - `en-cours/<clé>.json` : les attentes ouvertes d'un appel, relues après un redémarrage de l'app ;
- * - `observations.jsonl` : ce que l'app AURAIT coupé. Elle ne coupe rien.
+ * - `observations.jsonl` : les attentes jugées figées, mortes ou inconnues, et les coupures faites.
  *
  * Tout est asynchrone et sans échec visible : une mémoire illisible ne gêne jamais un tour.
  */
@@ -27,10 +27,12 @@ export interface Observation extends AppelSuivi {
   nom: string
   depuis: number
   dernierAvancement: Attente['dernierAvancement']
-  etat: 'fige' | 'mort' | 'inconnu'
+  etat: EtatAttente
   motif: string
   /** Ce que l'app aurait arrêté ; « rien » quand elle ne sait pas. */
   auraitCoupe: string
+  /** Ce que l'app a fait, ou pourquoi elle y a renoncé ; absent en observation seule. */
+  coupure?: string
   signaux: {
     silenceMs: number
     pid?: number

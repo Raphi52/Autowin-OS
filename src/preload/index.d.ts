@@ -212,6 +212,8 @@ interface ChatApi {
   recheckPreflight: (force?: boolean) => Promise<PreflightResult>
   /** Réglages › Diagnostic : les outils qui bloquent le plus de fils, et les gênes signalées. */
   genesDesAgents: () => Promise<import('../shared/genes').GenesDesAgents>
+  /** L'app arrête-t-elle une commande figée ? Avec `permis`, l'enregistre d'abord. */
+  attentesAgir: (permis?: boolean) => Promise<boolean>
   /** Le moteur qui tourne contient-il encore les sources ? Voir `shared/moteur-perime`. */
   etatDuMoteur: () => Promise<import('../shared/moteur-perime').EtatDuMoteurAffiche>
   /** Redémarrer dès la fin des agents en cours, ou laisser repartir ceux que l'attente retient. */

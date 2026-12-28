@@ -14,6 +14,7 @@ vi.mock('./McpServersSettings', () => ({ McpServersSettings: () => null }))
 // sans lui, son alerte « réglage illisible » passait devant celle de la réparation.
 vi.mock('./BrainPersoSettings', () => ({ BrainPersoSettings: () => null }))
 vi.mock('./GenesDesAgents', () => ({ GenesDesAgents: () => null }))
+vi.mock('./AttentesFigeesReglage', () => ({ AttentesFigeesReglage: () => null }))
 // L'alerte de l'onglet Routage a sa sonde a elle (`useProvidersAReconnecter`, couverte par
 // `SettingsView.routage.test.tsx`) : neutralisee ici, sinon elle consommerait les reponses de
 // `providerStatus` que cette suite reserve a la section Providers.

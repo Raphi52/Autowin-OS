@@ -100,6 +100,35 @@ describe('découpe de l’arbre', () => {
     expect(pids(photo([[11, 1, 'autre.exe', T0 + 9 * S]]), suivie)).toEqual([])
   })
 
+  it('la console rattache un programme dont le lanceur est déjà mort', () => {
+    const lignes: Ligne[] = [
+      [10, 1, 'cmd.exe'],
+      [11, 10, 'conhost.exe'],
+      [12, 999, 'node.exe'],
+      [13, 999, 'voisin.exe']
+    ]
+    const p = photo(lignes)
+    expect(pids(p)).toEqual([10, 11])
+    p.consoles = new Map([
+      [10, 11],
+      [12, 11],
+      [13, 14]
+    ])
+    expect(pids(p)).toEqual([10, 11, 12])
+  })
+
+  it('ne reste qu’un shell, ou un script illisible : aveugle ; un vrai programme : non', () => {
+    const seul = photo([[10, 1, 'bash.exe']])
+    expect(mesurerArbre(seul, commande(), T0)).toHaveProperty('aveugle')
+    const lisible = photo([
+      [10, 1, 'bash.exe'],
+      [11, 10, 'node.exe']
+    ])
+    expect(mesurerArbre(lisible, commande(), T0)).not.toHaveProperty('aveugle')
+    const illisible = new Map([[11, { illisible: true }]])
+    expect(mesurerArbre(lisible, commande(), T0, illisible)).toHaveProperty('aveugle')
+  })
+
   it('numéro réattribué avant la première photo : pas de mesure, donc inconnu', async () => {
     const p = photo([[10, 1, 'innocent.exe', T0 + 30 * S]])
     expect(mesurerArbre(p, commande(), T0 + 60 * S)).toBeNull()
@@ -197,7 +226,10 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
     let avance = 0
     const horloge = (): number => Date.now() + avance
     let suivis = Object.entries(lancements).map(([id, [programme, args]]) => {
-      const enfant = spawn(programme, args, { stdio: ['pipe', 'ignore', 'ignore'] })
+      const enfant = spawn(programme, args, {
+        stdio: ['pipe', 'ignore', 'ignore'],
+        windowsHide: true // une console par commande, comme les CLI
+      })
       aArreter.add(enfant.pid!)
       return nouvelleAttente({ id, qui: 'commande', nom: id, pid: enfant.pid }, Date.now())
     })
@@ -258,8 +290,11 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
             `env "${node}" -e 'for (const t = Date.now(); Date.now() - t < 12e4; );' | cat; echo`
           ]
         ],
-        sleep: [GIT_BASH, ['-c', 'env sleep 120 | cat; echo']]
+        sleep: [GIT_BASH, ['-c', 'env sleep 120 | cat; echo']],
+        // Le shell a fini son travail ; un enfant oublié garde sa sortie ouverte.
+        sortieTenue: [GIT_BASH, ['-c', `("${node}" -e 'setTimeout(() => {}, 12e4)' &) | cat; echo`]]
       })
+      expect(verdicts.sortieTenue.etat).toBe('fige')
       expect(verdicts.fige.etat).toBe('fige')
       expect(verdicts.calcul.etat).toBe('avance')
       expect(verdicts.sleep.etat).toBe('attente-legitime')
@@ -300,6 +335,24 @@ describe('trouver le shell d’une commande', () => {
   it('le seul shell ouvert, quand la commande n’y est pas écrite', () => {
     const p = avecCommandes([10, 1, 'bash -c eval'], [11, 10, 'bash -c eval'])
     expect(trouverLeShell(p, 1, 'npm run build', true)).toBe(10)
+  })
+
+  it('le shell qui a lancé un programme, pas celui que Claude garde d’avance', () => {
+    const arbre = (...programmes: Ligne[]): Photo =>
+      photo([
+        [1, 0, 'claude.exe'],
+        [10, 1, 'bash.exe'],
+        [11, 10, 'bash.exe'],
+        [20, 1, 'bash.exe'],
+        [21, 20, 'bash.exe'],
+        ...programmes
+      ])
+    expect(trouverLeShell(arbre([12, 11, 'node.exe']), 1, 'npm run build', true)).toBe(10)
+    expect(trouverLeShell(arbre(), 1, 'npm run build', true)).toBeNull()
+    const deux = arbre([12, 11, 'node.exe'], [22, 21, 'node.exe'])
+    expect(trouverLeShell(deux, 1, 'npm run build', true)).toBeNull()
+    // Une commande plus ancienne est ouverte : le shell occupé est le sien.
+    expect(trouverLeShell(arbre([12, 11, 'node.exe']), 1, 'npm run build', false)).toBeNull()
   })
 
   it('jamais le relais de l’app, dont l’arbre contient le CLI lui-même', () => {

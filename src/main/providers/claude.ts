@@ -2655,6 +2655,7 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       cle: spawnToken,
       pidCli: childPid,
       fil: filDuLancement(envDuTour ?? process.env),
+      dossierDuTour: execution?.cwd ?? readOnlyCwd,
       emettre: (status) => {
         queue.push({ delta: '', status })
         wake()

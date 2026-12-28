@@ -33,6 +33,8 @@ export interface ProcessusMesure {
   processeurMs: number
   octetsLus: number
   octetsEcrits: number
+  /** Shell ou tuyau, qui ne fait d'ordinaire qu'attendre un autre programme. */
+  relais?: boolean
 }
 
 /** Attente voulue, lue dans l'arbre : un sleep, ou un programme qui délègue ailleurs (Docker). */
@@ -48,6 +50,8 @@ export interface MesureReussie {
   processus: ProcessusMesure[]
   connexions: number
   reconnue: AttenteReconnue | null
+  /** Ce que la sonde sait ne pas voir : l'immobilité du reste ne prouve alors rien. */
+  aveugle?: string
 }
 
 export type Mesure = MesureReussie | { a: number; echec: string }
@@ -71,6 +75,8 @@ export interface Attente {
   enArrierePlan?: boolean
   /** Fin de la sortie, pour reconnaître une question posée au clavier. */
   finDeSortie?: string
+  /** Dossier du tour, pour lire les scripts lancés par un chemin relatif. */
+  dossier?: string
   /** Mesure du dernier avancement : les suivantes s'y comparent, un filet de processeur s'additionne. */
   reference?: MesureReussie
   derniereMesure?: Mesure
@@ -89,7 +95,7 @@ export interface VerdictAttente {
 }
 
 export function nouvelleAttente(
-  description: Pick<Attente, 'id' | 'qui' | 'nom' | 'enArrierePlan'> & { pid?: number },
+  description: Pick<Attente, 'id' | 'qui' | 'nom' | 'enArrierePlan' | 'dossier'> & { pid?: number },
   maintenant: number
 ): Attente {
   const { pid, ...reste } = description
@@ -143,6 +149,12 @@ export function noterFin(attente: Attente, cause: CauseDeFin, maintenant: number
 
 const identite = (p: ProcessusMesure): string => `${p.pid}@${p.creeA}`
 
+/**
+ * Un `bash` ou un `cat` de Git Bash qui attend consomme quand même, sans fin : jusqu'à 75 ms en 30 s
+ * mesurées pour un arbre. Cumulé, ce filet ferait passer une commande figée pour un travail.
+ */
+const REPOS_D_UN_RELAIS = 0.01
+
 function avancementEntre(
   avant: MesureReussie,
   apres: MesureReussie,
@@ -157,9 +169,11 @@ function avancementEntre(
   }
   let processeurMs = 0
   let octets = 0
+  const reposDUnRelaisMs = (apres.a - avant.a) * REPOS_D_UN_RELAIS
   for (const p of apres.processus) {
     const ancien = anciens.get(identite(p))!
-    processeurMs += p.processeurMs - ancien.processeurMs
+    const consommeMs = p.processeurMs - ancien.processeurMs
+    if (!p.relais || consommeMs > reposDUnRelaisMs) processeurMs += consommeMs
     octets += p.octetsLus - ancien.octetsLus + (p.octetsEcrits - ancien.octetsEcrits)
   }
   if (octets > 0) return 'disque'
@@ -232,6 +246,7 @@ function jugerCommande(
   if (!attente.processus) return ['inconnu', 'aucun processus à observer']
   if (!mesure || !fraiche) return ['inconnu', 'aucune mesure récente']
   if ('echec' in mesure) return ['inconnu', `sonde en échec : ${mesure.echec}`]
+  if (mesure.aveugle) return ['inconnu', mesure.aveugle]
   if (!attente.reference || mesure.a - attente.reference.a < reglages.fenetreMesureMs) {
     return ['inconnu', 'pas encore assez de mesures']
   }

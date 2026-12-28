@@ -1017,6 +1017,7 @@ async function executerCodex(
       cle: spawnToken,
       pidCli: childPid,
       fil: opts.conversationId?.trim() || filDuLancement(env),
+      dossierDuTour: spec.cwd,
       emettre: (status) => onProgress?.({ delta: '', status })
     })
     arreterAttentes = () => attentes.arreter()

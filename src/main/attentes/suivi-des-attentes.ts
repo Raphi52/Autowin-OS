@@ -2,6 +2,8 @@ import { attenteDeLaCommande } from '../../../scripts/places-de-tests.mjs'
 import { ligneDAttente, type LigneDAttente } from '../../shared/attente-du-tour'
 import { redigerTexte } from '../../shared/trace-redact'
 import { masquerValeurs } from '../app/coffre-cles'
+import { couperCommande, MODELES_A_COMMANDE_COUPABLE } from './couper-commande'
+import { agirPermis } from './interrupteur-attentes'
 import {
   dossierDesAttentes,
   enregistrerLesAttentes,
@@ -9,9 +11,10 @@ import {
   oublierLesAttentes,
   purgerLesVieillesFiches,
   type AppelSuivi,
-  type AttentesEnregistrees
+  type AttentesEnregistrees,
+  type Observation
 } from './memoire-des-attentes'
-import { lanceDesTests, nomDuModele, phraseDAttente } from './phrase-attente'
+import { lanceDesTests, nomCourt, nomDuModele, phraseDAttente } from './phrase-attente'
 import { REGLAGES_ATTENTES, type ReglagesAttentes } from './reglages-attentes'
 import { signesDeLaLigne, type Signe } from './signes-du-flux'
 import { sonde as sondeDeLApp, type Sonde } from './sonde-processus'
@@ -31,7 +34,8 @@ import {
  * SUIT LES ATTENTES D'UN APPEL À UN MODÈLE, du lancement du CLI à sa fin : lit son flux, juge toutes
  * les 5 s, dit au fil qui on attend, et note ce que l'app aurait coupé.
  *
- * IL OBSERVE SEULEMENT : rien ici n'arrête, ne relance ni ne prolonge quoi que ce soit.
+ * LUI-MÊME N'ARRÊTE RIEN : il passe la main à celui qui sait agir (`couper-commande.ts` pour une
+ * commande figée).
  */
 
 const PAS_MS = 5_000
@@ -42,6 +46,8 @@ const ENTRE_DEUX_PHRASES_MS = 30_000
 /** L'heure du dernier vrai signe doit survivre à un redémarrage, pas seulement les ouvertures. */
 const ENTRE_DEUX_ECRITURES_MS = 30_000
 const MODELE = 'modele'
+const OUVERTES_ENSEMBLE_MS = 5_000
+const ESSAIS_PAR_SILENCE = 3
 const TROP_LONG_POUR_UNE_LIGNE = 64 * 1024 * 1024
 
 interface Ouverte {
@@ -50,6 +56,11 @@ interface Ouverte {
   verdict?: VerdictAttente
   precision?: string
   sondeEnCours?: boolean
+  /** Le CLI a rendu la main au modèle sans attendre sa fin : elle ne retient plus personne. */
+  laisseeTourner?: boolean
+  coupureEnCours?: boolean
+  /** Tentatives faites pour ce silence : une sonde qui échoue une fois ne condamne pas la suite. */
+  essais?: { silence: string; nombre: number }
 }
 
 export interface OptionsDuSuivi extends AppelSuivi {
@@ -59,7 +70,10 @@ export interface OptionsDuSuivi extends AppelSuivi {
   emettre: (ligne: string) => void
   /** Les attentes d'avant un redémarrage. */
   reprises?: AttentesEnregistrees
+  /** Dossier du tour, pour lire les scripts lancés par un chemin relatif. */
+  dossierDuTour?: string
   /** Pour les tests. */
+  couper?: typeof couperCommande
   horloge?: () => number
   sonde?: Sonde
   dossier?: string
@@ -95,6 +109,8 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
     horloge = Date.now,
     sonde = sondeDeLApp,
     dossier = dossierDesAttentes(),
+    dossierDuTour,
+    couper = couperCommande,
     reglages = REGLAGES_ATTENTES
   } = options
   const appel: AppelSuivi = {
@@ -130,8 +146,22 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
     else if (!ouvertes.has(MODELE)) attendreLeModele()
   }
 
+  /** Codex rend la main au modèle après 10 s : s'il reparle, la commande tourne sans être attendue. */
+  function noterLaisseeTourner(signe: Signe, maintenant: number): void {
+    if (provider !== 'codex' || (signe.type !== 'ouvre' && signe.type !== 'avance')) return
+    if (signe.type === 'avance' && signe.id) return
+    for (const [id, ouverte] of auPremierPlan()) {
+      // Deux commandes demandées ensemble s'ouvrent à la suite : ce n'est pas le modèle qui reparle.
+      const ensemble =
+        signe.type === 'ouvre' &&
+        (signe.id === id || maintenant - ouverte.attente.depuis < OUVERTES_ENSEMBLE_MS)
+      if (!ensemble) ouverte.laisseeTourner = true
+    }
+  }
+
   function recevoir(signe: Signe, enDirect: boolean): void {
     const maintenant = horloge()
+    noterLaisseeTourner(signe, maintenant)
     switch (signe.type) {
       case 'ouvre': {
         // Annoncée deux fois (étape d'agy réémise) : c'est la même attente, pas une nouvelle.
@@ -141,7 +171,13 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
         const nom = redigerTexte(masquerValeurs(signe.nom)).slice(0, 2_000)
         ouvertes.set(signe.id, {
           attente: nouvelleAttente(
-            { id: `${cle}:${signe.id}`, qui, nom, ...(enArrierePlan ? { enArrierePlan } : {}) },
+            {
+              id: `${cle}:${signe.id}`,
+              qui,
+              nom,
+              ...(enArrierePlan ? { enArrierePlan } : {}),
+              ...(dossierDuTour ? { dossier: dossierDuTour } : {})
+            },
             maintenant
           ),
           ...(parent ? { parent } : {})
@@ -185,8 +221,9 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
     ouverte.sondeEnCours = true
     try {
       if (!attente.processus && appel.pidCli) {
-        const seule =
-          [...ouvertes.values()].filter((o) => o.attente.qui === 'commande').length === 1
+        // Claude lance ses commandes dans l'ordre : le shell occupé est celui de la plus ancienne.
+        const [premiere] = [...ouvertes.values()].filter((o) => o.attente.qui === 'commande')
+        const seule = premiere === ouverte
         const pid = await sonde.localiser(appel.pidCli, attente.nom, seule, reglages)
         if (pid === null || ouvertes.get(id) !== ouverte) return
         ouverte.attente = { ...ouverte.attente, processus: { pid, noteA: horloge() } }
@@ -200,14 +237,12 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
     }
   }
 
-  function noter(ouverte: Ouverte, verdict: VerdictAttente, maintenant: number): void {
-    const { etat, motif, attente } = verdict
-    if (etat !== 'fige' && etat !== 'mort' && etat !== 'inconnu') return
-    const deja = `${verdict.cle}:${etat}`
-    if (!dossier || ouverte.precision || notees.has(deja)) return
-    notees.add(deja)
+  function observationDe(
+    { etat, motif, attente }: VerdictAttente,
+    maintenant: number
+  ): Observation {
     const mesure = attente.derniereMesure
-    void noterObservation(dossier, {
+    return {
       a: maintenant,
       appel: cle,
       ...appel,
@@ -231,7 +266,55 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
           ? { processus: mesure.processus.map((p) => p.nom), connexions: mesure.connexions }
           : {})
       }
+    }
+  }
+
+  function noter(ouverte: Ouverte, verdict: VerdictAttente, maintenant: number): void {
+    const { etat } = verdict
+    if (etat !== 'fige' && etat !== 'mort' && etat !== 'inconnu') return
+    const deja = `${verdict.cle}:${etat}`
+    if (!dossier || ouverte.precision || notees.has(deja)) return
+    notees.add(deja)
+    void noterObservation(dossier, {
+      ...observationDe(verdict, maintenant),
+      ...(ouverte.laisseeTourner ? { auraitCoupe: 'rien' } : {})
     })
+  }
+
+  async function rendreLaMain(
+    id: string,
+    ouverte: Ouverte,
+    verdict: VerdictAttente
+  ): Promise<void> {
+    const { attente, etat, cle: silence } = verdict
+    if (etat !== 'fige' || attente.qui !== 'commande' || ouverte.precision) return
+    if (ouverte.laisseeTourner || ouverte.coupureEnCours) return
+    const nombre = ouverte.essais?.silence === silence ? ouverte.essais.nombre : 0
+    if (nombre >= ESSAIS_PAR_SILENCE) return
+    if (!MODELES_A_COMMANDE_COUPABLE.has(provider) || !agirPermis(dossier)) return
+    ouverte.coupureEnCours = true
+    ouverte.essais = { silence, nombre: nombre + 1 }
+    try {
+      const { pidCli, fil } = appel
+      const annulee = (): boolean => arrete || ouvertes.get(id) !== ouverte
+      const coupure = await couper({ attente, pidCli, fil, annulee })
+      if (coupure.faite) {
+        ouverte.essais.nombre = ESSAIS_PAR_SILENCE
+        const phrase = `Commande figée arrêtée (${nomCourt(attente.nom)}), l'agent reprend la main`
+        affichee = { etat, phrase, a: horloge() }
+        emettre(ligneDAttente(affichee))
+      }
+      if (dossier) {
+        void noterObservation(dossier, {
+          ...observationDe(verdict, horloge()),
+          coupure: coupure.faite
+            ? `${coupure.arretes} processus arrêtés, agent prévenu : ${coupure.prevenu}`
+            : `refusée : ${coupure.refus}`
+        })
+      }
+    } finally {
+      ouverte.coupureEnCours = false
+    }
   }
 
   /** Celle qui explique le mieux le silence : la plus grave, puis la plus ancienne. */
@@ -293,6 +376,9 @@ export function suivreLesAttentes(options: OptionsDuSuivi): SuiviDesAttentes {
       ouverte.attente = verdict.attente
       ouverte.verdict = verdict
       noter(ouverte, verdict, maintenant)
+      void rendreLaMain(id, ouverte, verdict).catch((erreur: unknown) =>
+        console.warn('[attentes] coupure manquée', erreur)
+      )
       void sonder(id, ouverte).catch(() => undefined)
     }
     dire(maintenant)

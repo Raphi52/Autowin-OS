@@ -679,6 +679,8 @@ const api = {
   /** Réglages › Diagnostic : les outils qui bloquent le plus de fils, et les gênes signalées. */
   genesDesAgents: (): Promise<import('../shared/genes').GenesDesAgents> =>
     ipcRenderer.invoke('preflight:genes'),
+  /** L'app arrête-t-elle une commande figée ? Avec `permis`, l'enregistre d'abord. */
+  attentesAgir: (permis?: boolean): Promise<boolean> => ipcRenderer.invoke('attentes:agir', permis),
   /** Le moteur qui tourne contient-il encore les sources ? Voir `shared/moteur-perime`. */
   etatDuMoteur: (): Promise<import('../shared/moteur-perime').EtatDuMoteurAffiche> =>
     ipcRenderer.invoke('os:moteur:etat'),

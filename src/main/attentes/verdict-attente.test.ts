@@ -72,6 +72,17 @@ describe('commande', () => {
     expect(fin.dernierAvancement.nature).not.toBe('debut')
   })
 
+  it('un shell au repos consomme sans avancer ; un shell qui calcule avance', () => {
+    const avecShell = (msParSeconde: number) => (s: number) => {
+      const m = mesure(s)
+      const [programme] = m.processus
+      const shell = { ...programme!, pid: 9, nom: 'bash.exe', relais: true }
+      return { ...m, processus: [programme!, { ...shell, processeurMs: s * msParSeconde }] }
+    }
+    expect(suivre(attente(), 200, avecShell(3)).etat).toBe('fige')
+    expect(suivre(attente(), 200, avecShell(12)).etats).not.toContain('fige')
+  })
+
   it('un filet de processeur s’additionne entre deux mesures', () => {
     // 20 ms par regard : chaque écart est négligeable, leur somme ne l'est pas.
     const { etats } = suivre(attente(), 15 * 60, (s) => mesure(s, { cpu: s * 2 }))
