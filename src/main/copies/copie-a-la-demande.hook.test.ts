@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   NOM_CONF_COPIE_A_LA_DEMANDE,
   NOM_REPONSE_DE_COPIE,
@@ -17,6 +17,7 @@ import { scriptHookGardes } from '../../shared/garde-git-destructeur'
 import { NOM_DOSSIER_GROW, nomDuFichierGrow } from '../../shared/garde-grow-avant-travail'
 import { decouperHeredocs } from '../../shared/heredocs'
 import { refusReglageProd } from '../prod/prod-run-guard'
+import { ensureAutowinAppData } from '../app/app-data'
 import { armerCopieALaDemande, inscrireCopieALaDemande } from './copie-a-la-demande-app'
 
 /*
@@ -29,7 +30,7 @@ afterEach(() => {
   for (const f of nettoyer.splice(0)) f()
 })
 
-function banc(conversationId: string) {
+function banc(conversationId: string, salesAuDebut?: string[]) {
   const racine = realpathSync.native(mkdtempSync(join(tmpdir(), 'copie-demande-hook-')))
   nettoyer.push(() => rmSync(racine, { recursive: true, force: true }))
   const depot = join(racine, 'depot')
@@ -45,6 +46,7 @@ function banc(conversationId: string) {
   let ouvertures = 0
   const retirer = inscrireCopieALaDemande(conversationId, {
     depot,
+    salesAuDebut,
     ouvrir: async () => {
       ouvertures++
       mkdirSync(join(copie, 'src'), { recursive: true })
@@ -60,8 +62,86 @@ function banc(conversationId: string) {
       enfant.on('close', () => resolve(sortie))
       enfant.stdin.end(JSON.stringify({ cwd: depot, ...entree }))
     })
-  return { depot, copie, lancement, controle, ouvertures: () => ouvertures }
+  const fiche = (): boolean =>
+    existsSync(join(ensureAutowinAppData(), 'copies-a-la-demande', `${conversationId}.json`))
+  return { depot, copie, lancement, controle, fiche, ouvertures: () => ouvertures }
 }
+
+describe('l’app redémarre pendant le tour, le CLI continue', () => {
+  /** Arme un lancement, puis fait mourir l'app : son guet s'arrête et sa mémoire part, le disque reste. */
+  async function armerPuisRedemarrer(conversationId: string) {
+    const b = banc(conversationId, ['deja.ts'])
+    const guets = vi.spyOn(globalThis, 'setInterval')
+    await armerCopieALaDemande({
+      dossier: b.lancement,
+      conversationId,
+      cwd: b.depot,
+      intervalleMs: 20
+    })
+    for (const { value } of guets.mock.results) clearInterval(value)
+    guets.mockRestore()
+    // Une attente courte : sans réponse, le contrôle tient sinon 150 s avant de refuser.
+    const conf = join(b.lancement, NOM_CONF_COPIE_A_LA_DEMANDE)
+    writeFileSync(
+      conf,
+      JSON.stringify({ ...JSON.parse(fs.readFileSync(conf, 'utf8')), attenteMs: 5_000 })
+    )
+    vi.resetModules()
+    const app = await import('./copie-a-la-demande-app')
+    const ouvrir = vi.fn(async () => ({ ok: true as const, chemin: b.copie }))
+    const ecrire = async (): Promise<string | undefined> =>
+      refus(
+        await b.controle({
+          tool_name: 'Edit',
+          tool_input: { file_path: join(b.depot, 'src', 'a.ts') }
+        })
+      )
+    return { ...b, app, ouvrir, ecrire }
+  }
+
+  it('sans reprise, chaque écriture est refusée ; avec elle, l’agent reçoit sa copie', async () => {
+    const b = await armerPuisRedemarrer('conv-redemarre')
+    expect(await b.ecrire()).toContain("est en train de s'ouvrir")
+
+    const arreter = await b.app.reprendreCopieALaDemande({
+      conversationId: 'conv-redemarre',
+      ouvrir: b.ouvrir,
+      intervalleMs: 20
+    })
+    nettoyer.push(arreter)
+    // La demande faite pendant la coupure est servie, et l'écriture suivante connaît la copie.
+    await vi.waitFor(() => expect(existsSync(join(b.lancement, NOM_REPONSE_DE_COPIE))).toBe(true))
+    expect(await b.ecrire()).toContain(join(b.copie, 'src', 'a.ts'))
+    expect(b.ouvrir).toHaveBeenCalledExactlyOnceWith(b.depot, ['deja.ts'])
+    expect(b.ouvertures()).toBe(0)
+
+    // Le CLI fini, plus rien à reprendre : un autre démarrage ne rouvre rien.
+    arreter()
+    await vi.waitFor(() => expect(b.fiche()).toBe(false))
+    expect(b.app.copieALaDemandeInscrite('conv-redemarre')).toBe(false)
+  })
+
+  it('un tour plus récent du même fil garde la main', async () => {
+    const b = await armerPuisRedemarrer('conv-recent')
+    nettoyer.push(
+      b.app.inscrireCopieALaDemande('conv-recent', { depot: b.depot, ouvrir: b.ouvrir })
+    )
+    const arreter = await b.app.reprendreCopieALaDemande({
+      conversationId: 'conv-recent',
+      ouvrir: b.ouvrir
+    })
+    arreter()
+    expect(b.app.copieALaDemandeInscrite('conv-recent')).toBe(true)
+  })
+
+  it('le dossier du lancement est parti : rien n’est repris, la fiche s’efface', async () => {
+    const b = await armerPuisRedemarrer('conv-parti')
+    rmSync(b.lancement, { recursive: true })
+    await b.app.reprendreCopieALaDemande({ conversationId: 'conv-parti', ouvrir: b.ouvrir })
+    expect(b.app.copieALaDemandeInscrite('conv-parti')).toBe(false)
+    expect(b.fiche()).toBe(false)
+  })
+})
 
 /** `src/a.ts`, `src/b.ts` et `src/propre.ts` commités : ce qui change ensuite est du travail en attente. */
 function commiterLaBase(depot: string): void {
