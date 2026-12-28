@@ -11,7 +11,7 @@ afterEach(() => {
 })
 
 describe('bounded file reads', () => {
-  it('rejects an oversized file and a target outside the allowed canonical root', () => {
+  it('rejects an oversized file and a target outside the allowed canonical root', async () => {
     const root = mkdtempSync(join(tmpdir(), 'bounded-read-'))
     sandboxes.push(root)
     const allowed = join(root, 'allowed')
@@ -23,7 +23,11 @@ describe('bounded file reads', () => {
     writeFileSync(large, 'x'.repeat(101), 'utf8')
     writeFileSync(secret, 'secret', 'utf8')
 
-    expect(() => readBoundedUtf8FileWithin(large, [allowed], 100)).toThrow(/volumineux|limite/i)
-    expect(() => readBoundedUtf8FileWithin(secret, [allowed], 100)).toThrow(/racine|autoris/i)
+    await expect(readBoundedUtf8FileWithin(large, [allowed], 100)).rejects.toThrow(
+      /volumineux|limite/i
+    )
+    await expect(readBoundedUtf8FileWithin(secret, [allowed], 100)).rejects.toThrow(
+      /racine|autoris/i
+    )
   })
 })

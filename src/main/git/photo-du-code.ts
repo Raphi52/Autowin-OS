@@ -19,7 +19,8 @@
  * node_modules avant worktree remove »). Lire, comparer et éditer y marchent ; lancer les tests y
  * demande d'abord d'installer ou de relier les dépendances.
  */
-import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
+import { copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { defaultGitRunner, type GitRunner } from '../runs/run-autoclose'
@@ -114,10 +115,14 @@ async function photographier(
   // L'index COPIÉ garde le cache des dates de fichiers : seuls les fichiers changés sont relus.
   const indexBrut = (await git(['rev-parse', '--git-path', 'index'], repo)).trim()
   const indexReel = isAbsolute(indexBrut) ? indexBrut : resolve(repo, indexBrut)
-  const temporaire = mkdtempSync(join(tmpdir(), 'autowin-photo-'))
+  const temporaire = await mkdtemp(join(tmpdir(), 'autowin-photo-'))
   const index = join(temporaire, 'index')
   try {
-    if (existsSync(indexReel)) copyFileSync(indexReel, index)
+    // Un dépôt neuf n'a pas encore d'index : git en crée un. Copie sans bloquer : 14 s de fenêtre
+    // figée mesurées ici sur un disque saturé.
+    await copyFile(indexReel, index).catch((erreur: NodeJS.ErrnoException) => {
+      if (erreur.code !== 'ENOENT') throw erreur
+    })
     const env = { ...AUTEUR, GIT_INDEX_FILE: index }
 
     const nouveaux = (await git(['ls-files', '--others', '--exclude-standard', '-z'], repo))
@@ -192,7 +197,7 @@ async function photographier(
     await elaguer(repo, entree.conversationId, entree.quand, entree.conserver, git)
     return { ref: refUtilisee, sha, ...(parent ? { tete: parent } : {}) }
   } finally {
-    rmSync(temporaire, { recursive: true, force: true })
+    await rm(temporaire, { recursive: true, force: true })
   }
 }
 

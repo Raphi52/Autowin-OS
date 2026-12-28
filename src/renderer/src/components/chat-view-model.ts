@@ -1409,6 +1409,11 @@ type ScrollableChat = Pick<HTMLElement, 'scrollTop' | 'clientHeight' | 'scrollHe
  *      discriminant est la HAUTEUR — un lecteur remonte sur un fil stable, un reset de re-rendu
  *      s'accompagne d'un changement de hauteur.
  */
+/** Images de suite sans mouvement avant que la descente cesse de demander chaque image. */
+const IMAGES_STABLES_AVANT_VEILLE = 3
+/** Une veille remplace ce nombre d'images : la fenêtre surveillée garde la même durée. */
+const IMAGES_PAR_VEILLE = 3
+
 export function scrollChatToBottom(
   element: ScrollableChat,
   schedule: (callback: () => void) => void = requestAnimationFrame,
@@ -1431,7 +1436,13 @@ export function scrollChatToBottom(
    * « derniere reponse ». Sans geste declare, un recul vient donc de L'APP, et on re-vise le bas.
    * Sonde absente = comportement d'avant (tout recul rend la main).
    */
-  lecteurAPrisLaMain?: () => boolean
+  lecteurAPrisLaMain?: () => boolean,
+  /**
+   * LE FIL NE BOUGE PLUS : on le regarde toutes les 50 ms au lieu de chaque image. Demander une image
+   * fait recalculer le style de toute la page, atomes animés compris. Mesuré le 2026-12-27, sept fils
+   * en cours : 5 à 6 ms par recalcul, deux par image, pendant 40 images à chaque morceau de texte reçu.
+   */
+  veiller: (callback: () => void) => void = (callback) => void setTimeout(callback, 50)
   /**
    * REND UN ANNULEUR. Sans lui, l'effet appelant relançait une descente à CHAQUE delta de streaming
    * sans arrêter la précédente : plusieurs boucles vivaient sur le même conteneur, chacune avec son
@@ -1450,6 +1461,7 @@ export function scrollChatToBottom(
    * de lecture ; une molette recule progressivement. On tolère donc UN seul retour-à-zéro.
    */
   let retourEnHautTolere = true
+  let imagesStables = 0
   const step = (): void => {
     // Une descente plus récente a pris la main : celle-ci se tait au lieu de lutter contre elle.
     if (annule) return
@@ -1457,6 +1469,8 @@ export function scrollChatToBottom(
     if ('isConnected' in element && element.isConnected === false) return
     const height = element.scrollHeight
     const heightMoved = height !== lastHeight
+    const immobile = !heightMoved && element.scrollTop === lastTop
+    imagesStables = immobile ? imagesStables + 1 : 0
     const reculBrutalEnHaut = element.scrollTop <= 4 && lastTop > element.clientHeight
     // Un recul accompagne d'un GESTE DECLARE appartient au lecteur, meme si le fil grandit encore
     // (streaming) : sans cela la descente re-visait le bas par-dessus sa molette (2026-09-13).
@@ -1487,8 +1501,14 @@ export function scrollChatToBottom(
     }
     lastHeight = height
     lastTop = element.scrollTop
-    frames += 1
-    if (isLastFrame) onSettled?.(isChatNearBottom(element))
+    if (isLastFrame) {
+      onSettled?.(isChatNearBottom(element))
+      return
+    }
+    const enVeille = imagesStables >= IMAGES_STABLES_AVANT_VEILLE
+    // Jamais au-delà de la dernière image : c'est elle qui garantit l'atterrissage.
+    frames = enVeille ? Math.min(frames + IMAGES_PAR_VEILLE, maxFrames - 1) : frames + 1
+    if (enVeille) veiller(step)
     else schedule(step)
   }
   step()

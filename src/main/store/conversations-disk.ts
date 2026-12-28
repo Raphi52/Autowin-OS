@@ -374,7 +374,57 @@ export function isConversation(value: unknown): value is Conversation {
 }
 
 function parseConversationArray(path: string): Conversation[] {
-  const data: unknown = JSON.parse(readFileSync(path, 'utf8'))
+  return dUnTrait(analyserInstantane(readFileSync(path, 'utf8')))
+}
+
+/**
+ * Un calcul découpé : chaque `yield` est un point où l'appelant peut rendre la main. Le même code sert
+ * au chargement d'un trait (`dUnTrait`) et au chargement qui laisse vivre l'app (`parTranches`).
+ */
+type ParTranches<T> = Generator<undefined, T, undefined>
+
+function dUnTrait<T>(calcul: ParTranches<T>): T {
+  for (;;) {
+    const pas = calcul.next()
+    if (pas.done) return pas.value
+  }
+}
+
+/** Durée d'une tranche : assez courte pour ne pas se voir, assez longue pour ne pas payer l'attente. */
+const TRANCHE_MS = 12
+
+async function parTranches<T>(calcul: ParTranches<T>): Promise<T> {
+  let debut = performance.now()
+  for (;;) {
+    const pas = calcul.next()
+    if (pas.done) return pas.value
+    if (performance.now() - debut < TRANCHE_MS) continue
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    debut = performance.now()
+  }
+}
+
+/**
+ * Les conversations du snapshot, une par une. L'écrivain pose `JSON.stringify(…, null, 1)` : une ligne
+ * ` },` suivie de ` {` ne peut séparer que deux conversations, car un texte JSON ne contient jamais de
+ * vrai retour à la ligne. Tout autre format (fichier écrit d'une ligne, vide) se lit d'un bloc.
+ */
+function* elementsDeLInstantane(texte: string): ParTranches<unknown> {
+  const ouverture = '[\n {'
+  const fermeture = '\n }\n]'
+  const corps = texte.trimEnd()
+  if (!corps.startsWith(ouverture) || !corps.endsWith(fermeture)) return JSON.parse(texte)
+  const morceaux = corps.slice(ouverture.length, -fermeture.length).split('\n },\n {')
+  const elements: unknown[] = []
+  for (const morceau of morceaux) {
+    elements.push(JSON.parse(`{${morceau}\n}`))
+    yield
+  }
+  return elements
+}
+
+function* analyserInstantane(texte: string): ParTranches<Conversation[]> {
+  const data = yield* elementsDeLInstantane(texte)
   if (!Array.isArray(data)) {
     throw new Error('Conversation store must be an array of valid conversations.')
   }
@@ -384,6 +434,7 @@ function parseConversationArray(path: string): Conversation[] {
       throw new Error('Conversation store must be an array of valid conversations.')
     }
     ids.add(conversation.id)
+    yield
   }
   return data
 }
@@ -653,14 +704,14 @@ type ConversationJournalRecord =
 
 const JOURNAL_MAX_BYTES = 16 * 1024 * 1024
 
-function applyConversationJournal(
+function* applyConversationJournal(
   base: Conversation[],
   path: string,
+  texteDuJournal: string,
   /** Rempli des fils que le journal SUPPRIME : leur archive éventuelle doit partir avec eux. */
-  supprimees?: Set<string>
-): Conversation[] {
+  supprimees: Set<string>
+): ParTranches<Conversation[]> {
   const journal = conversationJournalPath(path)
-  if (!existsSync(journal)) return base
   const byId = new Map(base.map((conversation) => [conversation.id, conversation]))
   // Un delta qui vise un fil absent du snapshot peut viser un fil ARCHIVÉ (ravivé par un upsert
   // perdu) : son archive est relue, plutôt que d'écarter le delta.
@@ -669,20 +720,21 @@ function applyConversationJournal(
     if (archivee) byId.set(id, archivee)
     return archivee
   }
-  const lines = readFileSync(journal, 'utf8').split(/\r?\n/)
+  const lines = texteDuJournal.split(/\r?\n/)
   const lastContentIndex = lines.reduce((last, line, index) => (line ? index : last), -1)
   const ecartees: string[] = []
   for (const [index, line] of lines.entries()) {
     if (!line) continue
+    yield
     try {
       const record = JSON.parse(line) as Partial<ConversationJournalRecord>
       if (record.schema !== 'autowin.conversation-change/v1') throw new Error('schema invalide')
       if (record.op === 'upsert' && isConversation(record.conversation)) {
         byId.set(record.conversation.id, restaurerContenus(record.conversation))
-        supprimees?.delete(record.conversation.id)
+        supprimees.delete(record.conversation.id)
       } else if (record.op === 'delete' && typeof record.id === 'string') {
         byId.delete(record.id)
-        supprimees?.add(record.id)
+        supprimees.add(record.id)
       } else if (
         record.op === 'append-messages' &&
         typeof record.id === 'string' &&
@@ -773,17 +825,60 @@ export function loadConversations(path = conversationsPath()): Conversation[] {
   return chargerConversationsEtJournal(path).conversations
 }
 
-function chargerConversationsEtJournal(path: string): {
+/** Ce que le disque dit des conversations au démarrage, prêt à être branché sur un store. */
+export interface ConversationsLues {
   conversations: Conversation[]
   supprimees: Set<string>
-} {
+  journalPresent: boolean
+}
+
+function chargerConversationsEtJournal(path: string): ConversationsLues {
   const supprimees = new Set<string>()
-  const conversations = applyConversationJournal(
-    loadConversationSnapshot(path).map(restaurerContenus),
-    path,
-    supprimees
+  const base = loadConversationSnapshot(path).map(restaurerContenus)
+  const journal = conversationJournalPath(path)
+  if (!existsSync(journal)) return { conversations: base, supprimees, journalPresent: false }
+  const conversations = dUnTrait(
+    applyConversationJournal(base, path, readFileSync(journal, 'utf8'), supprimees)
   )
-  return { conversations, supprimees }
+  return { conversations, supprimees, journalPresent: true }
+}
+
+/** Le texte d'un fichier, ou `undefined` s'il n'existe pas ; toute autre erreur de lecture remonte. */
+async function texteOuAbsent(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, 'utf8')
+  } catch (erreur) {
+    if ((erreur as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw erreur
+  }
+}
+
+/**
+ * LA RELECTURE DU DÉMARRAGE, SANS TENIR LE FIL. Mesuré du 20 au 27/12/2026 sur disque mécanique : jusqu'à
+ * 5 s d'app figée à lire et décoder 35 Mo. Les fichiers se lisent en arrière-plan, le décodage rend la
+ * main toutes les `TRANCHE_MS`. Même résultat que `loadConversations`, par le même code.
+ *
+ * Un snapshot illisible repasse par la lecture d'un trait : c'est elle qui sait le récupérer depuis son
+ * fichier temporaire, et qui nomme l'échec.
+ */
+export async function lireConversationsSansGel(
+  path = conversationsPath()
+): Promise<ConversationsLues> {
+  const texte = await texteOuAbsent(path)
+  let base: Conversation[] = []
+  if (texte !== undefined) {
+    try {
+      base = await parTranches(analyserInstantane(texte))
+    } catch {
+      base = loadConversationSnapshot(path)
+    }
+  }
+  base = base.map(restaurerContenus)
+  const supprimees = new Set<string>()
+  const journal = await texteOuAbsent(conversationJournalPath(path))
+  if (journal === undefined) return { conversations: base, supprimees, journalPresent: false }
+  const conversations = await parTranches(applyConversationJournal(base, path, journal, supprimees))
+  return { conversations, supprimees, journalPresent: true }
 }
 
 /*
@@ -1002,10 +1097,18 @@ export function persistConversations(
      * de suite, et `attendreEcrituresConversations` l'attend.
      */
     compactionApres?: PromiseLike<unknown>
+    /**
+     * Ce que `lireConversationsSansGel` vient de lire de CE chemin. Absent : lu ici, d'un trait.
+     * Rien ne doit avoir écrit ces fichiers entre les deux : ce store en est le seul écrivain.
+     */
+    dejaLues?: ConversationsLues
   }
 ): PersistanceConversations {
-  const journalPresentAtStartup = existsSync(conversationJournalPath(path))
-  const { conversations: chargees, supprimees } = chargerConversationsEtJournal(path)
+  const {
+    conversations: chargees,
+    supprimees,
+    journalPresent: journalPresentAtStartup
+  } = options?.dejaLues ?? chargerConversationsEtJournal(path)
   // Un fil SUPPRIMÉ alors qu'il était archivé : son fichier part aussi, sinon il ressusciterait.
   for (const id of supprimees) supprimerArchive(path, id)
   const actifsAuDemarrage = new Set(chargees.map((conversation) => conversation.id))

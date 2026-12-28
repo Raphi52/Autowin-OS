@@ -29,8 +29,11 @@ vi.mock('node:fs', async (importOriginal) => {
 })
 
 const fs = await import('node:fs')
-const { listRecoverableChatProviderCallsAsync, recoverableChatProviderCallForTurn } =
-  await import('./chat-provider-recovery')
+const {
+  listRecoverableChatProviderCallsAsync,
+  recoverableChatProviderCallForTurn,
+  recoverableChatProviderCallForTurnAsync
+} = await import('./chat-provider-recovery')
 
 const SYNCHRONES = [fs.readFileSync, fs.openSync, fs.readdirSync, fs.statSync, fs.existsSync]
 
@@ -137,6 +140,31 @@ describe('question posée au chargement : CE tour est-il reprenable ?', () => {
     // Journal présent mais illisible (ici un dossier à son nom) : même réponse, même absence d'erreur.
     reelMkdirSync(join(root, 'conv-5', 'illisible.jsonl'), { recursive: true })
     expect(() => recoverableChatProviderCallForTurn(root, 'conv-5', 'illisible')).not.toThrow()
+  })
+
+  it('la question posée au démarrage répond pareil, sans aucune E/S synchrone', async () => {
+    reelMkdirSync(join(root, 'conv-5', 'illisible.jsonl'), { recursive: true })
+    const tours = [
+      ['conv-1', 'en-vol'],
+      ['conv-2', 'clos'],
+      ['conv-3', 'sans-provider'],
+      ['conv-4', 'certifie'],
+      ['conv-5', 'illisible'],
+      ['conv-9', 'inconnu'],
+      ['conv-1', '..'],
+      ['..', 'en-vol']
+    ] as const
+    for (const options of [{}, { now: Date.now() + 3 * 60 * 60_000, maxUncertifiedAgeMs: 1 }]) {
+      const attendus = tours.map(([conv, tour]) =>
+        recoverableChatProviderCallForTurn(root, conv, tour, options)
+      )
+      for (const f of SYNCHRONES) vi.mocked(f).mockClear()
+      const obtenus: typeof attendus = []
+      for (const [conv, tour] of tours)
+        obtenus.push(await recoverableChatProviderCallForTurnAsync(root, conv, tour, options))
+      for (const f of SYNCHRONES) expect(vi.mocked(f)).not.toHaveBeenCalled()
+      expect(obtenus).toEqual(attendus)
+    }
   })
 
   it('même verdict que l’inventaire complet pour chaque tour', async () => {

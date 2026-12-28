@@ -155,7 +155,11 @@ describe('codex — le fan-out scout ne doit plus échouer sur un préfixe npm d
   })
 
   it('LE CAS OBSERVÉ : %APPDATA% ne l’a pas, le PATH oui → plus d’échec', () => {
-    const viaPath = join(process.env.PATH?.split(';')[0] ?? 'C:\\windows', CODEX_PACKAGE_ENTRY)
+    // Le premier dossier ADMIS du PATH, pas le premier tout court : le contrôle d'avant envoi joue cette
+    // suite dans une copie sous %TEMP%, dont le `node_modules\.bin` ouvre le PATH et est refusé à raison.
+    const { PATH, Path, TEMP, TMP } = process.env
+    const [admis] = npmPrefixCandidates({ PATH, Path, TEMP, TMP })
+    const viaPath = join(admis, CODEX_PACKAGE_ENTRY)
     const args = spec('C:\\Vide', (p) => p === viaPath)
     expect(args[0]).toBe(viaPath)
   })

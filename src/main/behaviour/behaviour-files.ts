@@ -1,5 +1,5 @@
-import { existsSync, realpath as realpathRappel, realpathSync, statSync } from 'node:fs'
-import { readdir } from 'node:fs/promises'
+import { existsSync, realpath as realpathRappel } from 'node:fs'
+import { readdir, realpath as realpathNatif, stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -7,7 +7,7 @@ import { readBoundedUtf8FileWithin } from '../fichiers/bounded-file-read'
 import { AUTOWIN_WORKSPACE_ENV, legacyWorkspaceEnvName } from '../../shared/app-identity'
 import { teamWorkspaces } from '../brain/brain-paths'
 import {
-  loadProjectContextStack,
+  loadProjectContextStackAsync,
   PROJECT_CONTEXT_CHAIN,
   PROJECT_CONTEXT_MAX_BYTES,
   type ProjectContextStack
@@ -69,18 +69,37 @@ export function defaultBehaviourWorkspace(): string {
   return teamWorkspace ?? process.cwd()
 }
 
-function normalizeQuery(query?: string | BehaviourQuery): Required<BehaviourQuery> {
+/**
+ * MÊME canonisation que `realpathSync`, sans bloquer. `fs/promises.realpath` est la version NATIVE :
+ * sous Windows elle développe les noms courts (`PRENOM~1.NOM` → nom long), que celle-ci garde. Mesuré le
+ * 2026-10-16 : avec un TEMP en nom court, mélanger les deux donnait deux chemins au même fichier —
+ * doublon dans la vue, et 4 tests rouges de `behaviour-files.test.ts`.
+ */
+const realpathCommeSync = promisify(realpathRappel)
+
+/**
+ * TOUT CE MODULE LIT SANS BLOQUER. Sur un disque mécanique occupé, un seul `existsSync` a tenu la fenêtre
+ * 24 s (`gels.jsonl`, décembre 2026) ; l'écran en enchaîne des centaines, un par fichier inspecté.
+ */
+async function existe(path: string): Promise<boolean> {
+  return stat(path).then(
+    () => true,
+    () => false
+  )
+}
+
+async function normalizeQuery(query?: string | BehaviourQuery): Promise<Required<BehaviourQuery>> {
   const input =
     typeof query === 'string' ? { workspaceRoot: query, contextRoot: query } : (query ?? {})
   const requestedWorkspace = resolve(input.workspaceRoot ?? defaultBehaviourWorkspace())
-  const workspaceRoot = existsSync(requestedWorkspace)
-    ? realpathSync(requestedWorkspace)
+  const workspaceRoot = (await existe(requestedWorkspace))
+    ? await realpathCommeSync(requestedWorkspace)
     : requestedWorkspace
   const requestedContext = resolve(input.contextRoot ?? workspaceRoot)
   const contextRoot =
     pathInsideLexically(requestedContext, workspaceRoot) &&
-    canonicalInside(requestedContext, workspaceRoot)
-      ? realpathSync(requestedContext)
+    (await canonicalInside(requestedContext, workspaceRoot))
+      ? await realpathCommeSync(requestedContext)
       : workspaceRoot
   const homeRoot = resolve(input.homeRoot ?? homedir())
   const localAppDataRoot = resolve(
@@ -97,10 +116,9 @@ function pathInsideLexically(path: string, root: string): boolean {
   return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
 }
 
-function canonicalInside(path: string, root: string): boolean {
-  if (!existsSync(path) || !existsSync(root)) return false
-  const rel = relative(realpathSync(root), realpathSync(path))
-  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
+async function canonicalInside(path: string, root: string): Promise<boolean> {
+  if (!(await existe(path)) || !(await existe(root))) return false
+  return pathInsideLexically(await realpathCommeSync(path), await realpathCommeSync(root))
 }
 
 function scopeFor(path: string, query: Required<BehaviourQuery>, global = false): BehaviourScope {
@@ -108,13 +126,16 @@ function scopeFor(path: string, query: Required<BehaviourQuery>, global = false)
   return resolve(path) === query.workspaceRoot ? 'workspace' : 'project'
 }
 
-function instruction(
+async function instruction(
   path: string,
   engine: BehaviourEngine,
   state: BehaviourState,
   scope: BehaviourScope,
-  reason: string
-): BehaviourFile {
+  reason: string,
+  /** Chemin réel, quand l'appelant le tient déjà : le résoudre coûte une lecture par dossier traversé. */
+  cheminReel?: string
+): Promise<BehaviourFile> {
+  const canonique = cheminReel ?? (await realpathCommeSync(path))
   const injectedAt =
     engine === 'codex'
       ? state === 'shadowed'
@@ -136,9 +157,9 @@ function instruction(
               ? 'Jamais : un autre fichier de la chaîne est replié à sa place'
               : 'Déclaré · injection non tracée'
   return {
-    id: `${engine}:${scope}:${Buffer.from(realpathSync(path)).toString('base64url')}`,
+    id: `${engine}:${scope}:${Buffer.from(canonique).toString('base64url')}`,
     label: basename(path),
-    path: realpathSync(path),
+    path: canonique,
     engine,
     state,
     scope,
@@ -153,7 +174,7 @@ function instruction(
             ? 'Contexte projet du prompt'
             : 'Configuration déclarée',
     active: state === 'active' || state === 'injected',
-    size: statSync(path).size
+    size: (await stat(path)).size
   }
 }
 
@@ -211,21 +232,16 @@ function cappedBehaviourFiles(groups: BehaviourFile[][]): BehaviourFile[] {
 }
 
 /**
- * MÊME canonisation que `realpathSync`, sans bloquer. `fs/promises.realpath` est la version NATIVE :
- * sous Windows elle développe les noms courts (`PRENOM~1.NOM` → nom long), alors que `realpathSync`
- * (utilisé par `instruction()` et `normalizeQuery`) les garde. Mesuré le 2026-10-16 : avec
- * un TEMP en nom court, un fichier découvert et le même fichier vu par la chaîne portaient deux chemins
- * différents — doublon dans la vue, et 4 tests rouges de `behaviour-files.test.ts`.
- */
-const realpathCommeSync = promisify(realpathRappel)
-
-/**
  * Parcours ASYNCHRONE du workspace. Mesure (`gels.jsonl`, 2026-10-10 06:55) : la version
  * `readdirSync` a tenu le thread principal 2 860 ms pour 240 dossiers, pendant
  * `os:behaviourComposition` — l'app entiere figee. Memes bornes, meme ordre de visite.
+ *
+ * Les chemins rendus sont REELS sans autre lecture : le parcours part de la racine reelle et n'entre
+ * jamais dans un lien (`isDirectory` et `isFile` sont faux pour un lien symbolique ou une jonction).
  */
 async function discover(root: string, names: ReadonlySet<string>): Promise<string[]> {
-  if (!existsSync(root)) return []
+  if (!(await existe(root))) return []
+  const racineReelle = await realpathCommeSync(root)
   const normalizedNames = new Set([...names].map((name) => name.toLowerCase()))
   const files: string[] = []
   let visitedDirectories = 0
@@ -234,7 +250,7 @@ async function discover(root: string, names: ReadonlySet<string>): Promise<strin
       files.length >= MAX_FILES ||
       visitedDirectories >= MAX_DIRECTORIES ||
       depth > MAX_SCAN_DEPTH ||
-      isExcluded(dir, root)
+      isExcluded(dir, racineReelle)
     )
       return
     visitedDirectories += 1
@@ -248,15 +264,10 @@ async function discover(root: string, names: ReadonlySet<string>): Promise<strin
       if (files.length >= MAX_FILES) break
       const path = join(dir, entry.name)
       if (entry.isDirectory()) await visit(path, depth + 1)
-      else if (
-        entry.isFile() &&
-        normalizedNames.has(entry.name.toLowerCase()) &&
-        canonicalInside(path, root)
-      )
-        files.push(await realpathCommeSync(path))
+      else if (entry.isFile() && normalizedNames.has(entry.name.toLowerCase())) files.push(path)
     }
   }
-  await visit(root, 0)
+  await visit(racineReelle, 0)
   return files
 }
 
@@ -264,9 +275,9 @@ async function discover(root: string, names: ReadonlySet<string>): Promise<strin
  * Identité d'un fichier : forme native (nom long, casse réelle), sans casse sous Windows, où
  * `AGENTS.md` et `agents.md` désignent le MÊME fichier. `undefined` si le fichier est illisible.
  */
-function cleFichier(path: string): string | undefined {
+async function cleFichier(path: string): Promise<string | undefined> {
   try {
-    const natif = realpathSync.native(path)
+    const natif = await realpathNatif(path)
     return process.platform === 'win32' ? natif.toLowerCase() : natif
   } catch {
     return undefined
@@ -282,10 +293,13 @@ const CODEX_FICHIERS_PROJET_COUPES =
  * 2026-10-16 : ces fichiers s'affichaient « codex · active · Au démarrage de la session
  * Codex ». Or `codexExecSpec` lance TOUJOURS le CLI avec `-c project_doc_max_bytes=0` : Codex ne lit
  * aucun AGENTS.md de projet (ni `AGENTS.override.md`). Seuls les fichiers retenus par la chaîne
- * d'Autowin (`loadProjectContextStack` sur le dossier de travail) atteignent le prompt, repliés par Autowin.
+ * d'Autowin (`loadProjectContextStackAsync` sur le dossier de travail) atteignent le prompt, repliés par Autowin.
  */
-function raisonCodexProjet(path: string, repliesParAutowin: ReadonlySet<string>): string {
-  const cle = cleFichier(path)
+async function raisonCodexProjet(
+  path: string,
+  repliesParAutowin: ReadonlySet<string>
+): Promise<string> {
+  const cle = await cleFichier(path)
   if (cle && repliesParAutowin.has(cle))
     return `${CODEX_FICHIERS_PROJET_COUPES} : Autowin le replie lui-même dans le prompt (entrée autowin)`
   if (basename(path).toLowerCase() === 'agents.override.md')
@@ -293,11 +307,11 @@ function raisonCodexProjet(path: string, repliesParAutowin: ReadonlySet<string>)
   return `${CODEX_FICHIERS_PROJET_COUPES} : Autowin ne le replie que si ce dossier est le dossier de travail d’une conversation, ou l’un de ses parents dans le même dépôt git`
 }
 
-function codexFiles(
+async function codexFiles(
   query: Required<BehaviourQuery>,
   discovered: string[],
   repliesParAutowin: ReadonlySet<string>
-): BehaviourFile[] {
+): Promise<BehaviourFile[]> {
   const files: BehaviourFile[] = []
   // Le GLOBAL (`~/.codex`) reste chargé par Codex : la clé ne coupe que la boucle des fichiers de
   // projet, le global est ajouté avant elle (codex-rs/core/src/agents_md.rs,
@@ -306,9 +320,9 @@ function codexFiles(
   const globalDir = join(query.homeRoot, '.codex')
   const globalOverride = join(globalDir, 'AGENTS.override.md')
   const globalBase = join(globalDir, 'AGENTS.md')
-  if (existsSync(globalOverride)) {
+  if (await existe(globalOverride)) {
     files.push(
-      instruction(
+      await instruction(
         globalOverride,
         'codex',
         'active',
@@ -316,9 +330,9 @@ function codexFiles(
         'Priorité AGENTS.override.md'
       )
     )
-    if (existsSync(globalBase))
+    if (await existe(globalBase))
       files.push(
-        instruction(
+        await instruction(
           globalBase,
           'codex',
           'shadowed',
@@ -326,9 +340,9 @@ function codexFiles(
           'Masqué par AGENTS.override.md'
         )
       )
-  } else if (existsSync(globalBase)) {
+  } else if (await existe(globalBase)) {
     files.push(
-      instruction(
+      await instruction(
         globalBase,
         'codex',
         'active',
@@ -341,39 +355,41 @@ function codexFiles(
   for (const dir of ancestors(query)) {
     for (const nom of ['AGENTS.override.md', 'AGENTS.md']) {
       const path = join(dir, nom)
-      if (existsSync(path))
+      if (await existe(path))
         files.push(
-          instruction(
+          await instruction(
             path,
             'codex',
             'shadowed',
             scopeFor(dir, query),
-            raisonCodexProjet(path, repliesParAutowin)
+            await raisonCodexProjet(path, repliesParAutowin)
           )
         )
     }
   }
   const known = new Set(files.map((file) => file.path))
-  for (const path of discovered) {
-    if (known.has(path)) continue
-    files.push(
-      instruction(
-        path,
-        'codex',
-        'shadowed',
-        scopeFor(dirname(path), query),
-        raisonCodexProjet(path, repliesParAutowin)
+  const imbriques = await Promise.all(
+    discovered
+      .filter((path) => !known.has(path))
+      .map(async (path) =>
+        instruction(
+          path,
+          'codex',
+          'shadowed',
+          scopeFor(dirname(path), query),
+          await raisonCodexProjet(path, repliesParAutowin),
+          path
+        )
       )
-    )
-  }
-  return files
+  )
+  return [...files, ...imbriques]
 }
 
-function claudeFiles(
+async function claudeFiles(
   query: Required<BehaviourQuery>,
   discovered: string[],
   repliesParAutowin: ReadonlySet<string>
-): BehaviourFile[] {
+): Promise<BehaviourFile[]> {
   const files: BehaviourFile[] = []
   // Autowin lance le CLI Claude NU : `--setting-sources ""` (`providers/claude.ts`). La mémoire
   // utilisateur globale n'est donc JAMAIS chargée sous Autowin — elle gouverne les sessions Claude
@@ -381,9 +397,9 @@ function claudeFiles(
   // ce qui pilote réellement ses agents : un inventaire de gouvernance qui affiche « actif » sur un
   // fichier désarmé est pire qu'une ligne absente.
   const global = join(query.homeRoot, '.claude', 'CLAUDE.md')
-  if (existsSync(global))
+  if (await existe(global))
     files.push(
-      instruction(
+      await instruction(
         global,
         'claude',
         'shadowed',
@@ -398,13 +414,14 @@ function claudeFiles(
     // du tout — deux cas qui s'affichaient « actifs » sans jamais atteindre un prompt.
     // « actif » se demande au CHARGEUR, pas à la seule absence d'un AGENTS.md voisin. Un
     // `CLAUDE.md` d'un dossier parent s'affichait actif alors que seul le dossier de travail était lu.
-    const agentsPresent = ['AGENTS.md', 'agents.md'].some((nom) => existsSync(join(dir, nom)))
+    const agentsPresent =
+      (await existe(join(dir, 'AGENTS.md'))) || (await existe(join(dir, 'agents.md')))
     const claudeMd = join(dir, 'CLAUDE.md')
-    if (existsSync(claudeMd)) {
-      const cle = cleFichier(claudeMd)
+    if (await existe(claudeMd)) {
+      const cle = await cleFichier(claudeMd)
       const replie = cle !== undefined && repliesParAutowin.has(cle)
       files.push(
-        instruction(
+        await instruction(
           claudeMd,
           'claude',
           replie ? 'active' : 'shadowed',
@@ -418,9 +435,9 @@ function claudeFiles(
       )
     }
     const claudeLocal = join(dir, 'CLAUDE.local.md')
-    if (existsSync(claudeLocal))
+    if (await existe(claudeLocal))
       files.push(
-        instruction(
+        await instruction(
           claudeLocal,
           'claude',
           'shadowed',
@@ -430,19 +447,21 @@ function claudeFiles(
       )
   }
   const known = new Set(files.map((file) => file.path))
-  for (const path of discovered) {
-    if (!known.has(path))
-      files.push(
+  const imbriques = await Promise.all(
+    discovered
+      .filter((path) => !known.has(path))
+      .map((path) =>
         instruction(
           path,
           'claude',
           'conditional',
           scopeFor(dirname(path), query),
-          'Chargé si ce contexte imbriqué est utilisé'
+          'Chargé si ce contexte imbriqué est utilisé',
+          path
         )
       )
-  }
-  return files
+  )
+  return [...files, ...imbriques]
 }
 
 /** La chaîne telle qu'un humain la lit : une seule fois chaque nom, sans ses variantes de casse. */
@@ -461,13 +480,13 @@ const CHAINE_LISIBLE = PROJECT_CONTEXT_CHAIN.filter(
  *
  * 2026-10-22 : le chargeur EMPILE désormais un fichier par dossier, de la racine du dépôt
  * git au dossier de travail, sous un plafond partagé. La vue parcourt donc les MÊMES dossiers que lui
- * (`loadProjectContextStack(...).dossiers`) — y compris un parent au-dessus du workspace inspecté — et
+ * (`loadProjectContextStackAsync(...).dossiers`) — y compris un parent au-dessus du workspace inspecté — et
  * dit, fichier par fichier, s'il est replié entier, coupé ou omis faute de place.
  */
-function autowinFiles(
+async function autowinFiles(
   query: Required<BehaviourQuery>,
   empilement: ProjectContextStack
-): BehaviourFile[] {
+): Promise<BehaviourFile[]> {
   const files: BehaviourFile[] = []
   const vus = new Set<string>()
   for (const dir of empilement.dossiers) {
@@ -476,23 +495,23 @@ function autowinFiles(
       ? PROJECT_CONTEXT_CHAIN.indexOf(part.file)
       : PROJECT_CONTEXT_CHAIN.length
     const parent = dir !== query.contextRoot
-    PROJECT_CONTEXT_CHAIN.forEach((name, rang) => {
+    for (const [rang, name] of PROJECT_CONTEXT_CHAIN.entries()) {
       const path = join(dir, name)
-      try {
-        if (!existsSync(path) || !statSync(path).isFile()) return
-      } catch {
-        return
-      }
+      const estUnFichier = await stat(path).then(
+        (etat) => etat.isFile(),
+        () => false
+      )
+      if (!estUnFichier) continue
       // Windows : `AGENTS.md` et `agents.md` sont le MÊME fichier ; sans clé d'identité il ressortirait
       // une seconde fois « masqué par lui-même ».
-      const cle = cleFichier(path)
-      if (!cle || vus.has(cle)) return
+      const cle = await cleFichier(path)
+      if (!cle || vus.has(cle)) continue
       vus.add(cle)
       const scope = scopeFor(dir, query)
       if (part && rang === rangGagnant) {
         if (part.keptBytes === 0) {
           files.push(
-            instruction(
+            await instruction(
               path,
               'autowin',
               'shadowed',
@@ -500,10 +519,10 @@ function autowinFiles(
               `Omis faute de place : le plafond partagé de ${PROJECT_CONTEXT_MAX_BYTES} octets est pris par les fichiers plus proches du dossier de travail (l’agent reçoit seulement son chemin)`
             )
           )
-          return
+          continue
         }
         files.push(
-          instruction(
+          await instruction(
             path,
             'autowin',
             'injected',
@@ -516,10 +535,10 @@ function autowinFiles(
                 : '')
           )
         )
-        return
+        continue
       }
       files.push(
-        instruction(
+        await instruction(
           path,
           'autowin',
           'shadowed',
@@ -529,46 +548,45 @@ function autowinFiles(
             : `Masqué par ${part?.file}, premier de la chaîne de contexte projet`
         )
       )
-    })
+    }
   }
   return files
 }
 
 /** Les fichiers que le chargeur replie réellement, par identité (casse et noms courts neutralisés). */
-function clesRepliees(empilement: ProjectContextStack): Set<string> {
-  return new Set(
-    empilement.parts.flatMap((part) => {
-      if (part.keptBytes === 0) return []
-      const cle = cleFichier(part.path)
-      return cle ? [cle] : []
-    })
-  )
+async function clesRepliees(empilement: ProjectContextStack): Promise<Set<string>> {
+  const cles = new Set<string>()
+  for (const part of empilement.parts) {
+    const cle = part.keptBytes > 0 ? await cleFichier(part.path) : undefined
+    if (cle) cles.add(cle)
+  }
+  return cles
 }
 
 export async function listBehaviourFiles(
   query?: string | BehaviourQuery
 ): Promise<BehaviourFile[]> {
-  const normalized = normalizeQuery(query)
+  const normalized = await normalizeQuery(query)
   const discovered = await discover(
     normalized.workspaceRoot,
     new Set(['AGENTS.md', 'AGENTS.override.md', 'CLAUDE.md', 'CLAUDE.local.md'])
   )
   // Ce que le CHARGEUR RÉEL replie dans le prompt : demandé une seule fois, partagé par l'entrée
   // Autowin (qui l'affiche injecté), Codex (qui dit qu'Autowin le replie) et Claude (actif ou non).
-  const empilement = loadProjectContextStack(normalized.contextRoot)
-  const replies = clesRepliees(empilement)
+  const empilement = await loadProjectContextStackAsync(normalized.contextRoot)
+  const replies = await clesRepliees(empilement)
   const groups = [
-    codexFiles(
+    await codexFiles(
       normalized,
       discovered.filter((path) => /^AGENTS(?:\.override)?\.md$/i.test(basename(path))),
       replies
     ),
-    claudeFiles(
+    await claudeFiles(
       normalized,
       discovered.filter((path) => /^CLAUDE(?:\.local)?\.md$/i.test(basename(path))),
       replies
     ),
-    autowinFiles(normalized, empilement)
+    await autowinFiles(normalized, empilement)
   ]
   return cappedBehaviourFiles(groups)
 }
@@ -579,25 +597,31 @@ export async function readBehaviourFileFromManifest(
   manifest: readonly BehaviourFile[],
   query?: string | BehaviourQuery
 ): Promise<string> {
-  const normalized = normalizeQuery(query)
+  const normalized = await normalizeQuery(query)
   const file = manifest.find((candidate) => candidate.id === id)
   if (!file) throw new Error('Fichier de comportement inconnu ou hors du workspace autorisé')
   // Un fichier d'un dossier PARENT du workspace, dans le même dépôt git, est replié dans
   // chaque prompt par le chargeur. Le montrer n'expose rien de plus que ce que le modèle reçoit déjà ;
   // seul CE fichier est admis (son dossier comme racine), pas le reste de l'arbre parent.
-  const cleDemandee = cleFichier(file.path)
-  const replieHorsWorkspace = loadProjectContextStack(normalized.contextRoot)
-    .parts.filter((part) => part.keptBytes > 0 && cleFichier(part.path) === cleDemandee)
-    .map((part) => dirname(realpathSync(part.path)))
+  const cleDemandee = await cleFichier(file.path)
+  const replieHorsWorkspace: string[] = []
+  if (cleDemandee) {
+    const { parts } = await loadProjectContextStackAsync(normalized.contextRoot)
+    for (const part of parts) {
+      if (part.keptBytes > 0 && (await cleFichier(part.path)) === cleDemandee)
+        replieHorsWorkspace.push(dirname(await realpathCommeSync(part.path)))
+    }
+  }
   const allowedRoots = [
     normalized.workspaceRoot,
     join(normalized.homeRoot, '.codex'),
     join(normalized.homeRoot, '.claude'),
-    ...(cleDemandee ? replieHorsWorkspace : [])
+    ...replieHorsWorkspace
   ]
-  if (!allowedRoots.some((root) => canonicalInside(file.path, root)))
-    throw new Error('Fichier hors des racines autorisées')
-  if (statSync(file.path).size > MAX_BYTES)
+  let autorise = false
+  for (const root of allowedRoots) autorise ||= await canonicalInside(file.path, root)
+  if (!autorise) throw new Error('Fichier hors des racines autorisées')
+  if ((await stat(file.path)).size > MAX_BYTES)
     throw new Error('Fichier de comportement trop volumineux (limite 512 Ko)')
   return readBoundedUtf8FileWithin(file.path, allowedRoots, MAX_BYTES)
 }

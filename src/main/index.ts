@@ -165,7 +165,12 @@ import { AgentPilot } from './agent-pilot/agent-pilot'
 import { ActiveChatTurns } from './chat/active-chat-turns'
 import { type PointEntreeLocal } from './app/point-entree-local'
 import { TraceLedger } from './activity/ledger'
-import { ecarterStoreIllisible, persistConversations } from './store/conversations-disk'
+import {
+  ecarterStoreIllisible,
+  lireConversationsSansGel,
+  persistConversations
+} from './store/conversations-disk'
+import type { Conversation } from './store/conversations'
 import { causeDInterruption } from './orchestration/classe-terminale-echec'
 import { collectStdoutJournals, journauxReferencesParUneReservation } from './runs/journal-gc'
 import { collectCausalTraces } from './activity/causal-trace-gc'
@@ -217,6 +222,7 @@ import {
 import { oublierGenes } from './runs/genes-store'
 import {
   recoverableChatProviderCallForTurn,
+  recoverableChatProviderCallForTurnAsync,
   type RecoverableChatProviderCall
 } from './runs/chat-provider-recovery'
 import { appendConvActivity, removeConvActivity } from './activity/conv-activity'
@@ -668,25 +674,33 @@ os.terminalizeAbandonedOrchestrations(
  *
  * fix-ok: gels.jsonl 2026-09-26T09:30, 8951 ms pendant « corps du module terminé » dont `openSync`
  * 3438 ms dans `listUnfinishedTurns`, lancé ICI par `listRecoverableChatProviderCalls` : chaque
- * journal de tour était ouvert en synchrone avant la fenêtre. L'hydratation ne demande plus la
- * réponse que pour les messages restés `streaming` (un journal chacun, zéro à deux en pratique) ;
- * les appels ainsi reconnus sont gardés pour être repris sans relecture. L'inventaire complet,
- * non bloquant, est attendu par la boucle de reprise après `whenReady` (`registerChatIpc`).
+ * journal de tour était ouvert en synchrone avant la fenêtre. La réponse n'est plus cherchée que
+ * pour les messages restés `streaming` (un journal chacun), en lecture non bloquante, avant
+ * l'hydratation (`chargerLesConversations`) ; les appels ainsi reconnus sont gardés pour être repris
+ * sans relecture. L'inventaire complet, non bloquant, est attendu par la boucle de reprise après `whenReady` (`registerChatIpc`).
  */
 const appelsChatReconnusAuChargement = new Map<string, RecoverableChatProviderCall>()
 /** Un journal touché APRÈS cet instant appartient à un tour de CETTE session, pas à un survivant. */
 const debutInventaireAppelsChat = Date.now()
-const appelChatReprenable = (conversationId: string, turnId: string): boolean => {
-  const call = recoverableChatProviderCallForTurn(turnJournalRoot, conversationId, turnId)
-  if (call) appelsChatReconnusAuChargement.set(turnId, call)
-  return call !== undefined
+const appelChatReprenable = (_conversation: string, turnId: string): boolean =>
+  appelsChatReconnusAuChargement.has(turnId)
+const reconnaitreLesAppelsAReprendre = async (
+  conversations: readonly Conversation[]
+): Promise<void> => {
+  for (const { id, messages } of conversations) {
+    for (const { status, turnId } of messages) {
+      if (status !== 'streaming' || !turnId || resumableTurnIds.has(turnId)) continue
+      const call = await recoverableChatProviderCallForTurnAsync(turnJournalRoot, id, turnId)
+      if (call) appelsChatReconnusAuChargement.set(turnId, call)
+    }
+  }
 }
 /**
  * Une orchestration lancée depuis le chat partage le `turnId` de son tour de chat. Quand la reprise
  * d'APPEL CHAT possède ce tour, c'est elle qui le fermera : une reprise de RUN qui ouvre un nouveau
  * tour ne doit pas le passer en `interrupted` à sa place. On interroge le journal du tour lui-même,
- * pas `appelsChatReconnusAuChargement` : `hydrate` ne remplit cette Map que pour les tours ABSENTS
- * des checkpoints de run (court-circuit `resumable?.has(...) || appelChatReprenable(...)`), donc
+ * pas `appelsChatReconnusAuChargement` : le chargement ne remplit cette Map que pour les tours
+ * ABSENTS des checkpoints de run (`reconnaitreLesAppelsAReprendre`), donc
  * jamais pour un tour partagé chat/run — exactement ceux qu'il faut protéger (juge, 2026-10-13).
  */
 const appelChatReprisPourTour = (conversationId: string, turnId: string): boolean =>
@@ -783,29 +797,52 @@ const persistanceConversations = {
   compactionApres: interfaceVisible
 }
 
-let flushConversations: () => void
-try {
-  flushConversations = persistConversations(os.conversations, undefined, persistanceConversations)
-} catch (erreur) {
-  const cause = erreur instanceof Error ? erreur.message : String(erreur)
-  const ecartes = ecarterStoreIllisible()
-  conversationsEcartees.push(...ecartes)
-  console.error(
-    `[conversations] store illisible, mis de cote pour permettre le demarrage. Cause : ${cause}. ` +
-      (ecartes.length
-        ? `Fichier(s) conserve(s) : ${ecartes.join(', ')}. L'application s'ouvre sur un historique vide.`
-        : `Aucun fichier n'a pu etre ecarte.`)
-  )
+/** Rien à vider avant la fin du chargement : le store est vide, l'écrire effacerait l'historique. */
+let flushConversations: () => void = () => undefined
+/**
+ * La lecture part ici et n'arrête pas le démarrage ; `chargerLesConversations` l'attend avant le premier
+ * canal qui sert les fils. L'échec est gardé tel quel : c'est elle qui le nomme et qui met de côté.
+ */
+const lectureDesConversations = lireConversationsSansGel()
+  .then(async (dejaLues) => {
+    await reconnaitreLesAppelsAReprendre(dejaLues.conversations)
+    return { dejaLues }
+  })
+  .catch((erreur: unknown) => ({ erreur }))
+const chargerLesConversations = async (): Promise<void> => {
+  const lecture = await lectureDesConversations
   try {
-    flushConversations = persistConversations(os.conversations, undefined, persistanceConversations)
-  } catch (secondeErreur) {
+    if ('erreur' in lecture) throw lecture.erreur
+    flushConversations = persistConversations(os.conversations, undefined, {
+      ...persistanceConversations,
+      dejaLues: lecture.dejaLues
+    })
+  } catch (erreur) {
+    const cause = erreur instanceof Error ? erreur.message : String(erreur)
+    const ecartes = ecarterStoreIllisible()
+    conversationsEcartees.push(...ecartes)
     console.error(
-      `[conversations] demarrage impossible meme apres mise de cote. ` +
-        `Cause : ${secondeErreur instanceof Error ? secondeErreur.message : String(secondeErreur)}`
+      `[conversations] store illisible, mis de cote pour permettre le demarrage. Cause : ${cause}. ` +
+        (ecartes.length
+          ? `Fichier(s) conserve(s) : ${ecartes.join(', ')}. L'application s'ouvre sur un historique vide.`
+          : `Aucun fichier n'a pu etre ecarte.`)
     )
-    app.exit(79)
-    throw secondeErreur
+    try {
+      flushConversations = persistConversations(
+        os.conversations,
+        undefined,
+        persistanceConversations
+      )
+    } catch (secondeErreur) {
+      console.error(
+        `[conversations] demarrage impossible meme apres mise de cote. ` +
+          `Cause : ${secondeErreur instanceof Error ? secondeErreur.message : String(secondeErreur)}`
+      )
+      app.exit(79)
+      throw secondeErreur
+    }
   }
+  jalonDemarrage('conversations relues')
 }
 const scheduledTasks = new TaskStore()
 /** Alertes déjà transmises au moteur de réveil : le store rediffuse tout son instantané à chaque
@@ -2488,6 +2525,8 @@ app.whenReady().then(async () => {
   // Serveurs MCP déclarés par l'utilisateur.
   enregistrerIpcServeursMcp({ ipc: ipcMain, assertTrusted: assertTrustedRendererSender })
   const envUtilisateur = await envUtilisateurAuDemarrage
+  // Avant tout canal qui sert les fils, et avant la reprise des runs : rien plus haut ne les lit.
+  await chargerLesConversations()
   const suiviDuPlan = registerChatIpc(contexteIpcChat(), envUtilisateur)
   registerTicketsIpc({
     ipc: ipcMain,
@@ -2571,18 +2610,18 @@ app.whenReady().then(async () => {
   let lastPreflightSignature: string | null = null
   // LES AGENTS QUI ONT SURVÉCU AU REDÉMARRAGE CHARGENT LA GARDE COURANTE (2026-10-01) :
   // leur script de hook était figé à leur lancement, donc l'ancienne garde restait active chez eux.
-  try {
-    const gardes = rafraichirGardesDesAgents({ racine: tmpdir(), script: scriptDesGardesCourant() })
-    if (gardes.rafraichis.length || gardes.echecs.length) {
+  // Sans l'attendre : la fenêtre n'a pas besoin du résultat pour s'ouvrir.
+  void rafraichirGardesDesAgents({ racine: tmpdir(), script: scriptDesGardesCourant() }).then(
+    (gardes) => {
+      if (!gardes.rafraichis.length && !gardes.echecs.length) return
       console.log(
         '[gardes] scripts de hook des agents vivants :',
         `${gardes.rafraichis.length} mis à jour, ${gardes.aJour.length} déjà à jour,`,
         `${gardes.echecs.length} non remplaçables`
       )
-    }
-  } catch (error) {
-    console.warn('[gardes] rafraîchissement impossible :', error)
-  }
+    },
+    (error) => console.warn('[gardes] rafraîchissement impossible :', error)
+  )
   try {
     const scripts = join(racineScriptsHorsArchive(app.getAppPath()), 'scripts')
     rafraichirGardesTourAgy(fichierHooksAgy(), join(scripts, SCRIPT_GARDES_TOUR_AGY))

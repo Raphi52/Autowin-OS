@@ -39,22 +39,22 @@ const reglages = (r: string, nom: string, script?: string, ageMs = 0): string =>
 }
 
 describe('rafraichirGardesDesAgents', () => {
-  it('remplace le script d’un agent encore vivant par la garde courante', () => {
+  it('remplace le script d’un agent encore vivant par la garde courante', async () => {
     const r = racine()
     const d = reglages(r, 'autowin-os-settings-vivant', 'ancienne garde')
-    const res = rafraichirGardesDesAgents({ racine: r, script: 'garde courante' })
+    const res = await rafraichirGardesDesAgents({ racine: r, script: 'garde courante' })
     expect(res.rafraichis).toEqual(['autowin-os-settings-vivant'])
     expect(readFileSync(join(d, NOM_SCRIPT_GARDE), 'utf8')).toBe('garde courante')
     // Aucun fichier provisoire ne reste derrière le renommage.
     expect(readdirSync(d)).toEqual([NOM_SCRIPT_GARDE])
   })
 
-  it('ne touche ni un dossier de plus de 24 h, ni un dossier tiers, ni un dossier sans script', () => {
+  it('ne touche ni un dossier de plus de 24 h, ni un dossier tiers, ni un dossier sans script', async () => {
     const r = racine()
     const vieux = reglages(r, 'autowin-os-settings-vieux', 'ancienne', 25 * 3_600_000)
     const tiers = reglages(r, 'autre-outil-settings-x', 'ancienne')
     reglages(r, 'autowin-os-settings-vide')
-    const res = rafraichirGardesDesAgents({ racine: r, script: 'courante' })
+    const res = await rafraichirGardesDesAgents({ racine: r, script: 'courante' })
     expect(res).toEqual({ rafraichis: [], aJour: [], echecs: [] })
     expect(readFileSync(join(vieux, NOM_SCRIPT_GARDE), 'utf8')).toBe('ancienne')
     expect(readFileSync(join(tiers, NOM_SCRIPT_GARDE), 'utf8')).toBe('ancienne')
@@ -65,32 +65,34 @@ describe('rafraichirGardesDesAgents', () => {
    * date du DOSSIER. Or `balayerTemporairesOrphelins` ne supprime qu'un dossier de plus de 24 h, sur
    * cette même date : un dossier d'agent mort, rafraîchi à chaque redémarrage, ne vieillissait jamais.
    */
-  it('garde la date du dossier : le nettoyage des dossiers de plus de 24 h n’est pas repoussé', () => {
+  it('garde la date du dossier : le nettoyage des dossiers de plus de 24 h n’est pas repoussé', async () => {
     const r = racine()
     const d = reglages(r, 'autowin-os-settings-age', 'ancienne', 2 * 3_600_000)
     const avant = statSync(d).mtimeMs
-    rafraichirGardesDesAgents({ racine: r, script: 'courante' })
+    await rafraichirGardesDesAgents({ racine: r, script: 'courante' })
     expect(readFileSync(join(d, NOM_SCRIPT_GARDE), 'utf8')).toBe('courante')
     expect(Math.abs(statSync(d).mtimeMs - avant)).toBeLessThan(2_000)
   })
 
-  it('un script déjà à jour n’est pas réécrit', () => {
+  it('un script déjà à jour n’est pas réécrit', async () => {
     const r = racine()
     reglages(r, 'autowin-os-settings-ok', 'courante')
-    expect(rafraichirGardesDesAgents({ racine: r, script: 'courante' }).aJour).toEqual([
+    expect((await rafraichirGardesDesAgents({ racine: r, script: 'courante' })).aJour).toEqual([
       'autowin-os-settings-ok'
     ])
   })
 
-  it('une racine illisible ne casse rien', () => {
-    expect(rafraichirGardesDesAgents({ racine: join(racine(), 'absente'), script: 'x' })).toEqual({
+  it('une racine illisible ne casse rien', async () => {
+    expect(
+      await rafraichirGardesDesAgents({ racine: join(racine(), 'absente'), script: 'x' })
+    ).toEqual({
       rafraichis: [],
       aJour: [],
       echecs: []
     })
   })
 
-  it('est appelé au démarrage de l’app avec le MÊME script que celui écrit au lancement d’un agent', () => {
+  it('est appelé au démarrage de l’app avec le MÊME script que celui écrit au lancement d’un agent', async () => {
     const src = (p: string): string => readFileSync(join(__dirname, p), 'utf8')
     expect(src('./claude.ts')).toMatch(
       // Ecriture asynchrone depuis le gel de 99 s du 2026-10-11 (claude.reglages-non-bloquants.test.ts).

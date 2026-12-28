@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 
 /**
@@ -99,7 +100,13 @@ function dossiersEmpiles(workspace: string): { repoRoot?: string; dossiers: stri
   const dir = resolve(workspace)
   // Un dossier absent ne doit pas faire remonter vers les consignes d'un parent qui, lui, existe.
   if (!existsSync(dir)) return { dossiers: [dir] }
-  const repoRoot = racineDuDepot(dir)
+  return dossiersJusquALaRacine(dir, racineDuDepot(dir))
+}
+
+function dossiersJusquALaRacine(
+  dir: string,
+  repoRoot: string | undefined
+): { repoRoot?: string; dossiers: string[] } {
   if (!repoRoot) return { dossiers: [dir] }
   const dossiers: string[] = []
   let cursor = dir
@@ -178,6 +185,61 @@ export function loadProjectContextStack(
     const gagnant = gagnantDuDossier(dir, chain)
     return gagnant ? [{ dir, gagnant }] : []
   })
+  return empiler(repoRoot, dossiers, gagnants, maxBytes)
+}
+
+/**
+ * Le MÊME empilement, lu sans bloquer : l'écran des consignes le demande une fois par fichier inspecté,
+ * et chaque lecture d'un disque mécanique occupé figeait la fenêtre.
+ */
+export async function loadProjectContextStackAsync(
+  workspace: string
+): Promise<ProjectContextStack> {
+  const dir = resolve(workspace)
+  const { repoRoot, dossiers } = (await existe(dir))
+    ? dossiersJusquALaRacine(dir, await racineDuDepotAsync(dir))
+    : { repoRoot: undefined, dossiers: [dir] }
+  const gagnants: { dir: string; gagnant: Gagnant }[] = []
+  for (const dossier of dossiers) {
+    const gagnant = await gagnantDuDossierAsync(dossier)
+    if (gagnant) gagnants.push({ dir: dossier, gagnant })
+  }
+  return empiler(repoRoot, dossiers, gagnants, PROJECT_CONTEXT_MAX_BYTES)
+}
+
+async function existe(path: string): Promise<boolean> {
+  return stat(path).then(
+    () => true,
+    () => false
+  )
+}
+
+async function racineDuDepotAsync(dir: string): Promise<string | undefined> {
+  let cursor = dir
+  for (;;) {
+    if (await existe(join(cursor, '.git'))) return cursor
+    const parent = dirname(cursor)
+    if (parent === cursor) return undefined
+    cursor = parent
+  }
+}
+
+async function gagnantDuDossierAsync(dir: string): Promise<Gagnant | null> {
+  for (const file of PROJECT_CONTEXT_CHAIN) {
+    const path = join(dir, file)
+    // Absent, illisible, ou un dossier : sauté, comme dans `gagnantDuDossier`.
+    const buf = await readFile(path).catch(() => undefined)
+    if (buf && buf.toString('utf8').trim().length > 0) return { file, path, buf }
+  }
+  return null
+}
+
+function empiler(
+  repoRoot: string | undefined,
+  dossiers: string[],
+  gagnants: { dir: string; gagnant: Gagnant }[],
+  maxBytes: number
+): ProjectContextStack {
   const parts: ProjectContextPart[] = []
   let restant = maxBytes
   for (let rang = gagnants.length - 1; rang >= 0; rang -= 1) {

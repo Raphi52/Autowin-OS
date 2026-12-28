@@ -2100,7 +2100,9 @@ describe('chat scrolling and layout rules', () => {
         (landed) => {
           atterri = landed
           appels += 1
-        }
+        },
+        undefined,
+        (callback) => queue.push(callback)
       )
       while (queue.length > 0) queue.shift()?.()
       return { atterri, appels }
@@ -2134,6 +2136,43 @@ describe('chat scrolling and layout rules', () => {
     // La boucle annulée ne replanifie plus rien : les cibles restent celles de la SEULE survivante.
     expect(scrolls.slice(avant).every((o) => o.top === 2400)).toBe(true)
     expect(element.scrollTop).toBe(2300)
+  })
+
+  it('cesse de réveiller la page à chaque image quand le fil ne bouge plus, sans rater un texte tardif', () => {
+    const images: Array<() => void> = []
+    const veilles: Array<() => void> = []
+    let atterri: boolean | undefined
+    const element = {
+      scrollTop: 0,
+      clientHeight: 100,
+      scrollHeight: 1000,
+      scrollTo(options: ScrollToOptions) {
+        this.scrollTop = Math.min(options.top ?? 0, this.scrollHeight - this.clientHeight)
+      }
+    }
+    scrollChatToBottom(
+      element,
+      (callback) => images.push(callback),
+      40,
+      (landed) => (atterri = landed),
+      undefined,
+      (callback) => veilles.push(callback)
+    )
+    let demandees = 0
+    while (images.length > 0) {
+      demandees += 1
+      images.shift()?.()
+    }
+    // 39 images demandées avant la correction, pour un fil immobile dès la première.
+    expect(demandees).toBeLessThanOrEqual(3)
+    expect(veilles).toHaveLength(1)
+
+    element.scrollHeight = 2400
+    veilles.shift()?.()
+    expect(element.scrollTop).toBe(2300)
+
+    while (images.length + veilles.length > 0) (images.shift() ?? veilles.shift())?.()
+    expect(atterri).toBe(true)
   })
 
   it('descend TOUJOURS d’un saut sec, meme sur le dernier centimetre (pas de clignotement)', () => {

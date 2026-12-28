@@ -453,11 +453,14 @@ describe.skipIf(process.platform !== 'win32')(
 )
 
 describe('petite TV — disque propre', () => {
-  it('purge les dossiers de capture laissés par une app tuée, et seulement eux', () => {
+  it('purge les dossiers de capture laissés par une app tuée, et seulement eux', async () => {
     const racine = mkdtempSync(join(tmpdir(), 'tv-purge-'))
     mkdtempSync(join(racine, 'autowin-hdesk-tv-'))
+    const garde = mkdtempSync(join(racine, 'autowin-hdesk-tv-'))
     writeFileSync(join(racine, 'autre.txt'), 'x')
-    expect(purgerDossiersOrphelins(racine)).toBe(1)
+    // Le dossier du capteur qui démarre reste : la purge tourne pendant qu'il travaille.
+    expect(await purgerDossiersOrphelins(racine, garde)).toBe(1)
+    expect(await purgerDossiersOrphelins(racine)).toBe(1)
     expect(execFileSync('cmd', ['/c', 'dir', '/b', racine]).toString().trim()).toBe('autre.txt')
     rmSync(racine, { recursive: true, force: true })
   })

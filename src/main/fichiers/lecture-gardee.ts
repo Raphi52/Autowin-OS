@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { existsSync, readFileSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 
 /**
  * UN PETIT FICHIER DE RÉGLAGE, GARDÉ EN MÉMOIRE ET RELU SANS TENIR LA FENÊTRE.
@@ -38,4 +38,29 @@ export function lireTexteGarde(chemin: string): string {
     )
   }
   return garde.texte
+}
+
+const presents = new Map<string, { vuLe: number; relecture: boolean }>()
+
+/**
+ * `existsSync` d'un chemin qui ne disparaît presque jamais (programme installé, dossier d'un fil).
+ * Même règle que `lireTexteGarde` : un chemin trouvé est rendu présent tout de suite et revérifié en
+ * arrière-plan, donc sa disparition se voit à l'appel suivant ; une absence n'est jamais gardée.
+ */
+export function existeGarde(chemin: string): boolean {
+  const garde = presents.get(chemin)
+  if (!garde) {
+    if (!existsSync(chemin)) return false
+    presents.set(chemin, { vuLe: Date.now(), relecture: false })
+    return true
+  }
+  if (!garde.relecture && Date.now() - garde.vuLe >= RELECTURE_MS) {
+    garde.relecture = true
+    stat(chemin).then(
+      () => presents.set(chemin, { vuLe: Date.now(), relecture: false }),
+      // Au moindre doute, on oublie : l'appel suivant interroge vraiment le disque.
+      () => presents.delete(chemin)
+    )
+  }
+  return true
 }

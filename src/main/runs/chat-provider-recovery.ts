@@ -329,6 +329,41 @@ export function recoverableChatProviderCallForTurn(
   return uncertifiedAndStale ? undefined : call
 }
 
+/** La même question que `recoverableChatProviderCallForTurn`, sans E/S synchrone, avec la même garde. */
+export async function recoverableChatProviderCallForTurnAsync(
+  root: string,
+  conversationId: string,
+  turnId: string,
+  options: OptionsReprise = {}
+): Promise<RecoverableChatProviderCall | undefined> {
+  let updatedAt: number
+  let events: TurnJournalEvent[]
+  try {
+    updatedAt = (await stat(turnJournalPath(root, conversationId, turnId))).mtimeMs
+    events = await readTurnJournalByIdAsync(root, conversationId, turnId)
+  } catch {
+    return undefined
+  }
+  if (events.length === 0 || isTurnFinished(events)) return undefined
+  return appelEncoreReprenable({ conversationId, turnId, updatedAt }, events, options)
+}
+
+/** L'appel que ces événements laissent à reprendre, s'il est certifié ou encore récent. */
+async function appelEncoreReprenable(
+  turn: Parameters<typeof derniereReprisePossible>[0],
+  events: TurnJournalEvent[],
+  options: OptionsReprise
+): Promise<RecoverableChatProviderCall | undefined> {
+  const call = derniereReprisePossible(turn, events)
+  if (!call || (await survivableExitCodeAsync(call.journalPath)) !== undefined) return call
+  const muetDepuis =
+    (options.now ?? Date.now()) -
+    (await providerJournalActivityAtAsync(call.journalPath, call.updatedAt))
+  return muetDepuis > (options.maxUncertifiedAgeMs ?? MAX_UNCERTIFIED_CHAT_RECOVERY_AGE_MS)
+    ? undefined
+    : call
+}
+
 /**
  * Tous les appels de chat à reprendre, les plus récents d'abord — SANS E/S synchrone.
  *
@@ -341,21 +376,15 @@ export async function listRecoverableChatProviderCallsAsync(
 ): Promise<RecoverableChatProviderCall[]> {
   const calls: RecoverableChatProviderCall[] = []
   const now = options.now ?? Date.now()
-  const maxUncertifiedAgeMs = options.maxUncertifiedAgeMs ?? MAX_UNCERTIFIED_CHAT_RECOVERY_AGE_MS
   for (const { conversationId, turnId, updatedAt } of await listUnfinishedTurnsAsync(root)) {
     const events = await readTurnJournalByIdAsync(root, conversationId, turnId)
     // Le compteur `events` de l'inventaire n'est PAS recopié : il fuyait dans l'appel sans que
     // personne le lise, et rendait l'objet différent de celui de la question par tour.
-    const call = derniereReprisePossible({ conversationId, turnId, updatedAt }, events)
-    if (!call) continue
-    if ((await survivableExitCodeAsync(call.journalPath)) === undefined) {
-      const activite = await stat(call.journalPath).then(
-        (etat) => Math.max(call.updatedAt, etat.mtimeMs),
-        () => call.updatedAt
-      )
-      if (now - activite > maxUncertifiedAgeMs) continue
-    }
-    calls.push(call)
+    const call = await appelEncoreReprenable({ conversationId, turnId, updatedAt }, events, {
+      ...options,
+      now
+    })
+    if (call) calls.push(call)
   }
   return calls.sort((a, b) => b.updatedAt - a.updatedAt)
 }

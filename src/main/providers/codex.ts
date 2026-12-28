@@ -60,6 +60,7 @@ import { dirname, join } from 'node:path'
 import type { ProviderArtifactCandidate } from '../../shared/artifacts'
 import { artifactsFromExecutionEvidence, normalizeProviderArtifacts } from './artifacts'
 import { addedLineFingerprintsFromUnifiedDiff } from '../fichiers/exact-line-fingerprint'
+import { existeGarde } from '../fichiers/lecture-gardee'
 import { attestIsolatedVerificationEvidence } from './causal-verification-evidence'
 
 /**
@@ -519,7 +520,8 @@ function assertCompagnonLancable(binaire: string, platform: NodeJS.Platform): vo
  */
 export function codexLauncher(
   appData = process.env.APPDATA,
-  entrypointExists: (path: string) => boolean = existsSync,
+  // Rejouée à chaque relevé de modèles et de quotas : jusqu'à 37 s de fenêtre figée sur un disque saturé.
+  entrypointExists: (path: string) => boolean = existeGarde,
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch,
   // L'environnement se passe en paramètre : un test qui réécrit process.env.PATH casse ses voisins du worker.

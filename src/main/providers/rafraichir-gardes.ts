@@ -1,12 +1,4 @@
-import {
-  existsSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  statSync,
-  utimesSync,
-  writeFileSync
-} from 'node:fs'
+import { readdir, readFile, rename, stat, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { AGE_ORPHELIN_MS } from './temporaires-orphelins'
 
@@ -35,20 +27,22 @@ export interface ResultatRafraichissement {
  * des orphelins) reçoit le script courant. Remplacement par fichier temporaire puis renommage : un
  * hook qui lit pendant l'écriture voit l'ancien script ou le nouveau, jamais un morceau. Un fichier
  * verrouillé est laissé tel quel et compté en échec — l'agent garde alors l'ancienne garde.
+ *
+ * Sans bloquer : en synchrone, ces lectures figeaient la fenêtre 5 s à chaque démarrage (2026-12-26).
  */
-export function rafraichirGardesDesAgents(options: {
+export async function rafraichirGardesDesAgents(options: {
   racine: string
   script: string
   maintenant?: number
   ageMaxMs?: number
-}): ResultatRafraichissement {
+}): Promise<ResultatRafraichissement> {
   const { racine, script } = options
   const maintenant = options.maintenant ?? Date.now()
   const ageMaxMs = options.ageMaxMs ?? AGE_ORPHELIN_MS
   const resultat: ResultatRafraichissement = { rafraichis: [], aJour: [], echecs: [] }
   let entrees: string[]
   try {
-    entrees = readdirSync(racine)
+    entrees = await readdir(racine)
   } catch {
     return resultat
   }
@@ -57,19 +51,23 @@ export function rafraichirGardesDesAgents(options: {
     const dossier = join(racine, nom)
     const fichier = join(dossier, NOM_SCRIPT_GARDE)
     try {
-      const infos = statSync(dossier)
-      if (!infos.isDirectory() || !existsSync(fichier)) continue
-      if (maintenant - infos.mtimeMs >= ageMaxMs) continue
-      if (readFileSync(fichier, 'utf8') === script) {
+      const infos = await stat(dossier)
+      if (!infos.isDirectory() || maintenant - infos.mtimeMs >= ageMaxMs) continue
+      const actuel = await readFile(fichier, 'utf8').catch((erreur: NodeJS.ErrnoException) => {
+        if (erreur.code === 'ENOENT') return null
+        throw erreur
+      })
+      if (actuel === null) continue
+      if (actuel === script) {
         resultat.aJour.push(nom)
         continue
       }
       const provisoire = `${fichier}.${process.pid}.nouveau`
-      writeFileSync(provisoire, script, 'utf8')
-      renameSync(provisoire, fichier)
+      await writeFile(provisoire, script, 'utf8')
+      await rename(provisoire, fichier)
       // Le renommage remet à l'heure la date du DOSSIER, celle que lit le balayage des orphelins
       // (plus de 24 h) : on la rend, sinon un dossier mort rafraîchi à chaque démarrage ne part jamais.
-      utimesSync(dossier, infos.atime, infos.mtime)
+      await utimes(dossier, infos.atime, infos.mtime)
       resultat.rafraichis.push(nom)
     } catch {
       resultat.echecs.push(nom)

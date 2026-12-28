@@ -21,7 +21,10 @@ describe('scrollChatToBottom — un recul sans geste de lecture ne coupe pas la 
     scrollTop: 0,
     isConnected: true,
     scrollTo(options: ScrollToOptions): void {
-      this.scrollTop = Math.max(0, Math.min(options.top ?? 0, this.scrollHeight - this.clientHeight))
+      this.scrollTop = Math.max(
+        0,
+        Math.min(options.top ?? 0, this.scrollHeight - this.clientHeight)
+      )
     }
   })
 
@@ -37,7 +40,8 @@ describe('scrollChatToBottom — un recul sans geste de lecture ne coupe pas la 
         atterri = landed
       },
       // AUCUN geste de lecture : tout mouvement vient de l'app.
-      () => false
+      () => false,
+      (cb) => files.push(cb)
     )
     let images = 0
     while (files.length > 0 && images < 200) {
@@ -63,7 +67,8 @@ describe('scrollChatToBottom — un recul sans geste de lecture ne coupe pas la 
       (landed) => {
         atterri = landed
       },
-      () => geste
+      () => geste,
+      (cb) => files.push(cb)
     )
     let images = 0
     while (files.length > 0 && images < 200) {
@@ -96,7 +101,8 @@ describe('scrollChatToBottom — un recul sans geste de lecture ne coupe pas la 
       (landed) => {
         atterri = landed
       },
-      () => geste
+      () => geste,
+      (cb) => files.push(cb)
     )
     let images = 0
     while (files.length > 0 && images < 200) {

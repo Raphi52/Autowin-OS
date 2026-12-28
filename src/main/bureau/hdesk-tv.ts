@@ -240,14 +240,15 @@ export const PREFIXE_DOSSIER = 'autowin-hdesk-tv-'
 
 /**
  * Une app tuee (arret du dev server) ne passe jamais par detruire() : son dossier temporaire reste.
- * Mesure 2026-09-15 : 20 dossiers autowin-hdesk-tv-* orphelins dans %TEMP%. Purge au demarrage.
+ * Mesure 2026-09-15 : 20 dossiers autowin-hdesk-tv-* orphelins dans %TEMP%. Purge au demarrage, sans
+ * tenir la fenetre (12 s de gel mesurees sur %TEMP%). `garde` : le dossier du capteur qui demarre.
  */
-export function purgerDossiersOrphelins(racine: string): number {
+export async function purgerDossiersOrphelins(racine: string, garde?: string): Promise<number> {
   let n = 0
   try {
-    for (const nom of readdirSync(racine)) {
-      if (!nom.startsWith(PREFIXE_DOSSIER)) continue
-      supprimerArbre(join(racine, nom))
+    for (const nom of await readdir(racine)) {
+      if (!nom.startsWith(PREFIXE_DOSSIER) || join(racine, nom) === garde) continue
+      await supprimerArbreAsync(join(racine, nom))
       n++
     }
   } catch {
@@ -329,8 +330,8 @@ export class CapteurHdesk {
   ) {
     this.lancer = options.lancer ?? ((c, a, o) => spawn(c, [...a], o))
     this.inactiviteMs = options.inactiviteMs ?? INACTIVITE_MS
-    purgerDossiersOrphelins(tmpdir())
     this.dossierImages = mkdtempSync(join(tmpdir(), PREFIXE_DOSSIER))
+    void purgerDossiersOrphelins(tmpdir(), this.dossierImages)
   }
 
   async bureaux(conversationId?: string): Promise<BureauTv[]> {

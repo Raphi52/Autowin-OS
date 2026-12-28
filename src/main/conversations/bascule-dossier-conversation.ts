@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { memeCheminSurDisque } from '../fichiers/meme-chemin'
+import { existeGarde } from '../fichiers/lecture-gardee'
 import {
   ouvrirLaCopieDeTache,
   type DebutDuTour,
@@ -87,7 +88,9 @@ export function avertissementDossierConversation(
 export function dossierDeTravailDuTour(
   projectPath: string | undefined | null,
   repli: string,
-  dossierExiste: (chemin: string) => boolean = existsSync
+  // Appelée plusieurs fois par tour : 25 s de fenêtre figée en une semaine sur un disque saturé. L'entrée
+  // du tour (`refusDossierDuTour`) interroge, elle, toujours le disque.
+  dossierExiste: (chemin: string) => boolean = existeGarde
 ): string {
   const disparu = dossierRangeDisparu(projectPath, dossierExiste)
   if (disparu !== null) throw new DossierRangeDisparuError(disparu)
