@@ -398,8 +398,37 @@ describe('rendre la main à l’agent', () => {
     suivi.lireLigne(JSON.stringify(outilClaude('a', 'Bash', { command: 'un' })))
     suivi.lireLigne(JSON.stringify(outilClaude('b', 'Bash', { command: 'deux' })))
     await attendre(70 * S)
-    const recu = localiser.mock.calls.map(([, commande, seule]) => `${commande} ${seule}`)
+    const recu = localiser.mock.calls.map(([, { commande, seule }]) => `${commande} ${seule}`)
     expect([...new Set(recu)]).toEqual(['un true', 'deux false'])
+    suivi.arreter()
+  })
+
+  it('une commande bloquée se repère et se coupe même si une tâche de fond, plus ancienne, tourne', async () => {
+    const couper = coupe()
+    const localiser = vi.fn(async (...[, { seule }]: Parameters<Sonde['localiser']>) =>
+      seule ? 42 : null
+    )
+    const { suivi } = suivre('claude', { ...dort, localiser }, { couper })
+    suivi.lireLigne(
+      JSON.stringify({
+        type: 'system',
+        subtype: 'task_started',
+        task_id: 'f',
+        is_backgrounded: true,
+        description: 'recherche'
+      })
+    )
+    await attendre(10 * S)
+    suivi.lireLigne(JSON.stringify(outilClaude('b', 'Bash', { command: 'bloquee' })))
+    await attendre(130 * S)
+    expect(localiser.mock.calls[0]![1]).toEqual({
+      commande: 'bloquee',
+      depuis: T0 + 10 * S,
+      seule: true,
+      fonds: 1
+    })
+    expect(couper).toHaveBeenCalledTimes(1)
+    expect(couper.mock.calls[0]![0].attente.nom).toBe('bloquee')
     suivi.arreter()
   })
 
@@ -407,7 +436,7 @@ describe('rendre la main à l’agent', () => {
     const couper = coupe()
     const vraiDepart = T0 + 130 * S
     const sonde: Sonde = {
-      localiser: async (_cli, nom, seule) => (nom === 'deux' && seule ? 42 : null),
+      localiser: async (_cli, { commande, seule }) => (commande === 'deux' && seule ? 42 : null),
       sonderSiMuette: async (...recu) => {
         const mesure = (await dort.sonderSiMuette(...recu)) as MesureReussie
         return { ...mesure, processus: [{ ...mesure.processus[0]!, creeA: vraiDepart }] }

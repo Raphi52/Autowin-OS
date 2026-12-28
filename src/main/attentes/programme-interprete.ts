@@ -1,5 +1,4 @@
 import { readFile } from 'node:fs/promises'
-import { isBuiltin } from 'node:module'
 import { dirname, extname, isAbsolute, resolve } from 'node:path'
 import type { Attente, AttenteReconnue } from './verdict-attente'
 
@@ -8,14 +7,17 @@ import type { Attente, AttenteReconnue } from './verdict-attente'
  * ni dans ses mesures, seulement dans son fichier.
  *
  * La pause d'un programme ne se voit dans aucune mesure : elle ressemble trait pour trait à un blocage.
- * Seul un code LU EN ENTIER, sans aucun minuteur, laisse donc conclure. Tout autre est `illisible` :
- * son silence ne prouve rien.
+ * Pas plus que l'attente d'un autre programme : service Windows, Excel, tuyau, fichier guetté. Seul un
+ * code LU EN ENTIER, fait d'appels connus (`CONNUS`), laisse donc conclure. Tout autre est
+ * `illisible` : son silence ne prouve rien.
  */
 
 export interface Programme {
   texte?: string
-  /** Code introuvable, lu en partie, ou qui cite un minuteur : il dort peut-être. */
+  /** Code introuvable, lu en partie, ou qui appelle autre chose que `CONNUS` : il attend peut-être. */
   illisible?: boolean
+  /** Il n'est là que pour un enfant : sans lui, on ne sait pas ce qu'il attend. */
+  lanceur?: boolean
 }
 /** Par numéro de processus. */
 export type Programmes = Map<number, Programme>
@@ -94,51 +96,176 @@ const EST_UN_SCRIPT: Record<Langage, RegExp> = {
 }
 const INSTALLE = /[\\/](?:node_modules|site-packages)[\\/]/iu
 const LANCE_UN_AUTRE_SCRIPT = /[\\/](?:tsx|ts-node|vite-node|jiti)[\\/]/iu
-/** Outils installés qui calculent, ou attendent un enfant jugé à part : jamais de pause à eux. */
-const OUTIL_SANS_PAUSE =
-  /[\\/]node_modules[\\/](?:npm|pnpm|yarn|corepack|eslint|prettier|typescript[\w-]*)[\\/]/iu
-/** Tout ce qui, de près ou de loin, annonce un minuteur. Large exprès : un faux ami rend « inconnu ». */
-const CITE_UN_MINUTEUR =
-  /sleep|(?<!\ba)wait|time_?out|timer|setInterval|setImmediate|delay|pause|poll|select|alarm|sched|retry|backoff|dormir|attendre/iu
-
-/** Bibliothèque de Python : ses pauses portent un nom que `CITE_UN_MINUTEUR` reconnaît. */
-const PYTHON_FOURNI = new Set(
-  (
-    '__future__ argparse array ast base64 binascii bisect codecs collections concurrent contextlib copy csv ' +
-    'ctypes dataclasses datetime decimal difflib enum fnmatch fractions functools gc getpass glob gzip ' +
-    'hashlib heapq hmac html http inspect io itertools json locale logging math mimetypes msvcrt ' +
-    'multiprocessing operator os pathlib pickle platform pprint queue random re secrets shlex shutil ' +
-    'signal socket sqlite3 statistics string struct subprocess sys tempfile textwrap threading time ' +
-    'traceback types typing unicodedata urllib uuid warnings winreg xml zipfile zlib'
-  ).split(' ')
-)
-const IMPORT_PYTHON =
-  /(?:^|[;"'\n])\s*(?:from\s+([\w.]+)\s+import\b|import\s+([\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*))/gu
 const IMPORT_NODE = /(?:\bfrom|\bimport|\bimport\(|\brequire\()\s*['"]([^'"]+)['"]/gu
 
-/** Ce code en appelle-t-il un autre, qu'on n'a pas lu ? `voisinsLus` : ses modules voisins le sont. */
-const APPELLE_DU_CODE_NON_LU: Record<Langage, (code: string, voisinsLus: boolean) => boolean> = {
-  node: (code, voisinsLus) =>
-    /\b(?:import|require)\(\s*[^'"\s)]/u.test(code) ||
-    [...code.matchAll(IMPORT_NODE)].some(
-      ([, module]) => !isBuiltin(module) && !(voisinsLus && module.startsWith('.'))
-    ),
-  python: (code) =>
-    /__import__|\bimportlib\b|\brunpy\b|\bexec\(/u.test(code) ||
-    [...code.matchAll(IMPORT_PYTHON)]
-      .flatMap(([, depuis, liste]) => (depuis ?? liste).split(','))
-      .some((module) => !PYTHON_FOURNI.has(module.trim().split(/[.\s]/u)[0])),
-  powershell: (code) =>
-    /\.ps[md]?1\b|\bImport-Module\b|\busing\s+module\b|\bInvoke-Expression\b|\biex\b|\bAdd-Type\b/iu.test(
-      code
-    ),
-  perl: (code) => /\b(?:use|require|do)\s+(?!strict\b|warnings\b|utf8\b|v?\d|\{)/u.test(code)
+/** Outils installés qui calculent seuls. */
+const OUTIL_SANS_PAUSE = /[\\/]node_modules[\\/](?:eslint|prettier|typescript[\w-]*)[\\/]/iu
+/** Ils attendent un enfant, jugé à part ; seuls, ils attendent le réseau ou une nouvelle tentative. */
+const LANCEUR = /[\\/]node_modules[\\/](?:npm|pnpm|yarn|corepack)[\\/]/iu
+/** Il guette un fichier que quelqu'un d'autre écrira. */
+const GUETTE = /\s(?:-w|--watch\S*|--serve\S*|--follow)(?=\s|$)/u
+/** `\\serveur\partage`, `\\.\pipe\x`, échappés ou non : la réponse vient d'un autre programme. */
+const HORS_DU_PROGRAMME =
+  /(?<![\w:.\\])\\{2,}[\w.-]+\\+\w|(?<![\w:.\\/])\/\/[\w.-]+\/+\w|\\pipe\\/iu
+export const attendDehors = (commande: string): boolean =>
+  HORS_DU_PROGRAMME.test(commande) || GUETTE.test(commande)
+
+/** Tout ce qui, de près ou de loin, annonce un minuteur. Large exprès : un faux ami rend « inconnu ». */
+const CITE_UN_MINUTEUR =
+  /sleep|(?<!\ba)wait|time_?out|timer|setInterval|setImmediate|delay|pause|poll|alarm|sched|retry|backoff|dormir|attendre/iu
+
+const liste = (texte: string): Set<string> => new Set(texte.trim().split(/\s+/u))
+
+/**
+ * LES SEULS APPELS CONNUS POUR NE RIEN ATTENDRE AU-DEHORS : calcul, fichiers, clavier, verrou interne,
+ * programme enfant (jugé à part).
+ *
+ * On liste le sûr, jamais le dangereux. Un service Windows, Excel, un tuyau, un guet de fichier : les
+ * façons d'attendre ailleurs ne s'énumèrent pas, et une seule oubliée arrêtait un travail vivant. Un
+ * nom absent d'ici rend « inconnu ». Avant d'en ajouter un : peut-il attendre un autre programme ?
+ */
+const CONNUS: Record<Langage, Set<string>> = {
+  node: liste(`
+    if while for switch catch return typeof function await of in new super constructor async
+    fs promises path url os util assert buffer readline child_process process crypto node
+    console log error warn info JSON parse stringify Object keys values entries assign fromEntries freeze
+    Array isArray from map filter forEach reduce some every find findIndex includes indexOf push pop
+    shift unshift slice splice concat join sort reverse flat flatMap fill at length
+    String trim split replace replaceAll match matchAll test exec startsWith endsWith padStart padEnd
+    toUpperCase toLowerCase toString fromCharCode charCodeAt substring repeat normalize toFixed
+    Number parseInt parseFloat isNaN isFinite isInteger Boolean Math max min round floor ceil abs random
+    Date now toISOString getTime Map Set get set has add delete clear size Error message stack RegExp
+    argv env cwd chdir exit exitCode pid platform stdin stdout stderr write resume setEncoding on once end
+    readFile readFileSync writeFile writeFileSync appendFile appendFileSync existsSync mkdir mkdirSync
+    readdir readdirSync stat statSync isFile isDirectory unlink unlinkSync rm rmSync copyFile copyFileSync
+    rename renameSync resolve dirname basename extname relative sep createHash update digest
+    createInterface question close execFileSync execSync spawnSync spawn status then finally
+  `),
+  python: liste(`
+    if elif while for in not and or with except print lambda yield return assert class
+    argparse array base64 bisect codecs collections contextlib copy csv dataclasses datetime decimal
+    enum fnmatch fractions functools glob gzip hashlib heapq html io itertools json math operator os
+    path pathlib pickle pprint random re shutil statistics string struct subprocess sys textwrap
+    threading time traceback types typing unicodedata zipfile zlib
+    len range open input str int float bool bytes list dict set tuple sorted reversed sum min max
+    enumerate zip map filter abs round any all isinstance repr type iter next ord chr hash
+    argv stdin stdout stderr exit environ getcwd chdir listdir walk makedirs mkdir remove unlink rename
+    exists isfile isdir join basename dirname abspath splitext Path read_text write_text rglob iterdir
+    read readline readlines write writelines flush close split rsplit splitlines strip lstrip rstrip
+    replace format startswith endswith lower upper title encode decode find count index
+    append extend insert items keys values get setdefault pop add discard sort copy
+    loads load dumps dump reader writer writerow match search findall finditer sub compile group groups
+    defaultdict Counter most_common deque namedtuple chain product now today strftime strptime isoformat
+    perf_counter monotonic sqrt floor ceil sha256 md5 hexdigest update Exception ValueError
+    Lock RLock acquire release run Popen check_output check_call communicate returncode name suffix stem
+  `),
+  // Un programme externe (git, node…) apparaît dans l'arbre, où il se juge lui-même.
+  powershell: liste(`
+    if else elseif while for foreach do until switch function param return try catch finally throw exit
+    break continue begin process end in % ? echo cd ls dir cat type select where sort measure ft fl
+    write-output write-host write-error read-host get-content set-content add-content out-file out-null
+    out-string get-childitem get-item test-path set-location get-location push-location pop-location
+    join-path split-path resolve-path select-object select-string where-object foreach-object sort-object
+    measure-object group-object format-table format-list convertto-json convertfrom-json get-date
+    new-item remove-item copy-item move-item
+    git node python py npm npx pnpm yarn perl rg tsc eslint
+    console io.file io.path system.io.file system.io.path math string int int64 double bool datetime
+    char regex pscustomobject array hashtable
+    readline readkey readtoend write writeline flush trim trimstart trimend split replace tolower toupper
+    substring contains startswith endswith indexof tostring add join exists format match isnullorempty
+    readalltext readalllines writealltext getfilename getdirectoryname getextension combine round max min
+  `),
+  perl: liste(`
+    use strict warnings utf8 my our local if elsif else unless while until for foreach sub return and or
+    not eq ne lt gt le ge print printf say split join push pop shift unshift splice scalar keys values
+    each exists delete defined length substr index rindex sprintf sort reverse map grep uc lc ucfirst
+    chomp chop open close eof binmode die warn exit next last STDIN STDOUT STDERR BEGIN END
+    q qq qr m s tr y g i x e n w
+  `)
 }
 
-const dortPeutEtre = (langage: Langage, code: string, voisinsLus = false): boolean =>
-  CITE_UN_MINUTEUR.test(code) || APPELLE_DU_CODE_NON_LU[langage](code, voisinsLus)
+const NOMS_CITES: Record<Exclude<Langage, 'powershell' | 'perl'>, RegExp> = {
+  // `import { watch } from`, `const { watch } = require(…)`
+  node: /\{([^{}]*)\}\s*(?:=|from\b)/gu,
+  // `import a, b`, `from a import b as c`
+  python: /\b(?:from|import)\s+([\w.,* \t]+)/gu
+}
+const DEFINIS_ICI: Record<Langage, RegExp> = {
+  node: /\bfunction\s*\*?\s*(\w+)|\b(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?(?:function\b|\([^()]*\)\s*=>|\w+\s*=>)/gu,
+  python: /\b(?:def|class)\s+(\w+)/gu,
+  powershell: /\bfunction\s+([\w-]+)/giu,
+  perl: /\bsub\s+(\w+)/gu
+}
+/** Une valeur appelée sans être nommée : `x['f'](`, `x?.(`, `f()(`. */
+const APPEL_ANONYME = /(?:\]|\?\.|(?<!\}\s*)\))\s*\(/u
 
-const CODE_DANS_LA_LIGNE: Record<Exclude<Langage, 'powershell'>, RegExp> = {
+function nomsAppeles(langage: Langage, code: string): { nus: string[]; membres: string[] } {
+  const tous = (motif: RegExp): string[] =>
+    [...code.matchAll(motif)].flatMap(([, ...groupes]) => groupes.filter(Boolean))
+  if (langage === 'powershell') {
+    return {
+      // En tête d'instruction seulement : ailleurs, un mot est un argument.
+      nus: tous(
+        /(?:^|[;|{}(&=\n]|\b(?:return|throw|exit)\b)\s*(?=([^\s;|{}()$"'[\]@#,&=]+))/giu
+      ).filter((mot) => !/^-?[\d.]+$|^-\w+$/u.test(mot)),
+      membres: tous(/(?:\.|::)\s*(\w+)\s*\(|\[([A-Za-z_][^\]\s]*)\]/gu)
+    }
+  }
+  if (langage === 'perl') {
+    return { nus: tous(/(?<![$@%\w\\])([A-Za-z_]\w*)/gu), membres: [] }
+  }
+  return {
+    nus: tous(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*\(/gu),
+    membres: [
+      ...tous(/\.\s*([A-Za-z_$][\w$]*)/gu),
+      ...tous(NOMS_CITES[langage]).flatMap((noms) =>
+        noms.split(/[^\w$]+/u).filter((nom) => nom && !/^(?:as|import|from)$/u.test(nom))
+      )
+    ]
+  }
+}
+
+/** Au moindre appel inconnu, ce code attend peut-être un autre programme, ou dort. */
+function peutAttendre(langage: Langage, brut: string, voisinsLus = false): boolean {
+  if (CITE_UN_MINUTEUR.test(brut) || attendDehors(brut)) return true
+  let code = brut
+  if (langage === 'node') {
+    // Les modules : un voisin déjà lu, ou un module de Node ; ses fonctions se jugent ensuite.
+    for (const [, module] of brut.matchAll(IMPORT_NODE)) {
+      const lu = voisinsLus && module.startsWith('.')
+      if (!lu && !CONNUS.node.has(module.replace(/^node:|\/promises$/gu, ''))) return true
+    }
+    // `process.on('message')` : son parent lui parlera.
+    if (/['"`]message['"`]/u.test(brut)) return true
+    if (/\b(?:import|require)\(\s*[^'"\s)]|\bexport\s[^;\n]*\bfrom\b/u.test(brut)) return true
+    code = brut.replace(IMPORT_NODE, (tout) => tout.replace(/(?:\brequire\(|\bimport\().*$/u, '('))
+  }
+  // Ce qu'un voisin lu exporte est défini dans le code lu.
+  if (voisinsLus) code = code.replace(/\{[^{}]*\}\s*from\s*['"]\.[^'"]*['"]/gu, '')
+  if (langage === 'node' || langage === 'python') {
+    // `'a.txt'` n'est pas un appel. Sans parenthèse dans le motif, il ne peut pas en cacher un.
+    code = code.replace(/'[\w./\\ -]*'|"[\w./\\ -]*"/gu, "''")
+    if (APPEL_ANONYME.test(code)) return true
+  }
+  // Un second `acquire()` sans argument ne finit jamais ; avec un argument, il a peut-être un délai.
+  if (langage === 'python' && /\bacquire\((?!\))/u.test(code)) return true
+  // `& $programme`, `& "x.exe"`, `&fonction` : lancé sans dire quoi.
+  if (langage === 'powershell' && /(?<![&>])&(?!&)/u.test(code)) return true
+  if (langage === 'perl' && /->|&\w|::/u.test(code)) return true
+  // PowerShell seul ignore la casse : en Node, `Function(` n'est pas `function (`.
+  const casse = (nom: string): string => (langage === 'powershell' ? nom.toLowerCase() : nom)
+  const ici = new Set(
+    [...code.matchAll(DEFINIS_ICI[langage])].flatMap(([, ...noms]) =>
+      noms.filter(Boolean).map(casse)
+    )
+  )
+  const { nus, membres } = nomsAppeles(langage, code)
+  const connu = (nom: string): boolean => CONNUS[langage].has(casse(nom))
+  return !membres.every(connu) || !nus.every((nom) => connu(nom) || ici.has(casse(nom)))
+}
+
+const CODE_DANS_LA_LIGNE: Record<Langage, RegExp> = {
+  powershell: /^-c(?:ommand)?$/iu,
   python: /^-\w*c$/u,
   node: /^(?:-e|-p|-pe|--eval|--print)$/u,
   perl: /^-\w*[eE]$/u
@@ -147,27 +274,47 @@ const CODE_DANS_LA_LIGNE: Record<Exclude<Langage, 'powershell'>, RegExp> = {
 type Source =
   | { ou: 'fichier'; chemin: string }
   /** Le programme arrive par l'entrée (`python - <<EOF`). */
-  | { ou: 'entree' | 'ligne' | 'sans-pause' | 'inconnue' }
+  | { ou: 'entree' | 'sans-pause' | 'lanceur' | 'inconnue' }
+  | { ou: 'ligne'; code: string }
+
+/** Le code écrit après son option (`-c`, `-e`), sans les guillemets que Windows lui ajoute. */
+function codeDeLaLigne(langage: Langage, commande: string): string {
+  const option = [...commande.matchAll(/"[^"]*"|\S+/gu)]
+    .slice(1)
+    .find(([mot]) => CODE_DANS_LA_LIGNE[langage].test(mot))!
+  return commande
+    .slice(option.index + option[0].length)
+    .trim()
+    .replace(/^"([\s\S]*)"$/u, '$1')
+    .replaceAll('\\"', '"')
+}
 
 function sourceDe(langage: Langage, commande: string): Source {
   const [, ...suite] = mots(commande)
   const scripts = suite.filter((m) => EST_UN_SCRIPT[langage].test(m))
+  const drapeau = suite.findIndex((m) => CODE_DANS_LA_LIGNE[langage].test(m))
   if (langage === 'powershell') {
+    const decode = decoder(commande)
+    if (decode !== commande) return { ou: 'ligne', code: decode }
     if (scripts.length > 1) return { ou: 'inconnue' }
     if (scripts[0]) return { ou: 'fichier', chemin: scripts[0] }
     // Sans commande, ou `-Command -` : elle lui est dictée.
-    return suite.some((m) => !m.startsWith('-')) && suite.at(-1) !== '-'
-      ? { ou: 'ligne' }
+    return drapeau >= 0 && suite.at(-1) !== '-'
+      ? { ou: 'ligne', code: codeDeLaLigne(langage, commande) }
       : { ou: 'inconnue' }
   }
   const premier = scripts[0]
-  const drapeau = suite.findIndex((m) => CODE_DANS_LA_LIGNE[langage].test(m))
   // Après le script, `-p 3000` est une option du script.
-  if (drapeau >= 0 && (!premier || drapeau < suite.indexOf(premier))) return { ou: 'ligne' }
+  if (drapeau >= 0 && (!premier || drapeau < suite.indexOf(premier))) {
+    return { ou: 'ligne', code: codeDeLaLigne(langage, commande) }
+  }
   if (suite.length === 0 || suite.includes('-')) return { ou: 'entree' }
   if (!premier) return { ou: 'inconnue' }
   if (!INSTALLE.test(premier)) return { ou: 'fichier', chemin: premier }
-  if (OUTIL_SANS_PAUSE.test(premier)) return { ou: 'sans-pause' }
+  if (LANCEUR.test(premier)) return { ou: 'lanceur' }
+  if (OUTIL_SANS_PAUSE.test(premier)) {
+    return { ou: attendDehors(commande) ? 'inconnue' : 'sans-pause' }
+  }
   const lance = LANCE_UN_AUTRE_SCRIPT.test(premier)
     ? scripts.find((m) => !INSTALLE.test(m) && !m.startsWith('file:'))
     : undefined
@@ -232,14 +379,12 @@ async function programmeDe(
   commande: string,
   { nom, dossier }: Pick<Attente, 'nom' | 'dossier'>
 ): Promise<Programme | undefined> {
-  const ligne = langage === 'powershell' ? decoder(commande) : commande
-  const source = sourceDe(langage, ligne)
+  const source = sourceDe(langage, commande)
   if (source.ou === 'sans-pause') return undefined
   if (source.ou === 'inconnue') return { illisible: true }
+  if (source.ou === 'lanceur') return { lanceur: true }
   if (source.ou === 'ligne') {
-    // Windows échappe les guillemets du code : `require(\"net\")`.
-    const code = ligne.replaceAll('\\"', '"')
-    return dortPeutEtre(langage, code) ? { illisible: true } : undefined
+    return peutAttendre(langage, source.code) ? { illisible: true } : undefined
   }
   let script: string
   if (source.ou === 'fichier') script = source.chemin
@@ -247,10 +392,11 @@ async function programmeDe(
     const redirige = /(?<!<)<\s*"?([^\s"<>|&;]+)/u.exec(nom.replace(/<\s*\/dev\/null/gu, ''))?.[1]
     if (!redirige) {
       // Le suivi garde 2 000 caractères de la commande : au-delà, la pause a pu être coupée.
-      const entier = nom.includes('<<') && nom.length < 2_000
+      const dictes = [...nom.matchAll(/<<-?\s*['"]?(\w+)['"]?[^\n]*\n([\s\S]*?)\n\s*\1(?!\w)/gu)]
+      const lu = dictes.length === 1 && nom.length < 2_000 && !peutAttendre(langage, dictes[0][2])
       return {
         ...(/<<|\|/u.test(nom) ? { texte: nom } : {}),
-        ...(entier && !dortPeutEtre(langage, nom) ? {} : { illisible: true })
+        ...(lu ? {} : { illisible: true })
       }
     }
     script = redirige
@@ -268,7 +414,10 @@ async function programmeDe(
     const lu = await lireAvecImports(resolve(base, chemin))
     if (!lu) continue
     const illisible =
-      !lu.complet || CITE_UN_MINUTEUR.test(ligne) || dortPeutEtre(langage, lu.texte, true)
+      !lu.complet ||
+      CITE_UN_MINUTEUR.test(commande) ||
+      attendDehors(commande) ||
+      peutAttendre(langage, lu.texte, true)
     return { texte: lu.texte, ...(illisible ? { illisible } : {}) }
   }
   return { illisible: true }

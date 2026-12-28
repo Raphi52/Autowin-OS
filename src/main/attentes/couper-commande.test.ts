@@ -167,14 +167,16 @@ describe('le dernier contrôle avant l’arrêt', () => {
 
 const GIT_BASH = 'C:/Program Files/Git/bin/bash.exe'
 const DORT = ['-e', 'setTimeout(() => {}, 9e4)']
-/** Vraiment bloqué : il écoute un tuyau où personne ne parlera. */
-const BLOQUE =
-  's=String.fromCharCode(92);require("net").createServer().listen(s+s+"."+s+"pipe"+s+"coupure-"+process.pid)'
+/** Vraiment bloqué : il lit une entrée ouverte où personne n'écrira. */
+const BLOQUE = 'process.stdin.resume()'
 
 describe.runIf(process.platform === 'win32')('vrais processus', () => {
   const lances: ChildProcess[] = []
   const lancer = (programme: string, args: string[]): ChildProcess => {
-    const enfant = spawn(programme, args, { stdio: 'ignore', windowsHide: true })
+    const enfant = spawn(programme, args, {
+      stdio: ['pipe', 'ignore', 'ignore'],
+      windowsHide: true
+    })
     lances.push(enfant)
     return enfant
   }
