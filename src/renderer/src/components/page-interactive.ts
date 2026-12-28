@@ -71,9 +71,10 @@ export const MAX_STOCKAGE_PAGE = 2_000_000
 /**
  * Longueur maximale d'un message qu'une page pose dans la saisie (bouton de choix). Plus
  * large que le libelle d'un bouton du ```html-render (LONGUEUR_MAX_PROMPT, 300) : la page peut
- * composer un message a partir de ses reglages, et l'utilisateur le relit avant de l'envoyer.
+ * composer un message a partir de ses reglages (le tri de 150 cartes de /swipe, remarques comprises),
+ * et l'utilisateur le relit avant de l'envoyer.
  */
-export const MAX_TEXTE_SAISIE = 4000
+export const MAX_TEXTE_SAISIE = 30_000
 /** Le moteur three.js fait ~750 Ko : la borne laisse de la marge, pas un mur a chaque mise a jour. */
 const MAX_RESSOURCE = 4_000_000
 const MAX_MESSAGE = 2000

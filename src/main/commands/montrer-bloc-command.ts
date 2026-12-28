@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, isAbsolute, resolve } from 'node:path'
+import { MAX_PAGE_INTERACTIVE_CHARS } from '../../shared/scene-3d'
 
 /**
  * `montrer_bloc` — POSER DANS LE FIL UN BLOC ```html-render / ```html-interactif LU DANS UN FICHIER
@@ -28,6 +29,9 @@ export const PREFIXE_FLUX_BLOC = 'bloc-fichier:'
  * `.html` (« Au-delà d'environ 1 Mo », chat-pilotage-prompt.ts).
  */
 export const OCTETS_MAX_BLOC = 1024 * 1024
+
+/** Une page interactive va jusqu'à la limite du fil : le tri /swipe porte toutes ses images (conv-529). */
+export const OCTETS_MAX_PAGE_INTERACTIVE = Math.max(OCTETS_MAX_BLOC, MAX_PAGE_INTERACTIVE_CHARS)
 
 /** Les seuls langages de bloc que la commande pose : ceux qui portent des boutons de choix. */
 export const LANGAGES_DU_BLOC = ['html-render', 'html-interactif'] as const
@@ -60,7 +64,8 @@ function estUnLangageDuBloc(valeur: string): valeur is LangageDuBloc {
 /** Une ligne qui ouvre ou ferme une clôture de code Markdown (``` ou ~~~, 0 à 3 espaces devant). */
 const LIGNE_DE_CLOTURE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 
-export type BlocLu = { ok: true; langage: LangageDuBloc; bloc: string } | { ok: false; raison: string }
+export type BlocLu =
+  { ok: true; langage: LangageDuBloc; bloc: string } | { ok: false; raison: string }
 
 /**
  * Le bloc complet (clôtures comprises) tiré du CONTENU d'un fichier :
@@ -69,7 +74,10 @@ export type BlocLu = { ok: true; langage: LangageDuBloc; bloc: string } | { ok: 
  * Une ligne qui fermerait la clôture avant la fin est refusée : la suite sortirait en texte brut.
  */
 export function blocDuContenu(contenu: string, langageDemande?: string): BlocLu {
-  const texte = contenu.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim()
+  const texte = contenu
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .trim()
   if (texte === '') return { ok: false, raison: 'le fichier est vide' }
   if (langageDemande !== undefined && !estUnLangageDuBloc(langageDemande))
     return {
@@ -103,9 +111,7 @@ export function blocDuContenu(contenu: string, langageDemande?: string): BlocLu 
     }
   const fermeLaClotureOuverte = (ligne: string): boolean => {
     const m = LIGNE_DE_CLOTURE.exec(ligne)
-    return (
-      m !== null && m[1][0] === marque[0] && m[1].length >= marque.length && m[2].trim() === ''
-    )
+    return m !== null && m[1][0] === marque[0] && m[1].length >= marque.length && m[2].trim() === ''
   }
   const fin = lignes.findIndex((ligne, index) => index > 0 && fermeLaClotureOuverte(ligne))
   if (fin < 0) return { ok: false, raison: `le bloc ${langage} n'est jamais refermé` }
@@ -123,8 +129,7 @@ export function nombreDeBoutons(bloc: string): number {
 }
 
 export type BlocAMontrer =
-  | { ok: true; bloc: string; resume: Record<string, unknown> }
-  | { ok: false; raison: string }
+  { ok: true; bloc: string; resume: Record<string, unknown> } | { ok: false; raison: string }
 
 function kilo(octets: number): string {
   return `${Math.round(octets / 1024)} ko`
@@ -133,7 +138,7 @@ function kilo(octets: number): string {
 export function preparerBlocAMontrer(
   args: Record<string, unknown>,
   dossierDeTravail: string,
-  maxOctets = OCTETS_MAX_BLOC
+  maxOctets?: number
 ): BlocAMontrer {
   const demande = typeof args.path === 'string' ? args.path.trim() : ''
   if (demande === '') return { ok: false, raison: 'chemin manquant : `path` est obligatoire' }
@@ -150,13 +155,17 @@ export function preparerBlocAMontrer(
   if (!existsSync(absolu)) return { ok: false, raison: `fichier introuvable : ${demande}` }
   const stats = statSync(absolu)
   if (!stats.isFile()) return { ok: false, raison: `${demande} n'est pas un fichier` }
-  if (stats.size > maxOctets)
-    return {
-      ok: false,
-      raison: `${demande} pèse ${kilo(stats.size)} : au-delà de ${kilo(maxOctets)}, une page se livre en artefact .html, pas dans le fil`
-    }
+  const tropLourd = (max: number): BlocAMontrer => ({
+    ok: false,
+    raison: `${demande} pèse ${kilo(stats.size)} : au-delà de ${kilo(max)}, une page se livre en artefact .html, pas dans le fil`
+  })
+  // Avant lecture : le plafond le plus large. Après : celui du langage réellement lu.
+  if (stats.size > (maxOctets ?? OCTETS_MAX_PAGE_INTERACTIVE))
+    return tropLourd(maxOctets ?? OCTETS_MAX_PAGE_INTERACTIVE)
   const lu = blocDuContenu(readFileSync(absolu, 'utf8'), langageDemande)
   if (!lu.ok) return { ok: false, raison: `${demande} : ${lu.raison}` }
+  if (maxOctets === undefined && lu.langage === 'html-render' && stats.size > OCTETS_MAX_BLOC)
+    return tropLourd(OCTETS_MAX_BLOC)
   return {
     ok: true,
     bloc: lu.bloc,

@@ -9,7 +9,7 @@
  *   node scripts/swipe.mjs <cartes.json> --noter "<message>"   range le tri reçu dans liste.json
  *
  * cartes.json : { "titre", "fond"?, "css"?, "cartes": [ { "nom", "resume"?, "image" | "html" } ] }
- *   - 2 à 20 cartes, noms uniques, sans « ; » ni « — » (ils séparent les noms dans le message) ;
+ *   - 2 à 150 cartes, TOUTES dans la même page ; noms uniques, sans « ; » ni « — » (ils séparent les noms dans le message) ;
  *   - `image` : fichier, chemin relatif au JSON, réduit et embarqué ; `html` : maquette sans script ;
  *   - `fond` (« #a99be8 ») : couleur derrière les images transparentes. Sans elle, un contour noir se perd dans un
  *     thème sombre et l'image, bien plus lourde, est réduite davantage.
@@ -24,9 +24,10 @@ import { pathToFileURL } from 'node:url'
 import { chargerImages } from './draft-collections-images.mjs'
 
 /** Limite d'une page du fil (MAX_PAGE_INTERACTIVE_CHARS, src/shared/scene-3d.ts). */
-const PAGE_MAX = 300_000
-const BUDGET_IMAGES = 270_000
-const CARTES_MAX = 20
+export const PAGE_MAX = 2_000_000
+/** Place des images : le reste va à la page et aux textes des cartes. */
+const BUDGET_IMAGES = 1_850_000
+export const CARTES_MAX = 150
 const NOM_MAX = 60
 
 const echapper = (t) =>
@@ -65,7 +66,7 @@ export function verifierCartes(spec, liste = { gardes: [], refuses: [] }) {
 const CSS = `
 .tr{--trait:color-mix(in srgb,var(--text) 16%,transparent);max-width:600px;margin:0 auto;font-size:14px;line-height:1.45;user-select:none}
 .tr-haut{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
-.tr-jauge{display:flex;gap:4px;margin:8px 0 4px}
+.tr-jauge{display:flex;gap:min(4px,calc(120px/var(--tr-n)));margin:8px 0 4px}
 .tr-jauge i{flex:1;height:4px;border-radius:4px;background:var(--trait)}
 .tr-jauge i.oui{background:var(--ok)}
 .tr-jauge i.non{background:var(--err)}
@@ -110,7 +111,7 @@ const CSS = `
 .tr-note:disabled{opacity:.35}
 .tr-listes{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:16px 0 12px}
 .tr-titre{display:flex;gap:6px;align-items:baseline;padding-bottom:6px;border-bottom:1px solid var(--trait)}
-.tr-liste{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));align-items:start;gap:8px;margin-top:8px}
+.tr-liste{max-height:300px;overflow-y:auto;padding:3px;display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));align-items:start;gap:8px;margin-top:8px}
 .tr-vide{grid-column:1/-1;color:var(--text-dim);font-size:12px}
 .tr .tr-mini{padding:0;border:0;border-radius:12px;font-size:11px;line-height:1.25;overflow-wrap:anywhere}
 .tr-mini img,.tr-lettre{display:block;box-sizing:border-box;width:100%;aspect-ratio:1;object-fit:contain;margin-bottom:4px;border-radius:12px;background:var(--tr-fond,transparent);border:1px solid var(--trait)}
@@ -357,27 +358,25 @@ function encreSur(fond) {
 }
 
 /**
- * Longueur d'une remarque telle que le message tienne toujours dans la saisie : au-delà de 4000 caractères
+ * Longueur d'une remarque telle que le message tienne toujours dans la saisie : au-delà de 30 000 caractères
  * (MAX_TEXTE_SAISIE, page-interactive.ts), l'app l'ignore sans rien dire. Chaque nom y paraît deux fois.
  */
 export function longueurRemarque(cartes) {
   const noms = cartes.reduce((n, c) => n + c.nom.length, 0)
-  return Math.min(300, Math.floor((3700 - 2 * noms) / cartes.length) - 25)
+  return Math.min(300, Math.floor((29_700 - 2 * noms) / cartes.length) - 25)
 }
 
 /** Le bloc complet ; les `image` sont déjà des adresses `data:`. */
 export function blocDuTri(spec) {
   const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c')
   const cartes = spec.cartes.map(({ nom, resume, image, html }) => ({ nom, resume, image, html }))
-  const couleurs = spec.fond
-    ? ` style="--tr-fond:${spec.fond};--tr-encre:${encreSur(spec.fond)}"`
-    : ''
+  const couleurs = spec.fond ? `;--tr-fond:${spec.fond};--tr-encre:${encreSur(spec.fond)}` : ''
   const geste = (id, mot, trace) =>
     `<div class="tr-geste"><button id="${id}" aria-label="${mot}"><svg viewBox="0 0 24 24" aria-hidden="true">${trace}</svg></button><span id="${id}-mot">${mot}</span></div>`
   return `\`\`\`html-interactif
 <style>${CSS}
 ${spec.css ?? ''}</style>
-<div class="tr"${couleurs}>
+<div class="tr" style="--tr-n:${cartes.length}${couleurs}">
 <div class="tr-haut"><span class="aw-kicker">${echapper(spec.titre)}</span><span id="tr-compte" class="aw-chiffre"></span></div>
 <div id="tr-jauge" class="tr-jauge" aria-hidden="true"></div>
 <div id="tr-pile" class="tr-pile"></div>
