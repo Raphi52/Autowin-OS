@@ -191,6 +191,9 @@ export function lotsQuiTrainent(plan: PlanDeLots, maintenant: number): LotDuPlan
  * LE MÊME TRAVAIL FAIT DEUX FOIS : les lots en cours, de tous les plans du même projet, qui annoncent
  * les fichiers de `lot`. Le 28/12/2026, deux plans réglaient la même difficulté en même temps, chacun
  * avec ses heures de simulation, et aucun chef ne voyait le plan de l'autre.
+ *
+ * Un lot qui n'annonce aucun fichier (la correction du contrôle final) reprend tout son plan : il compte
+ * pour les fichiers de tous ses lots.
  */
 export function lotsSurLesMemesFichiers(
   plans: readonly PlanDeLots[],
@@ -198,12 +201,15 @@ export function lotsSurLesMemesFichiers(
   lot: LotDuPlan
 ): Array<{ plan: PlanDeLots; lot: LotDuPlan; communs: string[] }> {
   const dossier = (p: PlanDeLots): string => normaliserChemin(p.dossier ?? '')
+  const travailles = (p: PlanDeLots, l: LotDuPlan): Pick<LotDuPlan, 'fichiers'> =>
+    l.fichiers.length ? l : { fichiers: [...new Set(p.lots.flatMap((x) => x.fichiers))] }
+  const siens = travailles(plan, lot)
   return plans
     .filter((p) => p.statut === 'en-cours' && dossier(p) === dossier(plan))
     .flatMap((p) =>
       p.lots
         .filter((l) => l.etat === 'en-cours' && (p.id !== plan.id || l.rang !== lot.rang))
-        .map((l) => ({ plan: p, lot: l, communs: fichiersCommuns(lot, l) }))
+        .map((l) => ({ plan: p, lot: l, communs: fichiersCommuns(siens, travailles(p, l)) }))
     )
     .filter((v) => v.communs.length > 0)
 }

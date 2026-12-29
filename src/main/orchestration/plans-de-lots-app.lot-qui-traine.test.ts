@@ -41,6 +41,7 @@ async function banc(lots = [lot('difficulte'), lot('version', [1])]) {
   await coord.outil('conv-1', { plan: { titre: 'Jeu', lots } })
   return {
     coord,
+    lancements,
     occupes,
     refus,
     reveils: () => lancements.filter((l) => l.fil === 'conv-1').map((l) => l.prompt),
@@ -132,5 +133,30 @@ describe('lot qui travaille longtemps et retient la suite', () => {
     expect(reveil).toContain('« Difficulte » du plan « Boss »')
     expect(reveil).toContain('src/difficulte.ts')
     expect(reveil).not.toContain('« decor »')
+  })
+
+  /*
+   * 29/12/2026 : conv-565 et conv-575, deux corrections de contrôle final, réglaient la même difficulté.
+   * Un lot de correction n'annonce aucun fichier : il était invisible, et aucun des deux n'a été prévenu.
+   */
+  it('un lot sans fichier annoncé compte pour les fichiers de son plan, et l’apprend dès son départ', async () => {
+    const b = await banc()
+    const correction = { ...lot('Correction'), fichiers: undefined }
+    await b.coord.outil('conv-2', {
+      plan: { titre: 'Boss', lots: [correction, lot('Difficulte')] }
+    })
+    await b.coord.outil('conv-3', {
+      plan: { titre: 'Musique', lots: [{ ...correction, titre: 'Sons' }, lot('piano')] }
+    })
+    const depart = (titre: string): string =>
+      b.lancements.find((l) => l.prompt.startsWith(`/build ${titre}`))?.prompt ?? ''
+    expect(depart('Correction')).toMatch(
+      /autre plan[\s\S]*« difficulte » du plan « Jeu »[\s\S]*Ne refais pas/
+    )
+    expect(b.lancements.filter((l) => l.prompt.includes('Un autre plan travaille'))).toHaveLength(2)
+    await b.apres(2.1)
+    const reveil = b.reveils().at(-1)
+    expect(reveil).toContain('« Correction » du plan « Boss »')
+    expect(reveil).not.toContain('Musique')
   })
 })

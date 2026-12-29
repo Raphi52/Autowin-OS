@@ -1227,6 +1227,10 @@ export class CoordinateurDesPlans {
     } else if (annoncerJugement) this.#confirmerAnnonce(plan)
   }
 
+  #tousLesPlans(): PlanDeLots[] {
+    return [...this.#plans].flatMap((p) => this.#plan(p.id) ?? [])
+  }
+
   /**
    * Passe périodique (`ipc/chat-plans-et-taches.ts`) : réveille le chef d'un lot qui traîne. Chef
    * occupé, ou tour refusé : rien n'est noté, la passe suivante réessaie. Ne lève jamais.
@@ -1238,12 +1242,14 @@ export class CoordinateurDesPlans {
         const maintenant = this.#maintenant()
         const lots = plan ? lotsQuiTrainent(plan, maintenant) : []
         if (!plan || !lots.length || !this.#deps.existe(plan.chef)) continue
-        const autres = [...this.#plans].flatMap((p) => this.#plan(p.id) ?? [])
         if (this.#deps.fermetureEngagee?.()) return
         if (this.#reveilEnCours.has(plan.chef) || this.#tourActif(plan.chef)) continue
         this.#reveilEnCours.add(plan.chef)
         const r = await tenterLancement(() =>
-          this.#deps.lancer(plan.chef, promptDeLenteur(plan, lots, maintenant, autres))
+          this.#deps.lancer(
+            plan.chef,
+            promptDeLenteur(plan, lots, maintenant, this.#tousLesPlans())
+          )
         )
         if (!r.ok) {
           this.#reveilEnCours.delete(plan.chef)
@@ -1534,7 +1540,7 @@ export class CoordinateurDesPlans {
       plan.id,
       rang,
       fil,
-      promptDuLot(lance, lotLance, dossierDeBranche, this.#travailGarde(fil)),
+      promptDuLot(lance, lotLance, dossierDeBranche, this.#travailGarde(fil), this.#tousLesPlans()),
       lotLance.modele,
       dossierDeBranche
     )
