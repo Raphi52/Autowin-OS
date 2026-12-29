@@ -46,6 +46,8 @@ function poste(demandeDuChef: string, demandeDuLot?: string) {
     store,
     corbeille,
     chef,
+    lot,
+    refusDuChef: (): string | undefined => autorisationDuFil(os, chef).refus,
     fichier: join(dossierDeCorbeille(path), `${chef}.json`),
     refus,
     /** Ce que la passe fait du commit du lot resté sur la branche locale. */
@@ -56,6 +58,30 @@ function poste(demandeDuChef: string, demandeDuLot?: string) {
       )
   }
 }
+
+describe('autorisationDuFil — le fil du commit est lui-même à la corbeille', () => {
+  it('relit sa demande, jusqu’à ce qu’il soit effacé pour de bon', async () => {
+    const p = poste('Corrige le panneau')
+    expect(await p.corbeille.jeter(p.chef)).toBe(true)
+    expect(p.refusDuChef()).toBeUndefined()
+    await p.corbeille.effacer(p.chef)
+    expect(p.refusDuChef()).toBeDefined()
+  })
+
+  it('garde son interdiction de publier', async () => {
+    const p = poste('Corrige le panneau, sans push')
+    await p.corbeille.jeter(p.chef)
+    expect(p.refusDuChef()).toMatch(/interdite/)
+  })
+
+  it('garde l’interdiction d’un lot supprimé avec son chef', async () => {
+    const p = poste('Refais le panneau', 'finalement ne pousse pas')
+    await p.corbeille.jeter(p.chef)
+    await p.corbeille.jeter(p.lot)
+    expect(p.refus()).toMatch(/interdite/)
+    expect(p.classe()).toBe('non')
+  })
+})
 
 describe('autorisationDuFil — le fil chef est à la corbeille', () => {
   it('relit sa demande : le commit de son lot part comme avant la suppression', async () => {

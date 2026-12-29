@@ -467,17 +467,13 @@ export function autorisationDuFil(
   options: { demande?: string; deFond?: boolean } = {}
 ): AutorisationDuFil {
   const contexte = os.contextePublication?.(fil)
-  const locales = parolesDuFil(fil, os.conversations.get(fil)?.messages, options.demande)
+  // Supprimer un fil ne retire ni son accord ni ses interdictions : il se relit alors dans la corbeille.
+  const messagesDe = (id: string): readonly MessageDuFil[] | undefined =>
+    (os.conversations.get(id) ?? os.filEnCorbeille?.(id))?.messages
+  const locales = parolesDuFil(fil, messagesDe(fil), options.demande)
   const idChef = contexte?.chef
   // Le texte de mission d'un lot est rédigé par le modèle, la demande vient du chef.
-  // Le supprimer ne retire ni son accord ni ses interdictions : il se relit alors dans la corbeille.
-  const chef =
-    idChef && idChef !== fil
-      ? parolesDuFil(
-          idChef,
-          (os.conversations.get(idChef) ?? os.filEnCorbeille?.(idChef))?.messages
-        )
-      : undefined
+  const chef = idChef && idChef !== fil ? parolesDuFil(idChef, messagesDe(idChef)) : undefined
   const { humaines } = chef ?? locales
   const demandesDuFil = [...(chef?.humaines ?? []), ...locales.humaines]
   const lancePar =
@@ -506,10 +502,12 @@ export function autorisationDuFil(
 }
 
 /**
- * Les fusions écrites sans main humaine : fin d'un run (`Merge commit '<sha>' into HEAD`), avance
- * de la branche (`Merge branch '…'`) et rattachement après un rejeu (`Merge origin/…`, `run-autoclose.ts`).
+ * Les fusions écrites sans main humaine : fin d'un run (`Merge commit '<sha>' into HEAD`, ou sans
+ * « into » quand git fusionne sur `main`), avance de la branche (`Merge branch '…'`, `Merge
+ * remote-tracking branch 'origin/…'`) et rattachement après un rejeu (`Merge origin/…`, `run-autoclose.ts`).
  */
-const FUSION_AUTOMATIQUE = /^Merge (?:commit '[0-9a-f]+' into |branch '[^']+'|origin\/)/u
+const FUSION_AUTOMATIQUE =
+  /^Merge (?:commit '[0-9a-f]+'(?: into |$)|remote-tracking branch 'origin\/[^']+'(?: into |$)|branch '[^']+'|origin\/)/u
 
 /** Le fil appartient-il à un plan qui tourne encore, comme chef ou comme lot ? */
 export function planEnCoursDuFil(vu: FilDansUnPlan | undefined): boolean {

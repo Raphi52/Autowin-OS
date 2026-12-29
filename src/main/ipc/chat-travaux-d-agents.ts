@@ -76,14 +76,16 @@ export function demarrerLaPublicationDesTravaux(
   const depotDeLaPasse = (fil: string): string =>
     os.conversations.get(fil)?.copieDuFil?.depot ?? dossierDuTour(fil)
   const refusDuFil = (fil: string): string | undefined => autorisationDuFil(os, fil).refus
+  // Un fil à la corbeille garde son accord, mais la passe s'annonce dans un fil : le sien, ou son chef, doit exister.
+  const peutPorterLaPasse = (fil: string): boolean =>
+    !refusDuFil(fil) &&
+    Boolean(os.conversations.get(filDeLaPasse(fil, suiviDesPlans.coordinateur?.planDuFil(fil))))
   suiviGitApresFil.file = new FileGitApresFil({
     publier: async (fil, passe) => {
       const repo = dossierDuTour(fil)
       const depotDuFil = depotDeLaPasse(fil)
       const runGit = await defaultGitRunner()
-      const filDuRun = new Map(
-        os.getWorktreeActivity().map((agent) => [agent.agentId, agent.conversationId])
-      )
+      const filDuRun = os.lecteurDesFilsDeRun()
       const refusDePublication = (): string | undefined => passe.fils.map(refusDuFil).find(Boolean)
       return publierSansTour(
         {
@@ -121,7 +123,7 @@ export function demarrerLaPublicationDesTravaux(
             lire: () => plageDesCommitsLocaux(depotDuFil, runGit),
             classer: (commit) =>
               classerCommitLocal(commit, {
-                filDuRun: (run) => filDuRun.get(run),
+                filDuRun,
                 // L'absence du fil ne permet pas de vérifier ses interdictions.
                 publiable: (autre) => !refusDuFil(autre),
                 planEnCours: (autre) =>
@@ -209,16 +211,14 @@ export function demarrerLaPublicationDesTravaux(
     if (!os.autoCloseEnabled() || !os.gitApresFilActif()) return
     const travaux = await os.travauxNonPubliesAsync()
     if (!travaux.length) return
-    const filDuRun = new Map(
-      os.getWorktreeActivity().map((agent) => [agent.agentId, agent.conversationId])
-    )
+    const filDuRun = os.lecteurDesFilsDeRun()
     const parFil = travauxParFil({
       travaux: travaux.map((travail) => ({
         ...travail,
-        conversationId: filDuRun.get(travail.agentId)
+        conversationId: filDuRun(travail.agentId)
       })),
       dejaTentes: travauxTentes.lire(),
-      publiable: (fil) => !refusDuFil(fil)
+      publiable: peutPorterLaPasse
     })
     for (const [fil, liste] of parFil)
       suiviGitApresFil.file?.ajouterTravaux(
@@ -237,8 +237,8 @@ export function demarrerLaPublicationDesTravaux(
    */
   const renvoyerLeRun = async (runId: string): Promise<void> => {
     if (!os.autoCloseEnabled() || !os.gitApresFilActif()) return
-    const fil = os.getWorktreeActivity().find((agent) => agent.agentId === runId)?.conversationId
-    if (!fil || refusDuFil(fil)) return
+    const fil = os.lecteurDesFilsDeRun()(runId)
+    if (!fil || !peutPorterLaPasse(fil)) return
     if (!(await plageDesCommitsLocaux(depotDeLaPasse(fil), await defaultGitRunner()))) return
     suiviGitApresFil.file?.ajouter(
       filDeLaPasse(fil, suiviDesPlans.coordinateur?.planDuFil(fil)),
@@ -269,12 +269,10 @@ export function demarrerLaPublicationDesTravaux(
     if (!estUnDepotGit(os.executionWorkspace)) return
     const plage = await plageDesCommitsLocaux(os.executionWorkspace, await defaultGitRunner())
     if (!plage) return
-    const filDuRun = new Map(
-      os.getWorktreeActivity().map((agent) => [agent.agentId, agent.conversationId])
-    )
+    const filDuRun = os.lecteurDesFilsDeRun()
     const fil = filDesCommitsLocaux(plage.commits, {
-      filDuRun: (run) => filDuRun.get(run),
-      connu: (autre) => !refusDuFil(autre)
+      filDuRun,
+      connu: peutPorterLaPasse
     })
     if (!fil) return
     suiviGitApresFil.file?.ajouter(
