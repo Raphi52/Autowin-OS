@@ -100,6 +100,7 @@ function monter(
     workspace?: string
     lot?: string
     enPublication?: string
+    supprimes?: string[]
   } = {}
 ) {
   let finDeRun: ((runId: string) => void) | undefined
@@ -109,10 +110,13 @@ function monter(
     gitApresFilActif: () => o.apresFil ?? true,
     executionWorkspace: o.workspace ?? depot,
     conversations: {
-      get: () => ({ messages: [], copieDuFil: { chemin: 'la-copie', depot: 'depot-de-la-copie' } }),
+      get: (fil: string) =>
+        o.supprimes?.includes(fil)
+          ? undefined
+          : { messages: [], copieDuFil: { chemin: 'la-copie', depot: 'depot-de-la-copie' } },
       append: vi.fn()
     },
-    getWorktreeActivity: () => [{ agentId: 'run-1', conversationId: 'conv-1' }],
+    lecteurDesFilsDeRun: () => (run: string) => (run === 'run-1' ? 'conv-1' : undefined),
     travauxNonPubliesAsync: async () => [{ agentId: 'run-1', fichiers: ['a.ts'] }],
     envoiRetenu: vi.fn((commits: unknown): string | undefined => void commits),
     onFinDeRun: (f: (runId: string) => void) => void (finDeRun = f)
@@ -181,6 +185,17 @@ describe('à la fin d’un run', () => {
     await suites()
     expect(d.ajouterTravaux.mock.calls[0]).toMatchObject(['chef', {}, 'conv-1'])
     expect(d.ajouter.mock.calls[0]).toEqual(['chef', [], 'conv-1', { commitsLocaux: true }])
+  })
+
+  it.each([
+    ['un fil supprimé ne porte pas la passe : personne ne la lirait', undefined, 0],
+    ['un lot supprimé la laisse à son chef, toujours là', 'conv-1', 1]
+  ])('%s', async (_cas, lot, passes) => {
+    d.plage = PLAGE
+    monter({ lot, supprimes: ['conv-1'] }).finirLeRun('run-1')
+    await suites()
+    expect(d.ajouter).toHaveBeenCalledTimes(passes)
+    expect(d.ajouterTravaux).toHaveBeenCalledTimes(passes)
   })
 
   it('un travail déjà tenté ne revient pas', async () => {

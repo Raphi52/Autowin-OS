@@ -1041,9 +1041,19 @@ describe('les commits restés sur la branche locale : à qui ils sont, et s’il
     for (const sujet of [
       "Merge commit 'b4940aa39f861bfd' into HEAD",
       "Merge branch 'main' into HEAD",
-      'Merge origin/main : travail publié seul, au-dessus du distant'
+      'Merge origin/main : travail publié seul, au-dessus du distant',
+      "Merge commit 'ef3628518a7215cd0c8b7dcc09a871575ee44bf9'",
+      "Merge remote-tracking branch 'origin/main'",
+      "Merge remote-tracking branch 'origin/main' into HEAD"
     ])
       expect(classerCommitLocal(commit({ parents: 2, sujet }), deps)).toBe('oui')
+    // Le même titre suivi d'un texte à la main, ou sur un commit qui n'est pas une fusion : jugé.
+    for (const partiel of [
+      { parents: 2, sujet: "Merge commit 'ef3628518a72' : conflits réglés à la main" },
+      { parents: 2, sujet: "Merge remote-tracking branch 'origin/main' avec mes retouches" },
+      { parents: 1, sujet: "Merge commit 'ef3628518a72'" }
+    ])
+      expect(classerCommitLocal(commit(partiel), deps)).toBe('non')
     // Une fusion écrite à la main se juge comme un commit : sans fil, elle ne part pas.
     expect(
       classerCommitLocal(commit({ parents: 2, sujet: 'fusion à la main du correctif' }), deps)

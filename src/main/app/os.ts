@@ -106,6 +106,7 @@ import {
   type ChatTurnStart
 } from '../chat/chat-turn-publication'
 import { autorisationDuFil, filsDuCommit } from '../git/git-apres-fil'
+import { filsDesRunsSurDisque } from '../git/fils-des-runs'
 import { creerHistoriqueLocal } from '../git/historique-local'
 import { isMutationTask } from '../orchestration/task-mutation-classifier'
 import { cleDuProjet, entreesParProjet, FileParCle } from '../git/file-par-projet'
@@ -671,6 +672,9 @@ export class AutowinOS {
   /** Le gestionnaire de copies, pour les lectures qui n'orchestrent rien (retention). */
   readonly worktreeManager?: WorktreeManager
   private worktreeRuntimeStatus!: WorktreeRuntimeStatus
+  private readonly filsDesRuns = filsDesRunsSurDisque(
+    join(ensureAutowinAppData(), 'fils-des-runs.json')
+  )
   private worktreeActivityListener?: (a: WorktreeAgentActivity[]) => void
   /** Prévenu quand un run vient d'être SUSPENDU par le quota (`reveil-apres-quota.ts`). */
   private murDeQuotaListener?: () => void
@@ -895,6 +899,7 @@ export class AutowinOS {
           else this.pendingRecoveredCausalClaims.push(claims)
         },
         onActivity: (a) => {
+          this.filsDesRuns.noter(a)
           // Plusieurs dépôts ouverts : l'écran reçoit l'activité de tous, pas celle du seul émetteur.
           this.worktreeActivityListener?.(
             this.copiesParDepot?.plusieurs() ? this.getWorktreeActivity() : a
@@ -1185,14 +1190,21 @@ export class AutowinOS {
   /** Câblé avec la corbeille : l'accord d'envoi d'un lot se relit dans son fil chef supprimé. */
   filEnCorbeille?: (fil: string) => Conversation | undefined
 
+  /** Le fil d'un run, fini compris. L'activité est lue une fois : la relire par commit la recalcule entière. */
+  lecteurDesFilsDeRun(): (run: string) => string | undefined {
+    const actifs = new Map(this.getWorktreeActivity().map((a) => [a.agentId, a.conversationId]))
+    // Un objet monté sans constructeur (tests) n'a pas de registre.
+    return (run) => actifs.get(run) ?? this.filsDesRuns?.fil(run)
+  }
+
   /**
    * Un commit entré dans la branche locale malgré un « sans push » de son fil ne part pas sous le
    * travail d'un autre : le push direct enverrait toute la branche.
    */
   envoiRetenu(commits: readonly CommitLocal[]): string | undefined {
     if (commits.length === 0) return undefined
-    const runs = new Map(this.getWorktreeActivity().map((a) => [a.agentId, a.conversationId]))
-    const fils = new Set(commits.flatMap((commit) => filsDuCommit(commit, (run) => runs.get(run))))
+    const filDuRun = this.lecteurDesFilsDeRun()
+    const fils = new Set(commits.flatMap((commit) => filsDuCommit(commit, filDuRun)))
     for (const fil of fils) {
       const { refus } = autorisationDuFil(this, fil)
       if (refus) return `commit local de ${fil} retenu : ${refus}`
