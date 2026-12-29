@@ -274,11 +274,61 @@ public static class AutowinHiddenRunner {
       }
   }
 
+  [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int numero);
+
+  static void CouperAvecLeLanceur(IntPtr job, bool couper) {
+    var limites = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+    limites.BasicLimitInformation.LimitFlags = couper ? JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE : 0;
+    int taille = Marshal.SizeOf(limites); IntPtr memoire = Marshal.AllocHGlobal(taille);
+    try {
+      Marshal.StructureToPtr(limites, memoire, false);
+      if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, memoire, (uint)taille))
+        throw new Win32Exception(Marshal.GetLastWin32Error());
+    } finally { Marshal.FreeHGlobal(memoire); }
+  }
+
+  // Une commande lancee par l'app elle-meme (controles, tests) : memes entrees et sorties, meme code. Le
+  // lanceur entre dans le groupe AVANT de la creer : rien de ce qu'elle lance ne peut y echapper. Tue, il
+  // l'emporte ; finie d'elle-meme, elle laisse vivre ce qu'elle a mis en fond, comme sans lanceur.
+  static int LancerSousPlafond(string ligne) {
+    IntPtr groupe = RejoindreLeGroupeCommun(GetCurrentProcess());
+    IntPtr job = CreateJobObject(IntPtr.Zero, null);
+    if (job == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+    CouperAvecLeLanceur(job, true);
+    var startup = new STARTUPINFO();
+    startup.cb = Marshal.SizeOf(startup); startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = InheritableHandle(GetStdHandle(-10));
+    startup.hStdOutput = InheritableHandle(GetStdHandle(-11));
+    startup.hStdError = InheritableHandle(GetStdHandle(-12));
+    PROCESS_INFORMATION child;
+    bool cree = CreateProcessW(null, new StringBuilder(ligne), IntPtr.Zero, IntPtr.Zero, true,
+      CREATE_SUSPENDED | BELOW_NORMAL_PRIORITY_CLASS, IntPtr.Zero, null, ref startup, out child);
+    int erreur = Marshal.GetLastWin32Error();
+    CloseHandle(startup.hStdInput); CloseHandle(startup.hStdOutput); CloseHandle(startup.hStdError);
+    if (!cree) throw new Win32Exception(erreur);
+    if (!AssignProcessToJobObject(job, child.hProcess) || ResumeThread(child.hThread) == 0xFFFFFFFF) {
+      erreur = Marshal.GetLastWin32Error(); TerminateProcess(child.hProcess, 1); throw new Win32Exception(erreur);
+    }
+    WaitForMultipleObjects(1, new IntPtr[] { child.hProcess }, false, INFINITE);
+    uint code; if (!GetExitCodeProcess(child.hProcess, out code)) throw new Win32Exception(Marshal.GetLastWin32Error());
+    CouperAvecLeLanceur(job, false);
+    CloseHandle(child.hThread); CloseHandle(child.hProcess); CloseHandle(job); CloseHandle(groupe);
+    return unchecked((int)code);
+  }
+
   static string Decode(string value) { return Encoding.UTF8.GetString(Convert.FromBase64String(value)); }
 
   // Arguments : numero du relais, puis en base64 programme, arguments (chacun suivi d'un octet nul),
   // journal, diagnostic, preuve de sortie, entree.
   public static int Main(string[] values) {
+    // --plafond : la suite de la ligne est la commande, reprise telle quelle. --fabriquer : rien a lancer.
+    if (values.Length > 0 && values[0] == "--plafond") {
+      const string repere = " --plafond ";
+      string ligne = Environment.CommandLine;
+      try { return LancerSousPlafond(ligne.Substring(ligne.IndexOf(repere, StringComparison.Ordinal) + repere.Length)); }
+      catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+    }
+    if (values.Length == 2 && values[1] == "--fabriquer") return 0;
     string inputPath = null;
     try {
       inputPath = Decode(values[6]);
@@ -463,7 +513,7 @@ function windowsSurvivalRelayPaths(root: string): {
 } {
   const runtime = join(root, '.runtime')
   mkdirSync(runtime, { recursive: true })
-  const powershell = join(runtime, 'windows-survivable-runner-v14.ps1')
+  const powershell = join(runtime, 'windows-survivable-runner-v15.ps1')
   const node = join(runtime, 'windows-survivable-relay-v5.cjs')
   ecrireScriptRelaisSiAbsent(powershell, WINDOWS_SURVIVAL_RELAY)
   ecrireScriptRelaisSiAbsent(node, WINDOWS_SURVIVAL_NODE_RELAY)
@@ -471,6 +521,36 @@ function windowsSurvivalRelayPaths(root: string): {
   // commun, chacun referait la compilation que ce programme évite.
   const programme = join(process.env.AUTOWIN_RELAIS_PROGRAMMES || runtime, NOM_DU_PROGRAMME)
   return { powershell, node, programme }
+}
+
+/** Ce processus a déjà demandé la fabrication du programme : une seule suffit. */
+let fabricationDemandee = false
+
+/**
+ * UNE COMMANDE LANCÉE PAR L'APP ELLE-MÊME, sous le même plafond de processeur que les agents.
+ *
+ * Seuls les CLI d'agents entraient dans le groupe : les contrôles d'Autowin (une suite de tests occupe
+ * tous les cœurs) et le shell des modèles sans CLI restaient sans limite. `bin` et `args` se passent à
+ * `spawn`.
+ * Programme pas encore fabriqué : la commande part sans plafond, et la fabrication est lancée.
+ */
+export function sousPlafond(bin: string, args: string[]): { bin: string; args: string[] } {
+  const racine = process.env.AUTOWIN_RUN_JOURNAL_ROOT
+  if (process.platform !== 'win32' || !racine) return { bin, args }
+  const { programme, powershell } = windowsSurvivalRelayPaths(racine)
+  if (existsSync(programme)) return { bin: programme, args: ['--plafond', bin, ...args] }
+  if (!fabricationDemandee) {
+    fabricationDemandee = true
+    spawn(
+      'powershell.exe',
+      // prettier-ignore
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', powershell,
+        '-ProgrammeB64', Buffer.from(programme, 'utf8').toString('base64'),
+        '-RelayPid', String(process.pid), '-ArgumentsB64', '--fabriquer'],
+      { windowsHide: true, stdio: 'ignore' }
+    ).once('error', (erreur) => console.warn('[plafond processeur] fabrication refusée', erreur))
+  }
+  return { bin, args }
 }
 
 export interface InvocationSurvivable {

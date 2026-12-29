@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { envDuCoffre } from './cles-du-coffre'
 import { ENV_PYTHON } from './env-python'
+import { sousPlafond } from '../runs/survivable-spawn'
 import type { OutilAgent } from './openai-compat'
 
 /**
@@ -272,7 +273,19 @@ function lancer(
   signal?: AbortSignal
 ): Promise<string> {
   return new Promise((res) => {
-    const enfant = spawn(cmd, { cwd, env, shell: true, windowsHide: true, signal })
+    // Sous Windows, la ligne même que `shell: true` composerait, mais sous le plafond des agents.
+    const plafonnee = sousPlafond('cmd.exe', ['/d', '/s', '/c', `"${cmd}"`])
+    const enfant =
+      process.platform === 'win32'
+        ? spawn(plafonnee.bin, plafonnee.args, {
+            cwd,
+            env,
+            windowsHide: true,
+            windowsVerbatimArguments: true,
+            argv0: `"${plafonnee.bin}"`,
+            signal
+          })
+        : spawn(cmd, { cwd, env, shell: true, signal })
     let sortie = ''
     const ajouter = (d: Buffer): void => {
       if (sortie.length < PLAFOND_SORTIE * 2) sortie += d.toString('utf8')
