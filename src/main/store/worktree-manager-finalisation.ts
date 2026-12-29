@@ -314,7 +314,9 @@ export function finalizeSansSecours(
   // élagués. Sans cette garde, `git diff a...b` échouait en « Invalid symmetric difference
   // expression » — bruyant au démarrage, mais surtout la liste de fichiers repartait VIDE, donc
   // plus rien ne bloquait et la fusion s'enchaînait sur une copie étrangère.
-  const unknown = [baseSha, sha].find((rev) => !this.revisionExists(rev))
+  const unknown = this.objetsPresents([baseSha, sha], 'commit')
+    ? undefined
+    : [baseSha, sha].find((rev) => !this.revisionExists(rev))
   if (unknown) {
     return {
       outcome: 'blocked',

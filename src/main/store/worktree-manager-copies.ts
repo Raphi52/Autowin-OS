@@ -1437,15 +1437,9 @@ export function operationInProgress(
     'rebase-apply',
     'sequencer'
   ]
-  const hasOperation = operationPaths.some((name) => {
-    const gitPath = this.tryGitFn(repo, ['rev-parse', '--git-path', name])
-    if (gitPath.code !== 0) return false
-    const candidate = gitPath.stdout.trim()
-    return (
-      candidate.length > 0 &&
-      existsSync(isAbsolute(candidate) ? candidate : resolve(repo, candidate))
-    )
-  })
+  const hasOperation = this.cheminsDuDossierGit(repo, operationPaths).some((chemin) =>
+    existsSync(chemin)
+  )
   return conflictFiles.length > 0 || hasOperation ? conflictFiles : undefined
 }
 

@@ -83,7 +83,11 @@ export function preparePublishHooks(
   }
   writeFileSync(compensationIntentPath, JSON.stringify(compensationIntent))
 
-  const chainReferenceHook = existsSync(originalReferenceHook)
+  // Deux contrôles encadrent le crochet de l'utilisateur. Sans crochet, rien ne s'exécute entre eux :
+  // seul reste le second, le plus proche de l'écriture.
+  const hasReferenceHook = existsSync(originalReferenceHook)
+  const validateBeforeChain = hasReferenceHook ? '\n  validate_initial_workspace' : ''
+  const chainReferenceHook = hasReferenceHook
     ? `${shellQuote(shellPath(originalReferenceHook))} "$@" < ${shellQuote(shellPath(inputPath))}\n` +
       'original_status=$?\n'
     : ''
@@ -120,9 +124,9 @@ validate_initial_workspace() {
     echo "AUTOWIN_GUARD:unmerged-files" >&2
     exit 96
   }
+  own_git_dir=$(git rev-parse --git-dir) || exit 96
   for operation_name in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_START rebase-merge rebase-apply sequencer; do
-    operation_path=$(git rev-parse --git-path "$operation_name") || exit 96
-    [ ! -e "$operation_path" ] || {
+    [ ! -e "$own_git_dir/$operation_name" ] || {
       echo "AUTOWIN_GUARD:operation-in-progress" >&2
       exit 96
     }
@@ -162,13 +166,11 @@ if [ "$state" = "prepared" ]; then
 fi
 publication_transaction=0
 if [ "$state" = "prepared" ] && [ "$updates_publication_ref" -eq 1 ]; then
-  publication_transaction=1
-  validate_initial_workspace
+  publication_transaction=1${validateBeforeChain}
 fi
 initial_transaction=0
 if [ "$state" = "prepared" ] && [ "$updates_expected_ref" -eq 0 ] && [ "$updates_publication_ref" -eq 0 ] && [ ! -f ${shellQuote(shellPath(markerPath))} ]; then
-  initial_transaction=1
-  validate_initial_workspace
+  initial_transaction=1${validateBeforeChain}
 fi
 if [ "$state" = "prepared" ] && [ "$updates_expected_ref" -eq 1 ]; then
   [ -f ${shellQuote(shellPath(markerPath))} ] || {
@@ -284,11 +286,8 @@ export function cleanupCompensationPatchResidues(this: WorktreeManager, agentId:
 }
 
 export function compensationIndexLockPath(this: WorktreeManager): string | undefined {
-  const indexPathProbe = this.tryGitFn(this.baseRepo, ['rev-parse', '--git-path', 'index'])
-  if (indexPathProbe.code !== 0) return undefined
-  const rawIndexPath = indexPathProbe.stdout.trim()
-  const indexPath = isAbsolute(rawIndexPath) ? rawIndexPath : resolve(this.baseRepo, rawIndexPath)
-  return `${indexPath}.lock`
+  const [indexPath] = this.cheminsDuDossierGit(this.baseRepo, ['index'])
+  return indexPath === undefined ? undefined : `${indexPath}.lock`
 }
 
 export function parseCompensationIndexLockOwner(
@@ -802,7 +801,6 @@ export function persistCompensationPlan(
   const hooksPath = this.compensationHooksPath()
   if (!planPath || !pendingPath || !hooksPath) return false
   mkdirSync(dirname(planPath), { recursive: true })
-  const previousGeneration = plan.generation
   const nextPlan: PublicationCompensationPlan = { ...plan, generation: randomUUID() }
   const temporaryPath = `${pendingPath}.${randomUUID()}.tmp`
   try {
@@ -815,9 +813,7 @@ export function persistCompensationPlan(
     }
     renameSync(pendingPath, planPath)
     Object.assign(plan, nextPlan)
-    if (previousGeneration && previousGeneration !== nextPlan.generation) {
-      this.removeCompensationGeneration({ ...plan, generation: previousGeneration })
-    }
+    // Retire aussi la génération remplacée : tout ce qui n'est pas sous la nouvelle est périmé.
     this.cleanupObsoleteCompensationRefs(plan)
     return true
   } catch {
@@ -863,24 +859,26 @@ export function installCompensationRefs(
 ): boolean {
   const hooksPath = this.compensationHooksPath()
   if (!hooksPath || !plan.generation) return false
-  for (const { ref, sha } of this.compensationRefEntries(plan)) {
-    if (this.tryGitFn(this.baseRepo, ['cat-file', '-e', `${sha}^{tree}`]).code !== 0) return false
-    const current = this.tryGitFn(this.baseRepo, ['rev-parse', '--verify', ref])
-    if (current.code === 0) {
-      if (current.stdout.trim() !== sha) return false
-      continue
-    }
-    const install = this.tryGitFn(this.baseRepo, [
-      '-c',
-      `core.hooksPath=${shellPath(hooksPath)}`,
-      'update-ref',
-      ref,
-      sha,
-      '0000000000000000000000000000000000000000'
-    ])
-    if (install.code !== 0) return false
+  const entries = this.compensationRefEntries(plan)
+  if (
+    !this.objetsPresents(
+      entries.map(({ sha }) => sha),
+      'tree'
+    )
+  ) {
+    return false
   }
-  return true
+  if (this.transactionDeRefs(hooksPath, 'create', entries)) return true
+  // Refusée : soit git a échoué, soit une installation interrompue en a déjà posé une partie. Seul le
+  // second cas se complète, et seulement si ce qui est en place est exactement ce que dit le plan.
+  const installed = this.lireRefs(entries.map(({ ref }) => ref))
+  if (!installed || installed.size === 0) return false
+  if (entries.some(({ ref, sha }) => (installed.get(ref) ?? sha) !== sha)) return false
+  return this.transactionDeRefs(
+    hooksPath,
+    'create',
+    entries.filter(({ ref }) => !installed.has(ref))
+  )
 }
 
 export function removeCompensationGeneration(
@@ -889,34 +887,18 @@ export function removeCompensationGeneration(
 ): boolean {
   const hooksPath = this.compensationHooksPath()
   if (!hooksPath) return false
-  const refs = plan.generation
-    ? this.tryGitFn(this.baseRepo, [
-        'for-each-ref',
-        '--format=%(refname)',
-        `refs/autowin/compensations/${plan.agentId}/${plan.generation}/`
-      ])
-        .stdout.split('\n')
-        .map((ref) => ref.trim())
-        .filter(Boolean)
-    : this.compensationRefEntries(plan).map(({ ref }) => ref)
-  let removed = true
-  for (const ref of refs) {
-    const current = this.tryGitFn(this.baseRepo, ['rev-parse', '--verify', ref])
-    if (current.code !== 0) continue
-    if (
-      this.tryGitFn(this.baseRepo, [
-        '-c',
-        `core.hooksPath=${shellPath(hooksPath)}`,
-        'update-ref',
-        '-d',
-        ref,
-        current.stdout.trim()
-      ]).code !== 0
-    ) {
-      removed = false
-    }
-  }
-  return removed
+  const refs = this.lireRefs(
+    plan.generation
+      ? [`refs/autowin/compensations/${plan.agentId}/${plan.generation}/`]
+      : this.compensationRefEntries(plan).map(({ ref }) => ref)
+  )
+  // Une liste illisible ne prouve aucun retrait : le plan reste, et la reprise recommence.
+  if (!refs) return false
+  return this.transactionDeRefs(
+    hooksPath,
+    'delete',
+    [...refs].map(([ref, sha]) => ({ ref, sha }))
+  )
 }
 
 export function cleanupObsoleteCompensationRefs(
@@ -925,28 +907,20 @@ export function cleanupObsoleteCompensationRefs(
 ): void {
   const prefix = `refs/autowin/compensations/${plan.agentId}/`
   const keepPrefix = plan.generation ? `${prefix}${plan.generation}/` : prefix
-  const refs = this.tryGitFn(this.baseRepo, ['for-each-ref', '--format=%(refname)', prefix])
-  if (refs.code !== 0) return
+  const refs = this.lireRefs([prefix])
+  if (!refs) return
   const hooksPath = this.compensationHooksPath()
   if (!hooksPath) return
-  for (const ref of refs.stdout
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)) {
-    if (plan.generation ? ref.startsWith(keepPrefix) : !ref.slice(prefix.length).includes('/')) {
-      continue
-    }
-    const current = this.tryGitFn(this.baseRepo, ['rev-parse', '--verify', ref])
-    if (current.code !== 0) continue
-    this.tryGitFn(this.baseRepo, [
-      '-c',
-      `core.hooksPath=${shellPath(hooksPath)}`,
-      'update-ref',
-      '-d',
-      ref,
-      current.stdout.trim()
-    ])
-  }
+  // Un refus laisse tout en place : ces références ne gênent rien, le prochain passage les reprend.
+  this.transactionDeRefs(
+    hooksPath,
+    'delete',
+    [...refs]
+      .filter(([ref]) =>
+        plan.generation ? !ref.startsWith(keepPrefix) : ref.slice(prefix.length).includes('/')
+      )
+      .map(([ref, sha]) => ({ ref, sha }))
+  )
 }
 
 export function areSafeCompensationPaths(this: WorktreeManager, value: unknown): value is string[] {
@@ -997,8 +971,8 @@ export function readCompensationPlan(
       return 'invalid'
     }
     try {
+      // Ses références périmées partent plus bas, avec celles du plan relu.
       renameSync(pendingPath, planPath)
-      this.cleanupObsoleteCompensationRefs(pending)
     } catch {
       return 'invalid'
     }
@@ -1164,10 +1138,9 @@ export function compensationPlanRefsMatch(
   this: WorktreeManager,
   plan: PublicationCompensationPlan
 ): boolean {
-  return this.compensationRefEntries(plan).every(({ ref, sha }) => {
-    const currentTree = this.tryGitFn(this.baseRepo, ['rev-parse', '--verify', ref])
-    return currentTree.code === 0 && currentTree.stdout.trim() === sha
-  })
+  const entries = this.compensationRefEntries(plan)
+  const refs = this.lireRefs(entries.map(({ ref }) => ref))
+  return refs !== undefined && entries.every(({ ref, sha }) => refs.get(ref) === sha)
 }
 
 export function promoteCompensationResidue(
@@ -1326,10 +1299,8 @@ export function snapshotCompensationWorkspace(
   agentFiles: string[]
 ): { indexTree: string; worktreeTree: string } | undefined {
   const root = this.compensationRoot()
-  const indexPathProbe = this.tryGitFn(this.baseRepo, ['rev-parse', '--git-path', 'index'])
-  if (!root || indexPathProbe.code !== 0) return undefined
-  const rawIndexPath = indexPathProbe.stdout.trim()
-  const indexPath = isAbsolute(rawIndexPath) ? rawIndexPath : resolve(this.baseRepo, rawIndexPath)
+  const [indexPath] = this.cheminsDuDossierGit(this.baseRepo, ['index'])
+  if (!root || indexPath === undefined) return undefined
   const temporaryIndex = join(root, `checkpoint-${randomUUID()}.index`)
   mkdirSync(root, { recursive: true })
   try {
@@ -1343,41 +1314,45 @@ export function snapshotCompensationWorkspace(
       timeout: GIT_COMMAND_TIMEOUT_MS,
       stdio: ['ignore', 'pipe', 'pipe']
     }).trim()
-    if (agentFiles.length > 0) {
-      const tracked = new Set(
-        parseNullSeparatedPaths(
-          execFileSync('git', ['ls-files', '-z', '--', ...agentFiles], {
-            cwd: this.baseRepo,
-            env,
-            encoding: 'utf8',
-            windowsHide: true,
-            timeout: GIT_COMMAND_TIMEOUT_MS,
-            stdio: ['ignore', 'pipe', 'pipe']
-          })
-        )
-      )
-      const snapshotFiles = agentFiles.filter(
-        (file) => tracked.has(file) || existsSync(resolve(this.baseRepo, file))
-      )
-      if (snapshotFiles.length > 0) {
-        execFileSync('git', ['add', '-A', '-f', '--', ...snapshotFiles], {
-          cwd: this.baseRepo,
-          env,
-          encoding: 'utf8',
-          windowsHide: true,
-          timeout: GIT_COMMAND_TIMEOUT_MS,
-          stdio: ['ignore', 'pipe', 'pipe']
-        })
-      }
+    // `git add` refuse un chemin absent du disque ET de l'index : l'index ne départage que ceux-là.
+    const missingFiles = agentFiles.filter((file) => !existsSync(resolve(this.baseRepo, file)))
+    const tracked = new Set(
+      missingFiles.length === 0
+        ? []
+        : parseNullSeparatedPaths(
+            execFileSync('git', ['ls-files', '-z', '--', ...missingFiles], {
+              cwd: this.baseRepo,
+              env,
+              encoding: 'utf8',
+              windowsHide: true,
+              timeout: GIT_COMMAND_TIMEOUT_MS,
+              stdio: ['ignore', 'pipe', 'pipe']
+            })
+          )
+    )
+    const snapshotFiles = agentFiles.filter(
+      (file) => tracked.has(file) || !missingFiles.includes(file)
+    )
+    // Rien à ajouter : l'index temporaire, privé à cet appel, donnerait deux fois le même arbre.
+    let worktreeTree = indexTree
+    if (snapshotFiles.length > 0) {
+      execFileSync('git', ['add', '-A', '-f', '--', ...snapshotFiles], {
+        cwd: this.baseRepo,
+        env,
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: GIT_COMMAND_TIMEOUT_MS,
+        stdio: ['ignore', 'pipe', 'pipe']
+      })
+      worktreeTree = execFileSync('git', ['write-tree'], {
+        cwd: this.baseRepo,
+        env,
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: GIT_COMMAND_TIMEOUT_MS,
+        stdio: ['ignore', 'pipe', 'pipe']
+      }).trim()
     }
-    const worktreeTree = execFileSync('git', ['write-tree'], {
-      cwd: this.baseRepo,
-      env,
-      encoding: 'utf8',
-      windowsHide: true,
-      timeout: GIT_COMMAND_TIMEOUT_MS,
-      stdio: ['ignore', 'pipe', 'pipe']
-    }).trim()
     if (!/^[0-9a-f]{40,64}$/i.test(indexTree) || !/^[0-9a-f]{40,64}$/i.test(worktreeTree)) {
       return undefined
     }
@@ -1867,16 +1842,14 @@ export function resumePendingCompensation(
     plan.nextIndexTree,
     plan.nextWorktreeTree
   ].filter((tree): tree is string => Boolean(tree))
-  for (const tree of compensationTrees) {
-    if (this.tryGitFn(this.baseRepo, ['cat-file', '-e', `${tree}^{tree}`]).code !== 0) {
-      return {
-        outcome: 'blocked',
-        agentId,
-        files: this.workingTreeFiles(this.baseRepo),
-        reason: 'merge-failed',
-        preserveAgentFiles: true,
-        detail: 'Un arbre requis par le plan durable de compensation est indisponible.'
-      }
+  if (!this.objetsPresents(compensationTrees, 'tree')) {
+    return {
+      outcome: 'blocked',
+      agentId,
+      files: this.workingTreeFiles(this.baseRepo),
+      reason: 'merge-failed',
+      preserveAgentFiles: true,
+      detail: 'Un arbre requis par le plan durable de compensation est indisponible.'
     }
   }
   if (!this.compensationPlanRefsMatch(plan)) {

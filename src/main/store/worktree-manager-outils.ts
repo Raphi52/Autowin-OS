@@ -2,7 +2,14 @@
 // classe et ses modules voisins ; ré-exportés par worktree-manager.ts pour les appelants.
 import { execFile, execFileSync } from 'node:child_process'
 import type { EntreeBalayage } from './balayage-retention'
-import { appendFileSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync
+} from 'node:fs'
 import { appendFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import {
@@ -125,19 +132,41 @@ export function assertSafeId(value: string, label: string): void {
  */
 export function estCopieDuDepot(chemin: string, commonDir: string | undefined): boolean {
   if (commonDir === undefined) return false
-  let lien: string
-  try {
-    lien = readFileSync(join(chemin, '.git'), 'utf8')
-  } catch {
-    return false
-  }
-  const pointe = /^gitdir:\s*(.+?)\s*$/m.exec(lien)?.[1]
-  if (pointe === undefined) return false
+  const dossier = dossierDuLienGit(chemin)
+  if (dossier === undefined) return false
   // fix-ok: la racine unique est partagée entre dépôts ; ce contrôle écarte la copie d'un autre dépôt, sans appel à git, donc sans dépendre de son état.
-  return (
-    normaliserChemin(dirname(resolve(chemin, pointe))) ===
-    normaliserChemin(join(commonDir, 'worktrees'))
-  )
+  return normaliserChemin(dirname(dossier)) === normaliserChemin(join(commonDir, 'worktrees'))
+}
+
+/** Le dossier que nomme le fichier `.git` d'une racine de travail liée ; undefined s'il n'y en a pas. */
+function dossierDuLienGit(chemin: string): string | undefined {
+  try {
+    const pointe = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(join(chemin, '.git'), 'utf8'))?.[1]
+    return pointe === undefined ? undefined : resolve(chemin, pointe)
+  } catch {
+    return undefined
+  }
+}
+
+/** Ces variables déplacent le dossier git ou l'index : seul git sait alors répondre. */
+const VARIABLES_QUI_DEPLACENT_GIT = ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE'] as const
+
+/**
+ * Le dossier git PROPRE à cette racine de travail (`--git-dir`), lu sur le disque à CHAQUE appel.
+ *
+ * Demander à git le chemin de `MERGE_HEAD` puis des six autres marqueurs lançait sept processus par
+ * contrôle. Rien n'est mémorisé : une copie peut changer de main entre deux lectures. `undefined`
+ * (sous-dossier, dépôt nu, variable d'environnement) renvoie l'appelant à git.
+ */
+export function dossierGitSurDisque(racine: string): string | undefined {
+  if (VARIABLES_QUI_DEPLACENT_GIT.some((nom) => process.env[nom])) return undefined
+  try {
+    const propre = join(racine, '.git')
+    const dossier = statSync(propre).isDirectory() ? propre : dossierDuLienGit(racine)
+    return dossier !== undefined && existsSync(join(dossier, 'HEAD')) ? dossier : undefined
+  } catch {
+    return undefined
+  }
 }
 
 function normaliserChemin(chemin: string): string {
@@ -246,12 +275,13 @@ export function parseNullSeparatedPaths(stdout: string): string[] {
 
 /**
  * Comme defaultGit mais ne jette PAS : renvoie code + sorties (pour détecter un conflit de merge).
- * `options.timeoutMs` remplace le délai d'une commande pour un appel qui a son propre budget.
+ * `options.timeoutMs` remplace le délai d'une commande pour un appel qui a son propre budget ;
+ * `options.input` est donné à git sur son entrée (`update-ref --stdin`).
  */
 export function tryGit(
   repo: string,
   args: string[],
-  options: { timeoutMs?: number } = {}
+  options: { timeoutMs?: number; input?: string } = {}
 ): { code: number; stdout: string; stderr: string } {
   const commande = libelleCommandeGit(args)
   const id = ++prochainIdGit
@@ -263,7 +293,8 @@ export function tryGit(
       encoding: 'utf8',
       windowsHide: true,
       timeout: options.timeoutMs ?? GIT_COMMAND_TIMEOUT_MS,
-      stdio: ['ignore', 'pipe', 'pipe']
+      ...(options.input === undefined ? {} : { input: options.input }),
+      stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe']
     })
     resultat = { code: 0, stdout, stderr: '' }
   } catch (err) {

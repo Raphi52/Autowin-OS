@@ -172,7 +172,7 @@ describe('WorktreeManager — publication (20/81 de la suite d’origine)', () =
     let injected = false
     let mergeHeadBeforeFinalize = ''
     let statusBeforeFinalize = ''
-    const tryGitFn = (dir: string, args: string[]) => {
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
       if (!injected && dir === repo && args.includes('merge')) {
         injected = true
         const userMerge = spawnSync('git', ['merge', '--no-edit', 'user-conflict'], {
@@ -183,7 +183,11 @@ describe('WorktreeManager — publication (20/81 de la suite d’origine)', () =
         mergeHeadBeforeFinalize = git(repo, 'rev-parse', 'MERGE_HEAD')
         statusBeforeFinalize = git(repo, 'status', '--porcelain')
       }
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       return {
         code: result.status ?? 1,
         stdout: result.stdout ?? '',
@@ -293,7 +297,7 @@ exit 0
     const baseSha = git(repo, 'rev-parse', 'HEAD')
     let userPublished = false
     let userReflog = ''
-    const tryGitFn = (dir: string, args: string[]) => {
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
       if (!userPublished && dir === repo && args.includes('merge') && args.includes('--ff-only')) {
         userPublished = true
         const targetSha = args.at(-1) ?? ''
@@ -305,7 +309,11 @@ exit 0
         expect(userMerge.status).toBe(0)
         userReflog = git(repo, 'reflog', '-1', '--format=%gs', 'main')
       }
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       return {
         code: result.status ?? 1,
         stdout: result.stdout ?? '',
@@ -337,8 +345,12 @@ exit 0
     const repo = tempRepo()
     const baseSha = git(repo, 'rev-parse', 'HEAD')
     let changedAfterMerge = false
-    const tryGitFn = (dir: string, args: string[]) => {
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       if (
         !changedAfterMerge &&
         dir === repo &&
@@ -405,8 +417,12 @@ exit 0
     }) as unknown as CompensationIndexLockProbe
     let racerAttempted = false
     let racerLock: ReturnType<CompensationIndexLockProbe['acquireCompensationIndexLock']>
-    const tryGitFn = (dir: string, args: string[]) => {
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       if (
         !racerAttempted &&
         result.status === 0 &&
@@ -535,21 +551,23 @@ exit 0
     const planPath = join(repo, '.git', 'autowin-compensations', 'builder.json')
     const pendingPath = `${planPath}.pending`
     let failCompensatedPersist = true
-    const tryGitFn = (dir: string, args: string[]) => {
-      const updateRef = args.indexOf('update-ref')
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
       if (
         failCompensatedPersist &&
         dir === repo &&
-        updateRef >= 0 &&
-        args[updateRef + 1]?.startsWith('refs/autowin/compensations/builder/') &&
-        !args.includes('-d') &&
+        args.includes('update-ref') &&
+        options?.input?.includes('create refs/autowin/compensations/builder/') &&
         existsSync(pendingPath) &&
         JSON.parse(readFileSync(pendingPath, 'utf8')).phase === 'compensated'
       ) {
         failCompensatedPersist = false
         return { code: 128, stdout: '', stderr: 'crash persistance phase compensée' }
       }
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       return { code: result.status ?? 1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' }
     }
     const wtRoot = mkdtempSync(join(tmpdir(), 'autowin-wmroot-'))
@@ -591,7 +609,7 @@ exit 0
   it('crash refs avant JSON → complète le journal pending puis reprend', () => {
     const repo = tempRepo()
     let failNextPatch = true
-    const tryGitFn = (dir: string, args: string[]) => {
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
       if (
         failNextPatch &&
         dir === repo &&
@@ -600,7 +618,11 @@ exit 0
         failNextPatch = false
         return { code: 128, stdout: '', stderr: 'arrêt avant compensation' }
       }
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       return { code: result.status ?? 1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' }
     }
     const wtRoot = mkdtempSync(join(tmpdir(), 'autowin-wmroot-'))
@@ -681,7 +703,7 @@ exit 0
     const repo = tempRepo()
     let failedIntegrationRemove = false
     let integrationPath = ''
-    const tryGitFn = (dir: string, args: string[]) => {
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
       const candidatePath = args.at(-1) ?? ''
       if (
         !failedIntegrationRemove &&
@@ -694,7 +716,11 @@ exit 0
         integrationPath = candidatePath
         return { code: 1, stdout: '', stderr: 'fichier verrouillé' }
       }
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       return {
         code: result.status ?? 1,
         stdout: result.stdout ?? '',
@@ -763,9 +789,13 @@ exit 0
       if (isAgentRemove(args)) throw new Error('EPERM')
       return git(dir, ...args)
     }
-    const tryGitFn = (dir: string, args: string[]) => {
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
       if (isAgentRemove(args)) return { code: 1, stdout: '', stderr: 'EPERM' }
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       return {
         code: result.status ?? 1,
         stdout: result.stdout ?? '',
