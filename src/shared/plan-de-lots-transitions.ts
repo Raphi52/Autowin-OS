@@ -161,7 +161,7 @@ export function marquerLance(
   return { ...p, toursLances: plan.toursLances + 1 }
 }
 
-/** Un lot qui retient d'autres lots est signalé au chef à 2 h de travail, puis toutes les 2 h. */
+/** Un lot en cours est signalé au chef à 2 h de travail, puis toutes les 2 h. */
 export const LOT_QUI_TRAINE_MS = 2 * 60 * 60_000
 
 /** Le temps de travail d'un lot en cours, passages précédents compris, sans l'attente entre deux. */
@@ -172,7 +172,9 @@ export const travailDuLot = (lot: LotDuPlan, maintenant: number): number =>
  * LES LOTS QUI AVANCENT SANS FINIR. Le chef n'était réveillé qu'à la FIN d'un lot : le lot 23 de
  * plan-39b038a7 (28/12/2026) a passé 5 h 15 sur 6 h 18 à attendre ses propres simulations, onze lots
  * derrière lui, et c'est l'utilisateur qui l'a vu. Rien n'est coupé ici : le chef tranche.
- * Un lot que personne n'attend, ou dont la reprise est en file (rien ne tourne), ne compte pas.
+ * Un lot dont la reprise est en file (rien ne tourne) ne compte pas. Un lot qu'aucun autre n'attend
+ * compte : il retient le contrôle final. Exclu jusqu'au 29/12/2026, le dernier lot du plan-b5c66240 a
+ * travaillé 8 h sans réveiller personne.
  */
 export function lotsQuiTrainent(plan: PlanDeLots, maintenant: number): LotDuPlan[] {
   if (plan.statut !== 'en-cours') return []
@@ -181,8 +183,7 @@ export function lotsQuiTrainent(plan: PlanDeLots, maintenant: number): LotDuPlan
       lot.etat === 'en-cours' &&
       !lot.repriseEnFile &&
       lot.passage !== undefined &&
-      travailDuLot(lot, maintenant) >= LOT_QUI_TRAINE_MS * ((lot.alertesDeLenteur ?? 0) + 1) &&
-      plan.lots.some((l) => l.etat === 'a-faire' && prerequisDe(l).includes(lot.rang))
+      travailDuLot(lot, maintenant) >= LOT_QUI_TRAINE_MS * ((lot.alertesDeLenteur ?? 0) + 1)
   )
 }
 

@@ -57,6 +57,8 @@ export function correctionDuJuge(plan: PlanDeLots): CorrectionDuJuge | undefined
       demande: [
         '/build Corrige les défauts que le contrôle final a relevés sur le travail réuni de ce plan. Ils sont listés plus bas.',
         'Vérifie d’abord chacun sur les fichiers réels, puis corrige sa cause partout où elle se retrouve, y compris ailleurs qu’aux endroits cités, et complète le test qui l’aurait vu. Le reste du plan est déjà accepté : reste sur ces défauts. Un défaut qui n’existe plus se réfute par sa preuve. Le contrôle final repasse tout seul après ce lot.',
+        // plan-b5c66240 (29/12/2026) : « corrigé ou réfuté », sans autre issue, et 7 h de simulations pour un seul chiffre.
+        'Un chiffre visé qui résiste à deux réglages mesurés ne se poursuit pas : garde le meilleur réglage mesuré et rends l’écart (visé, obtenu, commande de mesure), que l’utilisateur tranchera.',
         ...(essai > 1
           ? [
               'La correction précédente n’a pas suffi : cherche pourquoi dans les lots « Correction du contrôle final », et change d’approche.'
@@ -67,7 +69,7 @@ export function correctionDuJuge(plan: PlanDeLots): CorrectionDuJuge | undefined
         numeroter(defauts, Math.floor(DEFAUTS_MAX / defauts.length))
       ].join('\n'),
       critere:
-        'Chaque défaut relevé par le contrôle final est corrigé, ou réfuté par sa preuve : test rejoué avec son code de sortie, ou capture lue pour un écran.'
+        'Chaque défaut relevé par le contrôle final est corrigé, ou réfuté par sa preuve : test rejoué avec son code de sortie, ou capture lue pour un écran. Un chiffre visé qui a résisté à deux réglages mesurés est rendu en écart : visé, obtenu, commande de mesure.'
     }
   ])
   if (!ajout.ok) return undefined

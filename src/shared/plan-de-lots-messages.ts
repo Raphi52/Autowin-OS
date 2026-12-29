@@ -351,7 +351,7 @@ export function promptDeLenteur(
   const trainent = lots.map((l) => {
     const minutes = Math.floor(travailDuLot(l, maintenant) / 60_000)
     const retenus = plan.lots.filter((x) => x.etat === 'a-faire' && x.apres?.includes(l.rang))
-    return `lot ${l.rang} « ${l.titre} », fil ${l.fil ?? '?'}, au travail depuis ${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}, retient ${listeDeLots(retenus.map((x) => x.rang))}`
+    return `lot ${l.rang} « ${l.titre} », fil ${l.fil ?? '?'}, au travail depuis ${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}, retient ${retenus.length ? listeDeLots(retenus.map((x) => x.rang)) : 'le contrôle final du plan'}`
   })
   return [
     `RÉVEIL DU PLAN DE LOTS « ${plan.titre} » (${plan.id}) — message de l’app, pas de l’utilisateur.`,
@@ -363,7 +363,7 @@ export function promptDeLenteur(
           `- travail peut-être fait deux fois : ${doublons.join(' ; ')}. Vérifie-le ; si les deux règlent ou mesurent la même chose, un seul garde ce travail, préviens les deux fils et fais livrer l’autre sans lui ;`
         ]
       : []),
-    '- son critère est déjà atteint, ou il recommence une mesure déjà faite : ordonne-lui de livrer (ecrire_a_un_fil, nature « ordre »), en disant ce qui passe à un lot suivant ;',
+    '- son critère est déjà atteint, il recommence une mesure déjà faite, ou il règle encore un chiffre après deux essais mesurés : ordonne-lui de livrer (ecrire_a_un_fil, nature « ordre »), en disant ce qui passe à un lot suivant ;',
     '- il est bloqué : arreter_un_fil puis plan_de_lots « relancer », avec la cause ; il avance vraiment : laisse-le ;',
     '- dis à l’utilisateur, en deux phrases simples, ce qui prend du temps et ce que tu as décidé.'
   ].join('\n')

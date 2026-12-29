@@ -91,6 +91,7 @@ describe('refus du juge final : la correction part toute seule', () => {
     expect(b.plan().lots.map((l) => l.etat)).toEqual(['fait', 'fait', 'en-cours'])
     expect(b.demandes['fil-3']).toMatch(/^\/build /)
     expect(b.demandes['fil-3']).toContain(DEFAUT)
+    expect(b.demandes['fil-3']).toContain('résiste à deux réglages mesurés')
     expect(b.reveils).toEqual([])
 
     await b.fin(3)

@@ -89,10 +89,18 @@ describe('lot qui travaille longtemps et retient la suite', () => {
     expect(b.reveils()).toHaveLength(1)
   })
 
-  it('un lot que personne n’attend ne réveille pas le chef', async () => {
-    const b = await banc([lot('seul'), lot('autre')])
-    await b.apres(9)
-    expect(b.reveils()).toEqual([])
+  /*
+   * plan-b5c66240, lot 7 « Correction du contrôle final » (29/12/2026) : 8 h de travail, 7 h en commandes
+   * longues, aucun réveil. Dernier du plan, aucun lot ne l'attendait : seul le contrôle final était retenu.
+   */
+  it('le dernier lot d’un plan réveille aussi le chef : il retient le contrôle final', async () => {
+    const b = await banc([lot('correction'), lot('voisin')])
+    await b.apres(2.1)
+    expect(b.reveils()).toHaveLength(1)
+    expect(b.reveils()[0]).toContain('au travail depuis 2 h 06, retient le contrôle final du plan')
+    await b.finDuTourDuChef()
+    await b.apres(6)
+    expect(b.reveils()).toHaveLength(2)
   })
 
   /*
