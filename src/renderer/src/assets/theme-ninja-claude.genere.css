@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs ninja-claude -- ne pas modifier a la main.
    Theme « Ninja Claude » : couleurs ecrites en dur, transposees vers la palette de Claude
    (or et rose -> terracotta, cyan, violets et gris bleutes -> gris chauds, noirs de fond -> #1f1e1d / #262624).
-   914 regles, 1275 declarations. Voir genererNinjaClaude.
+   905 regles, 1262 declarations. Voir genererNinjaClaude.
    fix-ok: jamais edite a la main -- chaque reecriture vient d'une regeneration apres un changement mesure
    de genererNinjaClaude (AskDecision.css sorti de l'exclusion pour passer en terracotta ; palette recalee
    sur les captures --code-dev). Regeneration repetee = sortie identique (cmp = 0). */
@@ -1467,38 +1467,6 @@
 }
 :root[data-theme='ninja-claude'] .jarvis__audio-champ select option {
     background: rgb(38, 38, 36);
-    color: rgb(231, 230, 228)
-}
-:root[data-theme='ninja-claude'] .jarvis__paroles li::before {
-    color: rgba(215, 110, 76, 0.5)
-}
-:root[data-theme='ninja-claude'] .jarvis__paroles li[data-eveil='true'] {
-    text-shadow: 0 0 8px rgba(215, 110, 76, 0.45)
-}
-:root[data-theme='ninja-claude'] .jarvis__jauge-piste {
-    border: 1px solid rgba(215, 110, 76, 0.18);
-    background: repeating-linear-gradient(90deg, rgba(215, 110, 76, 0.14) 0 1px, transparent 1px 9px),
-    rgba(31, 30, 29, 0.55)
-}
-:root[data-theme='ninja-claude'] .jarvis__jauge-barre {
-    background: linear-gradient(90deg, rgba(187, 185, 178, 0.3), rgba(187, 185, 178, 0.7))
-}
-:root[data-theme='ninja-claude'] .jarvis__jauge-barre[data-parle='true'] {
-    background: linear-gradient(90deg, rgb(215, 110, 76), rgb(218, 124, 94));
-    box-shadow: 0 0 12px rgba(215, 110, 76, 0.65)
-}
-:root[data-theme='ninja-claude'] .jarvis__jauge-seuil {
-    box-shadow: 0 0 6px rgba(215, 110, 76, 0.7)
-}
-:root[data-theme='ninja-claude'] .jarvis__audio > summary {
-    color: rgb(215, 110, 76)
-}
-:root[data-theme='ninja-claude'] .jarvis__audio-champ > span {
-    color: rgb(187, 185, 178)
-}
-:root[data-theme='ninja-claude'] .jarvis__audio-champ select, :root[data-theme='ninja-claude'] .jarvis__audio-champ input[type='range'] {
-    background: rgba(215, 110, 76, 0.05);
-    border: 1px solid rgba(215, 110, 76, 0.22);
     color: rgb(231, 230, 228)
 }
 :root[data-theme='ninja-claude'] .enregistrements {

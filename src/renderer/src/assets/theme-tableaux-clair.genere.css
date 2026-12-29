@@ -1,6 +1,6 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs tableaux-clair -- ne pas modifier a la main.
    Theme « Tableaux vivants », panneaux clairs : les couleurs ecrites en dur, remplacees par les jetons
-   `--tv-*` du fond choisi. 724 regles, 970 declarations. Voir genererTableaux. */
+   `--tv-*` du fond choisi. 716 regles, 958 declarations. Voir genererTableaux. */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='tableaux-clair'][data-base='clair'] .artifact-preview {
@@ -1014,35 +1014,6 @@
     color: var(--tv-texte)
 }
 :root[data-theme='tableaux-clair'][data-base='clair'] .jarvis__audio-champ select option {
-    color: var(--tv-texte)
-}
-:root[data-theme='tableaux-clair'][data-base='clair'] .jarvis__paroles li::before {
-    color: color-mix(in srgb, var(--tv-or) 50%, transparent)
-}
-:root[data-theme='tableaux-clair'][data-base='clair'] .jarvis__paroles li[data-eveil='true'] {
-    text-shadow: 0 0 8px color-mix(in srgb, var(--tv-or) 45%, transparent)
-}
-:root[data-theme='tableaux-clair'][data-base='clair'] .jarvis__jauge-piste {
-    border: 1px solid color-mix(in srgb, var(--tv-or) 18%, transparent);
-    background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--tv-or) 14%, transparent) 0 1px, transparent 1px 9px),
-    rgba(0, 0, 0, 0.55)
-}
-:root[data-theme='tableaux-clair'][data-base='clair'] .jarvis__jauge-barre[data-parle='true'] {
-    background: linear-gradient(90deg, var(--tv-or), var(--tv-or));
-    box-shadow: 0 0 12px color-mix(in srgb, var(--tv-or) 65%, transparent)
-}
-:root[data-theme='tableaux-clair'][data-base='clair'] .jarvis__jauge-seuil {
-    box-shadow: 0 0 6px color-mix(in srgb, var(--tv-or) 70%, transparent)
-}
-:root[data-theme='tableaux-clair'][data-base='clair'] .jarvis__audio > summary {
-    color: var(--tv-or)
-}
-:root[data-theme='tableaux-clair'][data-base='clair'] .jarvis__audio-champ > span {
-    color: var(--tv-second)
-}
-:root[data-theme='tableaux-clair'][data-base='clair'] .jarvis__audio-champ select, :root[data-theme='tableaux-clair'][data-base='clair'] .jarvis__audio-champ input[type='range'] {
-    background: color-mix(in srgb, var(--tv-or) 5%, transparent);
-    border: 1px solid color-mix(in srgb, var(--tv-or) 22%, transparent);
     color: var(--tv-texte)
 }
 :root[data-theme='tableaux-clair'][data-base='clair'] .enregistrements__bouton {
