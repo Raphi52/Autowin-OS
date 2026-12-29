@@ -72,14 +72,9 @@ export {
   type PlanDansLaListe
 } from './plan-de-lots-contrats'
 export {
-  type RepereDUnLot,
-  LOTS_MESURES_MIN,
   type CoutDuPlan,
   type DepenseDuFil,
-  repereDUnLot,
   coutDuPlan,
-  estimationDuPlan,
-  texteCoutAttendu,
   texteCoutDuPlan
 } from './plan-de-lots-couts'
 export {

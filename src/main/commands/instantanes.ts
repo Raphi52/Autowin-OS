@@ -205,7 +205,7 @@ function reperesDeCoutPourLePrompt(
   conversationId: string | undefined
 ): Pick<PromptSnapshot, 'reperesDeCout'> {
   const reperes = bus.os.reperesDeCout?.(conversationId)
-  if (!reperes || !(reperes.ceFil || reperes.uneExecution || reperes.unTourDeChat)) return {}
+  if (!reperes?.ceFil) return {}
   return { reperesDeCout: reperes }
 }
 

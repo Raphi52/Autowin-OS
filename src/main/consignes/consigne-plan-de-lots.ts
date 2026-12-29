@@ -9,7 +9,7 @@
  * ```aw-fils (`shared/lancer-en-fils.ts`) couvre l'autre cas — plusieurs demandes indépendantes de
  * l'utilisateur — et cette règle s'en distingue explicitement pour que les deux ne se marchent pas
  * dessus. Depuis le 2026-10-27, déposer LANCE le plan, sans clic d'accord : « je ne veux pas
- * avoir à confirmer, je veux que ça se lance tout seul ». La consigne le dit donc, coût compris.
+ * avoir à confirmer, je veux que ça se lance tout seul ». La consigne le dit donc.
  *
  * L'IMPASSE DES TÂCHES INDÉPENDANTES (2026-10-30, « tu aurais dû tout
  * paralléliser ») : cette règle les renvoyait à la carte des fils, qu'un fil a retirée sauf
