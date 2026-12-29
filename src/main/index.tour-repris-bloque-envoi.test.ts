@@ -49,8 +49,11 @@ describe('index.ts — un tour repris bloque l’envoi d’un second tour', () =
     expect(garde).toBeGreaterThan(0)
     expect(lancement).toBeGreaterThan(garde)
     expect(envoi.slice(garde, lancement)).toContain('throw new Error(')
-    // Un message mis de côté avant un redémarrage finit lui aussi par lancer un tour.
-    expect(envoi.indexOf('.passer({')).toBeGreaterThan(garde)
+    // Une suite automatique mise de côté avant un redémarrage finit elle aussi par lancer un tour.
+    // fix-ok: la mise de côté a quitté le canal d'envoi pour `retenirLaSuiteAuto` ; on suit l'appel.
+    expect(envoi.indexOf('retenirLaSuiteAuto(')).toBeGreaterThan(garde)
+    expect(envoi).not.toContain('.passer(')
+    expect(fonction('async function retenirLaSuiteAuto(', '}')).toContain('departs.passer({')
   })
 
   it('les orientations tapées pendant la reprise sont rendues à l’écran à sa fin, même sans rejeu', () => {
