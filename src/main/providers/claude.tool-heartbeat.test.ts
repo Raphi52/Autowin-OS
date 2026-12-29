@@ -464,9 +464,9 @@ describe('ClaudeCliAdapter — tache de fond coupee, relancee par l appelant', (
   it('cas 6 — meme task_id signale deux fois, plus une seconde : chacune une seule fois', async () => {
     spawnCapture.stdoutEvents = [
       ...bash('d1', 'node a.mjs'),
-      { type: 'system', subtype: 'task_notification', task_id: 'd1', status: 'stopped' },
-      { type: 'system', subtype: 'task_notification', task_id: 'd1', status: 'stopped' },
       ...bash('d2', 'node b.mjs'),
+      { type: 'system', subtype: 'task_notification', task_id: 'd1', status: 'stopped' },
+      { type: 'system', subtype: 'task_notification', task_id: 'd1', status: 'stopped' },
       succes
     ]
     const { res } = await envoyer()

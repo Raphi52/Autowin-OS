@@ -561,6 +561,8 @@ interface TacheDeFond {
   basculee?: boolean
   /** Jamais vue `task_started` ICI : lancee par un tour PRECEDENT, signalee a la reprise. */
   precedente?: boolean
+  /** Arrêtée, puis l'agent a continué : il l'a su et a pu refaire ou défaire ce qu'elle faisait. */
+  arretConnu?: boolean
 }
 
 interface AppelShell {
@@ -604,6 +606,21 @@ class TachesClaude {
   private readonly arretsDemandes = new Set<string>()
   readonly surveillances = new Set<string>()
   readonly aRelancer: TacheDeFondARelancer[] = []
+  private reponseEnCours?: string
+
+  /**
+   * L'agent commence une réponse ou appelle un outil : tout arrêt déjà annoncé a eu lieu PENDANT le
+   * tour. Le rejouer à la fin relancerait une commande périmée, dans un dossier qu'il a pu supprimer.
+   * La suite d'une réponse commencée avant l'arrêt ne compte pas : il n'en savait encore rien.
+   */
+  activite(reponse: string | undefined, appelle: boolean): void {
+    const nouvelle = reponse !== this.reponseEnCours
+    this.reponseEnCours = reponse
+    if (!nouvelle && !appelle) return
+    for (const tache of this.taches.values()) {
+      if (tache.arretee && !tache.precedente) tache.arretConnu = true
+    }
+  }
 
   appel(id: string, nom: string, input: Evenement | undefined, dossier?: string): string {
     if (nom === 'Bash' && typeof input?.command === 'string') {
@@ -642,6 +659,8 @@ class TachesClaude {
       return
     }
     const connue = this.taches.get(id)
+    // Un second avis du même arrêt n'en fait pas un arrêt neuf.
+    if (connue?.arretee) return
     this.taches.set(id, {
       commande: commande || connue?.commande || 'commande sans description',
       arretee: true,
@@ -721,6 +740,7 @@ class TachesClaude {
   }
 
   clore(reponse: ReponseClaude, dossierDeReprise: string | undefined): void {
+    for (const [id, tache] of this.taches) if (tache.arretConnu) this.taches.delete(id)
     if (!this.taches.size) return
     if (dossierDeReprise) this.preparerReprises(dossierDeReprise)
     if (this.aRelancer.length) {
@@ -1333,6 +1353,7 @@ export class FluxClaude {
 
   handleEvent(o: Evenement): void {
     if (o.type === 'system' && o.subtype === 'init') this.session.initialiser(o)
+    this.observerActivite(o)
     // Un chantier doit avoir la priorité sur les notifications de ses sous-tâches.
     const chantier = this.chantiers.recevoir(o, Date.now())
     this.statuts(chantier.lignes)
@@ -1352,6 +1373,22 @@ export class FluxClaude {
       case 'result':
         return this.resultat(o)
     }
+  }
+
+  /** Seul l'agent du tour compte : ni un sous-agent, ni un message fabriqué par le CLI. */
+  private observerActivite(o: Evenement): void {
+    if (o.parent_tool_use_id) return
+    const debut = o.event as { type?: string; message?: MessageAssistant } | undefined
+    const msg =
+      o.type === 'assistant'
+        ? (o.message as MessageAssistant | undefined)
+        : o.type === 'stream_event' && debut?.type === 'message_start'
+          ? debut.message
+          : undefined
+    if (!msg || msg.model === '<synthetic>') return
+    const appelle =
+      Array.isArray(msg.content) && msg.content.some((bloc) => bloc?.type === 'tool_use')
+    this.taches.activite(msg.id, appelle)
   }
 
   private statuts(lignes: readonly string[]): void {
