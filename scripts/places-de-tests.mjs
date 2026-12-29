@@ -46,6 +46,14 @@ export const FILE_DU_TYPAGE = {
   places: 1
 }
 
+/** La file des tests rejoués processeur chargé : deux séries ensemble saturent le poste et font tomber les autres. */
+export const FILE_DE_LA_CHARGE = {
+  dossier: join(DOSSIER_DES_FICHES, 'charge'),
+  tuyau: '\\\\.\\pipe\\autowin-place-de-charge-',
+  places: 1,
+  attenteMaxMs: 60 * 60_000
+}
+
 function vivant(pid) {
   try {
     process.kill(pid, 0)
@@ -253,7 +261,11 @@ export function attenteDeLaCommande(
 }
 
 function afficherLaFile() {
-  const file = [...lireLaFile(), ...lireLaFile(FILE_DU_TYPAGE.dossier)]
+  const file = [
+    ...lireLaFile(),
+    ...lireLaFile(FILE_DU_TYPAGE.dossier),
+    ...lireLaFile(FILE_DE_LA_CHARGE.dossier)
+  ]
   if (file.length === 0) console.log('Aucun lancement ne tient ni n’attend de place.')
   for (const { place, depuis, fil, cibles } of file) {
     const etat = place ? `place ${place}` : 'en attente'

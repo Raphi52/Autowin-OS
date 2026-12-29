@@ -11,6 +11,12 @@ export interface FicheDeLancement {
 
 export const ATTENTE_MAX_MS: number
 export const FILE_DU_TYPAGE: { dossier: string; tuyau: string; places: number }
+export const FILE_DE_LA_CHARGE: {
+  dossier: string
+  tuyau: string
+  places: number
+  attenteMaxMs: number
+}
 export function lireLaFile(dossier?: string, maintenant?: number): FicheDeLancement[]
 export function combienDevant(
   id: string,
