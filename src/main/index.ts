@@ -3273,7 +3273,6 @@ app.whenReady().then(async () => {
         conversationsOccupees().length === 0 &&
         bus.orchestrationsEnVol() === 0 &&
         !controleFinalEnCours(),
-      controleFinalEnCours,
       annoncer: (text) => broadcast({ type: 'toast', text }),
       relancer: (cause) => {
         annoncerFermeture(cause)

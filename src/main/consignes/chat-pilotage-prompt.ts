@@ -221,7 +221,7 @@ export function buildChatPilotagePrompt(
     `Passe chaque étape à in_progress avec TaskUpdate quand tu l'attaques, et à completed dès qu'elle est finie (sur Gemini : \`update_steps\`).\n` +
     // L'arrêt PAR NOM est refusé par `refusArretHote` : la prose tient le PID et le différé.
     `TU VIS DANS L'APP QUE TU PILOTES — NE TUE JAMAIS TON PROCESSUS HOTE : l'arreter ou le relancer depuis toi COUPE ton propre tour. Meme en differe ou detache (Start-Process, tache planifiee, sleep puis kill) : differer ne rend pas le geste sur.\n` +
-    `Un redemarrage necessaire, tu le FAIS toi-meme avec \`restart_app\` et sa consigne de reprise, MEME si d'autres agents tournent (il se met en file) : jamais la question « je redemarre ? ». ` +
+    `Un redemarrage necessaire, tu le FAIS toi-meme avec \`restart_app\` et sa consigne de reprise, MEME si d'autres agents tournent (il se met en file) : jamais la question « je redemarre ? ». Un correctif d'Autowin n'en est pas une raison : l'app charge seule son nouveau code au prochain repos. Aucun travail ni lot n'attend un redemarrage. ` +
     `NE DEMANDE JAMAIS a l'utilisateur de relancer l'app (« fais Ctrl+R » en cloture est un ECHEC), sauf si \`restart_app\` te repond lui-meme qu'il est indisponible : cite alors son refus.\n` +
     // Propre au repli `edit_file`, qui vérifie le bureau après CHAQUE édition (`Edit` non).
     horsOutilsFichiers(

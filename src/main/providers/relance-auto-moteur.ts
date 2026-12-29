@@ -29,9 +29,9 @@ import { surveillerDossier } from '../fichiers/surveiller-dossier'
  * 6. avant le préavis, il fait construire l'interface compilée si elle n'est plus à jour : sans elle,
  *    l'app relancée s'ouvre par Vite, 25 s plus lentement. L'attente est bornée, la fenêtre reste
  *    utilisable, et une interface qui ne se construit pas n'empêche pas la relance.
- * 7. des agents qui se relaient sans pause ne repoussent pas la relance sans fin : passé
- *    `attenteMaximaleMs`, les nouveaux départs sont retenus, ceux en cours finissent, et l'app
- *    redémarre sans couper personne.
+ * 7. il ne bloque JAMAIS le travail de lui-même : une relance en attente laisse partir les agents et
+ *    les lots, quitte à venir plus tard. Seul le bouton de l'utilisateur (`presser`) retient les
+ *    départs (conv-524, 2026-12-29 : au bout d'une heure, plus aucun lot ne partait).
  *
  * Toutes les dépendances sont injectées : la machine à états se teste sans Electron, sans
  * compilation réelle et sans fichier.
@@ -70,8 +70,6 @@ export interface DependancesRelanceMoteur {
   compiler(): Promise<ResultatCompilation>
   /** Vrai quand aucun agent ne tourne : ni tour de chat, ni orchestration. */
   auRepos(): boolean
-  /** La suite finale d'un plan tourne (jusqu'à 2 h) : on l'attend sans retenir les messages. */
-  controleFinalEnCours?(): boolean
   /** Message visible dans l'app (toast). */
   annoncer(texte: string): void
   /** Relance réelle de l'application. Appelée au plus une fois. */
@@ -92,8 +90,6 @@ export interface DependancesRelanceMoteur {
 }
 
 export interface ReglagesRelanceMoteur {
-  /** Attente au bout de laquelle les nouveaux départs sont retenus pour laisser venir le repos. */
-  attenteMaximaleMs: number
   /** Calme demandé après la dernière modification avant de compiler (rafales d'édition). */
   attenteApresModificationMs: number
   /** Fréquence de la vérification du repos. */
@@ -107,8 +103,6 @@ export interface ReglagesRelanceMoteur {
 }
 
 export const REGLAGES_RELANCE_MOTEUR: ReglagesRelanceMoteur = {
-  // Mesuré le 2026-12-25 : plus un seul creux de 30 s entre 10 h 25 et 21 h 44.
-  attenteMaximaleMs: 60 * 60_000,
   attenteApresModificationMs: 3_000,
   intervalleVerificationMs: 5_000,
   reposMinimalMs: 15_000,
@@ -184,11 +178,11 @@ export interface RelanceMoteurArmee {
    */
   mettreEnFile(demande: DemandeDeRedemarrage): boolean
   /**
-   * Retient les nouveaux départs sans attendre le délai. Rend `false` si aucun redémarrage ne peut
+   * Geste de l'utilisateur : retient les nouveaux départs. Rend `false` si aucun redémarrage ne peut
    * suivre : file arrêtée, ou moteur qui ne compile pas.
    */
   presser(cause: string): boolean
-  /** Laisse repartir les agents retenus ; le redémarrage reste en file, avec un délai neuf. */
+  /** Laisse repartir les agents retenus ; le redémarrage reste en file. */
   laisserRepartir(): void
   /** Pour le diagnostic et les tests. */
   etat(): {
@@ -248,8 +242,6 @@ export function armerRelanceAutoMoteur(
   let derniereErreurAnnoncee = ''
   let arrete = false
   let relancee = false
-  /** Début de l'attente du repos. Une compilation en échec ne le remet pas à zéro. */
-  let attenteDepuis: number | null = null
   let departsRetenus = false
   /** Redémarrage demandé explicitement : il survit à une compilation « sans effet ». */
   let demande: DemandeDeRedemarrage | null = null
@@ -311,18 +303,6 @@ export function armerRelanceAutoMoteur(
       return
     }
     if (!deps.auRepos()) {
-      if (
-        deps.retenirDeparts &&
-        !departsRetenus &&
-        !deps.controleFinalEnCours?.() &&
-        attenteDepuis !== null &&
-        Date.now() - attenteDepuis >= reglages.attenteMaximaleMs
-      ) {
-        retenirDeparts(true)
-        deps.annoncer(
-          'Autowin attend de redémarrer depuis trop longtemps : les agents en cours finissent, les relances automatiques partiront après le redémarrage. Tes messages partent normalement.'
-        )
-      }
       if (finPreavis !== null) {
         finPreavis = null
         deps.annoncer(
@@ -370,7 +350,6 @@ export function armerRelanceAutoMoteur(
 
   const attendreLeRepos = (): void => {
     relanceEnAttente = true
-    attenteDepuis ??= Date.now()
     if (!verification) {
       reposDepuis = null
       verification = setInterval(verifierRepos, reglages.intervalleVerificationMs)
@@ -424,7 +403,6 @@ export function armerRelanceAutoMoteur(
         return attendreLeRepos()
       }
       annulerRelance()
-      attenteDepuis = null
       journal('modification sans effet sur le code compilé : pas de relance')
       return
     }
@@ -519,7 +497,6 @@ export function armerRelanceAutoMoteur(
     },
     laisserRepartir: () => {
       if (relancee || !departsRetenus) return
-      if (relanceEnAttente) attenteDepuis = Date.now()
       if (finPreavis !== null) {
         finPreavis = null
         deps.annoncer('Redémarrage reporté : les agents retenus repartent.')

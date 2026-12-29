@@ -51,8 +51,9 @@ export const CATALOGUE_APP_ET_SAVOIR: CommandSpec[] = [
       'Redémarrer Autowin OS (mode dev : relance par le lanceur officiel) et REPRENDRE la tâche ' +
       'ensuite. La `consigne` est réécrite sur le disque avant la fermeture puis renvoyée toute ' +
       'seule dans cette conversation au redémarrage — rédige-la comme un ordre autonome, elle sera ' +
-      'lue sans le fil courant. À n’utiliser QUE lorsqu’un redémarrage est réellement nécessaire ' +
-      '(code du process principal modifié, variable non rechargeable par `reload_env`). Si d’autres ' +
+      'lue sans le fil courant. À n’utiliser QUE si la tâche demandée ne peut pas avancer sans ' +
+      '(variable non rechargeable par `reload_env`, app bloquée), jamais pour activer un correctif ' +
+      'd’Autowin : l’app charge seule son code modifié au prochain repos. Si d’autres ' +
       'conversations ou des runs tournent, le redémarrage est MIS EN FILE (`enFile: true`) : il part ' +
       'tout seul quand plus aucun agent ne tourne, après un préavis — personne n’est coupé, ne ' +
       'demande donc pas à l’utilisateur s’il faut attendre. Sinon l’app redémarre tout de suite.',
@@ -276,12 +277,10 @@ export const CATALOGUE_APP_ET_SAVOIR: CommandSpec[] = [
     args: {
       action: 'lister|creer (défaut : selon `graphe`)',
       nom: 'nom court',
-      description:
-        'pour QUELLES demandes il convient : lue par le choix automatique',
+      description: 'pour QUELLES demandes il convient : lue par le choix automatique',
       graphe:
         '{"entry":"b","nodes":[{"id":"b","phase":"build"},{"id":"j","phase":"judge"}],"edges":[{"from":"b","to":"j","when":"always"},{"from":"j","to":"b","when":"red","maxTraversals":2}]}. `phase` : scout, frame, build, clean, judge, remake ou une skill. `when` : always, green, red. Tout retour porte `maxTraversals` (1-10). Équipe d’une étape, sur son nœud : `agents` [{"provider","model"}]',
-      consignes:
-        '{ "<phase>": "<consigne ajoutée à cette étape>" }'
+      consignes: '{ "<phase>": "<consigne ajoutée à cette étape>" }'
     },
     argsTypes: {
       action: { type: 'string', enum: ['lister', 'creer'] },
@@ -420,8 +419,7 @@ export const CATALOGUE_APP_ET_SAVOIR: CommandSpec[] = [
       'Créer une tâche programmée (horaire) ou une règle de surveillance (réveil sur événement) dans le Task Manager d’Autowin — elle y est visible et l’utilisateur peut la désactiver ou la supprimer. ' +
       `Le "prompt" part SEUL dans la conversation, sans le fil : rédige-le sur ce modèle, un bloc par ligne — ${MODELE_PROMPT_TACHE_COURT}. Ni limite de temps, ni « boucle jusqu’au vert » ; pour une surveillance, l’app ajoute elle-même l’événement et la ligne ISSUE.`,
     args: {
-      task:
-        'objet JSON de la tâche, même forme que l’écran Task Manager : { "title", "prompt", "enabled": true|false, "mode": "active-only"|"windows", "destination": { "kind": "existing", "conversationId" } ou { "kind": "new", "title", "category", "provider" }, "action"?: "chat"|"veille", et SOIT "schedule": { "startDate": "AAAA-MM-JJ", "time": "HH:MM", "timeZone": "Europe/Paris", "recurrence": { "unit": "none"|"minute"|"hour"|"day"|"week"|"month", "interval": 1 } } (recurrence obligatoire ; "none" = une seule fois) SOIT "watchdog": { "source", "guards", "action", "once"?: true (se coupe au premier réveil réussi, à poser pour toute attente unique) } }. Attendre la fin d’un tour d’un autre fil (au lieu de le sonder) : "source": { "kind": "app-event", "events": ["chat-turn-done"], "conversationId": "conv-N" }'
+      task: 'objet JSON de la tâche, même forme que l’écran Task Manager : { "title", "prompt", "enabled": true|false, "mode": "active-only"|"windows", "destination": { "kind": "existing", "conversationId" } ou { "kind": "new", "title", "category", "provider" }, "action"?: "chat"|"veille", et SOIT "schedule": { "startDate": "AAAA-MM-JJ", "time": "HH:MM", "timeZone": "Europe/Paris", "recurrence": { "unit": "none"|"minute"|"hour"|"day"|"week"|"month", "interval": 1 } } (recurrence obligatoire ; "none" = une seule fois) SOIT "watchdog": { "source", "guards", "action", "once"?: true (se coupe au premier réveil réussi, à poser pour toute attente unique) } }. Attendre la fin d’un tour d’un autre fil (au lieu de le sonder) : "source": { "kind": "app-event", "events": ["chat-turn-done"], "conversationId": "conv-N" }'
     },
     argsTypes: {
       task: {
