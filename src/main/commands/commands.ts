@@ -37,7 +37,7 @@ import {
   type TaskCreateDeps
 } from '../task-manager/task-create-command'
 import { preparerVideoAMontrer } from './show-video-command'
-import { preparerBlocAMontrer } from './montrer-bloc-command'
+import { preparerBlocAMontrer, type ReduireImage } from './montrer-bloc-command'
 import { preparerReponseComposee } from './composer-reponse-command'
 import type { PorteProd } from '../prod/prod-gate'
 import type { GuichetProd } from '../prod/prod-guichet'
@@ -356,6 +356,8 @@ export class AppCommandBus {
     racine?: string,
     attente?: AttenteArbre
   ) => Promise<ImageAvecArbre>
+  /** Réduit une image trop lourde pour le fil (`montrer_bloc`). Absent -> l'outil la refuse. */
+  reduireImage?: ReduireImage
   agirBureauCache?: (geste: GesteTv | GesteElement) => Promise<ResultatGeste>
   ficheBureauCache?: (id: string) => EntreeRegistre | undefined
 
@@ -813,7 +815,12 @@ export class AppCommandBus {
       }
       if (name === 'montrer_bloc') {
         // Le bloc part par `blocs` (le texte du fil), jamais par `data` (le modèle IA).
-        const bloc = preparerBlocAMontrer(args, this.workspaceDuTour)
+        const bloc = preparerBlocAMontrer(
+          args,
+          this.workspaceDuTour,
+          undefined,
+          this.reduireImage
+        )
         if (!bloc.ok) throw new Error(`montrer_bloc refusé : ${bloc.raison}`)
         this.trace?.(name, redactedArgs(name, args), true)
         noterIssue(true)
