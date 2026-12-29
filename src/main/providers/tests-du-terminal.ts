@@ -621,9 +621,15 @@ export function lecteurDeTests(): LecteurDeTests {
       : testsNonComptes(ligne, issue)
     if (tests.length === 0) return undefined
     const noms = [...new Set(tests)].map((commande) => `\`${commande}\``).join(', ')
-    const raison = enFond
-      ? 'lancé en fond, il rend la main avant sa fin'
-      : 'le code rendu par la ligne n’est pas le sien (tube `|`, `||`, commande qui le suit) et la sortie ne le montre pas'
+    // Lancé en fond, un test dont le code sera lisible à sa fin compte alors (`codeDeSortieDeFond`).
+    if (enFond && testsNonComptes(ligne, issue).length === 0)
+      return [
+        `Autowin — ce test tourne en fond : ${noms}.`,
+        'Il comptera comme preuve sur le Board quand il finira, si ton tour est encore ouvert.',
+        'Fais le reste pendant ce temps, puis attends sa fin avant de finir ton tour.'
+      ].join('\n')
+    const raison =
+      'le code rendu par la ligne n’est pas le sien (tube `|`, `||`, commande qui le suit) et la sortie ne le montre pas'
     return [
       `Autowin — ce test ne comptera PAS comme preuve sur le Board : ${noms}.`,
       `Raison : ${raison}. La demande restera « À vérifier ».`,
@@ -696,6 +702,17 @@ export const avertissementTestsNonComptes = (
 /** Le code de sortie d'un résultat `Bash` du CLI Claude (« Exit code N » en tête d'une erreur). */
 export const codeDeSortieDuResultatClaude = (enErreur: boolean, texte: string): number | null =>
   LECTEUR.codeDeSortie(enErreur, texte)
+
+/**
+ * Le code de sortie d'une commande de FOND, lu dans la notification de fin du CLI Claude 2.1.358 :
+ * « … completed (exit code 0) » ou « … failed with exit code 1 ». `null` : la fin ne le dit pas.
+ */
+export function codeDeSortieDeFond(resume: string): number | null {
+  const code = /(?: completed \(exit code (\d+)\)| failed with exit code (\d+))$/u.exec(
+    resume.trim()
+  )
+  return code ? Number(code[1] ?? code[2]) : null
+}
 
 /**
  * Le script du hook PostToolUse / PostToolUseFailure (outil Bash) des tours de CHAT : à côté du

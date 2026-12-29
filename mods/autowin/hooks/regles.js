@@ -257,10 +257,21 @@ export const REGLE_BUREAU_CACHE =
   'Dans un run, un lancement direct (Start-Process, notepad, chrome…) est réécrit vers ce bureau automatiquement. ' +
   `Ouverture demandée nommément sur l'écran de l'utilisateur : ajoute ${MARQUE_ECRAN_UTILISATEUR} en fin de commande.`
 
-/** Sans elle, une suite de tests saine passe en arrière-plan au délai par défaut, et l'agent la guette ou la relance. */
+/** Rend la main à la vraie fin d'un travail de fond. Écrit depuis la racine d'Autowin : voir `descriptionAvecRegle`. */
+const SCRIPT_ATTENDRE_FIN = 'scripts/attendre-fin.ps1'
+
+/**
+ * LE LONG D'ABORD, EN FOND, LE RESTE PENDANT CE TEMPS. Un agent qui attend au premier plan ne fait rien
+ * d'autre : plus de 80 % du temps des agents passe dans les commandes. Attendre n'a de sens qu'une fois
+ * le reste fini, et il le faut alors : l'app ferme le CLI peu après la fin du tour, commande comprise.
+ * Le `timeout` se donne aussi en fond : sans lui, le CLI arrête la commande à 10 min.
+ */
 export const REGLE_COMMANDE_LONGUE =
-  '\n\nAutowin — commande longue (suite de tests, typecheck, lint, build, export) : donne `timeout` dès le lancement, selon sa durée connue. ' +
-  'Passée en arrière-plan à sa limite, elle continue : ne la relance pas et ne la guette pas avec sleep, sa fin t’est signalée. ' +
+  '\n\nAutowin — commande longue (plus d’une minute : suite de tests, typecheck, lint, build, export) : ' +
+  'commence par la plus longue, celle que rien ne raccourcit, avec `run_in_background` et un `timeout` large (jusqu’à 7200000 ; sans lui elle est coupée à 10 min), ' +
+  'puis fais tout le reste pendant qu’elle tourne. Ne modifie pas les fichiers qu’elle lit : avance sur d’autres, ou fais-la tourner dans une copie (git worktree). ' +
+  'Sa fin t’est signalée : ne la relance pas et ne la guette pas avec sleep. ' +
+  `Quand il ne reste vraiment rien d’autre à faire, et seulement là, attends-la avant de finir ton tour : \`powershell -NoProfile -ExecutionPolicy Bypass -File ${SCRIPT_ATTENDRE_FIN} <fichier .output>\`, au premier plan avec un \`timeout\` large. ` +
   'Une commande courte qui atteint sa limite est sans doute bloquée : lis sa sortie avant tout.'
 
 /**
@@ -281,21 +292,26 @@ const PROMESSES_TACHE_DE_FOND = [
     ': it keeps running across turns and re-invokes you when it exits.',
     ': in Autowin OS it is STOPPED when the current turn ends (each turn is a separate session). ' +
       'In a chat turn, Autowin then re-runs the shell command from the start outside the turn and brings its result back in an automatic follow-up turn; ' +
-      'in a run step, its result is lost. For work longer than the turn, wait for it in the foreground. ' +
+      'in a run step, its result is lost. So keep working while it runs, and before ending the turn wait for the ones still running. ' +
       // conv-2123 : Docker Desktop relancé par `docker desktop start` depuis le tour est mort à la fin du tour (Job
       // KILL_ON_JOB_CLOSE, src/main/runs/survivable-spawn.ts), et la page de connexion d'une appli en ligne avec lui.
-      'Anything the turn starts, even in the foreground (Start-Process, an app, `docker desktop start`), is in the turn\'s Windows job ' +
+      "Anything the turn starts, even in the foreground (Start-Process, an app, `docker desktop start`), is in the turn's Windows job " +
       'and is killed when the turn ends: a program that must outlive the turn (a service such as Docker Desktop) is started with ' +
       'scripts/lancer-detache.ps1, which checks it runs outside the job.'
   ],
   ['at that limit it is stopped and you are re-invoked.', 'at that limit it is stopped.']
 ]
 
-/** Description complétée UNE fois : un second passage rend le même texte (cache stable). */
-export function descriptionAvecRegle(description) {
+/**
+ * Description complétée UNE fois : un second passage rend le même texte (cache stable). `racine` = le
+ * dossier d'Autowin : un agent travaille le plus souvent dans un autre dépôt, où `scripts/…` n'existe pas.
+ */
+export function descriptionAvecRegle(description, racine = '') {
+  const attendreFin = racine ? `${racine}/${SCRIPT_ATTENDRE_FIN}` : SCRIPT_ATTENDRE_FIN
+  const commandeLongue = REGLE_COMMANDE_LONGUE.split(SCRIPT_ATTENDRE_FIN).join(attendreFin)
   let d = typeof description === 'string' ? description : ''
   for (const [fausse, juste] of PROMESSES_TACHE_DE_FOND) d = d.split(fausse).join(juste)
-  for (const regle of [REGLE_COMMANDE_LONGUE, REGLE_BUREAU_CACHE])
+  for (const regle of [commandeLongue, REGLE_BUREAU_CACHE])
     if (!d.includes(regle.trim())) d += regle
   return d
 }

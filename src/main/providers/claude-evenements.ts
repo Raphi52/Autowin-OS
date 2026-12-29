@@ -13,6 +13,7 @@ import { tacheRelanceeParAutowin } from './taches-de-fond-suivies'
 import { isShellMutation, isVerificationCommand } from './evidence-vocabulary'
 import {
   type IssueDuTerminal,
+  codeDeSortieDeFond,
   codeDeSortieDuResultatClaude,
   testsDeLAppelShell,
   testsDuTerminal
@@ -566,6 +567,8 @@ interface TacheDeFond {
 interface AppelShell {
   commande: string
   enFond: boolean
+  /** Poussée en fond par le CLI à son délai : son retour d'appel n'est pas non plus son résultat. */
+  basculee?: boolean
   /** Ou etait le shell (un `cd` d'un appel precedent persiste) — voir `dossierDuShellPourAppel`. */
   dossier?: string
 }
@@ -674,7 +677,10 @@ class TachesClaude {
    */
   miseAJour(o: Evenement): void {
     const tache = this.taches.get(String(o.task_id ?? ''))
-    if (tache && (o.patch as Evenement | undefined)?.is_backgrounded === true) tache.basculee = true
+    if (!tache || (o.patch as Evenement | undefined)?.is_backgrounded !== true) return
+    tache.basculee = true
+    const shell = this.shells.get(tache.toolUseId)
+    if (shell) shell.basculee = true
   }
 
   notification(o: Evenement, tenirEnVie: () => void): string {
@@ -1022,6 +1028,9 @@ interface DossiersClaude {
   dossierDuTour?: string
 }
 
+/** Le retour de l'appel n'est qu'un accusé : la commande tourne encore. */
+const rendAvantSaFin = (shell: AppelShell): boolean => shell.enFond || shell.basculee === true
+
 function preuveDeLOutil(
   call: AppelOutil,
   part: RetourOutil,
@@ -1055,7 +1064,7 @@ function preuveDeLOutil(
     ...(call.pattern ? { pattern: call.pattern } : {}),
     ...(call.name === 'Bash' && appelShell
       ? testsDeLAppelShell(appelShell.commande, issueDuShell, {
-          enFond: appelShell.enFond,
+          enFond: rendAvantSaFin(appelShell),
           at: Date.now(),
           ...(dossierDuTour === undefined ? {} : { dossierDuTour })
         })
@@ -1070,6 +1079,8 @@ class OutilsClaude {
   private readonly appels = new Map<string, AppelOutil>()
   private readonly coupeBoucle = creerCoupeBoucle()
   readonly preuves: ExecutionEvidence[] = []
+  /** Commandes de fond encore ouvertes : leur trace attend le vrai code de sortie. */
+  private readonly enAttente = new Map<string, { preuve: ExecutionEvidence; commande: string }>()
 
   constructor(
     private readonly session: SessionClaude,
@@ -1183,6 +1194,7 @@ class OutilsClaude {
     }
     const ecrit = cheminEcrit(appel.filePath, structure)
     this.conserverPreuve(
+      id,
       ecrit === appel.filePath ? appel : { ...appel, filePath: ecrit, command: ecrit },
       part,
       sortie,
@@ -1207,7 +1219,32 @@ class OutilsClaude {
     if (ligneErreur) this.effets.diffuser({ delta: '', status: ligneErreur })
   }
 
+  /**
+   * UN TEST LANCÉ EN FOND COMPTE À SA FIN. Sinon le lancer à part obligeait à le rejouer au premier
+   * plan pour qu'il prouve quelque chose, donc à l'attendre deux fois. Le code vient de la notification
+   * du CLI ; la sortie n'y est pas, donc un test derrière un tube reste non compté.
+   */
+  finirEnFond(toolUseId: string, resume: string): void {
+    const attente = this.enAttente.get(toolUseId)
+    if (!attente) return
+    this.enAttente.delete(toolUseId)
+    const code = codeDeSortieDeFond(resume)
+    if (code === null) return
+    const { preuve, commande } = attente
+    const lus = testsDeLAppelShell(
+      commande,
+      { codeDeSortie: code, sortie: '' },
+      { enFond: false, at: Date.now(), dossierDuTour: this.dossiers.dossierDuTour }
+    )
+    delete preuve.testsNonComptes
+    Object.assign(preuve, lus, { ok: code === 0, status: code === 0 ? 'completed' : 'failed' })
+    if (!lus.testsLus) return
+    const tests = lus.testsLus.map(({ at: _at, ...test }) => test)
+    this.effets.diffuser({ delta: '', testsDuTerminal: tests })
+  }
+
   private conserverPreuve(
+    id: string,
     appel: AppelOutil,
     part: RetourOutil,
     sortie: string,
@@ -1217,13 +1254,16 @@ class OutilsClaude {
       codeDeSortie: codeDeSortieDuResultatClaude(part.is_error === true, sortie),
       sortie
     }
-    // Un Bash en arrière-plan n'a encore rendu que son accusé de démarrage.
-    if (appel.name === 'Bash' && shell && !shell.enFond) {
+    // Un Bash en arrière-plan n'a encore rendu que son accusé de démarrage : voir `finirEnFond`.
+    if (appel.name === 'Bash' && shell && !rendAvantSaFin(shell)) {
       const tests = testsDuTerminal(shell.commande, issue, this.dossiers.dossierDuTour)
       if (tests.length) this.effets.diffuser({ delta: '', testsDuTerminal: tests })
     }
     this.fichiers.recevoir(part.content, this.session.modele, appel.name, appel.filePath)
-    this.preuves.push(preuveDeLOutil(appel, part, shell, issue, this.dossiers))
+    const preuve = preuveDeLOutil(appel, part, shell, issue, this.dossiers)
+    this.preuves.push(preuve)
+    if (shell && rendAvantSaFin(shell) && !part.is_error)
+      this.enAttente.set(id, { preuve, commande: shell.commande })
   }
 }
 
@@ -1364,6 +1404,8 @@ export class FluxClaude {
     if (o.subtype === 'task_started' || o.subtype === 'task_notification') {
       const status = this.taches.notification(o, this.effets.tenirEnVie)
       this.effets.diffuser({ delta: '', status })
+      if (o.subtype === 'task_notification')
+        this.outils.finirEnFond(String(o.tool_use_id ?? ''), String(o.summary ?? ''))
     }
   }
 

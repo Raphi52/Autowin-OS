@@ -151,6 +151,24 @@ describe('mod 3 — règles d’Autowin dans la description du shell', () => {
     expect(descriptionAvecRegle(12)).toBe(REGLE_COMMANDE_LONGUE + REGLE_BUREAU_CACHE)
   })
 
+  it('le long part d’abord et en fond ; attendre vient quand il ne reste rien d’autre', () => {
+    const { length } = REGLE_COMMANDE_LONGUE
+    const rang = (texte: string): number => {
+      const i = REGLE_COMMANDE_LONGUE.indexOf(texte)
+      return i < 0 ? length : i
+    }
+    expect(rang('commence par la plus longue')).toBeLessThan(rang('fais tout le reste'))
+    expect(rang('fais tout le reste')).toBeLessThan(rang('attends-la avant de finir'))
+    expect(rang('attends-la avant de finir')).toBeLessThan(length)
+    expect(REGLE_COMMANDE_LONGUE).toContain('`run_in_background`')
+  })
+
+  it('donne le script d’attente par le dossier d’Autowin, pas celui du projet', () => {
+    const une = descriptionAvecRegle('Runs.', 'D:/Ailleurs')
+    expect(une).toContain('-File D:/Ailleurs/scripts/attendre-fin.ps1')
+    expect(descriptionAvecRegle(une, 'D:/Ailleurs')).toBe(une)
+  })
+
   it('dit de demander `timeout` avant une commande longue, et de ne pas la relancer', () => {
     expect(REGLE_COMMANDE_LONGUE).toContain('`timeout`')
     expect(REGLE_COMMANDE_LONGUE).toContain('ne la relance pas')

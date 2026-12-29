@@ -110,6 +110,96 @@ describe('ClaudeCliAdapter — les tests du terminal et leur code de sortie', ()
     expect(await testsEmis()).toEqual([])
   })
 
+  const finDeFond = (summary: string, status = 'completed'): Record<string, unknown> => ({
+    type: 'system',
+    subtype: 'task_notification',
+    task_id: 'b1',
+    tool_use_id: 't1',
+    status,
+    summary
+  })
+
+  it('un test lancé EN FOND compte à sa fin, avec son vrai code', async () => {
+    const lance = [
+      bash('npx vitest run src/a.test.ts', { run_in_background: true }),
+      resultat(false, 'Command running in background with ID: b1')
+    ]
+    spawnCapture.stdoutEvents = [
+      ...lance,
+      finDeFond('Background command "Tests" completed (exit code 0)'),
+      succes
+    ]
+    expect(await testsEmis()).toEqual([
+      { commande: 'npx vitest run src/a.test.ts', codeDeSortie: 0 }
+    ])
+
+    spawnCapture.stdoutEvents = [
+      ...lance,
+      finDeFond('Background command "Tests" failed with exit code 1', 'failed'),
+      succes
+    ]
+    const { ClaudeCliAdapter } = await import('./claude')
+    const gen = new ClaudeCliAdapter({ bin: 'claude' }).send([{ role: 'user', content: 'Salut' }])
+    let step = await gen.next()
+    while (!step.done) step = await gen.next()
+    const preuve = step.value.executionEvidence?.[0]
+    expect(preuve).toMatchObject({ ok: false, status: 'failed' })
+    expect(preuve?.testsNonComptes).toBeUndefined()
+    expect(preuve?.testsLus).toEqual([
+      { commande: 'npx vitest run src/a.test.ts', codeDeSortie: 1, at: expect.any(Number) }
+    ])
+  })
+
+  it('en fond : arrêté, sans code dit, ou derrière un tube, il ne prouve toujours rien', async () => {
+    for (const [commande, fin] of [
+      ['npx vitest run', finDeFond('Background command "Tests" was stopped', 'stopped')],
+      ['npx vitest run', finDeFond('npx vitest run')],
+      [
+        'npm run typecheck > tc.log 2>&1; echo "exit $?"',
+        finDeFond('Background command "T" completed (exit code 0)')
+      ],
+      ['npx vitest run | tail -5', finDeFond('Background command "T" completed (exit code 0)')]
+    ] as const) {
+      spawnCapture.stdoutEvents = [
+        bash(commande, { run_in_background: true }),
+        resultat(false, 'Command running in background with ID: b1'),
+        fin,
+        succes
+      ]
+      expect(await testsEmis(), commande).toEqual([])
+    }
+  })
+
+  it('un test poussé en fond par le CLI à son délai ne passe pas pour vert avant sa fin', async () => {
+    const debut = [
+      bash('npx vitest run'),
+      {
+        type: 'system',
+        subtype: 'task_started',
+        task_id: 'b1',
+        tool_use_id: 't1',
+        task_type: 'local_bash',
+        is_backgrounded: false,
+        description: 'npx vitest run'
+      },
+      {
+        type: 'system',
+        subtype: 'task_updated',
+        task_id: 'b1',
+        patch: { is_backgrounded: true }
+      },
+      resultat(false, 'Command moved to the background with ID: b1')
+    ]
+    spawnCapture.stdoutEvents = [...debut, succes]
+    expect(await testsEmis()).toEqual([])
+    spawnCapture.stdoutEvents = [
+      ...debut,
+      finDeFond('Background command "Tests" failed with exit code 1', 'failed'),
+      succes
+    ]
+    expect(await testsEmis()).toEqual([{ commande: 'npx vitest run', codeDeSortie: 1 }])
+  })
+
   it('le test émis et sa trace disent dans quel dossier il a tourné (conv-1423)', async () => {
     spawnCapture.stdoutEvents = [
       bash('cd ../autre && npm test'),

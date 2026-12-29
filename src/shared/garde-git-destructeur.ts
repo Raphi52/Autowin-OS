@@ -1,6 +1,7 @@
 // fix-ok: cause mesurée — le hook PreToolUse (matcher Bash|PowerShell seul) ne vérifiait que git destructeur ; prod-niveau/autorite/passphrase.json passaient par Bash et Edit/Write (test rouge 3/4 : « Unexpected end of JSON input », « expected [Bash, PowerShell] to include Edit »).
 // Le MODULE importe ; les fonctions de garde, elles, restent autoportées (sérialisées dans le hook).
 import { refusEcriturePythonCrlf } from './garde-python-crlf'
+import { refusCommandeLongueAuPremierPlan } from './garde-commande-longue'
 import { refusRechercheRecursive } from './garde-recherche-recursive'
 import { decouperHeredocs, sansHeredocsDeDonnees } from './heredocs'
 import { refusArretHote, refusBoucle } from './garde-hote-et-boucle'
@@ -358,6 +359,12 @@ export const GARDES_DU_HOOK: readonly { fn: string; label: string; description: 
       'Refuse un grep récursif lancé sur toute la racine : il lit aussi les copies de travail des autres fils et dure plusieurs minutes. La voie est git grep, 1 à 2 secondes.'
   },
   {
+    fn: 'refusCommandeLongueAuPremierPlan',
+    label: 'Commande longue au premier plan',
+    description:
+      "Refuse une commande lancée au premier plan avec un délai de plus de 10 min : l'agent attendrait sans rien faire. Il la relance en fond et avance sur le reste. L'attente finale (attendre-fin.ps1) reste libre."
+  },
+  {
     fn: 'refusSuiteEntiere',
     label: 'Suite de tests entière',
     description:
@@ -458,6 +465,7 @@ export function scriptHookGardes(
 const sansHeredocsDeDonnees = ${sansHeredocsDeDonnees.toString()};
 const refusGitDestructeur = ${refusGitDestructeur.toString()};
 const refusRechercheRecursive = ${refusRechercheRecursive.toString()};
+const refusCommandeLongueAuPremierPlan = ${refusCommandeLongueAuPremierPlan.toString()};
 const refusEcriturePythonCrlf = ${refusEcriturePythonCrlf.toString()};
 const refusArretHote = ${refusArretHote.toString()};
 const refusBoucle = ${refusBoucle.toString()};
@@ -785,6 +793,7 @@ export function controlerAppel(j, fichiers, confirme) {
     const { existsSync } = process.getBuiltinModule('node:fs');
     return existsSync(dossier + '/.autowin-tmp') || existsSync(dossier + '/.autowin-data');
   });
+  motif ||= refusCommandeLongueAuPremierPlan(String(j.tool_name || ''), t);
   // Avant la copie du fil : un geste refusé ici n'a pas à en ouvrir une.
   motif ||= refusAvantBilanGrow(cible(chemins[0]), shell);
   let versLaCopie, alerte;
