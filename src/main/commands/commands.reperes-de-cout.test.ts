@@ -2,12 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { AppCommandBus } from './commands'
 import { CostAggregator } from '../dashboards/cost'
 
-/**
- * L'AGENT VOIT CE QUE SON FIL A COÛTÉ, ET CE QUE COÛTE UNE EXÉCUTION, AVANT DE LA LANCER.
- *
- * Sans ces repères, un tour de chat à 0,7 $ a lancé sur un périmètre seulement supposé une
- * exécution de 235 $ : rien dans son contexte ne disait l'écart entre les deux.
- */
+/** L'agent voit ce que son fil a dépensé, sans aucun prix prévu. */
 function osAvec(cost: CostAggregator): ConstructorParameters<typeof AppCommandBus>[0] {
   return {
     executionWorkspace: process.cwd(),
@@ -33,7 +28,7 @@ const ligne = (conversationId: string, turnId: string, role: string, costUsd: nu
 })
 
 describe('état du tour — repères de coût', () => {
-  it('porte le coût du fil DU TOUR et l’ordre de grandeur d’une exécution', async () => {
+  it('porte le coût du fil DU TOUR, sans prix prévu', async () => {
     const cost = new CostAggregator()
     for (let i = 1; i <= 6; i++) cost.add(ligne(`conv-${i}`, 't', 'subagent', i * 2))
     cost.add(ligne('conv-42', 't1', 'supervisor', 0.6))
@@ -46,12 +41,7 @@ describe('état du tour — repères de coût', () => {
       dontExecutionsUsd: 0,
       toursDeChat: 1
     })
-    expect(etat.reperesDeCout?.uneExecution).toMatchObject({
-      medianeUsd: 6,
-      maxUsd: 12,
-      mesurees: 6
-    })
-    expect(etat.reperesDeCout?.legende).toContain('orchestrate')
+    expect(Object.keys(etat.reperesDeCout ?? {}).sort()).toEqual(['ceFil', 'legende'])
   })
 
   it('absent quand rien n’est mesuré : aucun caractère payé pour une légende seule', async () => {

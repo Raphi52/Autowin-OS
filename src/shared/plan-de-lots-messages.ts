@@ -319,7 +319,7 @@ function enteteDuReveil(
     `RÉVEIL DU PLAN DE LOTS « ${plan.titre} » (${plan.id}) — message de l’app, pas de l’utilisateur.`,
     ...(nouveaux.length ? [`Lots qui viennent de finir : ${nouveaux.join(' ; ')}.`] : []),
     `Avancement : ${bilan.texte}. Statut du plan : ${libelleDuStatut(plan)}${plan.raison ? ` — ${plan.raison}` : ''}.`,
-    ...(cout ? [texteCoutDuPlan(plan, cout)] : []),
+    ...(cout ? [texteCoutDuPlan(cout)] : []),
     `But du plan : ${(reexamen && plan.contexte?.trim()) || butDuPlan(plan)}`,
     ...(ecarts.length
       ? [
@@ -475,10 +475,10 @@ export function reponseOutil(
   return { ok: true, plan: resumeDuPlan(plan), ...(clos ? { clos } : {}), detail }
 }
 
-export function detailDuLancement(depot: string, lancement: string, coutAttendu: string): string {
+export function detailDuLancement(depot: string, lancement: string): string {
   return (
     `${depot} LANCÉ : ${lancement}. Les lots dont les contrôles réussissent libèrent la suite. L’app te réveille uniquement en cas d’anomalie. Un seul juge relit le plan quand tous les lots sont faits. ` +
-    `L’utilisateur peut l’arrêter dans le tableau au-dessus de la zone de saisie.${coutAttendu} Dis-le-lui en une phrase${coutAttendu ? ', coût compris' : ''}, puis termine ton tour.`
+    `L’utilisateur peut l’arrêter dans le tableau au-dessus de la zone de saisie. Dis-le-lui en une phrase, puis termine ton tour.`
   )
 }
 

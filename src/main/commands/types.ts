@@ -206,9 +206,8 @@ export interface PromptSnapshot {
    */
   clesDuCoffre?: string[]
   /**
-   * Ce que CE fil a déjà coûté et l'ordre de grandeur d'une exécution `orchestrate` sur ce poste :
-   * de quoi peser une exécution AVANT de la lancer (`dashboards/reperes-de-cout.ts`). Absent quand
-   * rien n'est encore mesuré.
+   * Ce que CE fil a déjà dépensé (`dashboards/reperes-de-cout.ts`). Absent quand rien n'est encore
+   * mesuré.
    */
   reperesDeCout?: ReperesDeCout
   /**
