@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { AppCommandBus } from './commands'
 import { WorktreeManager } from '../store/worktree-manager'
 import { RunWorktreeCoordinator } from '../store/run-worktree-coordinator'
@@ -78,7 +79,7 @@ function depotAVerificationLente(): { repo: string; temoin: string } {
   const bin = join(repo, 'node_modules', '.bin')
   mkdirSync(bin, { recursive: true })
   const temoin = join(repo, 'verification-demarree.txt')
-  const dormir = 'node -e "setTimeout(function(){},30000)"'
+  const dormir = 'node -e "setTimeout(function(){},150000)"'
   writeFileSync(
     join(bin, 'vitest.cmd'),
     ['@echo off', `echo demarre> "${temoin}"`, dormir, 'exit /b 0', ''].join(SAUT),
@@ -109,14 +110,6 @@ function busSur(repo: string): AppCommandBus {
   )
 }
 
-async function attendre(condition: () => boolean, maxMs: number): Promise<void> {
-  const fin = Date.now() + maxMs
-  while (!condition()) {
-    if (Date.now() > fin) throw new Error(`condition non atteinte en ${maxMs} ms`)
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
-}
-
 describe('edit_file — le Stop de l’utilisateur coupe la vérification automatique', () => {
   it('rend la main tout de suite, ne publie rien et dit que l’arrêt vient de l’utilisateur', async () => {
     const { repo, temoin } = depotAVerificationLente()
@@ -134,13 +127,11 @@ describe('edit_file — le Stop de l’utilisateur coupe la vérification automa
       'conv-1'
     )
     // Le Stop doit tomber PENDANT la verification : on attend que le runner ait vraiment demarre.
-    await attendre(() => existsSync(temoin), 60_000)
-    const stop = Date.now()
+    await attendreQue(() => existsSync(temoin))
     controller.abort('user')
 
     const result = (await promesse) as { ok?: boolean; error?: string }
-    // Le runner dort 30 s : revenir en quelques secondes ne peut venir que de la mise a mort.
-    expect(Date.now() - stop).toBeLessThan(10_000)
+    // Le runner dort plus longtemps que la limite de ce test : revenir ne vient que de la mise a mort.
     expect(result.ok).toBe(false)
     expect(String(result.error)).toContain('arrêtée par l’utilisateur')
     // Rien n'est prouve, donc rien n'est publie : le depot garde son contenu d'origine.

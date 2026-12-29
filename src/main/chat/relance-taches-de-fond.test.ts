@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import {
   argumentsBash,
   composerPromptDeReprise,
@@ -367,7 +368,7 @@ describe('relance réelle (bash + lancement survivable)', () => {
       envoyerTour: async (_c, prompt) => void envois.push(prompt)
     })
     const fini = relanceur.relancer('conv-m', [{ id: 'm1', commande: 'exit 4', cwd: dossier }])
-    await Promise.race([fini, new Promise((resolve) => setTimeout(resolve, 20_000))])
+    await fini
     expect(envois).toHaveLength(1)
     expect(envois[0]).toContain('ÉCHEC — code de sortie 4')
   }, 60_000)
@@ -482,11 +483,7 @@ describe('relance réelle (bash + lancement survivable)', () => {
         // La commande TOURNE vraiment (comme 2 h apres son lancement), pas un runner encore en train
         // de compiler : sans cela, le relais meurt avant que la commande n'existe.
         const { readFileSync } = await import('node:fs')
-        for (let i = 0; i < 300; i++) {
-          if (readFileSync(run.journalPath!, 'utf8').includes('debut')) break
-          await new Promise((resolve) => setTimeout(resolve, 100))
-        }
-        expect(readFileSync(run.journalPath!, 'utf8')).toContain('debut')
+        await attendreQue(() => readFileSync(run.journalPath!, 'utf8').includes('debut'))
         expect(await processusDeLaCommande()).toBeGreaterThan(0)
         magasinLotsSurDisque(join(dossier, 'lots')).ecrire('lot-ancien', [
           {
@@ -512,12 +509,7 @@ describe('relance réelle (bash + lancement survivable)', () => {
         expect(envois[0]).not.toContain('NON arrêtée')
         expect(vivant()).toBe(false)
         // L'arbre ENTIER est tombe avec le relais : plus aucun bash ni `sleep` de la commande.
-        let restants = await processusDeLaCommande()
-        for (let i = 0; i < 10 && restants > 0; i++) {
-          await new Promise((resolve) => setTimeout(resolve, 500))
-          restants = await processusDeLaCommande()
-        }
-        expect(restants).toBe(0)
+        await attendreQue(async () => (await processusDeLaCommande()) === 0, 500)
       } finally {
         if (vivant()) process.kill(pidRelais)
       }

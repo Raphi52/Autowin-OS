@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { appendFileSync, closeSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -140,11 +141,15 @@ describe('tailJsonLines — suit un fichier qui grossit', () => {
   it('SURVIE : le process détaché continue d’écrire APRÈS la mort de son parent', async () => {
     const { spawn } = await import('node:child_process')
     const { writeFileSync: write } = await import('node:fs')
-    // Enfant qui écrit sur ~1,2s (le parent, lui, meurt tout de suite).
+    // Enfant qui garde sa dernière ligne tant que le test n'a pas constaté la mort du parent : l'ordre
+    // tient par ce fichier, pas par la vitesse du poste.
     const childScript = join(root, 'child.mjs')
+    const parentConstateMort = join(root, 'parent-mort')
     write(
       childScript,
-      "let n=0;const t=setInterval(()=>{n+=1;process.stdout.write(JSON.stringify({n})+'\\n');" +
+      "import { existsSync } from 'node:fs';let n=0;const t=setInterval(()=>{" +
+        `if(n===3&&!existsSync(${JSON.stringify(parentConstateMort)}))return;` +
+        "n+=1;process.stdout.write(JSON.stringify({n})+'\\n');" +
         'if(n>=4){clearInterval(t);process.exit(0)}},250)',
       'utf8'
     )
@@ -166,15 +171,12 @@ describe('tailJsonLines — suit un fichier qui grossit', () => {
     // Le parent est MORT ici : tout ce qui arrive ensuite prouve la survie de l'enfant.
     const seen: string[] = []
     const started = readChunkFrom(journal, 0)
-    let waited = 0
-    while (seen.length < 4 && waited < 8000) {
+    write(parentConstateMort, '')
+    await attendreQue(() => {
       const { lines } = splitCompleteLines(readChunkFrom(journal, 0).text)
-      seen.length = 0
-      seen.push(...lines)
-      if (seen.length >= 4) break
-      await new Promise((r) => setTimeout(r, 100)) // sleep-ok: poll de condition borné
-      waited += 100
-    }
+      seen.splice(0, seen.length, ...lines)
+      return seen.length >= 4
+    })
     expect(started.text).not.toContain('"n":4') // rien n'était fini quand le parent est mort
     expect(seen.map((l) => JSON.parse(l).n)).toEqual([1, 2, 3, 4])
   }, 25_000)

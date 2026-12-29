@@ -1,5 +1,6 @@
 import { ESSAIS_MAX } from './delai-de-reprise'
 import { describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -63,10 +64,8 @@ describe('A — un run qui REUSSIT ne laisse plus son etat derriere lui', () => 
       // est le seul moyen de rejouer la publication si l'app meurt entre le merge et l'acquittement.
       await coordinator.endAsync('run-ok', { merge: true, onPublished: () => {} })
       // L'acquittement part en tache de fond (`void finishPublicationCallbacks`) : on attend la
-      // CONDITION, borne, plutot qu'une duree devinee.
-      for (let i = 0; i < 100 && store.get('run-ok'); i++) {
-        await new Promise((r) => setTimeout(r, 5))
-      }
+      // CONDITION plutot qu'une duree devinee.
+      await attendreQue(() => store.get('run-ok')?.causalPublicationDeliveredAtMs !== undefined)
       /*
        * Contrat du depot, verifie par des tests anterieurs : le manifeste SURVIT a l'acquittement et
        * porte son horodatage de livraison. Une premiere version de ce correctif le supprimait ici et

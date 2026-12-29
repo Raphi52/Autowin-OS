@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import {
   AGY_CONNEXION_REQUISE,
   AGY_VERIFICATION_REQUISE,
@@ -793,9 +794,7 @@ describe('agy', () => {
       expect(journaux).toHaveLength(1)
       const journalPath = journaux[0].path
       // Attend la preuve `.exit.json` posée par le relais juste après la fermeture du script.
-      for (let essai = 0; essai < 40 && survivableExitCode(journalPath) === undefined; essai++) {
-        await new Promise((r) => setTimeout(r, 50))
-      }
+      await attendreQue(() => survivableExitCode(journalPath) !== undefined)
       expect(survivableExitCode(journalPath)).toBe(0)
       expect(readFileSync(journalPath, 'utf8')).toContain('agy-conv-99')
       const recupere = recoverDetachedProviderResult('agy', journalPath, {

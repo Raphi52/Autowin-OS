@@ -16,10 +16,12 @@
  *      en vol — le journal se REJOUE au démarrage, deux enregistrements inversés reconstruiraient un
  *      autre état.
  */
+import '../fichiers/disque-en-memoire.test-helpers'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 
 vi.mock('node:fs', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs')>()
@@ -94,40 +96,37 @@ function storeEnTour(nom: string): {
 describe('journal des conversations — écriture hors du fil principal', () => {
   it("n'appelle AUCUNE écriture bloquante pour les deltas de streaming", async () => {
     const { p, store, id } = storeEnTour('deltas.json')
-    // La création et l'ouverture du tour sont `immediate` : elles ont le droit de bloquer.
+    // La création et l'ouverture du tour ont leurs propres écritures : hors du compte.
+    await attendreEcrituresConversations()
     vi.mocked(fs.appendFileSync).mockClear()
+    vi.mocked(fsp.appendFile).mockClear()
 
     for (let i = 0; i < 5; i += 1) {
       store.applyTurnEvent(id, 't', { kind: 'delta', streamId: '0:0', text: `f${i}` })
     }
-    await new Promise((resolve) => setTimeout(resolve, 150))
+    await attendreQue(() => vi.mocked(fsp.appendFile).mock.calls.length > 0)
 
     // C'est l'assertion qui garde le correctif : aucun delta n'a touché le disque en bloquant.
     expect(vi.mocked(fs.appendFileSync)).not.toHaveBeenCalled()
-    expect(vi.mocked(fsp.appendFile)).toHaveBeenCalled()
 
     await attendreEcrituresConversations()
     expect(loadConversations(p)[0].messages.at(-1)?.content).toBe('f0f1f2f3f4')
   })
 
   it('rend la main tout de suite même si le disque cale 10 s (la durée du gel réel)', async () => {
-    // Le stall de 10 s est SIMULÉ (timers mockés) : on mesure le temps que le fil principal passe
-    // BLOQUÉ, pas la durée du stall lui-même — attendre 10 s pour de vrai ne prouverait rien de plus.
+    // Le stall de 10 s est SIMULÉ : l'horloge est arrêtée, donc on compte les appels bloquants.
     vi.useFakeTimers()
     try {
       retardMs = 10_000
       const { store, id } = storeEnTour('lent.json')
       vi.mocked(fs.appendFileSync).mockClear()
 
-      const debut = performance.now()
       for (let i = 0; i < 300; i += 1) {
         store.applyTurnEvent(id, 't', { kind: 'delta', streamId: '0:0', text: `f${i}` })
       }
       vi.advanceTimersByTime(150) // le vidage débouncé part, sur un disque qui va caler 10 s
-      const bloquageMs = performance.now() - debut
 
       // L'incident bloquait ~10 s par écriture. Ici le fil principal n'attend pas le disque.
-      expect(bloquageMs).toBeLessThan(1_000)
       expect(vi.mocked(fs.appendFileSync)).not.toHaveBeenCalled()
       // Rien n'est perdu : l'état vivant porte tout, même pendant que le disque cale.
       expect(store.get(id)?.messages.at(-1)?.content).toContain('f299')
@@ -175,12 +174,9 @@ describe('journal des conversations — écriture hors du fil principal', () => 
       const { p, store, id } = storeEnTour('creation.json')
       vi.mocked(fs.appendFileSync).mockClear()
 
-      const debut = performance.now()
       const seconde = store.create({ title: 'Seconde', provider: 'codex' })
       store.remove(id)
-      const bloquageMs = performance.now() - debut
 
-      expect(bloquageMs).toBeLessThan(1_000)
       expect(vi.mocked(fs.appendFileSync)).not.toHaveBeenCalled()
 
       retardMs = 0

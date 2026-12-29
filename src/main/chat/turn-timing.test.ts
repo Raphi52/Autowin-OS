@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { configureTurnTiming, startTurnTimer } from './turn-timing'
 
 /**
@@ -17,16 +18,10 @@ let dir: string
 async function lireLigne(): Promise<Record<string, unknown>> {
   const source = join(dir, 'turn-timing.jsonl')
   // Ecriture best-effort NON attendue (jamais bloquante pour un tour) : on attend son arrivee.
-  for (let essai = 0; essai < 200; essai += 1) {
-    if (existsSync(source)) {
-      const lignes = readFileSync(source, 'utf8')
-        .split('\n')
-        .filter((l) => l.trim())
-      if (lignes.length) return JSON.parse(lignes[lignes.length - 1] as string)
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
-  throw new Error('aucune ligne de chronometrage ecrite')
+  const lignes = (): string[] =>
+    existsSync(source) ? readFileSync(source, 'utf8').split('\n').slice(0, -1) : []
+  await attendreQue(() => lignes().length > 0)
+  return JSON.parse(lignes().at(-1)!)
 }
 
 describe('chronometrage de tour — la ligne dit DE QUEL tour elle parle', () => {

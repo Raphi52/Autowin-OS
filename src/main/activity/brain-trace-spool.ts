@@ -8,7 +8,7 @@ import {
   statSync
 } from 'node:fs'
 import { appendFile, mkdir, stat } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { ensureAutowinAppData } from '../app/app-data'
 import { redactTrace } from '../../shared/trace-redact'
@@ -245,6 +245,8 @@ export function flushBrainTraces(): void {
     enAttente.delete(journal)
     if (lignes.length === 0) continue
     try {
+      // La création du dossier par l'écriture en route n'a peut-être pas encore eu lieu.
+      mkdirSync(dirname(journal), { recursive: true })
       appendFileSync(journal, lignes.join(''), 'utf8')
     } catch (erreur) {
       compterPerte(lignes.length, erreur)

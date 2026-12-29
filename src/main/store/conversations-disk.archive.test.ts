@@ -1,3 +1,4 @@
+import '../fichiers/disque-en-memoire.test-helpers'
 import {
   copyFileSync,
   existsSync,
@@ -228,23 +229,24 @@ describe('archive des conversations inactives', () => {
     const p = nouveauChemin()
     const { store, persistance, vieux } = monterCorpus(p)
     // Assez de fils anciens pour que la passe écrive sur plusieurs tours de boucle.
-    const autres: string[] = []
-    for (let i = 0; i < 40; i += 1)
-      autres.push(store.create({ title: `Ancien ${i}`, provider: 'claude' }).id)
+    for (let i = 0; i < 40; i += 1) store.create({ title: `Ancien ${i}`, provider: 'claude' })
     await attendreEcrituresConversations()
-    const archiveDuVieux = join(conversationArchiveDir(p), `${vieux}.json`)
+    // La passe suit cet ordre, du plus récent au plus ancien : le premier est écrit, `vieux` le dernier.
+    const touche = store.listAvecMessages()[0].id
+    const archive = (id: string): string => join(conversationArchiveDir(p), `${id}.json`)
     const passe = persistance.archiver(MAINTENANT + 365 * JOUR)
-    // Dès que l'archive du vieux fil est écrite, et pendant que les autres s'écrivent : on le touche.
-    while (!existsSync(archiveDuVieux)) await new Promise<void>((resolve) => setImmediate(resolve))
-    store.rename(vieux, 'Touché pendant la passe')
+    // Dès que la première archive est écrite, et pendant que les autres s'écrivent : on touche son fil.
+    while (!existsSync(archive(touche))) await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(existsSync(archive(vieux)), 'la passe doit être encore en cours').toBe(false)
+    store.rename(touche, 'Touché pendant la passe')
     const archivees = await passe
     await attendreEcrituresConversations()
 
-    expect(archivees).toBeGreaterThan(0)
-    expect(idsDuSnapshot(p)).toContain(vieux)
-    expect(idsDuSnapshot(p)).not.toContain(autres[0])
-    expect(existsSync(archiveDuVieux)).toBe(false)
-    expect(loadConversations(p).find((c) => c.id === vieux)?.title).toBe('Touché pendant la passe')
+    expect(archivees).toBe(41)
+    expect(idsDuSnapshot(p)).toEqual([touche])
+    expect(existsSync(archive(touche))).toBe(false)
+    expect(existsSync(archive(vieux))).toBe(true)
+    expect(loadConversations(p).find((c) => c.id === touche)?.title).toBe('Touché pendant la passe')
   })
 
   it('n’archive ni un fil récent ni un tour encore en cours', async () => {

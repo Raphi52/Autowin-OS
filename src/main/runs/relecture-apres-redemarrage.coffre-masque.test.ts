@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 
 /**
  * Après un redémarrage, deux chemins relisent sur le disque ce qu'un agent a écrit pendant
@@ -85,11 +86,10 @@ describe('relais d’un appel de chat repris — les valeurs du coffre sortent m
       pasDEnvoiMs: 10,
       pollMs: 10
     })
-    await new Promise((r) => setTimeout(r, 80))
+    await attendreQue(() => envoyees.length > 2)
     await relais.arreter()
 
     const vu = JSON.stringify({ enregistrees, envoyees })
-    expect(envoyees.length).toBeGreaterThan(2)
     expect(vu).not.toContain(VALEUR)
     expect(vu).toContain(MASQUE)
     expect(envoyees.some((ligne) => ligne.target?.includes(MASQUE))).toBe(true)
@@ -132,7 +132,7 @@ describe('relais d’un appel de chat repris — les valeurs du coffre sortent m
       pasDEnvoiMs: 10,
       pollMs: 10
     })
-    await new Promise((r) => setTimeout(r, 60))
+    await attendreQue(() => envoyees.length > 0)
     await relais.arreter()
     expect(envoyees).toHaveLength(1)
     expect(JSON.stringify(envoyees)).not.toContain(VALEUR.slice(0, 12))

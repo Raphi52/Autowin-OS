@@ -68,7 +68,6 @@ describe.skipIf(process.platform !== 'win32')(
       const registre = mkdtempSync(join(tmpdir(), 'hdesk-registre-avant-'))
       try {
         const cmd = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
-        const debut = Date.now()
         const r = spawnSync(
           'powershell',
           [
@@ -85,12 +84,14 @@ describe.skipIf(process.platform !== 'win32')(
             'test',
             '-Conversation',
             'conv-344',
+            // Plus long que les 60 s laissées au script : attendre la fenêtre le ferait couper, sans verdict.
+            '-AttenteSecondes',
+            '120',
             '-Registre',
             registre
           ],
           { encoding: 'utf8', timeout: 60_000 }
         )
-        const duree = Date.now() - debut
         expect(r.status, r.stderr).toBe(2)
         const sortie = JSON.parse(
           r.stdout
@@ -103,8 +104,6 @@ describe.skipIf(process.platform !== 'win32')(
         expect(sortie.codeSortie).toBe(7)
         expect(sortie.fenetresVisibles).toBe(0)
         expect(sortie.erreur).toMatch(/passe la main|plante au demarrage/)
-        // Attente de fenetre par defaut : 30 s. Le verdict arrive bien avant.
-        expect(duree).toBeLessThan(10_000)
         expect(existsSync(join(registre, `${id}.json`))).toBe(false)
         // Un échec n'entre pas dans l'historique des lancements (« Récents »).
         expect(existsSync(join(registre, 'historique.jsonl'))).toBe(false)

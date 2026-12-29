@@ -9,6 +9,7 @@ import {
   onTestFinished,
   vi
 } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import type { AutoCloseReport } from '../runs/run-autoclose'
 import { tmpdir } from 'node:os'
@@ -662,11 +663,13 @@ describe('fin de tour réelle, Git simulé', () => {
         : undefined
     )
     const { append } = await fin({ avis })
+    const regle = (): string[] =>
+      append.mock.calls
+        .map(([, message]) => String(message.content))
+        .filter((texte) => texte.startsWith('✅ Envoi réglé'))
+    if (attendu) await attendreQue(() => regle().length > 0)
     await new Promise((suite) => setTimeout(suite, 20))
-    const regle = append.mock.calls
-      .map(([, message]) => String(message.content))
-      .filter((texte) => texte.startsWith('✅ Envoi réglé'))
-    expect(regle).toEqual(attendu ? [expect.stringContaining(attendu)] : [])
+    expect(regle()).toEqual(attendu ? [expect.stringContaining(attendu)] : [])
   })
 
   it('hors copie, seul le tour de réparation referme l’avis', async () => {
@@ -677,13 +680,14 @@ describe('fin de tour réelle, Git simulé', () => {
       project: { status: 'pushed', branch: 'main', files: 1, mode: 'direct' }
     })
     const avis = '🔧 Envoi en réparation : a. b'
-    const regle = async (demande: string): Promise<boolean> => {
+    const apres = async (demande: string): Promise<() => boolean> => {
       const { append } = await fin({ avant: 'Corrige la facture', avis, demande, partage: true })
-      await new Promise((suite) => setTimeout(suite, 20))
-      return append.mock.calls.some(([, m]) => String(m.content).startsWith('✅ Envoi réglé'))
+      return () =>
+        append.mock.calls.some(([, m]) => String(m.content).startsWith('✅ Envoi réglé'))
     }
-    expect(await regle('Ajoute le titre')).toBe(false)
-    expect(await regle(composerPromptDeReparation('tests rouges'))).toBe(true)
+    const regleParUnAutreTour = await apres('Ajoute le titre')
+    await attendreQue(await apres(composerPromptDeReparation('tests rouges')))
+    expect(regleParUnAutreTour()).toBe(false)
   })
 
   it('des tests rouges : le fil nomme le test et reçoit des tours de réparation, jusqu’à la borne', async () => {

@@ -102,12 +102,10 @@ describe('filet Electron — comportement réel', () => {
         expect(String(bon.stdout)).toContain('ecouteurs=2')
         // 2. Seulement si 1 a tenu (sinon la boîte s'ouvrirait chez l'utilisateur) : la faute vécue.
         writeFileSync(join(dossier, 'casse.js'), "const c = {\n  masque: 'a'\n  fichier: 'b'\n}\n")
-        const debut = Date.now()
         const casse = lancer(electron, [join(dossier, 'casse.js')], { NODE_OPTIONS: filet })
         expect(casse.status).toBe(1)
         expect(String(casse.stderr)).toContain("SyntaxError: Unexpected identifier 'fichier'")
         expect(String(casse.stderr)).toContain("fenetre d'erreur remplacee par cette sortie")
-        expect(Date.now() - debut).toBeLessThan(15_000)
       } finally {
         rmSync(dossier, { recursive: true, force: true })
       }

@@ -2,6 +2,7 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { ligneDEtape } from '../../shared/etapes-du-tour'
 import {
   DejaAuFil,
@@ -185,7 +186,7 @@ describe('relayerAppelRepris — le fil voit le CLI repris', () => {
       pasDEnvoiMs: 30,
       pollMs: 20
     })
-    await new Promise((r) => setTimeout(r, 120))
+    await attendreQue(() => envoyees.length >= 6)
     // Le CLI continue après la reprise : cette action-là est vue EN DIRECT.
     appendFileSync(
       chemin,
@@ -193,7 +194,7 @@ describe('relayerAppelRepris — le fil voit le CLI repris', () => {
         .map(L)
         .join('\n') + '\n'
     )
-    await new Promise((r) => setTimeout(r, 120))
+    await attendreQue(() => envoyees.length >= 7)
     await relais.arreter()
 
     expect(envoyees.map((ligne) => [ligne.text, ligne.rejouee === true])).toEqual([
@@ -310,7 +311,7 @@ describe('relayerAppelRepris — le fil voit le CLI repris', () => {
       pasDEnvoiMs: 10,
       pollMs: 10
     })
-    await new Promise((r) => setTimeout(r, 80))
+    await attendreQue(() => envoyees.length >= 1)
     appendFileSync(
       chemin,
       L({
@@ -324,7 +325,7 @@ describe('relayerAppelRepris — le fil voit le CLI repris', () => {
         }
       }) + '\n'
     )
-    await new Promise((r) => setTimeout(r, 80))
+    await attendreQue(() => envoyees.length >= 2)
     await relais.arreter()
     expect(envoyees.map((l) => [l.text, Boolean(l.rejouee)])).toEqual([
       ['run_command : npm run typecheck', false],
@@ -371,7 +372,7 @@ describe('relayerAppelRepris — le fil voit le CLI repris', () => {
       pasDEnvoiMs: 10,
       pollMs: 10
     })
-    await new Promise((r) => setTimeout(r, 80))
+    await attendreQue(() => envoyees.length >= 2)
     await relais.arreter()
     expect(envoyees.map((l) => l.text)).toEqual([
       ligneDEtape('1', 'completed', 'Lire le code'),

@@ -1254,10 +1254,8 @@ describe('ouvrir en plein tour — ce que le fil a écrit dans le dossier partag
       tache: TACHE,
       sansDistant: true,
       controler: async () => {
-        autre = await Promise.race([
-          ouvrir(t, 'conv-autre'),
-          new Promise<string>((suite) => setTimeout(() => suite('bloquée'), 20_000))
-        ])
+        // Si l'ouverture attendait la fin de ce contrôle, le contrôle ne finirait jamais.
+        autre = await ouvrir(t, 'conv-autre')
         return undefined
       }
     })
@@ -1365,10 +1363,7 @@ describe('ouvrir en plein tour — ce que le fil a écrit dans le dossier partag
       tache: TACHE,
       sansDistant: true,
       controler: async () => {
-        retrait = await Promise.race([
-          retirer(t),
-          new Promise((suite) => setTimeout(() => suite('bloqué'), 20_000))
-        ])
+        retrait = await retirer(t)
         return undefined
       }
     })

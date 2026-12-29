@@ -56,7 +56,6 @@ describe('run — le Stop de l’utilisateur coupe le programme lancé', () => {
     const controller = new AbortController()
     bus.signalDuTour = () => controller.signal
 
-    const debut = Date.now()
     const promesse = bus.exec('run', { commande: COMMANDE_LONGUE }, 'conv-1')
     // Laisse le process demarrer pour de bon : couper avant le spawn ne prouverait rien.
     await new Promise((resolve) => setTimeout(resolve, 500))
@@ -64,11 +63,8 @@ describe('run — le Stop de l’utilisateur coupe le programme lancé', () => {
 
     // `exec` enveloppe : le verdict de la commande vit dans `data`, pas a la racine.
     const resultat = (await promesse).data as { exitCode?: number | null; detail?: string }
-    const ecoule = Date.now() - debut
 
-    // La commande dure 30 s ; le plafond est bien plus haut encore. Revenir en quelques secondes
-    // ne peut donc venir que de la mise a mort.
-    expect(ecoule).toBeLessThan(10_000)
+    // La commande dure 30 s, plus que la limite de ce test : revenir avant ne vient que de la mise a mort.
     expect(resultat.exitCode).toBeNull()
     expect(String(resultat.detail)).toContain('arret demande')
   }, 20_000)

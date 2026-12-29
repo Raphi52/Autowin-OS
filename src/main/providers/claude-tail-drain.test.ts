@@ -1,3 +1,4 @@
+import '../fichiers/disque-en-memoire.test-helpers'
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -140,30 +141,14 @@ describe('Claude CLI — barrière de drain du journal', () => {
     process.env.AUTOWIN_RUN_JOURNAL_ROOT = root
     relay.emitClose = false
     relay.certifiedExit = 0
-    const controller = new AbortController()
     const stream = new ClaudeCliAdapter({ bin: 'claude-test' }).send(
       [{ role: 'user', content: 'travaille' }],
-      { signal: controller.signal, execution: { cwd: root, sandbox: 'read-only' } }
+      { execution: { cwd: root, sandbox: 'read-only' } }
     )
-    const completed = (async () => {
-      let step = await stream.next()
-      while (!step.done) step = await stream.next()
-      return step.value
-    })().then(
-      (value) => ({ kind: 'done' as const, value }),
-      (error: unknown) => ({ kind: 'error' as const, error })
-    )
-    const outcome = await Promise.race([
-      completed,
-      new Promise<{ kind: 'timeout' }>((resolve) =>
-        setTimeout(() => {
-          controller.abort()
-          resolve({ kind: 'timeout' })
-        }, 250)
-      )
-    ])
-
-    expect(outcome.kind).toBe('done')
-    if (outcome.kind === 'done') expect(outcome.value.text).toContain('Claude')
+    // Aucune course contre une montre : sans la preuve du relais, ce flux ne finit JAMAIS, et c'est le
+    // délai du test qui le dit. Un plafond de 250 ms mesurait la préparation de l'appel, pas la preuve.
+    let step = await stream.next()
+    while (!step.done) step = await stream.next()
+    expect(step.value.text).toBe('dernière ligne Claude')
   })
 })

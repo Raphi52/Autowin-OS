@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { RunWorktreeCoordinator } from './run-worktree-coordinator'
 
 /**
@@ -63,9 +64,8 @@ describe('recensement des travaux non publies — hors du thread main', () => {
     const emissions: unknown[][] = []
     const c = coordinateur(appelsSync, (a) => emissions.push(a))
     c.activity()
-    await new Promise((r) => setTimeout(r, 10))
+    await attendreQue(() => emissions.length > 0)
     expect(appelsSync).toEqual([])
-    expect(emissions.length).toBeGreaterThan(0)
     expect(c.travauxNonPubliesBornes().map((e) => e.agentId)).toContain('run-fini')
   })
 })

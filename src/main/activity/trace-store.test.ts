@@ -2,8 +2,7 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } 
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { performance } from 'node:perf_hooks'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   ecrituresCompteurSequence,
   installTraceEventSink,
@@ -12,6 +11,28 @@ import {
 } from './trace-store'
 import type { TraceEventV1 } from './trace-event'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
+
+/** Tout ce que le magasin demande au disque : c'est ce coût qu'on borne, pas la vitesse du poste. */
+const disque = vi.hoisted(() => ({ appels: 0, ecrits: 0, lus: 0 }))
+vi.mock('node:fs', async (importOriginal) => {
+  const reel = await importOriginal<typeof import('node:fs')>()
+  const comptees = Object.entries(reel)
+    .filter(([nom, valeur]) => nom.endsWith('Sync') && typeof valeur === 'function')
+    .map(([nom, valeur]) => [
+      nom,
+      (...args: unknown[]): unknown => {
+        const rendu = (valeur as (...a: unknown[]) => unknown)(...args)
+        disque.appels += 1
+        if (nom === 'writeSync') disque.ecrits += Number(rendu)
+        if (nom === 'readSync') disque.lus += Number(rendu)
+        if (nom === 'readFileSync') disque.lus += (rendu as string | Buffer).length
+        if (nom === 'writeFileSync' || nom === 'appendFileSync')
+          disque.ecrits += String(args[1]).length
+        return rendu
+      }
+    ])
+  return { ...reel, ...Object.fromEntries(comptees) }
+})
 
 function event(id: string, sequence: number, content = id): TraceEventV1 {
   return {
@@ -127,62 +148,53 @@ describe('TraceStore append-only', () => {
   it('absorbe 1 000 evenements sans bloquer une interaction', () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-trace-volume-'))
     const store = new TraceStore(root)
-    const durations: number[] = []
-    const ecrireLot = (depuis: number, jusqua: number): void => {
+    const ecrireLot = (depuis: number, jusqua: number): typeof disque & { appelsMax: number } => {
+      const depart = { ...disque }
+      let appelsMax = 0
       for (let index = depuis; index < jusqua; index += 1) {
-        const startedAt = performance.now()
+        const avant = disque.appels
         store.append(event(`evt-${index}`, index, `payload-${index}`))
-        durations.push(performance.now() - startedAt)
+        appelsMax = Math.max(appelsMax, disque.appels - avant)
+      }
+      return {
+        appels: disque.appels - depart.appels,
+        ecrits: disque.ecrits - depart.ecrits,
+        lus: disque.lus - depart.lus,
+        appelsMax
       }
     }
-    const p95De = (echantillon: number[]): number =>
-      [...echantillon].sort((a, b) => a - b)[Math.floor(echantillon.length * 0.95)]
-    const somme = (echantillon: number[]): number => echantillon.reduce((t, v) => t + v, 0)
-    const chronometrerLecture = (): { evenements: number; ms: number } => {
-      const depart = performance.now()
-      const relus = new TraceStore(root).readConversation('conv-1')
-      return { evenements: relus.length, ms: performance.now() - depart }
+    const relire = (): { evenements: TraceEventV1[]; lus: number; analyses: number } => {
+      const analyse = vi.spyOn(JSON, 'parse')
+      try {
+        const lusAvant = disque.lus
+        const evenements = new TraceStore(root).readConversation('conv-1')
+        return { evenements, lus: disque.lus - lusAvant, analyses: analyse.mock.calls.length }
+      } finally {
+        analyse.mockRestore()
+      }
     }
 
-    ecrireLot(0, 1_000)
-    const lectureA = chronometrerLecture()
-    const reloaded = new TraceStore(root).readConversation('conv-1')
-    ecrireLot(1_000, 2_000)
-    const lectureB = chronometrerLecture()
+    const lotA = ecrireLot(0, 1_000)
+    const lectureA = relire()
+    const lotB = ecrireLot(1_000, 2_000)
+    const lectureB = relire()
 
-    expect(reloaded).toHaveLength(1_000)
-    expect(reloaded[999].payloads[0].content).toBe('payload-999')
-    expect(lectureA.evenements).toBe(1_000)
-    expect(lectureB.evenements).toBe(2_000)
+    expect(lectureA.evenements).toHaveLength(1_000)
+    expect(lectureA.evenements[999].payloads[0].content).toBe('payload-999')
+    expect(lectureB.evenements).toHaveLength(2_000)
     /*
-     * DEUX RAPPORTS, PLUS AUCUNE DUREE ABSOLUE — meme remede que `brain-inbox.test.ts` (6ba3df35).
-     *
-     * Ici le defaut n'etait pas la fragilite mais l'INUTILITE. Mesure du 2026-09-09 par une sonde
-     * temporaire posee dans ce test : `p95` valait 0,106 ms contre un budget de 50 ms (marge 470x)
-     * et la lecture 8,3 ms contre 100 ms (marge 12x). Une assertion a 470x de marge ne tombe que
-     * sur une catastrophe : elle donnait une garantie qu'elle ne tenait pas, et elle mesurait la
-     * machine plutot que le code.
-     *
-     * 1. LE COUT PAR EVENEMENT NE CROIT PAS avec la taille du fichier. C'est LA propriete d'un
-     *    journal qui ne fait qu'ajouter : un jour ou `append` reecrirait le fichier entier, le
-     *    second demi-lot couterait bien plus que le premier. Rapport mesure 43,3 / 28,4 = 1,53.
-     * 2. LA LECTURE CROIT LINEAIREMENT avec le nombre d'evenements : 2 000 relus doivent couter
-     *    ~2x 1 000, jamais ~4x.
-     *
-     * `p95` reste calcule et compare a la MEDIANE du meme run, pas a un nombre de millisecondes :
-     * « sans bloquer une interaction » veut dire qu'aucun ajout ne coute bien plus que l'ajout
-     * typique. Rapport mesure 0,106 / 0,061 = 1,74. Un centile 95 sur 1 000 echantillons ne bouge
-     * pas pour une pause isolee du ramasse-miettes — c'est ce qui le rend utilisable sous charge.
-     *
-     * ENTREE QUI DOIT LES FAIRE ECHOUER : rendre `append` quadratique (relire-reecrire le fichier
-     * a chaque evenement) fait exploser le rapport 1, et une lecture quadratique le rapport 2.
+     * Des comptes, pas des durées : le rapport de deux durées tombait encore quand le poste ralentissait
+     * entre les deux moitiés.
+     * 1. Un ajout coûte autant au 2 000e évènement qu'au premier : relire ou réécrire le fichier à
+     *    chaque ajout ferait exploser les octets du second lot.
+     * 2. Relire deux fois plus d'évènements lit et analyse deux fois plus, jamais quatre.
      */
-    const mediane = [...durations].sort((a, b) => a - b)[Math.floor(durations.length / 2)]
-    expect(
-      somme(durations.slice(1_000)) / Math.max(somme(durations.slice(0, 1_000)), 1)
-    ).toBeLessThan(3)
-    expect(lectureB.ms / Math.max(lectureA.ms, 1)).toBeLessThan(4)
-    expect(p95De(durations) / Math.max(mediane, 0.001)).toBeLessThan(20)
+    expect(lotB.appels).toBeLessThanOrEqual(lotA.appels * 1.1)
+    expect(lotB.ecrits).toBeLessThanOrEqual(lotA.ecrits * 1.1)
+    expect(lotB.lus).toBeLessThanOrEqual(lotA.ecrits * 0.1)
+    expect(Math.max(lotA.appelsMax, lotB.appelsMax)).toBeLessThanOrEqual(20)
+    expect(lectureB.lus).toBeLessThanOrEqual(lectureA.lus * 2.2)
+    expect(lectureB.analyses).toBeLessThanOrEqual(lectureA.analyses * 2.2)
   })
 
   it('conserve un payload exact de 10 Mo', () => {
@@ -408,11 +420,15 @@ describe('verrou de sequence orphelin', () => {
     writeFileSync(join(root, '.conv-1.sequence.lock'), '', 'utf8')
     const store = new TraceStore(root)
     store.append(event('evt-0', 0))
-    const depart = performance.now()
-    const suivante = store.nextSequence('conv-1')
-    const dureeMs = performance.now() - depart
-    expect(suivante).toBe(1)
-    expect(dureeMs).toBeLessThan(1_500)
+    // L'attente DEMANDÉE par le magasin, pas la durée constatée : le poste chargé allonge la seconde.
+    const attente = vi.spyOn(Atomics, 'wait')
+    try {
+      expect(store.nextSequence('conv-1')).toBe(1)
+      const demandee = attente.mock.calls.reduce((total, appel) => total + Number(appel[3]), 0)
+      expect(demandee).toBeLessThan(1_500)
+    } finally {
+      attente.mockRestore()
+    }
   })
 })
 

@@ -83,17 +83,15 @@ describe('execFileHorsFil', () => {
    * après la sortie de l'enfant, exactement comme le CLI gardait celle de git.
    */
   it('rend la main dès la sortie du processus, même si un autre garde son tuyau ouvert', async () => {
-    const debut = Date.now()
     const { stdout } = await execFileHorsFil(process.execPath, [
       '-e',
       [
         "const { spawn } = require('node:child_process')",
-        "spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], { stdio: 'inherit', detached: true }).unref()",
+        "spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: 'inherit', detached: true }).unref()",
         "process.stdout.write('fini', () => process.exit(0))"
       ].join(';')
     ])
     expect(stdout).toBe('fini')
-    expect(Date.now() - debut).toBeLessThan(5000)
   }, 15_000)
 
   it('ne coupe pas une sortie qui arrive encore juste après la fin du processus', async () => {

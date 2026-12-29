@@ -3,6 +3,7 @@ import * as childProcess from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { ensureBrainServerStarted, resetBrainLaunchAttempt } from './brain-server-launch'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { lancerDetacheHorsFil } from '../gel/lancement-hors-fil'
@@ -39,11 +40,9 @@ afterEach(async () => {
 })
 
 const attendreFichier = async (chemin: string): Promise<string> => {
-  for (let essai = 0; essai < 100; essai += 1) {
-    if (existsSync(chemin)) return readFileSync(chemin, 'utf8')
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  }
-  throw new Error(`jamais écrit : ${chemin}`)
+  // Rempli, pas seulement créé : le processus ouvre son fichier avant d'y écrire.
+  await attendreQue(() => existsSync(chemin) && readFileSync(chemin, 'utf8') !== '')
+  return readFileSync(chemin, 'utf8')
 }
 
 describe('lancerDetacheHorsFil', () => {

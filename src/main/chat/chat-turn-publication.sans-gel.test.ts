@@ -19,6 +19,17 @@ import { photographierDebutDeTour, publierTourDeChat } from './chat-turn-publica
  * trace, trois fois, avec deux `resolve` par comparaison : chemins². Le journal récent porte un
  * lot de 2 344 chemins.
  */
+const chemins = vi.hoisted(() => ({ resolus: 0 }))
+vi.mock('node:path', async (importOriginal) => {
+  const reel = await importOriginal<typeof import('node:path')>()
+  return {
+    ...reel,
+    resolve: (...morceaux: string[]): string => {
+      chemins.resolus += 1
+      return reel.resolve(...morceaux)
+    }
+  }
+})
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 })
 
 const run = promisify(execFile)
@@ -75,12 +86,12 @@ function gros(
 }
 
 describe('enchaînement auto du chat — publier sans tenir la fenêtre', () => {
-  it('deux lots de 3 000 chemins dans le journal : le tour publie le sien en moins de 10 s', async () => {
+  it('deux lots de 3 000 chemins dans le journal : le tour publie le sien sans comparer les chemins deux à deux', async () => {
     const repo = await depot()
     const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
     writeFileSync(join(repo, 'mine.ts'), 'export const a = 1\n')
 
-    const depart = performance.now()
+    chemins.resolus = 0
     const report = await publierTourDeChat({
       ...controlesReussis,
       conversationId: 'conv-A',
@@ -103,9 +114,9 @@ describe('enchaînement auto du chat — publier sans tenir la fenêtre', () => 
         }
       ]
     })
-    const dureeMs = performance.now() - depart
 
     expect(report).toMatchObject({ project: { status: 'pushed', files: 1 } })
-    expect(dureeMs, `publication du tour : ${Math.round(dureeMs)} ms`).toBeLessThan(10_000)
+    // Un compte proportionnel aux 6 000 chemins ; comparés deux à deux, il passerait les 9 millions.
+    expect(chemins.resolus).toBeLessThan(6_000 * 20)
   })
 })

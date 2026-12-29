@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { attendreFichier } from '../gel/ecriture-hors-fil'
 import { RunWorktreeCoordinator } from './run-worktree-coordinator'
 import { WorktreeRunStateStore } from './worktree-run-state'
@@ -57,12 +58,6 @@ function gestionnaire(over: Record<string, unknown>): never {
   } as never
 }
 
-async function jusqua(condition: () => boolean): Promise<void> {
-  for (let i = 0; i < 200 && !condition(); i += 1) {
-    await new Promise((r) => setTimeout(r, 5))
-  }
-}
-
 describe('réconciliation au démarrage — références des manifestes', () => {
   it('interroge git par la voie asynchrone, jamais par la synchrone', async () => {
     const racine = mkdtempSync(join(tmpdir(), 'aos-references-'))
@@ -84,7 +79,7 @@ describe('réconciliation au démarrage — références des manifestes', () => 
         stateStore: store,
         nowFn: () => 30
       })
-      await jusqua(() => store.get('run-publie') === undefined)
+      await attendreQue(() => store.get('run-publie') === undefined)
       expect(synchrones).toEqual([])
       expect(asynchrones).toHaveLength(1)
       expect(store.get('run-publie')).toBeUndefined()
@@ -115,7 +110,7 @@ describe('réconciliation au démarrage — références des manifestes', () => 
         stateStore: store,
         nowFn: () => 30
       })
-      await jusqua(() => asynchrones > 0)
+      await attendreQue(() => asynchrones > 0)
       await new Promise((r) => setTimeout(r, 30))
       expect(synchrones).toBe(0)
       expect(store.get('run-publie')).toBeTruthy()

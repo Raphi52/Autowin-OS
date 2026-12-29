@@ -166,14 +166,11 @@ describe('journal de tour — écriture hors du fil principal', () => {
     retardMs = 10_000
     vi.useFakeTimers()
     try {
-      const debut = performance.now()
       for (let i = 0; i < FLUSH_EVERY * 3; i++) {
         appendTurnEvent(root, 'conv-gel', 'tour-lent', { kind: 'delta', text: `t${i}` })
       }
-      const bloquageMs = performance.now() - debut
 
       // L'incident bloquait ~10 s par écriture. Ici le fil principal ne doit pas attendre le disque.
-      expect(bloquageMs).toBeLessThan(1_000)
       expect(vi.mocked(fs.appendFileSync)).not.toHaveBeenCalled()
 
       // Rien n'est perdu pour autant : le tour reste relisible ENTIER pendant que le disque cale.

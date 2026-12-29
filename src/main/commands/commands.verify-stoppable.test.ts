@@ -56,15 +56,13 @@ describe('verify — le Stop de l’utilisateur coupe la vérification lancée',
       const controller = new AbortController()
       bus.signalDuTour = () => controller.signal
 
-      const debut = Date.now()
       const promesse = bus.exec('verify', { type }, 'conv-1')
       // Laisse le process demarrer pour de bon : couper avant le spawn ne prouverait rien.
       await new Promise((resolve) => setTimeout(resolve, 1_500))
       controller.abort('user')
 
       const issue = (await promesse).data as Issue
-      // Le script dure 30 s, le plafond bien plus encore : revenir vite ne vient que de la mise a mort.
-      expect(Date.now() - debut).toBeLessThan(10_000)
+      // Le script dure 30 s, plus que la limite de ce test : revenir avant ne vient que de la mise a mort.
       expect(issue.ok).toBe(false)
       expect(issue.exitCode).toBeNull()
       expect(String(issue.output)).toContain('arret demande')

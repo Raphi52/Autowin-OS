@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import {
   choisirPort,
   environnementDeScript,
@@ -41,14 +42,6 @@ const vivant = (pid: number): boolean => {
     return true
   } catch {
     return false
-  }
-}
-
-async function attendre(condition: () => boolean, delaiMs = 8_000): Promise<void> {
-  const fin = Date.now() + delaiMs
-  while (!condition()) {
-    if (Date.now() > fin) throw new Error('condition non atteinte à temps')
-    await new Promise((r) => setTimeout(r, 50))
   }
 }
 
@@ -205,13 +198,13 @@ describe('LancementsParDossier', () => {
     expect(depart).toMatchObject({ statut: 'en-cours', port: 23_460, source: 'autowin' })
     // Un second clic pendant qu'il tourne ne lance rien de plus.
     expect((await l.demarrer('conv-1', depot)).depuis).toBe(depart.depuis)
-    await attendre(() => vus.some((e) => e.adresse === 'http://localhost:23460/'))
-    await attendre(() => existsSync(join(depot, 'pid.txt')))
+    await attendreQue(() => vus.some((e) => e.adresse === 'http://localhost:23460/'))
+    await attendreQue(() => existsSync(join(depot, 'pid.txt')))
     const pid = Number(readFileSync(join(depot, 'pid.txt'), 'utf8'))
     expect(vivant(pid)).toBe(true)
     const arrete = await l.arreter('conv-1')
     expect(arrete.statut).toBe('arrete')
-    await attendre(() => !vivant(pid))
+    await attendreQue(() => !vivant(pid))
     // L'arrêt manuel n'est pas réécrit en échec par la fin du processus qui suit.
     await new Promise((r) => setTimeout(r, 200))
     expect((await l.etat('conv-1', depot)).statut).toBe('arrete')
@@ -227,11 +220,11 @@ describe('LancementsParDossier', () => {
     })
     declarer(depot, { lancement: node("console.log('fini')") })
     await l.demarrer('a', depot)
-    await attendre(() => dernier?.statut === 'termine')
+    await attendreQue(() => dernier?.statut === 'termine')
     expect(dernier?.lignes).toContain('fini')
     declarer(depot, { lancement: node('process.exit(2)') })
     await l.demarrer('a', depot)
-    await attendre(() => dernier?.statut === 'echec')
+    await attendreQue(() => dernier?.statut === 'echec')
     expect(dernier?.code).toBe(2)
   }, 20_000)
 })

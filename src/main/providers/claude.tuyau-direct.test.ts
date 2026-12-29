@@ -11,6 +11,7 @@
  */
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 
 type Double = EventEmitter & Record<string, unknown>
 
@@ -68,11 +69,6 @@ afterEach(() => {
 async function envoyer(): Promise<AsyncGenerator<{ delta?: string }, unknown, void>> {
   const { ClaudeCliAdapter } = await import('./claude')
   return new ClaudeCliAdapter({ bin: 'claude' }).send([{ role: 'user', content: 'travaille' }])
-}
-
-async function attendreQue(condition: () => boolean): Promise<void> {
-  for (let i = 0; i < 200 && !condition(); i++) await new Promise((r) => setTimeout(r, 5))
-  if (!condition()) throw new Error('condition jamais remplie')
 }
 
 describe('entrée du CLI : un CLI mort avant de lire ne fait pas planter l’app', () => {

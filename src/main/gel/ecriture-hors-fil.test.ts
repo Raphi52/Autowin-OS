@@ -1,3 +1,4 @@
+import '../fichiers/disque-en-memoire.test-helpers'
 import {
   existsSync,
   mkdirSync,
@@ -11,6 +12,7 @@ import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 
 /**
  * ÉCRIRE UN FICHIER ENTIER HORS DU FIL PRINCIPAL (2026-10-31).
@@ -120,10 +122,10 @@ describe('deposerFichier', () => {
 
   it('rend la main tout de suite même si le renommage cale, et la valeur reste lisible', async () => {
     disque.retardMs = 150
-    const debut = performance.now()
     deposerFichier(cible, 'neuf')
 
-    expect(performance.now() - debut).toBeLessThan(100)
+    expect(vi.mocked(fs.renameSync)).not.toHaveBeenCalled()
+    expect(vi.mocked(fs.writeFileSync)).not.toHaveBeenCalled()
     expect(existsSync(cible)).toBe(false)
     expect(relireFichier(cible)).toBe('neuf')
   })
@@ -147,7 +149,7 @@ describe('deposerFichier', () => {
   it('une rafale pendant un mur ne pose que la dernière valeur, après celle en vol', async () => {
     disque.retardMs = 30
     deposerFichier(cible, 'en vol')
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await attendreQue(() => disque.ecritures.length === 1, 1)
     for (let i = 0; i < 50; i += 1) deposerFichier(cible, `v${i}`)
 
     await attendreFichier(cible)
@@ -159,7 +161,7 @@ describe('deposerFichier', () => {
   it('une valeur récente n’est jamais recouverte par une plus ancienne', async () => {
     disque.retardMs = 30
     deposerFichier(cible, 'ancienne')
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await attendreQue(() => disque.ecritures.length === 1, 1)
     deposerFichier(cible, 'recente')
 
     await attendreFichier(cible)
@@ -174,7 +176,7 @@ describe('deposerFichier', () => {
     disque.avantRenommage = () => (disque.ecritures.length === 1 ? mur : Promise.resolve())
 
     deposerFichier(cible, 'bloque')
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await attendreQue(() => vi.mocked(fsPromesses.rename).mock.calls.length === 1)
     disque.avantRenommage = undefined
     deposerFichier(autre, 'libre')
     await attendreFichier(autre)
@@ -262,9 +264,13 @@ describe('viderFichiersEnAttente — la fermeture de l’app', () => {
   })
 
   it('un renommage déjà parti atterrit d’abord : il ne recouvre pas la valeur finale', async () => {
+    // Sur le vrai disque : le renommage part d'un autre fil, qui ne voit pas le dossier en mémoire.
+    dir = join(tmpdir(), `aos-hors-fil-reel-${process.pid}-${Date.now()}`)
+    cible = join(dir, 'magasin.json')
+    mkdirSync(dir)
     disque.renommageAutonomeMs = 80
     deposerFichier(cible, 'ancienne')
-    await vi.waitFor(() => expect(vi.mocked(fsPromesses.rename)).toHaveBeenCalled())
+    await attendreQue(() => vi.mocked(fsPromesses.rename).mock.calls.length > 0, 1)
     deposerFichier(cible, 'finale')
 
     viderFichiersEnAttente()
@@ -278,11 +284,13 @@ describe('viderFichiersEnAttente — la fermeture de l’app', () => {
   it('une écriture pas encore renommée s’efface : rien n’atterrit après la fermeture', async () => {
     disque.retardEcritureMs = 30
     deposerFichier(cible, 'ancienne')
-    await new Promise((resolve) => setTimeout(resolve, 5))
+    await attendreQue(() => disque.ecritures.length === 1, 1)
     deposerFichier(cible, 'finale')
     viderFichiersEnAttente()
 
-    await new Promise((resolve) => setTimeout(resolve, 60))
+    // L'écriture en route finit, puis retire son temporaire : le choix de renommer est alors passé.
+    await vi.mocked(fsPromesses.writeFile).mock.results.at(-1)!.value
+    await attendreQue(() => readdirSync(dir).every((nom) => !nom.endsWith('.tmp')))
 
     expect(vi.mocked(fsPromesses.rename)).not.toHaveBeenCalled()
     expect(readFileSync(cible, 'utf8')).toBe('finale')

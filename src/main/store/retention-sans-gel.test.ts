@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { WorktreeManager } from './worktree-manager'
 import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
 import { racineDe } from './worktree-manager.test-helpers'
@@ -34,22 +34,17 @@ describe('recensement de retention', () => {
       args[0] === 'cherry' ? { code: 0, stdout: '+ abc123\n' } : { code: 0, stdout: REFS }
     const manager = managerDeTest(repondre)
 
+    // `ageMs` se lit à l'horloge à chaque appel : figée, les deux recensements se comparent en entier.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    onTestFinished(() => void vi.useRealTimers())
     const sync = manager.recenserRetention(() => false)
     const async = await manager.recenserRetentionAsync(
       () => false,
       async (repo, args) => repondre(repo, args)
     )
 
-    // `ageMs` est calcule depuis l'horloge a chaque appel : les deux recensements sont pris a
-    // quelques millisecondes d'ecart, donc on compare le VERDICT et on controle l'age a part.
-    const sansAge = (entrees: typeof sync): unknown =>
-      entrees.map(({ ageMs: _ageMs, ...reste }) => reste)
-
-    expect(sansAge(async)).toEqual(sansAge(sync))
+    expect(async).toEqual(sync)
     expect(async.map((entree) => entree.apporteQuelqueChose)).toEqual([true, false, true])
-    for (const [index, entree] of async.entries()) {
-      expect(Math.abs((entree.ageMs ?? 0) - (sync[index].ageMs ?? 0))).toBeLessThan(5_000)
-    }
   })
 
   it('n appelle AUCUN git synchrone par la voie asynchrone', async () => {

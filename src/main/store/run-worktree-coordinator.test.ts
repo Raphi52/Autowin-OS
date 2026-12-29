@@ -295,15 +295,8 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       const first = coordinator.beginAsync(runId, 'Builder', true, { resumeExisting: true })
       await firstEnteredPromise
       const second = coordinator.beginAsync(runId, 'Builder', true, { resumeExisting: true })
-      const secondOutcome = await Promise.race([
-        second.then(
-          () => 'resolved',
-          () => 'rejected'
-        ),
-        new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 100))
-      ])
-
-      expect(secondOutcome).toBe('rejected')
+      // Refusée pendant que la première tient encore : si elle l'attendait, ce refus ne viendrait jamais.
+      await expect(second).rejects.toThrow()
       expect(prepareAsync).toHaveBeenCalledTimes(1)
       releaseFirst?.()
       await expect(first).resolves.toBe(worktreePath)

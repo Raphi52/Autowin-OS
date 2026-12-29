@@ -392,12 +392,13 @@ describe('claude — le bouton d’arrêt', () => {
       { workspaceCwd: process.cwd(), signal: stop.signal }
     )
     const statuts: string[] = []
-    setTimeout(() => stop.abort(), 200)
     await expect(
       (async () => {
         let step = await gen.next()
         while (!step.done) {
           if (step.value.status) statuts.push(step.value.status)
+          // Le bouton se presse quand la carte est là : après 200 ms, le CLI n'était pas toujours lancé.
+          if (chantiersDuJournal(statuts).length) stop.abort()
           step = await gen.next()
         }
       })()

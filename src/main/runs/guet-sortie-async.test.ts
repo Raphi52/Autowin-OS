@@ -9,6 +9,7 @@
  * Sur un disque saturé, chaque lecture synchrone tient la boucle d'événements pendant toute
  * l'attente du disque. Les deux guets doivent lire SANS aucune E/S synchrone.
  */
+import '../fichiers/disque-en-memoire.test-helpers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -54,12 +55,16 @@ afterEach(() => rmSync(root, { recursive: true, force: true }))
 describe('guet du relais (claude.ts) — guetterSortieCertifiee', () => {
   it('signale la sortie certifiée UNE fois, sans aucune lecture synchrone', async () => {
     const sorties: number[] = []
-    const arreter = guetterSortieCertifiee(journal, (code) => sorties.push(code), 5)
+    let arreter!: () => void
+    const signalee = new Promise<void>((vue) => {
+      arreter = guetterSortieCertifiee(journal, (code) => (sorties.push(code), vue()), 5)
+    })
     await pause(40)
     expect(sorties).toEqual([])
 
     certifierSortie(3)
-    await pause(60)
+    await signalee
+    await pause(40) // le temps qu'un second signal, s'il existait, arrive
     arreter()
 
     expect(sorties).toEqual([3])
@@ -70,23 +75,29 @@ describe('guet du relais (claude.ts) — guetterSortieCertifiee', () => {
     let lectures = 0
     let liberer!: () => void
     const lenteur = new Promise<void>((r) => (liberer = r))
+    /** Tenue quand la lecture de ce rang COMMENCE : l'heure du poste n'y compte pas. */
+    const commencees = [1, 2].map(() => {
+      let commencer!: () => void
+      return { debut: new Promise<void>((r) => (commencer = r)), commencer }
+    })
     const arreter = guetterSortieCertifiee(
       journal,
       () => undefined,
       5,
       async () => {
         lectures += 1
+        commencees[lectures - 1]?.commencer()
         await lenteur
         return undefined
       }
     )
-    await pause(50)
+    await commencees[0].debut
+    await pause(50) // dix battements du guet
     expect(lectures).toBe(1)
 
     liberer()
-    await pause(30)
+    await commencees[1].debut
     arreter()
-    expect(lectures).toBeGreaterThan(1)
   })
 
   it('ne signale plus rien une fois arrêté', async () => {

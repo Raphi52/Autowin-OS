@@ -1,3 +1,4 @@
+import '../fichiers/disque-en-memoire.test-helpers'
 import { describe, expect, it, vi } from 'vitest'
 import { AgentPilot, type PilotEvent } from './agent-pilot'
 import type { PromptSnapshot } from '../commands/commands'
@@ -49,6 +50,16 @@ const sourceDuTourDeChat = (): string =>
     readFileSync(join(process.cwd(), 'src/main/chat/run-pilot-chat.ts'), 'utf8'),
     readFileSync(join(process.cwd(), 'src/main/chat/pilot-activite.ts'), 'utf8')
   ].join('\n')
+
+/*
+ * Chaque tour photographie son dossier avant et après, avec de vrais `git` sur CE dépôt : 3 à 6 s par
+ * tour quand le poste est chargé, et la limite du test tombe au troisième. Aucun cas d'ici ne lit ces
+ * photos ; `agent-pilot.fichiers-ecrits.test.ts` les vérifie.
+ */
+vi.mock('../activity/trace-workspace-mutation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../activity/trace-workspace-mutation')>()),
+  captureMutationTraceBase: async () => undefined
+}))
 
 describe('AgentPilot turn contract', () => {
   it('reinjecte une capture de commande comme image ephemere a iteration suivante', async () => {
@@ -979,14 +990,8 @@ describe('AgentPilot turn contract', () => {
     )
 
     controller.abort('conversation-deleted')
-    const result = await Promise.race([
-      pending.then(
-        () => 'resolved',
-        () => 'rejected'
-      ),
-      new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 30))
-    ])
-    expect(result).toBe('resolved')
+    // `ask` ne répond jamais : un arrêt ignoré ferait attendre ce tour jusqu'à la limite du test.
+    await pending
     expect(ask).not.toHaveBeenCalled()
   })
 

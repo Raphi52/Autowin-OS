@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { build } from 'esbuild'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { stdoutJournalPath, survivableExitCode } from './stdout-journal'
 import { NOM_DU_PROGRAMME, spawnSurvivable, usesWindowsSurvivalRelay } from './survivable-spawn'
 
@@ -58,15 +59,6 @@ const timer = setInterval(() => {
 `
   )
   return path
-}
-
-async function waitUntil(predicate: () => boolean, limitMs: number): Promise<boolean> {
-  const deadline = Date.now() + limitMs
-  while (Date.now() < deadline) {
-    if (predicate()) return true
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  }
-  return predicate()
 }
 
 function waitForClose(child: ReturnType<typeof spawn>): Promise<number | null> {
@@ -388,34 +380,23 @@ setInterval(() => {}, 1000) // reste vivant jusqu'a ce qu'on le tue
       stdio: 'ignore'
     })
 
-    /** Attente ASYNCHRONE : une boucle synchrone bloquerait l'event loop et ne verrait rien venir. */
-    const waitUntil = async (predicate: () => boolean, limitMs: number): Promise<boolean> => {
-      const deadline = Date.now() + limitMs
-      while (Date.now() < deadline) {
-        if (predicate()) return true
-        await new Promise((resolve) => setTimeout(resolve, 100)) // sleep-ok: poll borne 100ms
-      }
-      return predicate()
-    }
     const lu = (): string => (existsSync(path) ? readFileSync(path, 'utf8') : '')
 
     // L'enfant a demarre et produit ses premieres lignes.
-    const started = await waitUntil(() => lu().includes('"n":1'), 40_000)
-    expect(started, lu()).toBe(true)
+    await attendreQue(() => lu().includes('"n":1'))
 
     parent.kill('SIGKILL')
-    expect(
-      await waitUntil(() => parent.exitCode !== null || parent.signalCode !== null, 10_000)
-    ).toBe(true)
+    await attendreQue(() => parent.exitCode !== null || parent.signalCode !== null)
     expect(lu().trim()).toBe('{"n":1}') // il restait du travail a faire
     writeFileSync(parentMort, '')
 
     // Parent mort. L'enfant doit AVOIR CONTINUE jusqu'au bout, dans le journal.
-    expect(await waitUntil(() => lu().includes('"n":8'), 40_000)).toBe(true)
+    await attendreQue(() => lu().includes('"n":8'))
     if (process.platform === 'win32') {
       // Le relais survit lui aussi et certifie la fermeture réelle HORS de stdout : le provider ne
       // peut pas usurper cette preuve en imprimant une ligne ressemblante dans sa réponse.
-      expect(await waitUntil(() => survivableExitCode(path) === 0, 10_000), lu()).toBe(true)
+      await attendreQue(() => survivableExitCode(path) !== undefined)
+      expect(survivableExitCode(path), lu()).toBe(0)
       expect(lu()).not.toContain('autowin.survivable-exit')
     }
   })
@@ -432,15 +413,11 @@ setInterval(() => {}, 1000) // reste vivant jusqu'a ce qu'on le tue
       stdin: 'prompt sensible'
     })
     const read = (): string => readFileSync(run.journalPath!, 'utf8')
-    expect(await waitUntil(() => read().includes('"n":1'), 10_000)).toBe(true)
+    await attendreQue(() => read().includes('"n":1'))
     expect(readdirSync(root).some((name) => name.endsWith('.stdin'))).toBe(true)
     run.child.kill('SIGKILL')
-    expect(
-      await waitUntil(() => run.child.exitCode !== null || run.child.signalCode !== null, 5_000)
-    ).toBe(true)
-    expect(
-      await waitUntil(() => !readdirSync(root).some((name) => name.endsWith('.stdin')), 5_000)
-    ).toBe(true)
+    await attendreQue(() => run.child.exitCode !== null || run.child.signalCode !== null)
+    await attendreQue(() => !readdirSync(root).some((name) => name.endsWith('.stdin')))
     const journalAtStop = read()
     // Le writer met 3 s à finir. Attendre au-delà rend la preuve falsifiable : si le Job Object ne
     // tuait pas le vrai CLI, le journal aurait nécessairement continué à grossir jusqu'à n=30.
@@ -532,7 +509,7 @@ child.once('close', (code) => {
       ],
       { shell: false, windowsHide: true, stdio: 'ignore' }
     )
-    expect(await waitUntil(() => existsSync(readyPath), 10_000)).toBe(true)
+    await attendreQue(() => existsSync(readyPath))
 
     const run = spawnSurvivable({
       bin: process.execPath,
@@ -624,9 +601,8 @@ describe('journal de run — pas de trace vide laissée derrière', () => {
     await new Promise<void>((resolve) => run.child.once('close', () => resolve()))
     run.release()
 
-    // Laisser au nettoyage le temps de suivre la fermeture, sans dormir en aveugle.
-    await waitUntil(() => !existsSync(chemin), 10_000)
-    expect(existsSync(chemin)).toBe(false)
+    // Le nettoyage suit la fermeture : la limite du test dit s'il n'a jamais lieu.
+    await attendreQue(() => !existsSync(chemin))
   })
 
   it('un journal qui a REÇU des lignes est conservé — discriminant', async () => {
@@ -664,7 +640,7 @@ describe('journal de run — pas de trace vide laissée derrière', () => {
     })
     const diagnostic = run.diagnosticPath!
 
-    await waitUntil(() => run.child.exitCode !== null, 10_000)
+    await attendreQue(() => run.child.exitCode !== null)
     run.release()
 
     // Stdout vide peut disparaître ; la raison d'échec reste dans le canal diagnostic séparé.

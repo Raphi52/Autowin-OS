@@ -1,7 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { workflowDuTour } from './claude-workflow'
 import {
   DUREE_DE_GARDE_MS,
@@ -43,15 +44,10 @@ describe('Workflow gardé par la session qui l’a reçu', () => {
     const b = base()
     retenirSessionAvecWorkflow('sess-persistee', b, 1_000)
     // L'écriture part hors du fil principal : on attend qu'elle soit posée.
-    for (let i = 0; i < 50; i++) {
-      try {
-        if (readFileSync(join(b, 'sessions-avec-workflow.json'), 'utf8').includes('sess-persistee'))
-          break
-      } catch {
-        /* pas encore écrit */
-      }
-      await new Promise((r) => setTimeout(r, 20))
-    }
+    const fichier = join(b, 'sessions-avec-workflow.json')
+    await attendreQue(
+      () => existsSync(fichier) && readFileSync(fichier, 'utf8').includes('sess-persistee')
+    )
     oublierMiroirSessionsAvecWorkflow()
     expect(sessionAvecWorkflow('sess-persistee', b)).toBe(true)
   })

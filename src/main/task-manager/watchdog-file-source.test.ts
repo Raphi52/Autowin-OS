@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile, appendFile, truncate } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { beginAtEnd, compileMatcher, readNewLines } from './watchdog-file-source'
 import { isSafeWatchdogRegex } from '../../shared/watchdog-regex'
 
@@ -155,9 +155,18 @@ describe('compileMatcher — la condition de la regle', () => {
   it('refuse aussi une repetition unique dont le long suffixe provoque du backtracking', () => {
     const pattern = `a*${'a'.repeat(490)}$`
     expect(isSafeWatchdogRegex(pattern)).toBe(false)
-    const started = performance.now()
-    expect(compileMatcher(pattern)(`${'a'.repeat(8191)}!`)).toBe(false)
-    expect(performance.now() - started).toBeLessThan(50)
+    const match = compileMatcher(pattern)
+    // Le motif ne doit jamais être exécuté : `test`, `match` et `search` passent tous par `exec`.
+    const execution = vi.spyOn(RegExp.prototype, 'exec').mockReturnValue(null)
+    let executions: number
+    try {
+      match(`${'a'.repeat(8191)}!`)
+      executions = execution.mock.calls.length
+    } finally {
+      execution.mockRestore()
+    }
+    expect(executions).toBe(0)
+    expect(match(`${'a'.repeat(8191)}!`)).toBe(false)
   })
 
   it('accepte une expression reguliere', () => {

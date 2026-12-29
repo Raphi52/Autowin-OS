@@ -62,13 +62,11 @@ describe('installation du Brain — la fenêtre n’attend pas le disque', () =>
     brainServiceToken(env)
     disque.attenteMs = 300
     disque.lectures = 0
-    const debut = Date.now()
     for (let i = 0; i < 3; i++) {
       expect(sharedBrainOrigin(env)).toBe('http://127.0.0.1:8766')
       expect(brainServiceToken(env)).toBe('jeton-a')
     }
     expect(disque.lectures).toBe(0)
-    expect(Date.now() - debut).toBeLessThan(200)
   })
 
   it('un port ou un jeton changé sur disque est repris, sans redémarrer l’app', async () => {

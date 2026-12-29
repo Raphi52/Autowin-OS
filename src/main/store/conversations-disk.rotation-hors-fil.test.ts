@@ -13,6 +13,7 @@
  *  (c) le vidage de fermeture (`before-quit`), lui, écrit SUR PLACE — là, plus personne n'attend
  *      l'interface et perdre le lot serait pire.
  */
+import '../fichiers/disque-en-memoire.test-helpers'
 import { mkdtempSync, rmSync, writeFileSync as writeFileSyncReel } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -63,16 +64,15 @@ describe('rotation du store conversations — hors du fil principal', () => {
     const { p, store } = storeAvecJournalSature('rotation.json')
 
     // `create` est une mutation `immediate` : c'est exactement le geste qui figeait 2,1 s.
-    const debut = performance.now()
     const creee = store.create({ title: 'Neuve', provider: 'codex' })
-    const bloquageMs = performance.now() - debut
 
     // L'assertion qui garde le correctif : aucune réécriture synchrone du snapshot.
     expect(vi.mocked(fs.writeFileSync)).not.toHaveBeenCalled()
-    expect(bloquageMs).toBeLessThan(500)
 
     // (b) la rotation a bien lieu, hors du fil, et le journal repart à zéro.
     await attendreEcrituresConversations()
+    // Toujours aucune une fois la rotation faite : reportée au tour suivant, elle figerait autant.
+    expect(vi.mocked(fs.writeFileSync)).not.toHaveBeenCalled()
     expect(loadConversations(p).map((c) => c.id)).toContain(creee.id)
     expect(fs.existsSync(`${p}.journal.jsonl`)).toBe(false)
   })

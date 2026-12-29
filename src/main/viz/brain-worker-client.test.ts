@@ -214,15 +214,14 @@ describe('BrainWorkerClient lifecycle', () => {
           { eval: true }
         )
       },
-      2_000,
+      // Plus long que la limite du test : attendre ce délai général le rendrait rouge.
+      60_000,
       64
     )
 
     const blockedError = client.request('loadGraph', 'brain').catch((error: unknown) => error)
-    const startedAt = Date.now()
     await client.invalidate()
 
-    expect(Date.now() - startedAt).toBeLessThan(1_000)
     expect(await blockedError).toMatchObject({
       message: expect.stringMatching(/invalidation prioritaire/)
     })
@@ -244,14 +243,13 @@ describe('BrainWorkerClient lifecycle', () => {
           { eval: true }
         )
       },
-      2_000,
+      // Plus long que la limite du test : attendre ce délai général le rendrait rouge.
+      60_000,
       64
     )
 
-    const startedAt = Date.now()
     await client.invalidate()
 
-    expect(Date.now() - startedAt).toBeLessThan(1_000)
     await expect(client.request('loadGraph', 'brain')).resolves.toBe('FRESH')
   })
 
@@ -270,12 +268,11 @@ describe('BrainWorkerClient lifecycle', () => {
           { eval: true }
         )
       },
-      2_000
+      // Plus long que la limite du test : seuls les 100 ms de la demande peuvent la borner.
+      60_000
     )
 
-    const startedAt = Date.now()
     await expect(client.requestWithTimeout(100, 'listBrains')).rejects.toThrow(/muet depuis/)
-    expect(Date.now() - startedAt).toBeLessThan(1_000)
     await expect(client.request('listBrains')).resolves.toBe('fresh')
   })
 })

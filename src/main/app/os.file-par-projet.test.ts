@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { configureAutowinAppDataBase, ensureAutowinAppData } from './app-data'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 
 /*
@@ -58,13 +59,14 @@ describe('la file des intégrations', () => {
     void publier('conv-1', 'long', 'autowin')
     const petit = publier('conv-2', 'petit', 'jeu')
     void publier('conv-3', 'suivant', 'autowin')
+    await attendreQue(() => commencees.length === 2)
     await unTour()
     expect(commencees).toEqual(['long', 'petit'])
     enCours.get('petit')?.()
     await petit
     expect(commencees).not.toContain('suivant')
     enCours.get('long')?.()
-    await unTour()
+    await attendreQue(() => commencees.length === 3)
     expect(commencees).toEqual(['long', 'petit', 'suivant'])
   })
 
@@ -72,10 +74,11 @@ describe('la file des intégrations', () => {
     const publier = ouvrir()
     void publier('conv-1', 'premier', 'autowin')
     void publier('conv-1', 'second', 'jeu')
+    await attendreQue(() => commencees.length === 1)
     await unTour()
     expect(commencees).toEqual(['premier'])
     enCours.get('premier')?.()
-    await unTour()
+    await attendreQue(() => commencees.length === 2)
     expect(commencees).toEqual(['premier', 'second'])
   })
 })

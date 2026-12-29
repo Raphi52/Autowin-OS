@@ -6,6 +6,7 @@
  * déclaration de CE dossier ; les mises à jour partent sur `lancement:maj` avec l'identifiant.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -69,14 +70,6 @@ afterAll(async () => {
   rmSync(racine, { recursive: true, force: true })
 })
 
-async function attendre(condition: () => boolean): Promise<void> {
-  const fin = Date.now() + 8_000
-  while (!condition()) {
-    if (Date.now() > fin) throw new Error('condition non atteinte à temps')
-    await new Promise((r) => setTimeout(r, 50))
-  }
-}
-
 describe('canaux lancement:*', () => {
   it('état : commande lue dans le dossier de LA conversation, garde appliqué', async () => {
     const etat = (await handlers.get('lancement:etat')?.({}, 'conv-a')) as { commande?: string }
@@ -90,7 +83,7 @@ describe('canaux lancement:*', () => {
   it('démarrer : tourne DANS le dossier de la conversation et pousse lancement:maj', async () => {
     await handlers.get('lancement:demarrer')?.({}, 'conv-a')
     expect(gardes).toContain('LancementDemarrer')
-    await attendre(() =>
+    await attendreQue(() =>
       envois.some((e) => e.charge.conversationId === 'conv-a' && e.charge.etat.statut === 'termine')
     )
     expect(envois.every((e) => e.canal === 'lancement:maj')).toBe(true)

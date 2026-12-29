@@ -1,3 +1,4 @@
+import '../fichiers/disque-en-memoire.test-helpers'
 import * as fs from 'node:fs'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { suivreLAppelRepris } from '../attentes/reprise-des-attentes'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { relayerRunRepris, type NouvelleDuRun } from './relais-run-repris'
 import * as stdoutJournal from './stdout-journal'
 import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
@@ -74,11 +75,6 @@ describe('relayerRunRepris — un travail qui survit au redémarrage parle encor
     })
   }
   const notes = (): string[] => recues.flatMap(({ note }) => (note ? [note] : []))
-  const attendre = async (vrai: () => boolean): Promise<void> => {
-    const limite = Date.now() + 3_000
-    while (!vrai() && Date.now() < limite) await new Promise((r) => setTimeout(r, 10))
-    expect(vrai(), JSON.stringify(recues.slice(-3))).toBe(true)
-  }
 
   it('une commande muette mais au travail tient l’agent pour vivant ; un silence non jugé, non', () => {
     let emettre: (ligne: string) => void = () => undefined
@@ -106,7 +102,7 @@ describe('relayerRunRepris — un travail qui survit au redémarrage parle encor
       [{ provider: 'claude', journalPath: journal, phase: 'build', active: true }],
       (19 * 60 + 5) * 60_000
     )
-    await attendre(() => notes().length > 0)
+    await attendreQue(() => notes().length > 0)
     expect(notes()[0]).toBe(
       '19 h 5 min · build · Docker est revenu à 09:20. Série suivante : écrans, éditions. (Bash)'
     )
@@ -115,28 +111,28 @@ describe('relayerRunRepris — un travail qui survit au redémarrage parle encor
   it('suit l’agent en direct : outil qui dure, nouvelle phrase, raisonnement rangé sous sa phase', async () => {
     writeFileSync(journal, dit('Je lance les contrôles.') + lance('t1', 'npx vitest'))
     demarrer([{ provider: 'claude', journalPath: journal, phase: 'build', active: true }])
-    await attendre(() => notes().length > 0)
+    await attendreQue(() => notes().length > 0)
 
     appendFileSync(journal, tourne('t1', 570))
-    await attendre(() =>
+    await attendreQue(() =>
       notes().some((n) => n.includes('Je lance les contrôles. (Bash en cours - 9 min 30 s)'))
     )
     appendFileSync(journal, pense('Le banc est vert.') + dit('Tout est vert, je réunis.'))
-    await attendre(() => notes().some((n) => n.includes('Tout est vert, je réunis.')))
+    await attendreQue(() => notes().some((n) => n.includes('Tout est vert, je réunis.')))
     expect(recues).toContainEqual({ reasoning: 'Le banc est vert.', reasoningPhase: 'build' })
   })
 
   it('le raisonnement d’AVANT la reprise ne repart pas au fil', async () => {
     writeFileSync(journal, pense('vieux') + dit('Je lis.'))
     demarrer([{ provider: 'claude', journalPath: journal, phase: 'build', active: true }])
-    await attendre(() => notes().length > 1)
+    await attendreQue(() => notes().length > 1)
     expect(recues.some(({ reasoning }) => reasoning)).toBe(false)
   })
 
   it('un agent muet ou d’un autre fournisseur garde son signe de vie', async () => {
     writeFileSync(journal, '')
     demarrer([{ provider: 'codex', journalPath: journal, phase: 'frame', active: true }], 65_000)
-    await attendre(() => notes().length > 1)
+    await attendreQue(() => notes().length > 1)
     expect(notes()[0]).toBe('1 min 5 s · frame · travail en cours…')
   })
 
@@ -146,15 +142,15 @@ describe('relayerRunRepris — un travail qui survit au redémarrage parle encor
     vi.mocked(stdoutJournal.tailJsonLines).mockRejectedValueOnce(tenu)
     writeFileSync(journal, dit('Je lis.'))
     demarrer([{ provider: 'claude', journalPath: journal, phase: 'build', active: true }])
-    await attendre(() => notes().some((n) => n.includes('Je lis.')))
+    await attendreQue(() => notes().some((n) => n.includes('Je lis.')))
     appendFileSync(journal, dit('Je réunis.'))
-    await attendre(() => notes().some((n) => n.includes('Je réunis.')))
+    await attendreQue(() => notes().some((n) => n.includes('Je réunis.')))
   })
 
   it('plus un mot après l’arrêt, et rien du tout sans agent actif', async () => {
     writeFileSync(journal, dit('Je lis.'))
     demarrer([{ provider: 'claude', journalPath: journal, phase: 'build', active: true }])
-    await attendre(() => notes().length > 0)
+    await attendreQue(() => notes().length > 0)
     await relais?.arreter()
     const total = recues.length
     await new Promise((r) => setTimeout(r, 80))

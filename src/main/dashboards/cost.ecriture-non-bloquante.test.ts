@@ -54,13 +54,10 @@ describe('CostAggregator — écriture non bloquante', () => {
     const path = chemin()
     const cost = new CostAggregator(undefined, path)
 
-    const debut = performance.now()
     for (let i = 0; i < 500; i += 1) cost.add(tour(0.001))
-    const duree = performance.now() - debut
 
-    // 500 appels sans aucune écriture : le budget est celui d'un `push`, pas d'un disque.
+    // 500 appels, aucune écriture : le disque ne peut donc pas les avoir retenus.
     expect(existsSync(path)).toBe(false)
-    expect(duree).toBeLessThan(200)
 
     await cost.flushPersist()
     expect(readFileSync(path, 'utf8').trim().split('\n')).toHaveLength(500)

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { execFileSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
@@ -161,8 +162,7 @@ describe.skipIf(process.platform !== 'win32' || !process.env.AUTOWIN_HDESK_REEL)
         expect((await c.bureaux('conv-t')).map((b) => b.travail)).toEqual(['preuve'])
         expect((await c.image(id)).statut).toBe('ok')
         process.kill(pid)
-        await new Promise((r) => setTimeout(r, 1500))
-        expect((await c.bureaux('conv-t')).some((b) => b.id === id)).toBe(false)
+        await attendreQue(async () => !(await c.bureaux('conv-t')).some((b) => b.id === id), 100)
         expect((await c.image(id)).statut).toBe('ferme')
       } finally {
         c.detruire()
@@ -326,7 +326,7 @@ describe('processus de capture — lancement lent et fil sans bureau (conv-1077)
       expect(f.lancements).toHaveLength(1)
       // Jumeau : l'inactivité arrête toujours le processus, une fois la demande servie.
       expect(f.tues).toHaveLength(0)
-      await new Promise((r) => setTimeout(r, 250))
+      await attendreQue(() => f.tues.length > 0)
       expect(f.tues).toHaveLength(1)
     } finally {
       c.detruire()
@@ -356,7 +356,7 @@ describe('processus de capture — lancement lent et fil sans bureau (conv-1077)
       expect(await c.listeVivants()).toEqual({ ok: true, vivants: ['a'] })
       expect(f.lancements).toHaveLength(1)
       // Jumeau : sans demande en attente, l'inactivité arrête toujours le processus.
-      await new Promise((r) => setTimeout(r, 250))
+      await attendreQue(() => f.tues.length > 0)
       expect(f.tues).toHaveLength(1)
     } finally {
       c.detruire()

@@ -91,17 +91,11 @@ function filAvecRunEnCours(titre: string): {
   return { id, run, tour }
 }
 
-const issueEn300ms = (suppression: Promise<unknown>): Promise<string> =>
-  Promise.race([
-    suppression.then(() => 'supprimée'),
-    new Promise<string>((resolve) => setTimeout(() => resolve('toujours en attente'), 300))
-  ])
-
 describe('supprimer un fil arrête son run, comme le bouton Stop', () => {
   it('os:conversations:remove coupe le run ET le tour, puis supprime', async () => {
     const { id, run, tour } = filAvecRunEnCours('run en cours')
 
-    expect(await issueEn300ms(appeler('os:conversations:remove', id))).toBe('supprimée')
+    await appeler('os:conversations:remove', id)
 
     expect(run.signal.aborted).toBe(true)
     expect(run.signal.reason).toBe('conversation-deleted')
@@ -119,9 +113,7 @@ describe('supprimer un fil arrête son run, comme le bouton Stop', () => {
     const b = filAvecRunEnCours('lot b')
     const temoin = filAvecRunEnCours('hors du lot')
 
-    expect(await issueEn300ms(appeler('os:conversations:removeMany', [a.id, b.id]))).toBe(
-      'supprimée'
-    )
+    await appeler('os:conversations:removeMany', [a.id, b.id])
 
     expect(a.run.signal.aborted && b.run.signal.aborted).toBe(true)
     expect(store.get(a.id) ?? store.get(b.id)).toBeUndefined()

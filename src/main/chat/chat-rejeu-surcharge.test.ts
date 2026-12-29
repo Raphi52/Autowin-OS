@@ -56,11 +56,10 @@ describe('rejeu du chat sur panne serveur temporaire', () => {
 
   it('un Stop pendant l attente rend la main tout de suite', async () => {
     const controleur = new AbortController()
-    const debut = Date.now()
     const attente = dormirAnnulable(60_000, controleur.signal)
     controleur.abort()
+    // Sans l'arrêt, cette minute dépasserait la limite du test.
     await attente
-    expect(Date.now() - debut).toBeLessThan(1000)
   })
 
   it('une attente nulle ou un signal deja annule ne bloque pas', async () => {

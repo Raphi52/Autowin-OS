@@ -1,8 +1,9 @@
 import * as fs from 'node:fs'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import {
   appendConversationFileTrace,
@@ -19,13 +20,12 @@ import {
  * par `trace-workspace-mutation.ts:91` après chaque écriture d'un outil du chat. Le disque était
  * saturé ; la ligne, elle, est minuscule : c'est l'écriture SUR LE FIL DE LA FENÊTRE qui gèle.
  *
- * DISQUE LENT SIMULÉ, à l'identique pour les deux formes : chaque écriture de `events.jsonl` coûte
- * LATENCE_MS. En synchrone, l'attente se paie sur le fil (attente active) ; en asynchrone, hors du fil
- * (minuterie). C'est exactement la différence que le journal des gels a mesurée.
+ * DISQUE LENT SIMULÉ : l'écriture asynchrone de `events.jsonl` attend LATENCE_MS hors du fil. Une
+ * écriture synchrone se voit à son APPEL, compté : un silence de la boucle mesuré en millisecondes
+ * disait la charge du poste autant que le défaut.
  */
 const etat = vi.hoisted(() => ({ disqueLent: false }))
 const LATENCE_MS = 300
-const SILENCE_MAX_MS = 100
 
 const versJournal = (chemin: unknown): boolean => String(chemin).endsWith('events.jsonl')
 
@@ -33,15 +33,8 @@ vi.mock('node:fs', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs')>()
   return {
     ...original,
-    appendFileSync: vi.fn((...args: Parameters<typeof original.appendFileSync>) => {
-      if (etat.disqueLent && versJournal(args[0])) {
-        const fin = performance.now() + 300
-        while (performance.now() < fin) {
-          /* disque lent : le fil attend */
-        }
-      }
-      return original.appendFileSync(...args)
-    })
+    appendFileSync: vi.fn(original.appendFileSync),
+    writeFileSync: vi.fn(original.writeFileSync)
   }
 })
 
@@ -51,7 +44,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     ...original,
     appendFile: vi.fn(async (...args: Parameters<typeof original.appendFile>) => {
       if (etat.disqueLent && versJournal(args[0])) {
-        await new Promise((fin) => setTimeout(fin, 300))
+        await new Promise((fin) => setTimeout(fin, LATENCE_MS))
       }
       return original.appendFile(...args)
     })
@@ -82,59 +75,29 @@ function trace(conversationId: string, eventId?: string): ConversationFileTrace 
   }
 }
 
-/** Battement de la boucle : rend le plus long silence observé et le nombre de tours. */
-function battement(): { arreter: () => { silenceMaxMs: number; tours: number } } {
-  let actif = true
-  let dernier = performance.now()
-  let silenceMaxMs = 0
-  let tours = 0
-  const tic = (): void => {
-    if (!actif) return
-    const maintenant = performance.now()
-    silenceMaxMs = Math.max(silenceMaxMs, maintenant - dernier)
-    dernier = maintenant
-    tours += 1
-    setImmediate(tic)
-  }
-  setImmediate(tic)
-  return {
-    arreter: () => {
-      actif = false
-      return { silenceMaxMs, tours }
-    }
-  }
-}
-
 describe('journal des traces de fichiers — écrire sans tenir la boucle', () => {
-  it(`disque lent (${LATENCE_MS} ms par écriture) : la boucle ne se tait jamais plus de ${SILENCE_MAX_MS} ms`, async () => {
+  it('disque lent : la trace est lisible aussitôt, et rien ne s’écrit sur le fil de la fenêtre', async () => {
     const racine = racineJetable()
     const journal = join(racine, 'conversation-file-trace-spool', 'events.jsonl')
     etat.disqueLent = true
     vi.mocked(fs.appendFileSync).mockClear()
+    vi.mocked(fs.writeFileSync).mockClear()
 
-    const mesure = battement()
     expect(appendConversationFileTrace(trace('conv-a'), racine)).toBe('appended')
     // Lue AUSSITÔT, avant que le disque lent ait fini : la trace fait déjà partie du journal.
     expect(readConversationFileTraces('conv-a', racine)).toHaveLength(1)
-    await vi.waitFor(() => expect(readFileSync(journal, 'utf8')).toContain('"conv-a"'), {
-      timeout: 5_000,
-      interval: 20
-    })
-    // Un tour de boucle de plus : le battement doit pouvoir constater le silence qui précède.
-    await new Promise((fin) => setTimeout(fin, 20))
-    const { silenceMaxMs, tours } = mesure.arreter()
-
-    expect(tours, `${tours} tours de boucle`).toBeGreaterThan(0)
-    expect(silenceMaxMs, `plus long silence : ${Math.round(silenceMaxMs)} ms`).toBeLessThan(
-      SILENCE_MAX_MS
-    )
+    // L'appel est revenu avant que le disque ait fini.
+    expect(existsSync(journal)).toBe(false)
+    await attendreQue(() => existsSync(journal) && readFileSync(journal, 'utf8').endsWith('\n'))
     // Posée UNE fois sur le disque, relue une fois.
     expect(readFileSync(journal, 'utf8').match(/"conv-a"/g)).toHaveLength(1)
     expect(readConversationFileTraces('conv-a', racine)).toHaveLength(1)
     // Aucune écriture synchrone du journal.
-    expect(
-      vi.mocked(fs.appendFileSync).mock.calls.filter(([chemin]) => versJournal(chemin))
-    ).toHaveLength(0)
+    const synchrones = [
+      ...vi.mocked(fs.appendFileSync).mock.calls,
+      ...vi.mocked(fs.writeFileSync).mock.calls
+    ]
+    expect(synchrones.filter(([chemin]) => versJournal(chemin))).toHaveLength(0)
   })
 
   it('une publication rejouée pendant que la première écriture est encore en route reste un doublon', async () => {
@@ -144,10 +107,7 @@ describe('journal des traces de fichiers — écrire sans tenir la boucle', () =
 
     expect(appendConversationFileTrace(trace('conv-b', 'publication:1'), racine)).toBe('appended')
     expect(appendConversationFileTrace(trace('conv-b', 'publication:1'), racine)).toBe('duplicate')
-    await vi.waitFor(() => expect(readFileSync(journal, 'utf8')).toContain('"conv-b"'), {
-      timeout: 5_000,
-      interval: 20
-    })
+    await attendreEcrituresDesTraces()
     expect(readFileSync(journal, 'utf8').match(/"conv-b"/g)).toHaveLength(1)
   })
 

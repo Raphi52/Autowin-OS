@@ -9,6 +9,7 @@
  * les fils actifs), ou jamais lancé sans la vue.
  */
 import { describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 
 vi.mock('electron', () => ({ ipcMain: { handle: () => undefined } }))
 vi.mock('./ipc-senders', () => ({ assertTrustedRendererSender: () => undefined }))
@@ -45,6 +46,7 @@ describe('Board — calcul à froid sans la vue', () => {
     // Avant les archives : aucun calcul, il ne couvrirait que les fils actifs.
     expect(lectures()).toBe(0)
     signaler()
+    await attendreQue(() => lectures() > 0)
     await laisserTourner()
     expect(lectures()).toBe(1)
   })
@@ -52,7 +54,7 @@ describe('Board — calcul à froid sans la vue', () => {
   it('un signal en échec ne lance rien et ne casse rien', async () => {
     const avertir = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const { lectures } = monter(Promise.reject(new Error('archives illisibles')))
-    await laisserTourner()
+    await attendreQue(() => avertir.mock.calls.length > 0)
     expect(lectures()).toBe(0)
     expect(avertir).toHaveBeenCalledWith(
       '[besoins] préchauffage du Board impossible :',

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { spawnSurvivable } from '../runs/survivable-spawn'
 import { killEscalate } from './watchdog'
 
@@ -20,11 +21,6 @@ const vivant = (pid: number): boolean => {
   }
 }
 
-const attendre = async (condition: () => boolean, delaiMs: number): Promise<boolean> => {
-  const limite = Date.now() + delaiMs
-  while (!condition() && Date.now() < limite) await new Promise((r) => setTimeout(r, 50))
-  return condition()
-}
 
 // Durées bornées : même un test interrompu ne laisse pas ces processus derrière lui.
 const VEILLE = 'setTimeout(()=>{},60000)'
@@ -55,13 +51,13 @@ describe.skipIf(process.platform !== 'win32')('killEscalate sur un vrai arbre Wi
     )
     racine = cli
     cli.stdout.on('data', (texte: Buffer) => arbre.push(Number(String(texte).trim())))
-    expect(await attendre(() => arbre.length === 1, 20_000)).toBe(true)
+    await attendreQue(() => arbre.length === 1)
     expect(arbre.every(vivant)).toBe(true)
 
     killEscalate(cli)
 
-    expect(await attendre(() => !arbre.some(vivant), 20_000)).toBe(true)
-    expect(await attendre(() => cli.signalCode !== null || cli.exitCode !== null, 5_000)).toBe(true)
+    await attendreQue(() => !arbre.some(vivant))
+    await attendreQue(() => cli.signalCode !== null || cli.exitCode !== null)
   }, 50_000)
 
   it('par le relais : la coupe est immédiate et emporte le CLI et son sous-processus', async () => {
@@ -83,14 +79,14 @@ describe.skipIf(process.platform !== 'win32')('killEscalate sur un vrai arbre Wi
       if (ligne.endsWith(']')) arbre = JSON.parse(ligne) as number[]
       return arbre.length === 2
     }
-    expect(await attendre(lire, 30_000)).toBe(true)
+    await attendreQue(lire)
     expect(arbre.every(vivant)).toBe(true)
 
     killEscalate(run.child, { relais: run.relais })
 
     // Le signal est déjà parti au retour de l'appel : l'agent n'a pas le temps d'un geste de plus.
     expect(run.child.killed).toBe(true)
-    expect(await attendre(() => !arbre.some(vivant), 20_000)).toBe(true)
+    await attendreQue(() => !arbre.some(vivant))
     run.release()
   }, 70_000)
 })

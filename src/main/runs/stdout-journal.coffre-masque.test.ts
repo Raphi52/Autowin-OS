@@ -2,6 +2,7 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 
 /**
  * Le journal `run-stdout/<jeton>.stdout.jsonl` est écrit par le processus de l'agent lui-même : le
@@ -56,15 +57,6 @@ afterEach(() => {
   dossier = undefined
 })
 
-const attendre = async (condition: () => boolean, delaiMs = 3_000): Promise<boolean> => {
-  const fin = Date.now() + delaiMs
-  while (Date.now() < fin) {
-    if (condition()) return true
-    await new Promise((r) => setTimeout(r, 20))
-  }
-  return condition()
-}
-
 describe('run-stdout — une valeur du coffre ne reste pas en clair sur le disque', () => {
   it('le journal suivi est masqué en place : même taille, lignes JSON intactes', async () => {
     dossier = mkdtempSync(join(tmpdir(), 'run-stdout-coffre-'))
@@ -115,13 +107,13 @@ describe('run-stdout — une valeur du coffre ne reste pas en clair sur le disqu
     const suivi = tailJsonLines(chemin, () => undefined, { pollMs: 20, isComplete: () => fini })
 
     appendFileSync(chemin, `${sortieOutil(`clé ${VALEUR} affichée`)}\n`)
-    const masqueeEnCours = await attendre(() => !readFileSync(chemin, 'utf8').includes(VALEUR))
+    // `fini` est encore faux : masquée seulement à la fin, la valeur ferait attendre ce test sans fin.
+    await attendreQue(() => !readFileSync(chemin, 'utf8').includes(VALEUR))
     // Le CLI continue d'écrire après le masquage : ses lignes suivantes ne sont pas abîmées.
     appendFileSync(chemin, `${L({ type: 'result', subtype: 'success', result: 'ok' })}\n`)
     fini = true
     await suivi
 
-    expect(masqueeEnCours).toBe(true)
     const relues = readFileSync(chemin, 'utf8').trim().split('\n')
     expect(relues).toHaveLength(3)
     expect(JSON.parse(relues[2]!).result).toBe('ok')

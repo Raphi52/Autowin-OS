@@ -10,6 +10,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 
 type Ecouteur = (...args: unknown[]) => void
 
@@ -164,10 +165,8 @@ describe('la vraie fenêtre de la mascotte — un plan de lots (conv-2422)', () 
       cssDeLEtat({ etat: 'attente', pastille: '1', fil: 'chef' }, 'magicien')
     )
     enCours = ['chef', 'lot-1']
-    await new Promise((fin) => setTimeout(fin, 1700))
-    expect(etat.feuilles.at(-1)).toBe(
-      cssDeLEtat({ etat: 'travail', pastille: '2', fil: null }, 'magicien')
-    )
+    const auTravail = cssDeLEtat({ etat: 'travail', pastille: '2', fil: null }, 'magicien')
+    await attendreQue(() => etat.feuilles.at(-1) === auTravail)
   })
 })
 
@@ -233,8 +232,7 @@ describe('la vraie fenêtre de la mascotte — reconnexion du Bureau à distance
     await laisserPasser()
     expect(etat.fenetres[0].visible).toBe(false)
     regardee = false
-    await new Promise((fin) => setTimeout(fin, 1700))
-    expect(etat.fenetres[0].visible).toBe(true)
+    await attendreQue(() => etat.fenetres[0].visible)
   })
 
   it('masquée dans les réglages, le déverrouillage ne fait renaître aucune fenêtre', async () => {

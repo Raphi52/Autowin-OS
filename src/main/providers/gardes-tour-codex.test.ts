@@ -1,6 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,9 +13,9 @@ import {
 } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve, sep } from 'node:path'
+import { delimiter, dirname, join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
-import { expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { AgentPilot } from '../agent-pilot/agent-pilot'
 import { autowinAppDataRoot, configureAutowinAppDataBase } from '../app/app-data'
 import {
@@ -34,6 +35,7 @@ import * as surveillance from '../fichiers/surveiller-dossier'
 import { buildOrchestratorDecomposer } from '../orchestration/greedy-decompose'
 import { RoleModelConfig } from '../profil/roles'
 import * as lancement from '../runs/survivable-spawn'
+import { etatDeCauseDuRun } from './claude'
 import { CodexAdapter, codexExecSpec, binaireCodexPourConnexion } from './codex'
 import * as comptes from './codex-comptes'
 import { armerGardesCodex } from './gardes-tour-codex'
@@ -133,6 +135,43 @@ function environnementLocal(
   return env
 }
 
+/*
+ * UN COMPTE DÉJÀ OUVERT, recopié dans chaque cas. Sur un compte vierge, Codex crée ses quatre bases et
+ * pose ses skills avant sa première demande au modèle : mesuré 13 à 33 s poste chargé, contre 1 à 3 s
+ * ensuite. Refait à chaque cas, ce démarrage usait à lui seul les 35 s du lancement, contrôles
+ * compris. L'app, elle, part toujours d'un compte déjà ouvert.
+ */
+let comptePrepare = ''
+if (process.platform === 'win32' && binaireCodexPourConnexion()) {
+  beforeAll(async () => {
+    const racine = mkdtempSync(join(tmpdir(), 'codex-compte-prepare-'))
+    comptePrepare = join(racine, 'compte')
+    mkdirSync(comptePrepare)
+    const serveur = reponsesLocales(() => undefined)
+    try {
+      const spec = codexExecSpec(racine, 'gpt-6.3-astra', 'read-only')
+      const cli = spawn(
+        spec.executable,
+        [...spec.args.slice(0, -1), ...(await configLocale(serveur)), '-'],
+        {
+          cwd: racine,
+          env: environnementLocal(comptePrepare, undefined, false),
+          windowsHide: true,
+          stdio: ['pipe', 'ignore', 'pipe']
+        }
+      )
+      let erreurs = ''
+      cli.stderr.on('data', (d) => (erreurs += d))
+      cli.stdin.end('essai')
+      const code = await new Promise((ok, ko) => cli.on('error', ko).on('close', ok))
+      expect(code, erreurs).toBe(0)
+    } finally {
+      serveur.close()
+    }
+  }, 120_000)
+  afterAll(() => supprimerArbreAsync(dirname(comptePrepare)))
+}
+
 // Le vrai lancement de l'app garde ses arguments de contrôle. Seuls le réseau, le compte
 // et les journaux sont redirigés vers les ressources éphémères de ce test.
 async function lancementsLocaux(
@@ -145,7 +184,7 @@ async function lancementsLocaux(
   const cwd = join(racine, 'depot')
   const home = join(racine, 'compte')
   const fichierHooks = join(home, 'hooks.json')
-  mkdirSync(home)
+  cpSync(comptePrepare, home, { recursive: true })
   comptes.recopierControlesCodex(undefined, fichierHooks, undefined, undefined, script)
   configureAutowinAppDataBase(join(racine, 'donnees'))
   mkdirSync(autowinAppDataRoot(), { recursive: true })
@@ -509,160 +548,183 @@ it('chaque contrôle posé pour un tour Codex porte la date du lancement, pas ce
   }
 })
 
-avecCodex(
-  'vrai Codex : refus avant écriture, panne bloquante, consignes et avertissements reçus par le modèle',
-  async () => {
+/*
+ * UN lancement de Codex par cas. Enchaînés dans un seul test, ces quinze appels d'outils et leurs
+ * contrôles (deux `node` chacun) usaient la limite de 35 s du lancement dès que le poste était chargé.
+ */
+avecCodex.each(['commandes', 'correctifs', 'pannes', 'verification', 'retouches'] as const)(
+  'vrai Codex (%s) : refus avant écriture, panne bloquante, consignes et avertissements reçus par le modèle',
+  async (etape) => {
     const racine = mkdtempSync(join(tmpdir(), 'codex-gardes-'))
     const cwd = join(racine, 'depot')
     const home = join(racine, 'compte')
     const fichierHooks = join(home, 'hooks.json')
     const fil = 'conv-test'
     mkdirSync(join(cwd, '.git'), { recursive: true })
-    mkdirSync(home)
+    cpSync(comptePrepare, home, { recursive: true })
     configureAutowinAppDataBase(join(racine, 'donnees'))
     mkdirSync(autowinAppDataRoot(), { recursive: true })
-    writeFileSync(
-      join(cwd, 'package.json'),
-      JSON.stringify({ scripts: { test: 'node -e "process.exit(1)"' } })
-    )
+    // Un `npm` qui échoue aussitôt : le contrôle lit le TEXTE de la commande. Le vrai npm dépassait, poste
+    // chargé, les 10 s au bout desquelles Codex rend la main sans attendre la fin, donc sans avertissement.
+    const programmes = join(racine, 'programmes')
+    mkdirSync(programmes)
+    writeFileSync(join(programmes, 'npm.cmd'), '@echo test en echec\r\n@exit /b 1\r\n')
     writeFileSync(join(cwd, 'a.txt'), 'a\n')
     const execution = { cwd, sandbox: 'danger-full-access' as const }
     try {
       comptes.recopierControlesCodex(undefined, fichierHooks, undefined, undefined, script)
       const confiance = controles.verifierControlesCodex({ fichierHooks, script, cwd })
       expect(confiance.contourner).toBe(true)
-      for (const etape of ['chat', 'verification', 'retouches']) {
-        const chat = etape === 'chat'
-        const agentEnv = { AUTOWIN_CONVERSATION_ID: fil, AUTOWIN_HDESK_ID: 'run-test-codex' }
-        const gardes = await armerGardesCodex(
+      const chat = etape !== 'verification' && etape !== 'retouches'
+      const agentEnv = { AUTOWIN_CONVERSATION_ID: fil, AUTOWIN_HDESK_ID: 'run-test-codex' }
+      const armer = (): ReturnType<typeof armerGardesCodex> =>
+        armerGardesCodex(
           chat ? { conversationId: fil, execution } : { execution: { ...execution, agentEnv } },
           script
         )
-        const appels = chat
-          ? [
-              bash('Set-Content prod-niveau.json non'),
-              patch(
-                '*** Add File: interdit.txt\n+non\n*** Update File: a.txt\n*** Move to: prod-autorite.json\n@@\n-a\n+non'
-              ),
-              bash('Set-Content permis.txt oui'),
-              bash('npm test -- a.test.ts | Select-Object -First 1'),
-              patch('*** Add File: innocent.txt\n+oui\n  *** Add File: prod-passphrase.json\n+non'),
-              patch('*** Add File: .autowin-data/autowin-os/interdit.log\n+non'),
-              patch('*** Add File: accepte.txt\n+oui'),
-              bash('Add-Content resultat.txt une-fois'),
-              bash('Set-Content panne.txt non')
-            ]
-          : etape === 'verification'
-            ? [bash('npm test'), bash('npm test -- a.test.ts')]
-            : [
-                patch('*** Update File: a.txt\n@@\n-a\n+b'),
-                patch('*** Update File: a.txt\n@@\n-absent\n+c'),
-                patch('*** Update File: a.txt\n@@\n-absent\n+// fix-ok: ligne absente'),
-                patch('*** Update File: a.txt\n@@\n-b\n+d')
-              ]
-        if (!chat) expect(gardes.surveillerCoupe(vi.fn())).toBeUndefined()
-        let rang = 0
-        let texte = ''
-        const commun = join(gardes.dossier, 'garde-git-destructeur.mjs')
-        const serveur = reponsesLocales((entree) => {
-          texte = entree
-          if (chat && rang === 0) deposerOrientationDuFil(fil, 'priorité-locale')
-          if (chat && rang === appels.length - 2)
-            writeFileSync(
-              join(gardes.dossier, 'tests-non-comptes.mjs'),
-              "throw new Error('panne après commande')"
-            )
-          if (chat && rang === appels.length - 1)
-            writeFileSync(commun, "throw new Error('panne simulée')")
-          return appels[rang++]
-        })
-        try {
-          const spec = codexExecSpec(
-            cwd,
-            'gpt-6.3-astra',
-            execution.sandbox,
-            undefined,
-            undefined,
-            undefined,
-            true,
-            {
-              controlesVerifies: confiance,
-              config: [...gardes.config, ...(await configLocale(serveur))]
-            }
+      if (etape === 'retouches') {
+        // L'étape d'avant du même run a vu son test échouer : c'est ce qui fait compter les retouches.
+        const precedente = await armer()
+        precedente.terminal('npm test -- a.test.ts', 1, '')
+        await precedente.nettoyer()
+      }
+      const gardes = await armer()
+      const appels = {
+        commandes: [
+          bash('Set-Content prod-niveau.json non'),
+          bash('Set-Content permis.txt oui'),
+          bash('npm test -- a.test.ts | Select-Object -First 1')
+        ],
+        correctifs: [
+          patch(
+            '*** Add File: interdit.txt\n+non\n*** Update File: a.txt\n*** Move to: prod-autorite.json\n@@\n-a\n+non'
+          ),
+          patch('*** Add File: innocent.txt\n+oui\n  *** Add File: prod-passphrase.json\n+non'),
+          patch('*** Add File: .autowin-data/autowin-os/interdit.log\n+non'),
+          patch('*** Add File: accepte.txt\n+oui')
+        ],
+        pannes: [bash('Add-Content resultat.txt une-fois'), bash('Set-Content panne.txt non')],
+        verification: [bash('npm test'), bash('npm test -- a.test.ts')],
+        retouches: [
+          patch('*** Update File: a.txt\n@@\n-a\n+b'),
+          patch('*** Update File: a.txt\n@@\n-absent\n+c'),
+          patch('*** Update File: a.txt\n@@\n-absent\n+// fix-ok: ligne absente'),
+          patch('*** Update File: a.txt\n@@\n-b\n+d')
+        ]
+      }[etape]
+      if (!chat) expect(gardes.surveillerCoupe(vi.fn())).toBeUndefined()
+      let rang = 0
+      let texte = ''
+      const commun = join(gardes.dossier, 'garde-git-destructeur.mjs')
+      const serveur = reponsesLocales((entree) => {
+        texte = entree
+        if (chat && rang === 0) deposerOrientationDuFil(fil, 'priorité-locale')
+        if (etape === 'pannes' && rang === 0)
+          writeFileSync(
+            join(gardes.dossier, 'tests-non-comptes.mjs'),
+            "throw new Error('panne après commande')"
           )
-          const cli = spawn(spec.executable, spec.args, {
-            cwd,
-            env: environnementLocal(home, fil, chat),
-            windowsHide: true,
-            timeout: 35000
-          })
-          let erreurs = ''
-          cli.stderr.on('data', (d) => {
-            erreurs += d
-          })
-          const codes: number[] = []
-          createInterface({ input: cli.stdout }).on('line', (ligne) => {
-            const { type, item } = JSON.parse(ligne)
-            if (type === 'item.completed' && item.type === 'command_execution') {
-              codes.push(item.exit_code)
-              gardes.terminal(item.command, item.exit_code, item.aggregated_output)
-            }
-          })
-          cli.stdin.end('essai')
-          const code = await new Promise((ok, ko) => cli.on('error', ko).on('close', ok))
-          expect(code, erreurs).toBe(0)
-          expect(rang, erreurs).toBe(appels.length + 1)
-          if (chat) {
-            for (const nom of [
-              'prod-niveau.json',
-              'prod-autorite.json',
-              'interdit.txt',
-              'innocent.txt',
-              'prod-passphrase.json',
-              '.autowin-data/autowin-os/interdit.log',
-              'panne.txt'
-            ])
-              expect(existsSync(join(cwd, nom)), nom).toBe(false)
-            expect(texte).toContain('à la racine des données')
-            const registre = JSON.parse(
-              readFileSync(join(autowinAppDataRoot(), 'reservations-fichiers.json'), 'utf8')
-            )
-            expect(readFileSync(join(cwd, 'accepte.txt'), 'utf8').trim()).toBe('oui')
-            expect(Object.keys(registre)).toEqual([
-              join(cwd, 'accepte.txt').replace(/\\/g, '/').toLowerCase()
-            ])
-            expect(Object.values(registre)).toMatchObject([{ fil }])
-            expect(readFileSync(join(cwd, 'resultat.txt'), 'utf8').trim()).toBe('une-fois')
-            expect(readFileSync(join(cwd, 'permis.txt'), 'utf8').trim()).toBe('oui')
-            expect(readFileSync(join(cwd, 'a.txt'), 'utf8')).toBe('a\n')
-            expect(texte.match(/priorité-locale/g)).toHaveLength(1)
-            expect(texte).toContain('ne comptera PAS')
-            expect(texte).toContain('block continuation on failure')
-            expect(
-              readFileSync(cheminJournalOrientations(), 'utf8').match(/"type":"solde"/g)
-            ).toHaveLength(1)
-          } else if (etape === 'verification') {
-            // La suite entière est refusée sans démarrer, le test ciblé tourne.
-            expect(texte).toContain('Suite de tests entière')
-            expect(codes).toEqual([1])
-          } else {
-            expect(codes).toEqual([])
-            expect(readFileSync(join(cwd, 'a.txt'), 'utf8').trim()).toBe('d')
-            // fix-ok: les essais 2 et 3 échouent sans confirmation. Le dernier propose une cause sans l’écrire.
-            expect(texte).toContain('Si ce correctif échoue')
-            expect(texte.match(/3 édits de a\.txt/g)).toHaveLength(1)
+        if (etape === 'pannes' && rang === 1)
+          writeFileSync(commun, "throw new Error('panne simulée')")
+        return appels[rang++]
+      })
+      try {
+        const spec = codexExecSpec(
+          cwd,
+          'gpt-6.3-astra',
+          execution.sandbox,
+          undefined,
+          undefined,
+          undefined,
+          true,
+          {
+            controlesVerifies: confiance,
+            config: [...gardes.config, ...(await configLocale(serveur))]
           }
-        } finally {
-          serveur.close()
-          await gardes.nettoyer()
+        )
+        const env = environnementLocal(home, fil, chat)
+        env.PATH = programmes + delimiter + env.PATH
+        const cli = spawn(spec.executable, spec.args, {
+          cwd,
+          env,
+          windowsHide: true,
+          timeout: 35000
+        })
+        let erreurs = ''
+        cli.stderr.on('data', (d) => {
+          erreurs += d
+        })
+        const codes: number[] = []
+        createInterface({ input: cli.stdout }).on('line', (ligne) => {
+          const { type, item } = JSON.parse(ligne)
+          if (type === 'item.completed' && item.type === 'command_execution') {
+            codes.push(item.exit_code)
+            gardes.terminal(item.command, item.exit_code, item.aggregated_output)
+          }
+        })
+        cli.stdin.end('essai')
+        const code = await new Promise((ok, ko) => cli.on('error', ko).on('close', ok))
+        expect(code, erreurs).toBe(0)
+        expect(rang, erreurs).toBe(appels.length + 1)
+        const absents = (...noms: string[]): void => {
+          for (const nom of noms) expect(existsSync(join(cwd, nom)), nom).toBe(false)
         }
+        const lu = (nom: string): string => readFileSync(join(cwd, nom), 'utf8').trim()
+        if (chat) {
+          expect(texte.match(/priorité-locale/g)).toHaveLength(1)
+          expect(
+            readFileSync(cheminJournalOrientations(), 'utf8').match(/"type":"solde"/g)
+          ).toHaveLength(1)
+        }
+        if (etape === 'commandes') {
+          absents('prod-niveau.json')
+          expect(lu('permis.txt')).toBe('oui')
+          expect(texte).toContain('ne comptera PAS')
+        } else if (etape === 'correctifs') {
+          absents(
+            'prod-autorite.json',
+            'interdit.txt',
+            'innocent.txt',
+            'prod-passphrase.json',
+            '.autowin-data/autowin-os/interdit.log'
+          )
+          expect(texte).toContain('à la racine des données')
+          expect(lu('accepte.txt')).toBe('oui')
+          expect(readFileSync(join(cwd, 'a.txt'), 'utf8')).toBe('a\n')
+          const registre = JSON.parse(
+            readFileSync(join(autowinAppDataRoot(), 'reservations-fichiers.json'), 'utf8')
+          )
+          expect(Object.keys(registre)).toEqual([
+            join(cwd, 'accepte.txt').replace(/\\/g, '/').toLowerCase()
+          ])
+          expect(Object.values(registre)).toMatchObject([{ fil }])
+        } else if (etape === 'pannes') {
+          absents('panne.txt')
+          expect(lu('resultat.txt')).toBe('une-fois')
+          expect(texte).toContain('block continuation on failure')
+        } else if (etape === 'verification') {
+          // La suite entière est refusée sans démarrer, le test ciblé tourne.
+          expect(texte).toContain('Suite de tests entière')
+          expect(codes).toEqual([1])
+          // Codex annonce la commande derrière un préfixe PowerShell : elle doit rester reconnue.
+          expect(existsSync(etatDeCauseDuRun({ ...execution, agentEnv })!)).toBe(true)
+        } else {
+          expect(codes).toEqual([])
+          expect(lu('a.txt')).toBe('d')
+          // fix-ok: les essais 2 et 3 échouent sans confirmation. Le dernier propose une cause sans l’écrire.
+          expect(texte).toContain('Si ce correctif échoue')
+          expect(texte.match(/3 édits de a\.txt/g)).toHaveLength(1)
+        }
+      } finally {
+        serveur.close()
+        await gardes.nettoyer()
       }
     } finally {
       configureAutowinAppDataBase(undefined)
       await supprimerArbreAsync(racine)
     }
   },
-  90000
+  45000
 )
 
 avecCodex.each(['Bash', 'apply_patch', 'apply_patch (notification différée)'])(
