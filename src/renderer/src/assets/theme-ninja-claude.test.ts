@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
 import { exigerAJour } from '../../../../scripts/feuilles-generees.mjs'
+import { ordreDeChargement } from '../feuilles-chargees.harness'
 
 // fix-ok: vu rouge d abord (feuille et import absents), puis mis en forme par prettier ; aucune assertion desserree.
 /**
@@ -47,11 +48,8 @@ describe('theme Ninja Claude', () => {
 
   /** ENTREE QUI DOIT FAIRE ECHOUER CE CAS : oublier l'import, ou charger la main AVANT la couche. */
   it('est charge par l application, la couche generee AVANT la feuille ecrite a la main', () => {
-    const app = lire('../App.tsx')
-    const genere = app.indexOf("import './assets/theme-ninja-claude.genere.css'")
-    const main = app.indexOf("import './assets/theme-ninja-claude.css'")
-    expect(genere).toBeGreaterThan(-1)
-    expect(main).toBeGreaterThan(genere)
+    const ordre = ['theme-ninja-claude.genere.css', 'theme-ninja-claude.css']
+    expect(ordreDeChargement(...ordre)).toEqual(ordre)
   })
 
   /**

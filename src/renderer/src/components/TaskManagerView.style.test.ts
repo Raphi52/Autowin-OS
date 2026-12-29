@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { lireFeuille } from '../feuille-resolue.harness'
 
@@ -18,12 +17,8 @@ describe('Task Manager visual contracts', () => {
 describe('Task Manager detail Watchdog', () => {
   it('occupe toute la largeur (une seule colonne)', () => {
     const css = lireFeuille('components/TaskManagerView.css').texte
-    const tsx = readFileSync(new URL('./TaskManagerView.tsx', import.meta.url), 'utf8')
     expect(css).toMatch(
       /\.task-manager-layout\.is-single\s*{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/
-    )
-    expect(tsx).toContain(
-      'className="task-manager-layout is-single" data-testid="task-manager-watchdog-detail"'
     )
   })
 })

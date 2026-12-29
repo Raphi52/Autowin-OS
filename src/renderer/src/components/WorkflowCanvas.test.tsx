@@ -44,6 +44,24 @@ const clic = (id: string): void => {
 }
 const dernier = (): CanvasGraph => onChange.mock.calls[onChange.mock.calls.length - 1][0]
 
+describe('le plan défile, son devis reste en place', () => {
+  it('la surface a la largeur du graphe dans une boîte qui défile ; la barre d’état en est la voisine', () => {
+    render()
+    const boite = q<HTMLElement>('.wf-plan-zone > .wf-plan-viewport')
+    const surface = boite.querySelector<HTMLElement>(':scope > .wf-plan')!
+    const largeur = parseFloat(surface.style.width)
+    expect(largeur).toBeGreaterThan(0)
+    // Posée DANS la boîte qui défile, elle partirait avec le graphe.
+    expect(q('.wf-plan-zone > .wf-statusbar')).not.toBeNull()
+    const longue = Array.from({ length: 12 }, (_, i) => ({
+      id: `build-${i}`,
+      phase: 'build' as const
+    }))
+    render({ graph: { entry: 'build-0', nodes: longue, edges: [] } })
+    expect(parseFloat(q<HTMLElement>('.wf-plan').style.width)).toBeGreaterThan(largeur)
+  })
+})
+
 describe('composer la chaîne', () => {
   it('la palette ajoute une phase au bout, et la relie', () => {
     render()

@@ -51,13 +51,9 @@ describe('vue Workflows — le style tient ses promesses', () => {
 
     const surface = corpsDeRegle('WorkflowCanvas.css', '.wf-plan')
     expect(surface).toBeDefined()
+    // Sa taille vient du graphe, et la barre d'état reste hors de la boîte : `WorkflowCanvas.test.tsx`.
     // La surface ne doit PAS défiler elle-même, sinon on recrée le défaut.
     expect(surface).not.toMatch(/overflow\s*:/)
-
-    // Et sa taille vient du graphe, posée en ligne par le composant.
-    const tsx = lire('WorkflowCanvas.tsx')
-    expect(tsx).toMatch(/className="wf-plan-viewport"/)
-    expect(tsx).toMatch(/className="wf-plan"[\s\S]{0,80}width:\s*planW/)
   })
 
   it('le devis « ≤N exéc. » reste visible quand on défile vers la droite', () => {
@@ -73,11 +69,6 @@ describe('vue Workflows — le style tient ses promesses', () => {
     expect(corpsDeRegle('WorkflowCanvas.css', '.wf-plan-viewport')).not.toMatch(
       /position\s*:\s*relative/
     )
-
-    // La barre est un frère du viewport, pas son enfant.
-    const tsx = lire('WorkflowCanvas.tsx')
-    const viewportPuisBarre = tsx.match(/wf-plan-viewport[\s\S]*?wf-statusbar/)?.[0] ?? ''
-    expect(viewportPuisBarre).toMatch(/<\/div>\s*<\/div>[\s\S]*wf-statusbar/)
   })
 
   it('le voile flouté ne recouvre pas le quadrillage du plan', () => {

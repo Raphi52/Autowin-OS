@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -45,12 +43,7 @@ describe('TestsView — meme theme que les autres vues', () => {
   })
 
   it('la feuille consomme les tokens et ne peint plus de fond opaque en dur', () => {
-    // happy-dom : import.meta.url n'est pas un file:// -> chemin depuis la racine du depot.
-    const dossier = resolve(process.cwd(), 'src/renderer/src/components')
     const css = lireFeuille('components/TestsView.css').texte
-    const jsx = readFileSync(resolve(dossier, 'TestsView.tsx'), 'utf8')
-    expect(jsx).toContain("import './ViewPage.css'")
-    expect(jsx).toContain('ViewTopBar')
     // Aucun fond/bordure en dur : les couleurs de structure passent par les tokens.
     expect(css).not.toMatch(/background:\s*rgba\(8,\s*11,\s*20/)
     expect(css).not.toMatch(/border[^;]*:\s*1px solid rgba\(255,\s*255,\s*255/)

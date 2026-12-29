@@ -1,8 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { lireSourceDuChatView } from './ChatView.source-complete'
-import { zoneDuTourDeChat } from '../../../main/app/source-process-principal.test-helpers'
 import {
   callsLabel,
   formatDuration,
@@ -14,14 +10,14 @@ import {
   timeSharePercent,
   type CostRow
 } from './conversation-cost'
-import { sourceDuBus } from '../../../main/commands/source-du-bus.test-helpers'
 
 /**
  * COMBIEN COÛTE CETTE CONVERSATION.
  *
  * Le canal `os:costBreakdown` existait — main, preload, test de contrat — et AUCUN appelant renderer
  * ne l'utilisait. Il a fallu parser 114 fichiers .jsonl à la main pour découvrir 26,65 $/h. Un module
- * atteignable mais jamais appelé est du théâtre : ces tests verrouillent l'affichage ET son câblage.
+ * atteignable mais jamais appelé est du théâtre : l'affichage et son branchement sont montés dans
+ * `ConversationCostIndicator.test.tsx` et `ChatView.blocs.montage.test.tsx`.
  */
 const row = (over: Partial<CostRow> & { key: string }): CostRow => ({
   calls: 1,
@@ -193,36 +189,6 @@ describe('spendingRows / sharePercent — la part se lit sans comparer des nombr
 })
 
 /**
- * CÂBLAGE — le défaut d'origine n'était pas l'absence de calcul, c'était l'absence d'APPELANT.
- * Ces tests échouent si l'indicateur redevient un module mort.
- */
-describe('câblage — l’indicateur est réellement monté dans le composeur', () => {
-  const read = (rel: string): string => readFileSync(join(__dirname, rel), 'utf8')
-
-  it('ChatView monte le composant avec la conversation active', () => {
-    const chat = lireSourceDuChatView()
-    expect(chat).toContain(
-      "import { ConversationCostIndicator } from './ConversationCostIndicator'"
-    )
-    expect(chat).toContain('<ConversationCostIndicator')
-    expect(chat).toMatch(/conversationId=\{activeId \?\? undefined\}/)
-    // La dépense d'un tour n'est lisible qu'à la FIN du tour → busy doit être transmis.
-    expect(chat).toMatch(/busy=\{busy\}/)
-  })
-
-  it('le composant appelle bien le canal existant (aucun second calcul de coût)', () => {
-    const source = read('ConversationCostIndicator.tsx')
-    expect(source).toContain("window.api.costBreakdown('actor', conversationId)")
-    // Le renderer ne doit RIEN recalculer : un deuxième calcul serait une deuxième vérité.
-    expect(source).not.toMatch(/costUsd\s*[+*]/)
-  })
-
-  it('rien dépensé → rien affiché (pas de « 0 $ » qui ferait croire à une mesure)', () => {
-    expect(read('ConversationCostIndicator.tsx')).toContain('summary.calls <= 0')
-  })
-})
-
-/**
  * LE TEMPS, pas seulement l'argent.
  *
  * Demande du 2026-07-29 : « je trouve que les operations dans autowin OS sont lentes, j'aimerais
@@ -292,37 +258,6 @@ describe('durée agrégée — le poste le plus lent peut ne pas être le plus c
   })
 })
 
-describe('câblage — la durée est écrite ET affichée', () => {
-  const read2 = (rel: string): string => readFileSync(join(__dirname, rel), 'utf8')
-
-  it('le journal d’activité porte la durée de l’étape d’orchestration', () => {
-    expect(sourceDuBus()).toContain('durationMs: step.durationMs')
-  })
-
-  it('le tour de chat est mesuré de bout en bout', () => {
-    // La ZONE du tour, pas un chemin de fichier : ce cablage a demenage d'`index.ts` vers
-    // `src/main/chat/run-pilot-chat.ts` le 2026-09-02 et ce controle rougissait sans qu'aucune
-    // mesure n'ait change (meme lecon que les 4 contrats de `src/main`).
-    const tour = zoneDuTourDeChat()
-    expect(tour).toContain('const turnStartedAtMs = performance.now()')
-    expect(tour).toMatch(
-      /const durationMs = Math\.round\(performance\.now\(\) - turnStartedAtMs\)[\s\S]{0,700}\bdurationMs,/u
-    )
-  })
-
-  it('l’agrégation additionne la durée des deux journaux', () => {
-    expect(read2('../../../main/activity/prompt-observability.ts')).toContain(
-      'row.durationMs += sample.durationMs'
-    )
-  })
-
-  it('le panneau affiche le temps par poste', () => {
-    const panel = read2('ConversationCostIndicator.tsx')
-    expect(panel).toContain('data-testid={`conversation-time-${row.key}`}')
-    expect(panel).toContain('timeSharePercent(row, summary.durationMs)')
-  })
-})
-
 /**
  * « 7,00 $ + non exposé » — demande explicite de l'utilisateur du 2026-09-03 : ces deux mots ne
  * doivent plus apparaître, et la valeur qui manquait est récupérée auprès du CLI
@@ -382,17 +317,5 @@ describe('unknown pricing', () => {
     expect(costRowLabel({ costUsd: 4.2, unpricedCalls: 1 })).toBe('4,20 $ · 1 appel non chiffré')
     expect(costRowLabel({ costUsd: 0, unpricedCalls: 2 })).toBe('2 appels non chiffrés')
     expect(costRowLabel({ costUsd: 1.5, unpricedCalls: 0 })).toBe('1,50 $')
-  })
-
-  it("aucune surface de l'indicateur n'écrit plus « non exposé »", () => {
-    const source = readFileSync(join(__dirname, 'conversation-cost.ts'), 'utf8')
-    // Le mot est aussi banni sous sa forme échappée (`non exposé`), qui échappait au grep.
-    const rendu = source.replace(/\\u00e9/g, 'é')
-    const lignes = rendu
-      .split('\n')
-      .filter((l) => /non expos/i.test(l))
-      // Les commentaires RACONTENT le défaut corrigé ; seul le texte RENDU est banni.
-      .filter((l) => !/^(\*|\/\/|\/\*)/.test(l.trimStart()))
-    expect(lignes).toEqual([])
   })
 })

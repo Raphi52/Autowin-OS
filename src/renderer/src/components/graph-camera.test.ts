@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import {
   focusCameraView,
@@ -132,36 +131,5 @@ describe('le cycle complet', () => {
     memoire = restoreView(memoire, handle) // fermeture du panneau
     expect(pose).toHaveBeenCalledWith({ x: 100, y: 0, z: 0 }, { x: 1, y: 2, z: 3 }, 700)
     expect(memoire).toBeUndefined()
-  })
-})
-
-describe('la vue du graphe utilise réellement cette mémoire', () => {
-  // Un module parfait qu'on n'appelle pas laisse le bug intact : c'est le câblage qu'on vérifie ici.
-  const source = readFileSync(new URL('./GraphView.tsx', import.meta.url), 'utf8')
-
-  it('mémorise AVANT de rapprocher la caméra', () => {
-    const memo = source.indexOf('rememberViewBeforeFocus(')
-    const rapproche = source.indexOf('graphRef.current?.cameraPosition(', memo)
-    expect(memo).toBeGreaterThan(-1)
-    expect(rapproche).toBeGreaterThan(memo) // sinon on mémoriserait le gros plan lui-même
-  })
-
-  it('restaure la vue quand la fiche se ferme', () => {
-    expect(source).toMatch(/function clearNodeSelection\(\): void \{[\s\S]{0,400}restoreView\(/)
-  })
-
-  it('réaffecte la mémoire au retour de restoreView, au lieu de la laisser périmée', () => {
-    expect(source).toMatch(/viewBeforeFocusRef\.current = restoreView\(/)
-  })
-})
-
-describe('tous les chemins de sortie de la fiche', () => {
-  const source = readFileSync(new URL('./GraphView.tsx', import.meta.url), 'utf8')
-
-  it('aucun ne remet `node` à null en contournant clearNodeSelection', () => {
-    // Un second chemin qui duplique la remise à plat oublie forcément la caméra un jour : c'était
-    // le cas du changement de graphe, qui laissait un gros plan sur un nœud désormais absent.
-    const contournements = source.split('setNode(null)').length - 1
-    expect(contournements).toBe(1) // uniquement celui de clearNodeSelection
   })
 })

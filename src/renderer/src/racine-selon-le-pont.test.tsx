@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { act, createElement, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -9,7 +7,8 @@ import { pontElectronPresent, racineSelonLePont } from './racine-selon-le-pont'
 /**
  * L'interface ouverte dans un navigateur ordinaire. Entrée qui doit faire échouer ce
  * fichier : une interface montée sans le pont `window.api` (elle plante et laisse un écran noir),
- * ou l'écran d'explication montré à la place de l'interface alors que le pont est là.
+ * ou l'écran d'explication montré à la place de l'interface alors que le pont est là. Que `main.tsx`
+ * passe bien par ce choix : `main.montage.test.tsx`.
  */
 let container: HTMLDivElement
 let root: Root
@@ -62,10 +61,5 @@ describe('racineSelonLePont', () => {
       'interface complète'
     )
     expect(container.querySelector('[data-testid="hors-electron"]')).toBeNull()
-  })
-
-  it('main.tsx monte l’interface par ce choix, jamais <App /> en direct', () => {
-    const source = readFileSync(join(__dirname, 'main.tsx'), 'utf8')
-    expect(source).toMatch(/racineSelonLePont\(window,\s*<App \/>\)/)
   })
 })

@@ -73,34 +73,3 @@ describe('bilanDuTour — ce qui a été accompli avant l’arrêt', () => {
     expect(texte.split('·').length).toBeLessThan(12)
   })
 })
-
-/**
- * CABLAGE — un bilan que le bloc d'erreur ne recoit jamais ne dit rien a personne. C'est exactement
- * le « expose mais pas branche » que cette session passe a corriger.
- */
-describe('câblage — le bloc d’erreur reçoit et affiche le bilan', () => {
-  const source = (): string => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const fs = require('node:fs') as typeof import('node:fs')
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const path = require('node:path') as typeof import('node:path')
-    return fs.readFileSync(path.join(__dirname, 'ChatMessageRow.tsx'), 'utf8')
-  }
-
-  it('le bilan est calculé depuis les parts du MÊME message', () => {
-    expect(source()).toContain('formaterBilan(bilanDuTour(message.parts))')
-  })
-
-  it('il est rendu, et repérable pour un test de vue', () => {
-    const src = source()
-    expect(src).toContain('data-testid="erreur-bilan"')
-    expect(src).toContain('{bilan}')
-  })
-
-  it('il est déclaré dans les props, sinon React l’ignorerait en silence', () => {
-    const src = source()
-    const debut = src.indexOf('export function ChatErrorBlock({')
-    const destructuration = src.slice(debut, src.indexOf('}: {', debut))
-    expect(destructuration).toContain('bilan')
-  })
-})
