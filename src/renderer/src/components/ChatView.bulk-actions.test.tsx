@@ -93,3 +93,47 @@ describe('ChatView — actions groupées de la sélection', () => {
     expect(conversationsSetProject).toHaveBeenCalledWith('B', 'Factures')
   })
 })
+
+describe('ChatView — menu d’une conversation', () => {
+  let harness: ChatHarness | undefined
+  beforeAll(installRafShim)
+  afterEach(async () => {
+    await harness?.unmount()
+    harness = undefined
+    window.localStorage.clear()
+  })
+  const entree = (nom: string): HTMLElement | null =>
+    document.querySelector<HTMLElement>(`[data-testid="${nom}"]`)
+  const choisir = async (nom: string): Promise<void> => {
+    await act(async () => {
+      harness!.container.querySelector<HTMLButtonElement>('.conv-menu-trigger')!.click()
+    })
+    await act(async () => entree(nom)!.click())
+  }
+
+  it('archivage refusé par le disque : la raison est dite', async () => {
+    harness = await mountChat(
+      chatApi({
+        conversations: vi.fn().mockResolvedValue([conversation('A')]),
+        conversationsSetInactive: vi.fn().mockRejectedValue(new Error('disque plein'))
+      })
+    )
+    await choisir('conv-menu-inactive')
+    expect(document.querySelector('[data-testid="chat-workflow-notice"]')?.textContent).toContain(
+      'disque plein'
+    )
+  })
+
+  it('sortir le fil de sa catégorie referme le menu', async () => {
+    const conversationsSetProject = vi.fn().mockResolvedValue(null)
+    harness = await mountChat(
+      chatApi({
+        conversations: vi.fn().mockResolvedValue([{ ...conversation('A'), categorie: 'archives' }]),
+        conversationsSetProject
+      })
+    )
+    await choisir('conv-menu-clear-project')
+    expect(conversationsSetProject).toHaveBeenCalledWith('A', null)
+    expect(entree('conv-menu-inactive')).toBeNull()
+  })
+})

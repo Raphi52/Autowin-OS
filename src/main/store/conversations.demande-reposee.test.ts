@@ -55,6 +55,19 @@ describe('recherche — une demande deja posee', () => {
     expect(store.search(DEMANDE)[0]?.id).toBe(ids.Origine)
   })
 
+  it('une demande de quatre mots suffit à retrouver le fil où elle a été posée', () => {
+    let horloge = 1000
+    const store = new ConversationStore(() => horloge++)
+    const bavarde = store.create({ title: 'Bavarde', provider: 'claude' })
+    // Chaque mot y revient plus souvent que dans l'origine, jamais avec les autres.
+    for (const mot of ['plafond', 'journalier', 'watchdog', 'mails'])
+      for (const suite of ['relance', 'encore', 'atteint', 'absent'])
+        store.append(bavarde.id, { role: 'user', content: `${mot} ${suite}` })
+    const origine = store.create({ title: 'Origine', provider: 'claude' })
+    store.append(origine.id, { role: 'user', content: 'plafond journalier watchdog mails' })
+    expect(store.search('plafond journalier watchdog mails')[0]?.id).toBe(origine.id)
+  })
+
   it('un message qui ne porte PAS le mot sujet ne passe pas devant', () => {
     // Les mots d'adresse sont COURANTS (six fils), le sujet est RARE : le cas reel du re-classement.
     // Chaque fil d'adresse couvre 9 mots sur 10 de la demande -- tous sauf « zarbitro ».
