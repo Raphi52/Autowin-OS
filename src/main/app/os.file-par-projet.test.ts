@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { configureAutowinAppDataBase, ensureAutowinAppData } from './app-data'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 
 /*
@@ -23,7 +24,7 @@ vi.mock('../activity/conversation-file-trace-spool', async (original) => ({
   readRecentConversationFileTraces: async () => []
 }))
 const { AutowinOS } = await import('./os')
-const { FileParCle } = await import('../git/file-par-projet')
+const { entreesParProjet, FileParCle } = await import('../git/file-par-projet')
 
 let racine = ''
 beforeEach(() => {
@@ -77,4 +78,19 @@ describe('la file des intégrations', () => {
     await unTour()
     expect(commencees).toEqual(['premier', 'second'])
   })
+})
+
+it('le contrôle des groupes est branché avec un journal dans les données de l’app', () => {
+  configureAutowinAppDataBase(racine)
+  const brancher = vi.spyOn(entreesParProjet, 'brancherLeControle').mockReturnValue(undefined)
+  const controler = vi.fn()
+  const os = Object.create(AutowinOS.prototype) as InstanceType<typeof AutowinOS>
+  os.brancherLeControleDeFusion(controler)
+  // Hors du dépôt et relu au démarrage suivant : c'est la trace d'un groupe coupé par une fermeture.
+  expect(brancher).toHaveBeenCalledExactlyOnceWith({
+    controler,
+    journal: join(ensureAutowinAppData(), 'entrees-groupees')
+  })
+  brancher.mockRestore()
+  configureAutowinAppDataBase(undefined)
 })

@@ -29,10 +29,13 @@ import type { SuiteFinale } from '../../shared/plan-de-lots-contrats'
  *
  * ELLE NE JOUE QUE LES TESTS LIÉS AUX FICHIERS DU PLAN (2026-12-26). La suite entière (2 879 fichiers
  * de test dans ce dépôt) ne finissait plus sous son heure sur un poste chargé : plan-f819c2f8 est resté
- * bloqué sur « coupée au plafond de temps ». Les fichiers du plan sont ceux des commits de ses lots :
- * 41 fichiers par 9 commits sur ce plan, quand 637 avaient changé sur main pendant sa durée. Le moindre
- * doute (aucun commit retrouvé, configuration des tests touchée) rend la suite entière : un doute ne
- * réduit jamais la couverture.
+ * bloqué sur « coupée au plafond de temps ». Les fichiers du plan sont ceux des commits de ses lots et de
+ * son chef : 41 fichiers par 9 commits sur ce plan, quand 637 avaient changé sur main pendant sa durée. Le
+ * moindre doute (aucun commit retrouvé, configuration des tests touchée) rend la suite entière : un doute
+ * ne réduit jamais la couverture.
+ *
+ * UN FICHIER QU'AUCUN TEST NE VISE REND AUSSI LA SUITE ENTIÈRE. Il est entré avec son lot sur la promesse
+ * que la fin du plan le jugerait. Seule exception : le projet dont la suite de nuit joue tout de toute façon.
  */
 
 /**
@@ -51,6 +54,13 @@ export const PLAFOND_MAX_D_UNE_SELECTION_MS = 2 * 60 * 60_000
  * d'après les durées que vitest garde, soit 1 h 49 sans charge ; le double laisse la place à la charge.
  */
 export const PLAFOND_SUITE_COMPLETE_MS = 4 * 60 * 60_000
+
+export interface ContexteDuPlan {
+  /** Le fil chef : ses commits sont du travail du plan, mais ne prouvent rien de celui des lots. */
+  chef?: string
+  /** Ce projet est celui que la suite de nuit joue en entier (`task-manager/suite-de-nuit.ts`). */
+  laNuitRattrape?: boolean
+}
 
 export interface SuiteEntiereDemandee {
   /** Dit pourquoi tout se joue, à la place des doutes sur les fichiers d'un plan. */
@@ -126,7 +136,8 @@ export async function jouerLaSuiteComplete(
   /** Hors de tout plan : tout jouer. */
   entiere?: SuiteEntiereDemandee,
   /** Le fil d'un run : l'app commite un lot sous `agent <run>`, sans nommer son fil. */
-  filDuRun: (run: string) => string | undefined = () => undefined
+  filDuRun: (run: string) => string | undefined = () => undefined,
+  { chef, laNuitRattrape = false }: ContexteDuPlan = {}
 ): Promise<IssueDeSuiteComplete> {
   if (!repo) return { etat: 'sans-objet', detail: 'Le plan n’est rangé dans aucun projet.' }
   if (projetsAJouer(repo).length === 0)
@@ -144,7 +155,7 @@ export async function jouerLaSuiteComplete(
     if (projets.length === 0) return indisponible('la branche réunie ne déclare plus aucune suite')
     const portee: Portee = entiere
       ? { suiteEntiere: entiere.motif }
-      : await porteeDuPlan(copie.chemin, commit, creeLe, fils, filDuRun)
+      : await porteeDuPlan(copie.chemin, commit, creeLe, fils, filDuRun, chef)
     const details: string[] = 'fichiers' in portee ? [portee.resume] : []
     let joues = 0
     for (const projet of projets) {
@@ -152,7 +163,16 @@ export async function jouerLaSuiteComplete(
         'fichiers' in portee
           ? { ...portee, fichiers: fichiersDuProjet(portee.fichiers, projet, projets) }
           : portee
-      const vu = await jouerUnProjet(bus, copie.chemin, repo, projet, creeLe, commit, duProjet)
+      const vu = await jouerUnProjet(
+        bus,
+        copie.chemin,
+        repo,
+        projet,
+        creeLe,
+        commit,
+        duProjet,
+        laNuitRattrape
+      )
       const duree = `Durée : ${minutes(Date.now() - debut)} min environ.`
       if (!vu.ok) return { ...vu.issue, detail: `${vu.issue.detail} ${duree}` }
       details.push(vu.detail)
@@ -173,17 +193,19 @@ export async function jouerLaSuiteComplete(
 type Portee = { fichiers: string[]; resume: string } | { suiteEntiere: string }
 
 /**
- * Les fichiers des commits des lots, entre le commit d'avant le plan et celui jugé, supprimés compris :
- * sujet qui finit par le fil d'un lot, `(conv-NNN)`, ou commit posé par l'app pour un run de ce fil. Un
- * run que plus rien n'attribue est gardé : trop couvrir coûte des minutes, l'oublier rend un faux vert. Pas tout le diff depuis le départ : main reçoit pendant ce
- * temps le travail d'autres fils, que le plan n'a pas à rejouer.
+ * Les fichiers des commits des lots et du chef, entre le commit d'avant le plan et celui jugé, supprimés
+ * compris : sujet qui finit par le fil de l'un d'eux, `(conv-NNN)`, ou commit posé par l'app pour un run de ce fil. Un
+ * run que plus rien n'attribue est gardé : trop couvrir coûte des minutes, l'oublier rend un faux vert.
+ * Pas tout le diff depuis le départ : main reçoit pendant ce temps le travail d'autres fils, que le plan
+ * n'a pas à rejouer.
  */
 async function porteeDuPlan(
   copie: string,
   commit: string,
   creeLe: number,
   fils: readonly string[],
-  filDuRun: (run: string) => string | undefined
+  filDuRun: (run: string) => string | undefined,
+  chef: string | undefined
 ): Promise<Portee> {
   if (!fils.length) return { suiteEntiere: 'aucun lot du plan n’a de fil' }
   const avant = await commitDAvantLePlan(copie, creeLe, commit)
@@ -196,12 +218,13 @@ async function porteeDuPlan(
     '--name-only',
     '--format=%x00%s',
     '-F',
-    ...[...fils, 'agent '].map((motif) => `--grep=${motif}`),
+    ...[...fils, ...(chef ? [chef] : []), 'agent '].map((motif) => `--grep=${motif}`),
     avant ? `${avant}..${commit}` : commit
   )
   const fichiers = new Set<string>()
   const retrouves = new Set<string>()
   let commits = 0
+  let duChef = 0
   let sansFil = 0
   for (const bloc of journal.split('\0').slice(1)) {
     const [sujet = '', ...noms] = bloc.split(/\r?\n/)
@@ -215,6 +238,7 @@ async function porteeDuPlan(
     const siens = marque.filter((m) => fils.includes(m))
     if (run && !filDuCommit) sansFil++
     else if (siens.length) commits++
+    else if (chef && marque.includes(chef)) duChef++
     else continue
     for (const fil of siens) retrouves.add(fil)
     for (const nom of noms) if (nom.trim()) fichiers.add(nom.trim())
@@ -227,7 +251,7 @@ async function porteeDuPlan(
   return {
     fichiers: [...fichiers].sort(),
     resume:
-      `Fichiers du plan : ${fichiers.size}, changés par ${commits} commits de ses lots.` +
+      `Fichiers du plan : ${fichiers.size}, changés par ${commits + duChef} commits de ses lots${duChef ? ' et du chef' : ''}.` +
       (sansFil ? ` Compris ${sansFil} commits d’agents dont le fil est inconnu.` : '') +
       (absents.length ? ` Aucun commit retrouvé pour ${nommer(absents)}.` : '')
   }
@@ -247,7 +271,8 @@ async function jouerUnProjet(
   projet: string,
   creeLe: number,
   commit: string,
-  portee: Portee
+  portee: Portee,
+  laNuitRattrape: boolean
 ): Promise<Projet> {
   const dossier = join(copie, projet)
   const totalPour = (suites: readonly string[]): number =>
@@ -260,7 +285,8 @@ async function jouerUnProjet(
       undefined,
       bornes(totalPour(suites))
     )
-  const choix = 'fichiers' in portee ? await choisir(bus, dossier, portee.fichiers) : portee
+  const choix =
+    'fichiers' in portee ? await choisir(bus, dossier, portee.fichiers, laNuitRattrape) : portee
   const prefixe = (detail: string): string => (projet ? `${projet}/ — ${detail}` : detail)
   if ('fini' in choix)
     return choix.fini.ok
@@ -275,7 +301,7 @@ async function jouerUnProjet(
       ? `${choix.tests.length} fichiers de test liés aux ${choix.fichiers} fichiers du plan ` +
         '(les siens et ceux qui en importent un directement, pas ceux qui ne l’atteignent que de proche en proche), ' +
         `pas la suite entière (${choix.total} fichiers de test). ${limites}` +
-        (choix.sansTest.length ? ` Sans test lié : ${nommer(choix.sansTest)}.` : '')
+        (choix.sansTest.length ? ` Sans test lié : ${nommer(choix.sansTest)}${A_LA_NUIT}.` : '')
       : `Suite entière : ${choix.suiteEntiere}. ${limites}`
   const avecEtendue = (detail: string): string =>
     /[.!?]$/.test(detail) ? `${detail} ${etendue}` : `${detail}. ${etendue}`
@@ -347,7 +373,19 @@ type Choix =
   | { suiteEntiere: string }
   | { fini: Projet }
 
-async function choisir(bus: AppCommandBus, dossier: string, fichiers: string[]): Promise<Choix> {
+/** Dit au juge qui regardera ce que la sélection laisse. */
+const A_LA_NUIT = ' : la suite de nuit en jugera'
+
+const suiteEntierePour = (sansTest: readonly string[]): Choix => ({
+  suiteEntiere: `aucun test ne vise ${nommer(sansTest)}`
+})
+
+async function choisir(
+  bus: AppCommandBus,
+  dossier: string,
+  fichiers: string[],
+  laNuitRattrape: boolean
+): Promise<Choix> {
   if (!fichiers.length)
     return { fini: { ok: true, aucunTest: true, detail: 'aucun fichier du plan dans ce projet.' } }
   const configuration = await configurationTouchee(dossier, fichiers)
@@ -362,17 +400,19 @@ async function choisir(bus: AppCommandBus, dossier: string, fichiers: string[]):
       fichiers,
       bornes(PLAFOND_MAX_D_UNE_SELECTION_MS)
     )
-    return cibles
-      ? { fini: issueDesTestsCibles(cibles, fichiers) }
-      : { suiteEntiere: 'le projet ne déclare ni vitest ni test:cibles' }
+    if (!cibles) return { suiteEntiere: 'le projet ne déclare ni vitest ni test:cibles' }
+    if (!laNuitRattrape && 'sansTest' in cibles && cibles.sansTest?.length)
+      return suiteEntierePour(cibles.sansTest)
+    return { fini: issueDesTestsCibles(cibles, fichiers) }
   }
   const lies = await testsLies(dossier, fichiers)
+  if (!laNuitRattrape && lies.sansTest.length) return suiteEntierePour(lies.sansTest)
   if (!lies.tests.length)
     return {
       fini: {
         ok: true,
         aucunTest: true,
-        detail: `Aucun test lié aux ${fichiers.length} fichiers du plan : ${nommer(fichiers)}. Ni eux ni la suite entière n’ont été joués.`
+        detail: `Aucun test lié aux ${fichiers.length} fichiers du plan : ${nommer(fichiers)}. La suite entière n’a pas été jouée ici${A_LA_NUIT}.`
       }
     }
   return { ...lies, fichiers: fichiers.length }
@@ -381,7 +421,9 @@ async function choisir(bus: AppCommandBus, dossier: string, fichiers: string[]):
 /** Le verdict de `test:cibles` (`tests-cibles-du-projet.ts`), dit au juge comme une sélection. */
 function issueDesTestsCibles(v: VerificationAvantPublication, fichiers: string[]): Projet {
   const sansTest =
-    'sansTest' in v && v.sansTest?.length ? ` Sans test ciblé : ${nommer(v.sansTest)}.` : ''
+    'sansTest' in v && v.sansTest?.length
+      ? ` Sans test ciblé : ${nommer(v.sansTest)}${A_LA_NUIT}.`
+      : ''
   switch (v.statut) {
     case 'vert':
       return {
@@ -392,7 +434,7 @@ function issueDesTestsCibles(v: VerificationAvantPublication, fichiers: string[]
       return {
         ok: true,
         aucunTest: true,
-        detail: `Aucun test ciblé du projet ne couvre les ${fichiers.length} fichiers du plan : ${nommer(fichiers)}.`
+        detail: `Aucun test ciblé du projet ne couvre les ${fichiers.length} fichiers du plan : ${nommer(fichiers)}${A_LA_NUIT}.`
       }
     case 'echec':
       return { ok: false, issue: { etat: 'rouge', detail: `${v.commande} : ${v.detail}` } }

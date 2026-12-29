@@ -21,6 +21,7 @@ import {
   lireReglageCopieParFil
 } from '../conversations/bascule-dossier-conversation'
 import { cederReservationsDuPlan } from '../fichiers/reservation-fichiers-app'
+import { cleDuProjet, entreesParProjet } from '../git/file-par-projet'
 import { estUnDepotGit } from '../git/git-apres-fil'
 import { ouvrirLaBrancheDuLot, retirerLaBrancheDuLot } from '../orchestration/branche-de-lot-git'
 import { defaultGitRunner } from '../runs/run-autoclose'
@@ -133,6 +134,7 @@ export function demarrerLesPlansEtLesTaches(
     reparationDuRefus,
     annoncerDansLeFil
   } = deps
+  void entreesParProjet.reprendreLesGroupesCoupes(annoncerDansLeFil)
   const relayScriptPath = app.isPackaged
     ? join(process.resourcesPath, 'app.asar.unpacked', 'resources', 'autowin-task-relay.ps1')
     : join(app.getAppPath(), 'resources', 'autowin-task-relay.ps1')
@@ -267,6 +269,11 @@ export function demarrerLesPlansEtLesTaches(
       (erreur) =>
         console.warn(`[chat_send] tour de ${conversationId} en echec apres son envoi :`, erreur)
     )
+  // Relu à chaque fin de plan : la tâche de nuit s'éteint et se supprime dans le Task Manager.
+  const laNuitRattrape = (dossier: string | undefined): boolean =>
+    dossier !== undefined &&
+    cleDuProjet(dossier) === cleDuProjet(os.executionWorkspace) &&
+    scheduledTasks.listTasks().some((t) => t.enabled && t.action === 'suite-complete')
   /*
    * SUPER CONVERSATION : le coordinateur des plans de lots. Un fil par lot, ouvert dans
    * le dossier du chef ; lancé par la MÊME capacité que `chat_send` (hors du devis du tour appelant) ;
@@ -288,7 +295,8 @@ export function demarrerLesPlansEtLesTaches(
           plan.creeLe,
           plan.lots.flatMap((lot) => (lot.fil ? [lot.fil] : [])),
           undefined,
-          (run) => filDuRun.get(run)
+          (run) => filDuRun.get(run),
+          { chef: plan.chef, laNuitRattrape: laNuitRattrape(dossier) }
         )
       )
     },

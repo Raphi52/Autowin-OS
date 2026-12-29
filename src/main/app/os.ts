@@ -1404,7 +1404,10 @@ export class AutowinOS {
   private controleurDeFusion: ControlerUnArbre | undefined
   brancherLeControleDeFusion(controleur: ControlerUnArbre): void {
     this.controleurDeFusion = controleur
-    entreesParProjet.brancherLeControle(controleur)
+    entreesParProjet.brancherLeControle({
+      controler: controleur,
+      journal: join(ensureAutowinAppData(), 'entrees-groupees')
+    })
   }
 
   /** Branche l'outil des étapes d'un run de lot, une fois le coordinateur des plans créé. */

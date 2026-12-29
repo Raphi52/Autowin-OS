@@ -10,7 +10,8 @@ import {
   PLAFOND_MAX_D_UNE_SELECTION_MS,
   PLAFOND_SUITE_COMPLETE_MS,
   SILENCE_MAX_MS,
-  SUITE_DE_NUIT
+  SUITE_DE_NUIT,
+  type ContexteDuPlan
 } from './suite-complete-du-plan'
 
 vi.setConfig({ testTimeout: 180_000 })
@@ -279,8 +280,12 @@ describe('la suite de fin de plan ne joue que les tests liés aux fichiers du pl
     return {
       passages,
       sousCharge,
-      jouer: (fils: string[], filDuRun?: (run: string) => string | undefined) =>
-        jouerLaSuiteComplete(b, repo, CREE_LE, fils, undefined, filDuRun)
+      /** Par défaut, le dépôt de l'app : ce qu'aucun test lié ne regarde, sa suite de nuit le juge. */
+      jouer: (
+        fils: string[],
+        filDuRun?: (run: string) => string | undefined,
+        contexte: ContexteDuPlan = { laNuitRattrape: true }
+      ) => jouerLaSuiteComplete(b, repo, CREE_LE, fils, undefined, filDuRun, contexte)
     }
   }
 
@@ -392,26 +397,143 @@ describe('la suite de fin de plan ne joue que les tests liés aux fichiers du pl
     })
   })
 
-  it('un projet sans vitest qui déclare test:cibles ne joue qu’eux', async () => {
-    const repo = depot({
-      'package.json': JSON.stringify({
-        scripts: { test: 'node -e "process.exit(1)"', 'test:cibles': 'node cibles.mjs' }
-      }),
-      'cibles.mjs': `import { readFileSync, writeFileSync } from 'node:fs'
+  /*
+   * UN FICHIER SANS TEST CIBLÉ. À l'entrée d'un lot, il passe sur la promesse que la fin du plan le jugera :
+   * rejouer ici les mêmes tests ciblés rendait un vert que rien n'avait vérifié.
+   */
+  describe('un projet sans vitest qui déclare test:cibles', () => {
+    /** `npm test` laisse une trace dans le dépôt : elle dit si la suite entière a tourné. */
+    async function finDePlan(
+      fichiers: Record<string, string>,
+      suite: 'verte' | 'rouge',
+      laNuitRattrape = false
+    ) {
+      const trace = join(mkdtempSync(join(tmpdir(), 'suite-plan-trace-')), 'jouee.txt')
+      temporaires.push(dirname(trace))
+      const repo = depot({
+        'package.json': JSON.stringify({
+          scripts: { test: 'node suite.mjs', 'test:cibles': 'node cibles.mjs' }
+        }),
+        'suite.mjs': `import { writeFileSync } from 'node:fs'
+writeFileSync(${JSON.stringify(trace)}, '')
+console.log('tests/test_banc.gd')
+process.exit(${suite === 'verte' ? 0 : 1})
+`,
+        'cibles.mjs': `import { readFileSync, writeFileSync } from 'node:fs'
 const [liste, versLeRapport] = process.argv.slice(2)
 const fichiers = readFileSync(liste, 'utf8').split('\\n').filter(Boolean)
 writeFileSync(versLeRapport, JSON.stringify({ couvertures: Object.fromEntries(fichiers.map((f) => [f, f === 'jeu.gd' ? ['tests/test_jeu.gd'] : []])), enEchec: [] }))
 `,
-      'tests/test_jeu.gd': 'extends Node',
-      'jeu.gd': 'extends Node'
+        'tests/test_jeu.gd': 'extends Node',
+        'jeu.gd': 'extends Node'
+      })
+      ecrire(repo, fichiers)
+      git(repo, 'add', '-A')
+      git(repo, 'commit', '-q', '-m', 'feat: le lot (conv-1)')
+      const issue = await jouerLaSuiteComplete(
+        bus(repo),
+        repo,
+        Date.parse('2000-01-01'),
+        ['conv-1'],
+        undefined,
+        undefined,
+        { laNuitRattrape }
+      )
+      return { issue, suiteEntiereJouee: existsSync(trace) }
+    }
+    const JEU = { 'jeu.gd': 'extends Node2D' }
+    const IMAGE = { 'art/logo.png': 'x' }
+
+    it('tous ses fichiers couverts : leurs tests suffisent', async () => {
+      const { issue, suiteEntiereJouee } = await finDePlan(JEU, 'rouge')
+      expect(issue).toMatchObject({ etat: 'verte', detail: expect.stringMatching(/test:cibles/) })
+      expect(issue.detail).toMatch(/pas la suite entière/)
+      expect(suiteEntiereJouee).toBe(false)
     })
-    ecrire(repo, { 'jeu.gd': 'extends Node2D', 'art/logo.png': 'x' })
-    git(repo, 'add', '-A')
-    git(repo, 'commit', '-q', '-m', 'feat: le lot (conv-1)')
-    const issue = await jouerLaSuiteComplete(bus(repo), repo, Date.parse('2000-01-01'), ['conv-1'])
-    expect(issue).toMatchObject({ etat: 'verte', detail: expect.stringMatching(/test:cibles/) })
-    expect(issue.detail).toMatch(/pas la suite entière/)
-    expect(issue.detail).toMatch(/art\/logo\.png/)
+
+    it.each([
+      ['un fichier sur deux sans test ciblé', { ...JEU, ...IMAGE }],
+      ['aucun fichier couvert', IMAGE]
+    ])('%s : la suite entière juge, rouge comme verte', async (_, fichiers) => {
+      const rouge = await finDePlan(fichiers, 'rouge')
+      expect(rouge.issue).toMatchObject({
+        etat: 'rouge',
+        detail: expect.stringMatching(/test_banc\.gd/)
+      })
+      const verte = await finDePlan(fichiers, 'verte')
+      expect(verte.issue).toMatchObject({
+        etat: 'verte',
+        detail: expect.stringMatching(/npm test : code 0.*suite entière.*art\/logo\.png/i)
+      })
+      expect([rouge.suiteEntiereJouee, verte.suiteEntiereJouee]).toEqual([true, true])
+    })
+
+    it('la suite de nuit couvre ce projet : le fichier lui est laissé, et nommé', async () => {
+      const { issue, suiteEntiereJouee } = await finDePlan({ ...JEU, ...IMAGE }, 'rouge', true)
+      expect(issue).toMatchObject({
+        etat: 'verte',
+        detail: expect.stringMatching(/art\/logo\.png.*suite de nuit/)
+      })
+      expect(suiteEntiereJouee).toBe(false)
+    })
+  })
+
+  it('vitest : un fichier sans test lié fait jouer la suite entière, sauf si la nuit le rattrape', async () => {
+    const lot = [
+      {
+        message: 'fix: le lot (conv-1)',
+        fichiers: { 'src/a.ts': 'export const a = 5\n', 'art/logo.png': 'x' }
+      }
+    ]
+    const sansNuit = planVitest(lot)
+    const issue = await sansNuit.jouer(['conv-1'], undefined, { laNuitRattrape: false })
+    expect(sansNuit.passages).toEqual([{ cible: [], plafond: SUITE_ENTIERE }])
+    expect(issue).toMatchObject({
+      etat: 'verte',
+      detail: expect.stringMatching(/suite entière.*art\/logo\.png/i)
+    })
+
+    const avecNuit = planVitest(lot)
+    const laissee = await avecNuit.jouer(['conv-1'])
+    expect(avecNuit.passages).toEqual([{ cible: ['src/a.test.ts'], plafond: SELECTION }])
+    expect(laissee.detail).toMatch(/art\/logo\.png.*suite de nuit/)
+  })
+
+  /* Le chef commite aussi du travail du plan, parfois un lot entier : son fil n'est celui d'aucun lot. */
+  it('compte les commits du chef, à la main comme par un run', async () => {
+    const m = planVitest([
+      { message: 'fix: un lot (conv-1)', fichiers: { 'src/x.test.ts': '\n' } },
+      {
+        message: 'fix: repris par le chef (conv-9)',
+        fichiers: { 'src/a.ts': 'export const a = 6\n' }
+      },
+      { message: 'agent run-chef-1: suite', fichiers: { 'src/b.ts': 'export const b = 6\n' } }
+    ])
+    const issue = await m.jouer(
+      ['conv-1'],
+      (run) => (run === 'run-chef-1' ? 'conv-9' : undefined),
+      {
+        laNuitRattrape: true,
+        chef: 'conv-9'
+      }
+    )
+    expect(m.passages[0].cible).toEqual(['src/a.test.ts', 'src/b.test.ts', 'src/x.test.ts'])
+    expect(issue.detail).toMatch(/3 commits de ses lots et du chef/)
+  })
+
+  it('un chef sans commit n’est pas un manque ; des lots sans commit le restent', async () => {
+    const lot = { message: 'fix: un lot (conv-1)', fichiers: { 'src/x.test.ts': '\n' } }
+    const contexte = { laNuitRattrape: true, chef: 'conv-9' }
+    const sansChef = await planVitest([lot]).jouer(['conv-1'], undefined, contexte)
+    expect(sansChef.detail).not.toMatch(/conv-9|aucun commit/i)
+
+    // Les seuls commits du chef ne disent rien des fichiers des lots : le doute garde la suite entière.
+    const m = planVitest([
+      { message: 'fix: le chef (conv-9)', fichiers: { 'src/a.ts': 'export const a = 7\n' } }
+    ])
+    const issue = await m.jouer(['conv-1'], undefined, contexte)
+    expect(m.passages[0]).toEqual({ cible: [], plafond: SUITE_ENTIERE })
+    expect(issue.detail).toMatch(/aucun commit des lots \(conv-1\)/)
   })
 
   it('les bornes d’une sélection ne dépendent pas de son nombre de fichiers', async () => {

@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
 import { parsePorcelainPaths } from '../runs/run-autoclose'
 import type { ControlerUnArbre, VerdictDUnArbre } from '../store/controle-de-la-fusion-du-run'
@@ -13,7 +16,17 @@ import { seuleDocumentationNonTestee } from '../verify/documentation-non-testee'
  * LA RÈGLE : ce que la branche reçoit est l'arbre contrôlé. Chaque travail n'entre que si la branche porte
  * ensuite exactement l'arbre prévu ; au premier écart, les suivants repassent seuls, avec leur propre contrôle.
  * Un travail que cette fonction ne nomme pas dans `faits` n'est pas entré : l'appelant le fait passer seul.
+ *
+ * SI L'APP SE FERME ENTRE DEUX ENTRÉES, la branche garde un début de groupe que personne n'a contrôlé. Le
+ * groupe est donc noté sur le disque avant sa première entrée, et effacé après la dernière : une note qui
+ * survit est relue au démarrage suivant (`controlerUnGroupeCoupe`).
  */
+
+export interface ControleDesGroupes {
+  controler: ControlerUnArbre
+  /** Le dossier où un groupe se note le temps de ses entrées. */
+  journal: string
+}
 
 /** Un travail posé, à blanc, sur une tête de branche. */
 export interface TravailPose {
@@ -41,6 +54,19 @@ export type IssueEnGroupe = { resultat: unknown } | { erreur: unknown }
 
 /** Effacé dans la file : chaque travail retrouve son type par sa propre promesse (`EntreesDuProjet`). */
 export type EntreeAnonyme = EntreeEnGroupe<unknown>
+
+/** Un travail du groupe et l'arbre qu'a la branche une fois lui entré. */
+interface MembreNote {
+  arbre: string
+  fil?: string
+}
+
+/** Un groupe en train d'entrer. */
+interface GroupeNote {
+  repo: string
+  base: string
+  membres: MembreNote[]
+}
 
 interface Membre {
   entree: EntreeAnonyme
@@ -119,7 +145,7 @@ async function juger(
   repo: string,
   base: string,
   arbre: string,
-  entrees: readonly EntreeAnonyme[]
+  entrees: readonly { fil?: string }[]
 ): Promise<VerdictDUnArbre> {
   // Un travail sans fil connu : les fils des autres ne diraient pas tout ce qui entre.
   const fils = entrees.flatMap(({ fil }) => (fil ? [fil] : []))
@@ -169,7 +195,7 @@ async function encoreCouverts(
  */
 export async function faireEntrerEnsemble(
   entrees: readonly EntreeAnonyme[],
-  controler: ControlerUnArbre,
+  { controler, journal }: ControleDesGroupes,
   faits: Map<EntreeAnonyme, IssueEnGroupe>
 ): Promise<void> {
   const { repo } = entrees[0]
@@ -188,8 +214,15 @@ export async function faireEntrerEnsemble(
   const prets = await encoreCouverts(repo, base, reunis)
   if (!prets) return
 
-  const entres: EntreeAnonyme[] = []
-  for (const { entree, pose } of prets.membres) {
+  // Sans cette note, rien n'entre en groupe : elle est la seule trace d'une fermeture au milieu.
+  const note = await noterLeGroupe(journal, {
+    repo,
+    base: prets.base,
+    membres: prets.membres.map(({ entree: { fil }, pose: { arbre } }) => ({ arbre, fil }))
+  })
+  const entres: Membre[] = []
+  for (const membre of prets.membres) {
+    const { entree, pose } = membre
     try {
       const resultat = await entree.entrer(pose.arbre)
       if (resultat !== undefined) faits.set(entree, { resultat })
@@ -198,33 +231,118 @@ export async function faireEntrerEnsemble(
     }
     // La branche fait foi, pas le compte rendu : au premier écart, la suite n'est plus ce qui a été contrôlé.
     if ((await arbreDe(repo, 'HEAD').catch(() => '')) !== pose.arbre) break
-    entres.push(entree)
+    entres.push(membre)
   }
-  if (entres.length > 0 && entres.length < prets.membres.length)
-    await controlerLeGroupeInterrompu(controler, repo, prets.base, entres, faits)
+  if (entres.length > 0 && entres.length < prets.membres.length) {
+    const avertissement = await avertissementDUnDebutDeGroupe(
+      controler,
+      repo,
+      prets.base,
+      entres.map(({ entree: { fil }, pose: { arbre } }) => ({ arbre, fil })),
+      'Entré avec un groupe dont un travail a été refusé ; la branche sans lui est'
+    )
+    for (const { entree } of avertissement ? entres : []) {
+      const issue = faits.get(entree)
+      if (issue && 'resultat' in issue)
+        faits.set(entree, { resultat: entree.avertir(issue.resultat, avertissement!) })
+    }
+  }
+  await rm(note, { force: true })
 }
 
 /**
- * Un travail refusé au milieu du groupe laisse la branche avec les précédents SANS lui : cet état-là n'a pas
- * été contrôlé. Il l'est tout de suite, et ce qui n'est pas vert est dit dans le compte rendu de chacun.
+ * Un groupe arrêté en route laisse la branche avec ses premiers travaux SANS les suivants : cet état-là n'a
+ * pas été contrôlé. Il l'est ici, et ce qui n'est pas vert rend l'avertissement à porter à chacun.
  */
-async function controlerLeGroupeInterrompu(
+async function avertissementDUnDebutDeGroupe(
   controler: ControlerUnArbre,
   repo: string,
   base: string,
-  entres: readonly EntreeAnonyme[],
-  faits: Map<EntreeAnonyme, IssueEnGroupe>
-): Promise<void> {
+  entres: readonly MembreNote[],
+  constat: string
+): Promise<string | undefined> {
   const arbre = await arbreDe(repo, 'HEAD').catch(() => '')
-  const verdict = await juger(controler, repo, base, arbre, entres)
-  if (verdict.statut === 'vert') return
-  const avertissement = `Entré avec un groupe dont un travail a été refusé ; la branche sans lui est ${
+  // La branche a reçu autre chose depuis : les fils du groupe ne diraient pas tout ce qui est contrôlé.
+  const seuls = arbre === entres[entres.length - 1].arbre
+  const verdict = await juger(controler, repo, base, arbre, seuls ? entres : [{}])
+  if (verdict.statut === 'vert') return undefined
+  const avertissement = `${constat} ${
     verdict.statut === 'rouge' ? 'rouge' : 'non contrôlée'
   } : ${verdict.detail}`
   console.warn(`[publication] ${avertissement}`)
-  for (const entree of entres) {
-    const issue = faits.get(entree)
-    if (issue && 'resultat' in issue)
-      faits.set(entree, { resultat: entree.avertir(issue.resultat, avertissement) })
+  return avertissement
+}
+
+async function noterLeGroupe(journal: string, groupe: GroupeNote): Promise<string> {
+  await mkdir(journal, { recursive: true })
+  const fichier = join(journal, `${randomUUID()}.json`)
+  await writeFile(fichier, JSON.stringify(groupe), 'utf8')
+  return fichier
+}
+
+/** `undefined` : effacée depuis, ou à moitié écrite, donc avant la première entrée du groupe. */
+async function lireUneNote(fichier: string): Promise<GroupeNote | undefined> {
+  try {
+    return JSON.parse(await readFile(fichier, 'utf8')) as GroupeNote
+  } catch (erreur) {
+    if (erreur instanceof SyntaxError || (erreur as NodeJS.ErrnoException).code === 'ENOENT')
+      return undefined
+    throw erreur
   }
+}
+
+/** Les groupes notés et non effacés, avec le dépôt dont chacun doit reprendre la file. */
+export async function lireLesGroupesNotes(
+  journal: string
+): Promise<{ fichier: string; repo: string }[]> {
+  const noms = await readdir(journal).catch((erreur: NodeJS.ErrnoException) => {
+    if (erreur.code === 'ENOENT') return []
+    throw erreur
+  })
+  const lus = await Promise.all(
+    noms.map(async (nom) => {
+      const fichier = join(journal, nom)
+      const note = await lireUneNote(fichier)
+      if (note) return [{ fichier, repo: note.repo }]
+      await rm(fichier, { force: true })
+      return []
+    })
+  )
+  return lus.flat()
+}
+
+/**
+ * Un groupe que la fermeture de l'app a peut-être coupé. Entré en entier, ou pas du tout, il ne laisse rien à
+ * contrôler. La note n'est effacée qu'après le verdict : fermée encore pendant ce contrôle, l'app le reprendra.
+ */
+export async function controlerUnGroupeCoupe(
+  fichier: string,
+  controler: ControlerUnArbre,
+  annoncer: (fil: string, texte: string) => void
+): Promise<void> {
+  // Relue à son tour dans la file : un groupe de cette session a pu finir entre-temps.
+  const note = await lireUneNote(fichier)
+  if (!note) return
+  const { repo, base, membres } = note
+  let entres = membres
+  try {
+    const passes = await git(repo, 'log', '--first-parent', '--format=%T', `${base}..HEAD`)
+    const arbres = new Set(passes.split(/\r?\n/))
+    entres = membres.slice(0, membres.map(({ arbre }) => arbres.has(arbre)).lastIndexOf(true) + 1)
+    if (entres.length === membres.length) entres = []
+  } catch {
+    // Dépôt illisible : impossible de dire qui est entré, donc le contrôle le dira indisponible à tous.
+  }
+  if (entres.length) {
+    const avertissement = await avertissementDUnDebutDeGroupe(
+      controler,
+      repo,
+      base,
+      entres,
+      'Entré avec un groupe que la fermeture de l’app a coupé ; la branche sans les travaux restants est'
+    )
+    const fils = new Set(entres.flatMap(({ fil }) => (avertissement && fil ? [fil] : [])))
+    for (const fil of fils) annoncer(fil, `⚠️ ${avertissement}`)
+  }
+  await rm(fichier, { force: true })
 }

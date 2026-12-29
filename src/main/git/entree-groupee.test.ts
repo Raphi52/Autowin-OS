@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ControlerUnArbre, VerdictDUnArbre } from '../store/controle-de-la-fusion-du-run'
 import type { EntreeEnGroupe } from './entree-groupee'
 import { EntreesDuProjet, type TravailAEntrer } from './file-par-projet'
@@ -20,7 +20,9 @@ afterEach(() => {
  */
 class Banc {
   readonly repo = mkdtempSync(join(tmpdir(), 'entree-groupee-'))
-  readonly file = new EntreesDuProjet()
+  /** Hors du dépôt : une note n'y est jamais un fichier non commité. */
+  readonly journal = mkdtempSync(join(tmpdir(), 'entree-groupee-notes-'))
+  file = new EntreesDuProjet()
   /** Les fichiers présents dans chaque arbre contrôlé, dans l'ordre. */
   readonly controles: string[][] = []
   pendantLeControle: (n: number) => void = () => {}
@@ -28,13 +30,26 @@ class Banc {
   dureeMs = 0
 
   constructor(private readonly verdict: (fichiers: string[], n: number) => VerdictDUnArbre) {
-    depots.push(this.repo)
+    depots.push(this.repo, this.journal)
     this.git('init', '-q', '-b', 'main')
     this.git('config', 'user.email', 't@t')
     this.git('config', 'user.name', 'T')
     this.git('config', 'core.autocrlf', 'false')
     this.commit('base.txt', 'base\n')
-    this.file.brancherLeControle(this.controler)
+    this.brancher()
+  }
+
+  brancher(controler: ControlerUnArbre = this.controler): void {
+    this.file.brancherLeControle({ controler, journal: this.journal })
+  }
+
+  /** L'app fermée puis rouverte : la file repart vide, seuls le dépôt et le disque restent. */
+  async rouvrir(): Promise<[string, string][]> {
+    this.file = new EntreesDuProjet()
+    this.brancher()
+    const annonces: [string, string][] = []
+    await this.file.reprendreLesGroupesCoupes((fil, texte) => annonces.push([fil, texte]))
+    return annonces
   }
 
   git(...args: string[]): string {
@@ -216,7 +231,7 @@ describe('le contrôle du groupe sait de quels fils vient ce qui entre', () => {
     b.travail('un')
     b.travail('deux')
     const recus: unknown[] = []
-    b.file.brancherLeControle(async (entree) => {
+    b.brancher(async (entree) => {
       recus.push('fils' in entree ? entree.fils : undefined)
       return VERT
     })
@@ -348,6 +363,145 @@ describe('rien n’entre sans contrôle', () => {
       { status: 'rejected', reason: { message: 'écriture morte' } },
       { status: 'fulfilled', value: 'entré deux' }
     ])
+  })
+})
+
+/*
+ * L'APP FERMÉE ENTRE DEUX ENTRÉES. La branche garde un début de groupe jamais contrôlé seul, et l'avertissement
+ * d'un groupe interrompu disparaît avec l'app. La fermeture est jouée par une entrée qui ne rend jamais la main,
+ * puis une file neuve sur le même disque.
+ */
+describe('l’app se ferme au milieu d’un groupe', () => {
+  /** « un », « deux », « trois » entrent ensemble ; l'app se ferme quand `nom` se présente, ou juste après lui. */
+  async function fermerA(b: Banc, nom: string, moment: 'avant' | 'apres' = 'avant'): Promise<void> {
+    for (const n of ['un', 'deux', 'trois']) b.travail(n)
+    await new Promise<void>((ferme) => {
+      const entrees = ['un', 'deux', 'trois'].map((n) => {
+        const normale = b.entree(n, { fil: `conv-${n}` })
+        if (n !== nom) return normale
+        const entrer = async (arbre: string): Promise<string | undefined> => {
+          if (moment === 'apres') await normale.groupe!.entrer(arbre)
+          ferme()
+          return new Promise<never>(() => {})
+        }
+        return b.entree(n, { fil: `conv-${n}`, entrer })
+      })
+      void b.ensemble(entrees)
+    })
+  }
+  const notes = (b: Banc): string[] => readdirSync(b.journal)
+  let alerte: { mockRestore: () => void }
+  beforeEach(() => {
+    alerte = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+  afterEach(() => alerte.mockRestore())
+
+  it('le début de groupe est rouge : contrôlé à la réouverture, et dit aux seuls fils entrés', async () => {
+    // « un » ne tient que si « trois » est là.
+    const b = new Banc((f) => (f.includes('trois.txt') ? VERT : rougeAvec('un.txt')(f)))
+    await fermerA(b, 'trois')
+    expect(b.titres()).toEqual(['base.txt', 'entrée de un', 'entrée de deux'])
+
+    const annonces = await b.rouvrir()
+
+    expect(b.controles.slice(1)).toEqual([['base.txt', 'deux.txt', 'un.txt']])
+    expect(annonces.map(([fil]) => fil)).toEqual(['conv-un', 'conv-deux'])
+    expect(annonces[0][1]).toMatch(/fermeture de l’app a coupé.*est rouge : un\.txt/u)
+    expect(b.git('show', 'trois:trois.txt')).toBe('trois')
+    // Dit une fois, pas à chaque démarrage.
+    expect(await b.rouvrir()).toEqual([])
+    expect(b.controles).toHaveLength(2)
+  })
+
+  it('le début de groupe est vert : contrôlé, rien à dire', async () => {
+    const b = new Banc(() => VERT)
+    await fermerA(b, 'deux')
+
+    expect(await b.rouvrir()).toEqual([])
+
+    expect(b.controles.slice(1)).toEqual([['base.txt', 'un.txt']])
+    expect(notes(b)).toEqual([])
+  })
+
+  it('contrôle indisponible à la réouverture : dit « non contrôlée », jamais tu', async () => {
+    const b = new Banc((_f, n) =>
+      n === 1 ? VERT : { statut: 'indisponible', detail: 'lanceur mort' }
+    )
+    await fermerA(b, 'deux')
+
+    expect(await b.rouvrir()).toEqual([
+      ['conv-un', expect.stringMatching(/est non contrôlée : lanceur mort/u)]
+    ])
+  })
+
+  it.each<[string, string, 'avant' | 'apres']>([
+    ['avant la première entrée', 'un', 'avant'],
+    ['après la dernière', 'trois', 'apres']
+  ])(
+    'fermée %s : la branche est un état déjà contrôlé, rien à refaire',
+    async (_cas, nom, quand) => {
+      const b = new Banc(() => VERT)
+      await fermerA(b, nom, quand)
+
+      expect(await b.rouvrir()).toEqual([])
+
+      expect(b.controles).toHaveLength(1)
+      expect(notes(b)).toEqual([])
+    }
+  )
+
+  it('refermée pendant ce contrôle : il reprend à l’ouverture suivante', async () => {
+    const b = new Banc((f, n) => (n === 1 ? VERT : rougeAvec('un.txt')(f)))
+    await fermerA(b, 'deux')
+    b.file = new EntreesDuProjet()
+    await new Promise<void>((controle) => {
+      b.brancher(async () => {
+        controle()
+        return new Promise<never>(() => {})
+      })
+      void b.file.reprendreLesGroupesCoupes(() => {})
+    })
+
+    expect((await b.rouvrir()).map(([fil]) => fil)).toEqual(['conv-un'])
+  })
+
+  it('la branche a reçu autre chose entre-temps : le contrôle n’est plus limité aux fils du groupe', async () => {
+    const b = new Banc(() => VERT)
+    await fermerA(b, 'deux')
+    b.commit('dehors.ts', 'export {}\n')
+    const recus: { fichiers: string[]; fils?: readonly string[] }[] = []
+    b.file = new EntreesDuProjet()
+    b.brancher(async ({ fichiers, fils }) => {
+      recus.push({ fichiers, ...(fils ? { fils } : {}) })
+      return VERT
+    })
+
+    await b.file.reprendreLesGroupesCoupes(() => {})
+
+    expect(recus).toEqual([{ fichiers: ['dehors.ts', 'un.txt'] }])
+  })
+
+  it('un groupe interrompu app ouverte ne laisse aucune note une fois contrôlé', async () => {
+    const b = new Banc(() => VERT)
+    b.travail('un')
+    b.travail('deux')
+    let pendant: string[] = []
+    b.avantLEntree = () => (pendant = notes(b))
+    await b.ensemble([b.entree('un'), b.entree('deux', { entrer: async () => 'refusé' })])
+
+    expect(pendant).toHaveLength(1)
+    expect(notes(b)).toEqual([])
+  })
+
+  it('note impossible à écrire : pas de groupe, chacun entre seul avec son contrôle', async () => {
+    const b = new Banc(() => VERT)
+    b.travail('un')
+    b.travail('deux')
+    b.file.brancherLeControle({ controler: b.controler, journal: join(b.repo, 'base.txt') })
+
+    expect(await b.ensemble([b.entree('un'), b.entree('deux')])).toEqual(['entré un', 'entré deux'])
+
+    expect(b.controles).toHaveLength(3)
   })
 })
 

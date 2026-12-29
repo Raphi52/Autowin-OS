@@ -3,9 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { configureAutowinAppDataBase } from '../app/app-data'
+import { promesseOuverte } from '../../shared/promesse-ouverte'
 import { ActiveChatTurns } from '../chat/active-chat-turns'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import type { DepsPlans } from '../orchestration/plans-de-lots-app'
+import { entreesParProjet } from '../git/file-par-projet'
 import { ConversationStore } from '../store/conversations'
 import { demarrerLesPlansEtLesTaches } from './chat-plans-et-taches'
 
@@ -57,7 +59,10 @@ afterEach(() => {
   supprimerArbre(racine)
 })
 
-function monter() {
+/** La tâche qui joue la suite entière chaque nuit, telle que le Task Manager la rend. */
+const NUIT = { action: 'suite-complete', enabled: true }
+
+function monter(taches: unknown[] = []) {
   let horsDuDevis = false
   /** Pour chaque tour parti : ses arguments, et s'il était sorti du devis de l'appelant. */
   const tours: { args: unknown[]; horsDuDevis: boolean }[] = []
@@ -72,6 +77,7 @@ function monter() {
   const reparationDuRefus: { envoyerTour?: (fil: string, texte: string) => Promise<unknown> } = {}
   const reglage = join(racine, 'copie-par-fil.json')
   const comptesLibres = vi.fn(async () => 2)
+  const annoncerDansLeFil = vi.fn()
   demarrerLesPlansEtLesTaches(
     {
       activeChatTurns,
@@ -79,8 +85,9 @@ function monter() {
       broadcast: vi.fn(),
       bus,
       dossierDuTour: () => racine,
-      scheduledTasks: {},
+      scheduledTasks: { listTasks: () => taches },
       os: {
+        executionWorkspace: racine,
         conversations,
         registry: { comptesLibres },
         roles: { getBinding: vi.fn() },
@@ -108,11 +115,12 @@ function monter() {
       suiviDesPlans: {},
       relanceTachesDeFond: {},
       reparationDuRefus: reparationDuRefus as never,
-      annoncerDansLeFil: vi.fn()
+      annoncerDansLeFil
     }
   )
   return {
     activeChatTurns,
+    annoncerDansLeFil,
     bus,
     comptesLibres,
     conversations,
@@ -158,7 +166,7 @@ describe('le coordinateur des plans', () => {
 
   it('la sonde « ce fil travaille-t-il ? » voit aussi un tour qui se prépare encore', async () => {
     const { bus, activeChatTurns } = monter()
-    const preparation = Promise.withResolvers<void>()
+    const preparation = promesseOuverte<void>()
     const tour = activeChatTurns.trackPreparation('fil', () => preparation.promise)
     expect(bus.tourDeChatActif!('fil')).toBe(true)
     preparation.resolve()
@@ -194,13 +202,39 @@ describe('le coordinateur des plans', () => {
     expect(plans.copiesSeparees!(racine)).toBe(false)
   })
 
-  it('la suite complète juge les seuls fils du plan, et sait quel fil a lancé quel run', async () => {
+  it('la suite complète juge les fils des lots et celui du chef, et sait quel fil a lancé quel run', async () => {
     const { plans } = monter()
-    const plan = { creeLe: 7, lots: [{ fil: 'conv-lot' }, {}] }
+    const plan = { chef: 'conv-chef', creeLe: 7, lots: [{ fil: 'conv-lot' }, {}] }
     await plans.jouerSuiteComplete!(plan as never, 'dossier')
     expect(d.suite).toHaveBeenCalledOnce()
-    const [, dossier, depuis, fils, , filDuRun] = d.suite.mock.calls[0]!
+    const [, dossier, depuis, fils, , filDuRun, contexte] = d.suite.mock.calls[0]!
     expect([dossier, depuis, fils]).toEqual(['dossier', 7, ['conv-lot']])
+    expect(contexte).toEqual({ chef: 'conv-chef', laNuitRattrape: false })
     expect((filDuRun as (run: string) => unknown)('run-1')).toBe('conv-lot')
   })
+
+  it.each<[string, unknown[], (depot: string) => string, boolean]>([
+    ['le dépôt de l’app, suite de nuit allumée', [NUIT], (depot) => depot, true],
+    ['un autre projet', [NUIT], (depot) => join(depot, 'ailleurs'), false],
+    ['suite de nuit éteinte', [{ ...NUIT, enabled: false }], (depot) => depot, false],
+    ['suite de nuit supprimée', [{ action: 'chat', enabled: true }], (depot) => depot, false]
+  ])('la nuit rattrape-t-elle ce projet ? %s', async (_cas, taches, dossier, attendu) => {
+    // Son propre dépôt, où que soit le dossier temporaire du poste.
+    mkdirSync(join(racine, 'ailleurs', '.git'), { recursive: true })
+    const { plans } = monter(taches)
+    await plans.jouerSuiteComplete!(
+      { chef: 'conv-chef', creeLe: 7, lots: [] } as never,
+      dossier(racine)
+    )
+    expect(d.suite.mock.calls[0]![6]).toMatchObject({ laNuitRattrape: attendu })
+  })
+})
+
+it('au démarrage, les entrées groupées coupées par une fermeture sont reprises et dites dans leurs fils', () => {
+  const reprendre = vi
+    .spyOn(entreesParProjet, 'reprendreLesGroupesCoupes')
+    .mockResolvedValue(undefined)
+  const { annoncerDansLeFil } = monter()
+  expect(reprendre).toHaveBeenCalledExactlyOnceWith(annoncerDansLeFil)
+  reprendre.mockRestore()
 })

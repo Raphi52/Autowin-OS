@@ -1,9 +1,11 @@
 import { realpathSync } from 'node:fs'
 import { formeDuChemin } from '../fichiers/meme-chemin'
-import type { ControlerUnArbre } from '../store/controle-de-la-fusion-du-run'
 import { depotPrincipalSurDisque } from './depot-git'
 import {
+  controlerUnGroupeCoupe,
   faireEntrerEnsemble,
+  lireLesGroupesNotes,
+  type ControleDesGroupes,
   type EntreeAnonyme,
   type EntreeEnGroupe,
   type IssueEnGroupe
@@ -50,11 +52,33 @@ interface EnAttente {
  */
 export class EntreesDuProjet extends FileParCle {
   private readonly enAttente = new Map<string, EnAttente[]>()
-  private controler: ControlerUnArbre | undefined
+  private controle: ControleDesGroupes | undefined
 
   /** Le contrôle commun des runs et des fils de chat. Sans lui, aucun groupe : chacun passe seul. */
-  brancherLeControle(controler: ControlerUnArbre | undefined): void {
-    this.controler = controler
+  brancherLeControle(controle: ControleDesGroupes | undefined): void {
+    this.controle = controle
+  }
+
+  /**
+   * Au démarrage : les groupes que la fermeture de l'app a coupés entre deux entrées. Ce qu'ils ont laissé
+   * dans la branche est contrôlé à son tour dans la file, et `annoncer` le dit aux fils concernés s'il n'est
+   * pas vert. Les travaux restés dehors n'ont rien perdu : leur copie repasse par la reprise habituelle.
+   */
+  async reprendreLesGroupesCoupes(annoncer: (fil: string, texte: string) => void): Promise<void> {
+    const { controle } = this
+    if (!controle) return
+    try {
+      const notes = await lireLesGroupesNotes(controle.journal)
+      await Promise.all(
+        notes.map(({ fichier, repo }) =>
+          this.passer([cleDuProjet(repo)], () =>
+            controlerUnGroupeCoupe(fichier, controle.controler, annoncer)
+          )
+        )
+      )
+    } catch (erreur) {
+      console.warn('[publication] reprise des entrées groupées impossible :', erreur)
+    }
   }
 
   entrer<T>(cle: string, travail: TravailAEntrer<T>): Promise<T> {
@@ -78,9 +102,9 @@ export class EntreesDuProjet extends FileParCle {
     this.enAttente.delete(cle)
     const faits = new Map<EntreeAnonyme, IssueEnGroupe>()
     const groupables = presents.flatMap(({ groupe }) => (groupe ? [groupe] : []))
-    if (this.controler && groupables.length > 1) {
+    if (this.controle && groupables.length > 1) {
       try {
-        await faireEntrerEnsemble(groupables, this.controler, faits)
+        await faireEntrerEnsemble(groupables, this.controle, faits)
       } catch (erreur) {
         console.warn('[publication] entrée groupée impossible, un par un :', erreur)
       }

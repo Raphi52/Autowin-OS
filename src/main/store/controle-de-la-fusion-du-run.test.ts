@@ -192,9 +192,12 @@ describe('fin de run : la fusion avec la base actuelle est contrôlée avant d�
   it('deux runs et un fil de chat attendent : un seul contrôle, trois entrées et trois commits', async () => {
     const b = banc(async () => ({ statut: 'vert' }))
     const controlesDuGroupe: string[][] = []
-    entreesParProjet.brancherLeControle(async ({ fichiers }) => {
-      controlesDuGroupe.push(fichiers)
-      return { statut: 'vert' }
+    entreesParProjet.brancherLeControle({
+      controler: async ({ fichiers }) => {
+        controlesDuGroupe.push(fichiers)
+        return { statut: 'vert' }
+      },
+      journal: join(b.copie, '..', 'entrees-groupees')
     })
     b.co.begin('run-b', 'Builder', true)
     writeFileSync(join(b.gestionnaire.pathFor('run-b'), 'run-b.txt'), 'travail du second\n')
