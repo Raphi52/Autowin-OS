@@ -46,6 +46,23 @@ export function chatApi(overrides: Record<string, unknown> = {}): Record<string,
   }
 }
 
+/**
+ * Laisse passer `n` images, l'une après l'autre. Une durée fixe (« 20 ms ») expire avant la fin d'une
+ * chaîne d'images dès que le poste est chargé ; ici chaque image attend celle que le produit a
+ * demandée avant elle.
+ */
+export async function passerImages(n = 8): Promise<void> {
+  for (let i = 0; i < n; i += 1)
+    await new Promise<void>((fin) => window.requestAnimationFrame(() => fin()))
+}
+
+/** Avance l'horloge simulée (`vi.useFakeTimers()` posée avant le montage) de `ms`. */
+export async function avancerHorloge(ms: number): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+}
+
 export interface ChatHarness {
   container: HTMLDivElement
   type: (value: string) => Promise<void>
@@ -62,10 +79,12 @@ export function installRafShim(): void {
   // (ack de notice envoyé après unmount, et attribué au montage suivant).
   Object.defineProperty(window, 'requestAnimationFrame', {
     configurable: true,
+    writable: true, // l'horloge simulée doit pouvoir les remplacer
     value: (callback: FrameRequestCallback) => window.setTimeout(() => callback(0), 0)
   })
   Object.defineProperty(window, 'cancelAnimationFrame', {
     configurable: true,
+    writable: true, // l'horloge simulée doit pouvoir les remplacer
     value: (handle: number) => window.clearTimeout(handle)
   })
 }

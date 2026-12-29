@@ -6,6 +6,7 @@ import {
   etiquettesDocker,
   genreDeServeur,
   instancesServies,
+  lireJsonPowershell,
   rapportTexte
 } from './instances-servies.mjs'
 
@@ -240,5 +241,20 @@ describe('lectures élémentaires', () => {
       )
     ).toBe('D:\\uniwork-immo\\frontend')
     expect(dateDocker('2026-12-12 18:11:54 +0100 CET')).toBe('2026-12-12T17:11:54.000Z')
+  })
+})
+
+/*
+ * La ligne de commande d'un agent porte des guillemets « “ » et des puces. Dans la page de code de la
+ * console, « “ » devient un « " » que rien n'échappe : le JSON se coupait et le script plantait.
+ */
+describe.runIf(process.platform === 'win32')('lecture des processus du poste', () => {
+  it('une ligne de commande à guillemets courbes, puce et accents se lit telle quelle', () => {
+    const codes = [...'“été” • 日本'].map((c) => c.codePointAt(0))
+    expect(
+      lireJsonPowershell(
+        `@{ligne=(-join [char[]]@(${codes.join(',')}))} | ConvertTo-Json -Compress`
+      )
+    ).toEqual({ ligne: '“été” • 日本' })
   })
 })

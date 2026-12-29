@@ -21,40 +21,43 @@ import {
  */
 const module = pathToFileURL(join(__dirname, 'avec-instance-headless.mjs')).href
 
+/** Un lanceur réel : il dit ce qu'il a réservé, puis reste en vie jusqu'à `finir()`. */
 function lancerTravail(racineInstances) {
   const code = `
     const m = await import(${JSON.stringify(module)})
     const { instanceId, portDemande } = m.decouperArguments(['--', 'node', 'x.mjs'])
     const r = m.reserverLancement({ racineInstances: ${JSON.stringify(racineInstances)}, instanceId, portDemande, occupes: new Set() })
     console.log(JSON.stringify({ instanceId, port: r.port, refus: r.refus }))
-    setTimeout(() => {}, 1500)
+    process.stdin.resume().on('end', () => process.exit(0))
   `
-  return new Promise((resoudre, rejeter) => {
-    const fils = spawn(process.execPath, ['--input-type=module', '-e', code], { windowsHide: true })
+  const fils = spawn(process.execPath, ['--input-type=module', '-e', code], { windowsHide: true })
+  const reservation = new Promise((resoudre, rejeter) => {
     let sortie = ''
-    fils.stdout.on('data', (d) => (sortie += d))
     fils.stderr.on('data', (d) => (sortie += d))
-    fils.on('error', rejeter)
-    fils.on('exit', () => {
-      try {
-        resoudre(JSON.parse(sortie.trim().split(/\r?\n/).pop()))
-      } catch {
-        rejeter(new Error(`sortie illisible : ${sortie}`))
-      }
+    fils.stdout.on('data', (d) => {
+      sortie += d
+      const ligne = /^\{.*\}$/mu.exec(sortie)
+      if (ligne) resoudre(JSON.parse(ligne[0]))
     })
+    fils.on('error', rejeter)
+    fils.on('exit', () => rejeter(new Error(`sortie illisible : ${sortie}`)))
   })
+  return { reservation, finir: () => fils.stdin.end() }
 }
 
 describe('travaux paralleles sur instance headless', () => {
   it('deux lancements simultanes sans option ont chacun leur instance et leur port', async () => {
     const racine = mkdtempSync(join(tmpdir(), 'aw-parallele-'))
+    // Les deux restent en vie jusqu'à la réponse du plus lent : le premier parti, sa place serait libre.
+    const travaux = [lancerTravail(racine), lancerTravail(racine)]
     try {
-      const [a, b] = await Promise.all([lancerTravail(racine), lancerTravail(racine)])
+      const [a, b] = await Promise.all(travaux.map((travail) => travail.reservation))
       expect(a.refus).toBeUndefined()
       expect(b.refus).toBeUndefined()
       expect(a.instanceId).not.toBe(b.instanceId)
       expect(a.port).not.toBe(b.port)
     } finally {
+      for (const travail of travaux) travail.finir()
       rmSync(racine, { recursive: true, force: true })
     }
   }, 20000)

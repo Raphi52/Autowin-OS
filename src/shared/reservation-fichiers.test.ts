@@ -2,7 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   BAIL_RESERVATION_MS,
   refusCommitReserve,
@@ -347,9 +347,10 @@ describe('verrouillerReservations', () => {
   it('le verrou d’un processus mort est repris aussitôt ; jumeau : un détenteur vivant fait attendre puis refuser', () => {
     const { registre, poser } = banc()
     poser(pidMort())
-    const debut = Date.now()
+    const pause = vi.spyOn(Atomics, 'wait')
     verrouillerReservations(registre)()
-    expect(Date.now() - debut).toBeLessThan(500)
+    expect(pause, 'repris sans attendre').not.toHaveBeenCalled()
+    pause.mockRestore()
 
     poser(pidVivant())
     expect(() => verrouillerReservations(registre)).toThrow(/occupé/)

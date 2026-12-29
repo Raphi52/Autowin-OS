@@ -64,7 +64,9 @@ describe('redactTrace — LIMITE connue (résidu de defense-in-depth, PAS une ga
 
 describe('identifiant collé en clair (conv-854, saisie ts 1790334398650)', () => {
   it('masque le mot de passe qui suit une adresse mail, garde le mail', () => {
-    const out = redactTrace('user@corp365.onmicrosoft.com Secr3t2026! je suis a l hopital') as string
+    const out = redactTrace(
+      'user@corp365.onmicrosoft.com Secr3t2026! je suis a l hopital'
+    ) as string
     expect(out).toBe('user@corp365.onmicrosoft.com [REDACTED] je suis a l hopital')
   })
   it('ne touche pas un mot ordinaire après un mail', () => {
@@ -80,9 +82,14 @@ describe('identifiant collé en clair (conv-854, saisie ts 1790334398650)', () =
    */
   it('reste linéaire sur une longue suite sans espace ni « @ »', () => {
     const blob = 'x'.repeat(30_000)
-    const debut = performance.now()
-    expect(redactTrace(blob)).toBe(blob)
-    expect(performance.now() - debut).toBeLessThan(50)
+    // Le coût est celui de la mesure la MOINS dérangée : un poste chargé peut suspendre l'une d'elles,
+    // alors qu'un coût quadratique les alourdit toutes.
+    const mesures = Array.from({ length: 5 }, () => {
+      const debut = performance.now()
+      expect(redactTrace(blob)).toBe(blob)
+      return performance.now() - debut
+    })
+    expect(Math.min(...mesures)).toBeLessThan(50)
   })
 })
 

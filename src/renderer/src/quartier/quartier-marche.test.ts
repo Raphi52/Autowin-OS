@@ -36,7 +36,7 @@ describe('la carte de la Falaise', () => {
         const f = c[c.length - 1]
         expect(Math.hypot(f[0] - P[j].x, f[1] - P[j].y), `${i} vers ${j}`).toBeLessThan(10)
       }
-  }, 30_000)
+  })
 
   it('pose chaque poste et l’entrée sur le sol', () => {
     for (const p of D.postes) expect(m.taille(p.x, p.y), `${p.x},${p.y}`).toBeGreaterThan(0)
@@ -407,7 +407,8 @@ describe('un tanuki suit son agent', () => {
     const siege = D.postes.findIndex((p) => p.me === 'pause' && p.g === 'me')
     // Toutes les autres places sont prises : il ne reste que ce coussin.
     D.postes.forEach((p, i) => {
-      if (p.me === 'pause' && i !== siege) m.ajouter(`x${i}`, { metier: null, pose: '', partir: false }).poste = i
+      if (p.me === 'pause' && i !== siege)
+        m.ajouter(`x${i}`, { metier: null, pose: '', partir: false }).poste = i
     })
     const etats = new Set<string>()
     for (let i = 0; i < 30 * 200 && !(w.etat === 'poste' && w.th > 3); i++) {
@@ -428,7 +429,8 @@ describe('un tanuki suit son agent', () => {
     const w = m.ajouter('a', pause)
     const siege = D.postes.findIndex((p) => p.me === 'pause' && p.g === 'me')
     D.postes.forEach((p, i) => {
-      if (p.me === 'pause' && i !== siege) m.ajouter(`x${i}`, { metier: null, pose: '', partir: false }).poste = i
+      if (p.me === 'pause' && i !== siege)
+        m.ajouter(`x${i}`, { metier: null, pose: '', partir: false }).poste = i
     })
     for (let i = 0; i < 30 * 200 && !(w.etat === 'poste' && w.poste === siege); i++) m.avance(IMAGE)
     for (let i = 0; i < 30 * (LEVITE_APRES_S + 10); i++) m.avance(IMAGE)

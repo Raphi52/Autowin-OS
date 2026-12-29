@@ -154,22 +154,25 @@ describe('mod Autowin — une commande n’attend jamais une saisie', () => {
   const COMMANDE_FIGEE = "echo debut; cat > /dev/null; cat <<'E'\nfin\nE"
 
   it('la commande d’origine, jouée avec une entrée ouverte et muette, rend la main', async () => {
-    const jouer = (commande: string): Promise<string> =>
+    /** `gardeMs` absent : aucune limite ici, une commande figée dépasse le délai du test. */
+    const jouer = (commande: string, gardeMs?: number): Promise<string> =>
       new Promise((resolve) => {
         // Même situation que dans le CLI : un tube que personne n'écrit ni ne ferme.
         const p = spawn(resoudreBash(), ['-c', commande], { stdio: ['pipe', 'pipe', 'ignore'] })
         let sortie = ''
-        const garde = setTimeout(() => {
-          sortie = 'FIGÉE'
-          p.stdin.end()
-        }, 4_000)
+        const garde =
+          gardeMs &&
+          setTimeout(() => {
+            sortie = 'FIGÉE'
+            p.stdin.end()
+          }, gardeMs)
         p.stdout.on('data', (d) => (sortie += sortie === 'FIGÉE' ? '' : String(d)))
         p.on('close', () => {
-          clearTimeout(garde)
+          if (garde) clearTimeout(garde)
           resolve(sortie.trim())
         })
       })
-    expect((await jouer(COMMANDE_FIGEE)).startsWith('FIGÉE')).toBe(true)
+    expect((await jouer(COMMANDE_FIGEE, 4_000)).startsWith('FIGÉE')).toBe(true)
     expect(await jouer(await partie(COMMANDE_FIGEE))).toBe('debut\nfin')
   }, 30_000)
 

@@ -3,7 +3,13 @@ import { act } from 'react'
 // Le composant est découpé en fichiers voisins : la source lue les réunit.
 import { lireSourceDuChatView } from './ChatView.source-complete'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { chatApi, installRafShim, mountChat, type ChatHarness } from './ChatView.harness'
+import {
+  chatApi,
+  installRafShim,
+  mountChat,
+  passerImages,
+  type ChatHarness
+} from './ChatView.harness'
 
 describe('ChatView — refus visible du workflow actif', () => {
   let harness: ChatHarness | undefined
@@ -78,7 +84,7 @@ describe('ChatView — refus visible du workflow actif', () => {
         workflowProfileAcknowledgeNotice: acknowledge
       })
     )
-    await act(async () => new Promise((resolve) => window.setTimeout(resolve, 0)))
+    await act(() => passerImages())
 
     expect(
       harness.container.querySelector('[data-testid="chat-workflow-notice"]')?.textContent
@@ -106,7 +112,7 @@ describe('ChatView — refus visible du workflow actif', () => {
 
     await act(async () => emit({ type: 'toast', text: 'Refus live récent', noticeId: 2 }))
     resolveStartup({ id: 1, text: 'Refus startup ancien' })
-    await act(async () => new Promise((resolve) => window.setTimeout(resolve, 0)))
+    await act(() => passerImages())
 
     const text = harness.container.querySelector(
       '[data-testid="chat-workflow-notice"]'

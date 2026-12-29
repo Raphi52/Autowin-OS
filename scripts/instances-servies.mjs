@@ -179,18 +179,27 @@ export function rapportTexte(depot, dernierCommit, instances) {
 
 // ---- lectures du poste (Windows) ----
 
+/**
+ * Joue un script PowerShell qui rend du JSON, et le lit. Sortie forcée en UTF-8 : la page de code de la
+ * console change « “ » en « " » sans l'échapper, et le JSON ne se lit plus.
+ */
+export function lireJsonPowershell(script) {
+  const enUtf8 = `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ${script}`
+  const r = spawnSync('powershell', ['-NoProfile', '-Command', enUtf8], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024
+  })
+  if (r.status !== 0) throw new Error(`lecture des ports impossible : ${r.stderr}`)
+  return JSON.parse(r.stdout)
+}
+
 function lireEcoutesEtProcessus() {
   const ps = [
     '$e = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | % { @{port=$_.LocalPort; adresse=$_.LocalAddress; pid=$_.OwningProcess} }',
     "$p = Get-CimInstance Win32_Process | % { @{pid=$_.ProcessId; parent=$_.ParentProcessId; nom=$_.Name; ligne=$_.CommandLine; debut=$(if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().ToString('o') })} }",
     '@{ecoutes=@($e); processus=@($p)} | ConvertTo-Json -Depth 3 -Compress'
   ].join('; ')
-  const r = spawnSync('powershell', ['-NoProfile', '-Command', ps], {
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024
-  })
-  if (r.status !== 0) throw new Error(`lecture des ports impossible : ${r.stderr}`)
-  return JSON.parse(r.stdout)
+  return lireJsonPowershell(ps)
 }
 
 function executableDocker() {

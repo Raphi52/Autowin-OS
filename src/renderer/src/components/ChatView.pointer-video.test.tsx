@@ -6,7 +6,8 @@ import {
   conversation,
   installRafShim,
   mountChat,
-  type ChatHarness
+  type ChatHarness,
+  passerImages
 } from './ChatView.harness'
 
 /**
@@ -126,10 +127,10 @@ describe('ChatView — pointer un moment d’une vidéo du fil', () => {
     expect(bouton).toBeTruthy()
     await act(async () => {
       bouton.click()
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await passerImages(2)
     })
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await passerImages(2)
     })
   }
 
@@ -190,10 +191,10 @@ describe('ChatView — pointer un moment d’une vidéo du fil', () => {
     await act(async () => {
       bouton.click()
       bouton.click()
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await passerImages(2)
     })
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await passerImages(2)
     })
     expect(h!.textarea().value.split(REF_372)).toHaveLength(3)
     expect(puces().filter((texte) => texte.includes('film-i372.png'))).toHaveLength(1)

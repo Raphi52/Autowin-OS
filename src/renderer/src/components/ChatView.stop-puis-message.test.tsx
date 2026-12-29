@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { chatApi, installRafShim, mountChat, type ChatHarness } from './ChatView.harness'
+import {
+  chatApi,
+  installRafShim,
+  mountChat,
+  passerImages,
+  type ChatHarness
+} from './ChatView.harness'
 
 /**
  * DEFAUT VECU (03/09) : « quand j'appuie sur stop et que j'ecris dans la foulee, le message ne
@@ -60,7 +66,7 @@ describe('ChatView — message tape juste apres un Stop', () => {
 
     await act(async () => {
       finirLeTour?.()
-      await new Promise((r) => setTimeout(r, 50))
+      await passerImages()
     })
     expect(pilotChat).toHaveBeenCalledTimes(2)
     // Et c'est bien le texte tape APRES le Stop qui part, pas une relance de l'ancien.

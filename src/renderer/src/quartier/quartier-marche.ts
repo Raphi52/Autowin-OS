@@ -212,8 +212,10 @@ const dans = (ps: readonly [number, number][], X: number, Y: number): boolean =>
  * Les cases à explorer, la moins chère en tête (tas binaire) : relire toute la liste à chaque case
  * coûtait l'essentiel d'un trajet, sur le fil d'affichage.
  * À coût égal, la case découverte la première sort d'abord : les trajets restent reproductibles.
+ * Une seule file sert à tous les trajets : la recréer pour chacun occupait le ramasse-miettes.
  */
 function fileDeCases(taille: number): {
+  vider(): void
   ajouter(numero: number, cout: number): void
   sortir(): number | undefined
 } {
@@ -221,38 +223,47 @@ function fileDeCases(taille: number): {
   const couts: number[] = []
   const rang = new Int32Array(taille)
   let vues = 0
-  const avant = (a: number, b: number): boolean =>
-    couts[a] < couts[b] || (couts[a] === couts[b] && rang[cases[a]] < rang[cases[b]])
-  const echanger = (a: number, b: number): void => {
-    ;[cases[a], cases[b]] = [cases[b], cases[a]]
-    ;[couts[a], couts[b]] = [couts[b], couts[a]]
+  /** `numero` passe-t-il avant la case rangée en `k` ? */
+  const passe = (numero: number, cout: number, k: number): boolean =>
+    cout < couts[k] || (cout === couts[k] && rang[numero] < rang[cases[k]])
+  const poser = (k: number, numero: number, cout: number): void => {
+    cases[k] = numero
+    couts[k] = cout
   }
   return {
+    vider() {
+      cases.length = 0
+      couts.length = 0
+      rang.fill(0)
+      vues = 0
+    },
     ajouter(numero, cout) {
       if (!rang[numero]) rang[numero] = ++vues
-      let k = cases.push(numero) - 1
-      couts.push(cout)
+      let k = cases.length
       while (k > 0) {
         const parent = (k - 1) >> 1
-        if (!avant(k, parent)) break
-        echanger(k, parent)
+        if (!passe(numero, cout, parent)) break
+        poser(k, cases[parent], couts[parent])
         k = parent
       }
+      poser(k, numero, cout)
     },
     sortir() {
-      if (!cases.length) return undefined
-      echanger(0, cases.length - 1)
-      const tete = cases.pop()
-      couts.pop()
-      for (let k = 0; ;) {
-        let m = k
-        const fils = 2 * k + 1
-        if (fils < cases.length && avant(fils, m)) m = fils
-        if (fils + 1 < cases.length && avant(fils + 1, m)) m = fils + 1
-        if (m === k) return tete
-        echanger(k, m)
-        k = m
+      const tete = cases[0]
+      const numero = cases.pop()
+      const cout = couts.pop()
+      if (numero === undefined || cout === undefined) return undefined
+      const reste = cases.length
+      if (!reste) return tete
+      let k = 0
+      for (let fils = 1; fils < reste; fils = 2 * k + 1) {
+        if (fils + 1 < reste && passe(cases[fils + 1], couts[fils + 1], fils)) fils++
+        if (passe(numero, cout, fils)) break
+        poser(k, cases[fils], couts[fils])
+        k = fils
       }
+      poser(k, numero, cout)
+      return tete
     }
   }
 }
@@ -340,6 +351,10 @@ export function creerMarche(D: DonneesMarche, alea: () => number = Math.random):
   for (let j = 0; j < G.h; j++) for (let i = 0; i < G.w; i++) if (libreC(i, j)) LIBRES.push([i, j])
 
   function proche(px: number, py: number): [number, number] {
+    // Déjà sur une case libre : c'est elle, sans relire toute la carte. À mi-chemin, la première.
+    const ci = Math.ceil((px - G.x0) / G.pas - 0.5)
+    const cj = Math.ceil((py - G.y0) / G.pas - 0.5)
+    if (libreC(ci, cj)) return [ci, cj]
     let m = 1e9
     let b = LIBRES[0]
     for (const q of LIBRES) {
@@ -393,16 +408,26 @@ export function creerMarche(D: DonneesMarche, alea: () => number = Math.random):
     [-1, -1]
   ].map(([di, dj]) => ({ di, dj, long: Math.hypot(di, dj / SP) }))
 
+  // Tenus d'un trajet à l'autre : les allouer à chaque fois coûtait plus que de les remettre à zéro.
+  const N = G.w * G.h
+  const cout = new Float32Array(N)
+  const de = new Int32Array(N)
+  const fait = new Uint8Array(N)
+  const ouv = fileDeCases(N)
+  /** La distance au sol entre deux cases, selon leur écart : `[dj * G.w + di]`. */
+  const ECARTS = Float64Array.from({ length: N }, (_, q) =>
+    Math.hypot(q % G.w, ((q / G.w) | 0) / SP)
+  )
+
   function chemin(a: number[], b: number[], moi: Tanuki | null, sansGene = false): Point[] {
     const [ai, aj] = proche(a[0], a[1])
     const [bi, bj] = proche(b[0], b[1])
-    const N = G.w * G.h
-    const cout = new Float32Array(N).fill(1e9)
-    const de = new Int32Array(N).fill(-1)
-    const fait = new Uint8Array(N)
+    cout.fill(1e9)
+    de.fill(-1)
+    fait.fill(0)
+    ouv.vider()
     const id = (i: number, j: number): number => j * G.w + i
-    const H = (i: number, j: number): number => Math.hypot(i - bi, (j - bj) / SP)
-    const ouv = fileDeCases(N)
+    const H = (i: number, j: number): number => ECARTS[Math.abs(j - bj) * G.w + Math.abs(i - bi)]
     cout[id(ai, aj)] = 0
     ouv.ajouter(id(ai, aj), H(ai, aj))
     for (let q = ouv.sortir(); q !== undefined; q = ouv.sortir()) {
@@ -775,7 +800,7 @@ export function creerMarche(D: DonneesMarche, alea: () => number = Math.random):
   /** Arrivé à sa place, il pivote sur lui-même jusqu'à l'angle de ses images assises. */
   function tourner(w: Tanuki, dt: number): void {
     const g = gesteIci(w)
-    const voulu = (((g?.ya ?? 0) * (w.face?.m ? -1 : 1)) + 360) % 360
+    const voulu = ((g?.ya ?? 0) * (w.face?.m ? -1 : 1) + 360) % 360
     const ec = ((voulu - w.ang + 540) % 360) - 180
     w.ang += Math.sign(ec) * Math.min(Math.abs(ec), TOUR_DEG_S * dt)
     w.cap = w.ang
@@ -792,7 +817,8 @@ export function creerMarche(D: DonneesMarche, alea: () => number = Math.random):
     if (w.etat === 'poste' && g?.levite) {
       const t = w.th - (g.e?.d ?? 0) - LEVITE_APRES_S
       const k = Math.max(0, Math.min(1, t / 6))
-      voulu = k * k * (3 - 2 * k) * (g.levite + 0.18 * g.levite * Math.sin(w.th * 1.05)) * (w.u / 60)
+      voulu =
+        k * k * (3 - 2 * k) * (g.levite + 0.18 * g.levite * Math.sin(w.th * 1.05)) * (w.u / 60)
     }
     w.lev += (voulu - w.lev) * Math.min(1, dt * (voulu ? 1.2 : 6))
   }

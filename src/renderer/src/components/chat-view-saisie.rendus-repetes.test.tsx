@@ -37,15 +37,14 @@ vi.mock('./rendu-long', async (importOriginal) => {
   }
 })
 
-const { chatApi, conversation, installRafShim, mountChat } = await import('./ChatView.harness')
+const { chatApi, conversation, installRafShim, mountChat, passerImages } =
+  await import('./ChatView.harness')
 const { SaisieDuFil } = await import('./chat-view-saisie')
 type ProprietesSaisie = Parameters<typeof SaisieDuFil>[0]
 
 function remettreAZero(): void {
   for (const zone of Object.keys(rendus)) rendus[zone] = 0
 }
-
-const attendre = (ms: number): Promise<void> => new Promise((fin) => setTimeout(fin, ms))
 
 describe('zone de saisie — un morceau de réponse ne la redessine pas', () => {
   beforeAll(installRafShim)
@@ -73,18 +72,18 @@ describe('zone de saisie — un morceau de réponse ne la redessine pas', () => 
       })
     )
     await h.click('.conv-pick')
-    for (let i = 0; i < 20; i += 1) await act(() => attendre(5))
+    await act(() => passerImages(20))
     // Le premier morceau ouvre la réponse (le fil devient occupé) : la saisie a le droit de suivre.
     await act(async () => {
       pilote?.({ conversationId: 'A', kind: 'delta', text: 'x', streamId: 's' })
-      await attendre(20)
+      await passerImages(2)
     })
     remettreAZero()
     // Chaque événement dans SA tâche, avec le temps d'un vidage du tampon : un morceau = un rendu.
     for (let i = 0; i < 30; i += 1)
       await act(async () => {
         pilote?.({ conversationId: 'A', kind: 'delta', text: 'y', streamId: 's' })
-        await attendre(20)
+        await passerImages(2)
       })
     // Témoin : les morceaux sont bien arrivés jusqu'à la vue, sinon le test ne prouverait rien.
     expect(rendus['chat-fil'] ?? 0, 'le fil doit suivre la réponse').toBeGreaterThanOrEqual(20)

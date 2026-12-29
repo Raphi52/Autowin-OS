@@ -9,7 +9,13 @@
  */
 import { act, createElement } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { chatApi, installRafShim, mountChat, type ChatHarness } from './ChatView.harness'
+import {
+  chatApi,
+  installRafShim,
+  mountChat,
+  passerImages,
+  type ChatHarness
+} from './ChatView.harness'
 
 vi.mock('./Markdown', () => ({
   Markdown: ({ text }: { text: string }) => createElement('span', null, text),
@@ -21,10 +27,6 @@ beforeAll(() => installRafShim())
 afterEach(async () => {
   for (const h of harnais.splice(0)) await h.unmount()
 })
-
-const frames = async (): Promise<void> => {
-  for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setTimeout(resolve, 0))
-}
 
 describe('Réponse affichée — vue remontée pendant le tour', () => {
   it('enregistre la réponse ENTIÈRE reçue par la vue montée, pas le début gardé par l’ancienne', async () => {
@@ -51,7 +53,7 @@ describe('Réponse affichée — vue remontée pendant le tour', () => {
     await premiere.click('.composer-send')
     await act(async () => {
       abonnes.at(-1)?.({ conversationId: 'A', kind: 'delta', text: 'Début. ', streamId: 's' })
-      await frames()
+      await passerImages()
     })
 
     // La vue est REMONTÉE en plein tour : la nouvelle relit le fil stocké, puis reçoit la suite.
@@ -69,7 +71,7 @@ describe('Réponse affichée — vue remontée pendant le tour', () => {
     const seconde = await mountChat(api)
     harnais.push(seconde)
     await act(async () => {
-      await frames()
+      await passerImages()
       abonnes.at(-1)?.({
         conversationId: 'A',
         kind: 'delta',
@@ -77,12 +79,12 @@ describe('Réponse affichée — vue remontée pendant le tour', () => {
         streamId: 's2'
       })
       abonnes.at(-1)?.({ conversationId: 'A', kind: 'done' })
-      await frames()
+      await passerImages()
     })
 
     await act(async () => {
       finDuTour({ ok: true })
-      await frames()
+      await passerImages()
     })
 
     expect(api.markResponseDisplayed).toHaveBeenCalledTimes(1)

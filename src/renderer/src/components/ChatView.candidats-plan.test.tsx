@@ -15,7 +15,8 @@ vi.mock('./Markdown', () => ({
   extractRecommendation: (): string | null => null
 }))
 
-const { chatApi, conversation, installRafShim, mountChat } = await import('./ChatView.harness')
+const { chatApi, conversation, installRafShim, mountChat, passerImages } =
+  await import('./ChatView.harness')
 type Harness = Awaited<ReturnType<typeof mountChat>>
 
 const TEXTE_SCOUT = [
@@ -57,7 +58,7 @@ const monter = async (plansDeLots: unknown): Promise<Pilote> => {
 
 const laisserPasser = async (): Promise<void> => {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await passerImages(16)
   })
 }
 

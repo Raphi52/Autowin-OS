@@ -28,12 +28,16 @@ async function publier(texte = 'compilée') {
   ecrire(`${dossier}/manifeste.json`, JSON.stringify({ empreinte, exterieurs: [] }))
 }
 
+/** Tenue dès que `espion` est appelé avec ce que `attendu` accepte : un évènement, pas une durée. */
+const appelDe = (espion, attendu = () => true) =>
+  new Promise((ok) => espion.mockImplementation((...args) => attendu(...args) && ok()))
+
 /** Le serveur de développement, réduit à ce que le greffon en utilise ; Vite répond « vite ». */
-async function demarrer(options = {}) {
+async function demarrer({ info = vi.fn(), ...options } = {}) {
   const intergiciels = []
   const watcher = Object.assign(new EventEmitter(), { add: vi.fn() })
   const serveur = {
-    config: { logger: { info: vi.fn() } },
+    config: { logger: { info } },
     watcher,
     httpServer: new EventEmitter(),
     ws: { send: vi.fn() },
@@ -77,6 +81,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const fermer of fermetures.splice(0)) fermer()
   rmSync(racine, { recursive: true, force: true, maxRetries: 5 })
+  vi.useRealTimers()
 })
 
 describe('interface compilée du mode dev', () => {
@@ -116,8 +121,10 @@ describe('interface compilée du mode dev', () => {
     const { serveur, texte } = await demarrer()
     await texte('/')
     ecrire('src/renderer/src/main.tsx', 'deux')
+    const rechargee = appelDe(serveur.ws.send)
     serveur.watcher.emit('all', 'change', join(racine, 'src/renderer/src/main.tsx'))
-    await vi.waitFor(() => expect(serveur.ws.send).toHaveBeenCalledOnce(), { timeout: 5_000 })
+    await rechargee
+    expect(serveur.ws.send).toHaveBeenCalledOnce()
     expect(serveur.ws.send).toHaveBeenCalledWith({ type: 'full-reload', path: '*' })
     // Tous les modules, pas seulement le premier : sinon la page rechargée attend qu'ils se préparent.
     expect(serveur.transformRequest.mock.calls.flat()).toEqual(['/src/main.tsx', '/src/App.tsx'])
@@ -135,8 +142,11 @@ describe('interface compilée du mode dev', () => {
 
   it('construit en arrière-plan la version qui manque, puis la sert', async () => {
     const construireVersion = vi.fn(() => publier('neuve'))
-    const { texte } = await demarrer({ construireVersion, calmeMs: 10 })
-    await vi.waitFor(async () => expect(await texte('/')).toContain('neuve'), { timeout: 5_000 })
+    const info = vi.fn()
+    const prete = appelDe(info, (texte) => texte.includes('prête pour la prochaine ouverture'))
+    const { texte } = await demarrer({ construireVersion, calmeMs: 10, info })
+    await prete
+    expect(await texte('/')).toContain('neuve')
     expect(construireVersion).toHaveBeenCalledOnce()
   })
 
@@ -199,12 +209,17 @@ describe('interface compilée du mode dev', () => {
   })
 
   it('une construction en échec est dite et ne tourne pas en boucle', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const construireVersion = vi.fn(async () => 'cassé')
-    const { serveur, texte } = await demarrer({ construireVersion, calmeMs: 5 })
-    await vi.waitFor(() =>
-      expect(serveur.config.logger.info).toHaveBeenCalledWith(expect.stringContaining('cassé'))
-    )
-    await new Promise((ok) => setTimeout(ok, 60))
+    const info = vi.fn()
+    const echec = appelDe(info, (texte) => texte.includes('cassé'))
+    const { texte } = await demarrer({ construireVersion, calmeMs: 5, info })
+    vi.advanceTimersByTime(5)
+    await echec
+    await new Promise((ok) => setImmediate(ok))
+    // Aucune construction reprogrammée : c'est une minuterie posée qui ferait la boucle.
+    expect(vi.getTimerCount()).toBe(0)
+    vi.useRealTimers()
     expect(construireVersion).toHaveBeenCalledOnce()
     expect(await texte('/')).toBe('vite')
   })

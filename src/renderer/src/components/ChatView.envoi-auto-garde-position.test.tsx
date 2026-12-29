@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./Markdown', () => ({
   Markdown: ({ text }: { text: string }) => createElement('span', null, text),
@@ -10,7 +10,8 @@ vi.mock('./Markdown', () => ({
   }
 }))
 
-const { chatApi, conversation, installRafShim, mountChat } = await import('./ChatView.harness')
+const { avancerHorloge, chatApi, conversation, installRafShim, mountChat } =
+  await import('./ChatView.harness')
 type Harness = Awaited<ReturnType<typeof mountChat>>
 
 /**
@@ -20,10 +21,12 @@ type Harness = Awaited<ReturnType<typeof mountChat>>
  */
 describe('ChatView — un envoi automatique garde la position du lecteur remonte', () => {
   beforeAll(installRafShim)
+  beforeEach(() => void vi.useFakeTimers())
   let h: Harness | null = null
   afterEach(async () => {
     await h?.unmount()
     h = null
+    vi.useRealTimers()
     window.localStorage.clear()
     vi.restoreAllMocks()
   })
@@ -33,7 +36,8 @@ describe('ChatView — un envoi automatique garde la position du lecteur remonte
       { role: 'user', content: 'salut' },
       {
         role: 'assistant',
-        content: '✅ Fait\nla correction\n\n👉 Recommandé\npasser en terrain\n\nAUTOWIN_PROMPT_V1: lance la suite'
+        content:
+          '✅ Fait\nla correction\n\n👉 Recommandé\npasser en terrain\n\nAUTOWIN_PROMPT_V1: lance la suite'
       }
     ]
     const pilotChat = vi.fn().mockResolvedValue({ ok: true })
@@ -49,9 +53,7 @@ describe('ChatView — un envoi automatique garde la position du lecteur remonte
     Object.defineProperty(scroll, 'clientHeight', { value: 500, configurable: true })
     Object.defineProperty(scroll, 'scrollHeight', { value: 5000, configurable: true })
     // La descente d'ouverture est une boucle de frames encore vivante : on la laisse finir.
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 1200))
-    })
+    await avancerHorloge(1200)
     scroll.scrollTo = ((options: ScrollToOptions) => {
       scroll.scrollTop = Math.max(0, (options.top ?? 0) - 500)
     }) as HTMLElement['scrollTo']
@@ -64,9 +66,7 @@ describe('ChatView — un envoi automatique garde la position du lecteur remonte
     })
 
     await h.click('[data-testid="composer-auto-toggle"]')
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 300))
-    })
+    await avancerHorloge(300)
 
     expect(JSON.stringify(pilotChat.mock.calls)).toContain('lance la suite')
     expect(scroll.scrollTop).toBeLessThan(100)

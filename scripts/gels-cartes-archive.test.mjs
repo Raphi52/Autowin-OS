@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   existsSync,
   mkdirSync,
@@ -19,6 +19,34 @@ import {
   reprendreVerrouOrphelin
 } from './gels-cartes-archive.mjs'
 import { classerGels, rendreClassement, resoudreAppelant } from './gels-classement.mjs'
+
+/*
+ * Le disque est le vrai, sauf la RELECTURE d'un fichier que ce test vient d'écrire : elle rend le contenu
+ * gardé en mémoire. L'antivirus analyse un fichier neuf à sa première lecture et la retient, mesuré sur
+ * 150 lectures d'un poste chargé : 10 ms en médiane, 10 s au pire. Un test de 35 ms dépassait ses 20 s.
+ */
+vi.mock('node:fs', async (importOriginal) => {
+  const reel = await importOriginal()
+  const ecrits = new Map()
+  const disque = {
+    ...reel,
+    writeFileSync(chemin, contenu, options) {
+      reel.writeFileSync(chemin, contenu, options)
+      ecrits.set(chemin, Buffer.from(contenu))
+    },
+    renameSync(de, vers) {
+      reel.renameSync(de, vers)
+      ecrits.set(vers, ecrits.get(de))
+      ecrits.delete(de)
+    },
+    readFileSync(chemin, encodage) {
+      const contenu = reel.existsSync(chemin) && ecrits.get(chemin)
+      if (!contenu) return reel.readFileSync(chemin, encodage)
+      return encodage ? contenu.toString(encodage) : contenu
+    }
+  }
+  return { ...disque, default: disque }
+})
 
 /*
  * Cas fondateur (conv-1055) : le gel du 2026-10-21 à 20:14 citait

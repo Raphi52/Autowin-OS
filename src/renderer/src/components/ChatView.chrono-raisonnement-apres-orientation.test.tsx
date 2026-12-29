@@ -14,8 +14,9 @@
  * à l'heure où la relève a commencé ; la relève, elle, continue de compter.
  */
 import { act, createElement } from 'react'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  avancerHorloge,
   chatApi,
   conversation,
   installRafShim,
@@ -33,10 +34,13 @@ const TOUR = 'tour-oriente-conv-1547'
 describe('ChatView — chrono du raisonnement après une orientation', () => {
   beforeAll(installRafShim)
   let h: ChatHarness | null = null
+  // Le chrono se lit à la seconde : sur l'horloge réelle, un poste chargé affichait « 2 min 2 s ».
+  beforeEach(() => void vi.useFakeTimers())
   afterEach(async () => {
     localStorage.clear()
     await h?.unmount()
     h = null
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -100,16 +104,12 @@ describe('ChatView — chrono du raisonnement après une orientation', () => {
       })
     )
     // Une frame passe avant l'orientation, comme dans l'app : le tampon du flux est vidé.
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 10))
-    })
+    await avancerHorloge(100)
     avecConsigne = true
     await act(async () => {
       for (const abonne of [...abonnes]) abonne({ type: 'refresh', scope: 'chat', convId: 'A' })
     })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 10))
-    })
+    await avancerHorloge(100)
     await act(async () =>
       pilote({
         conversationId: 'A',
@@ -119,9 +119,7 @@ describe('ChatView — chrono du raisonnement après une orientation', () => {
         at: debut + 30_000
       })
     )
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 30))
-    })
+    await avancerHorloge(30)
     return { debut }
   }
 

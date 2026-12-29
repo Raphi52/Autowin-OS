@@ -18,7 +18,14 @@
  */
 import { act, createElement } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { chatApi, conversation, installRafShim, mountChat, type ChatHarness } from './ChatView.harness'
+import {
+  chatApi,
+  conversation,
+  installRafShim,
+  mountChat,
+  passerImages,
+  type ChatHarness
+} from './ChatView.harness'
 
 vi.mock('./Markdown', () => ({
   Markdown: ({ text }: { text: string }) => createElement('span', null, text),
@@ -120,15 +127,11 @@ describe('ChatView — progression d’une orchestration après une orientation'
         args: { task: 'effort par étape' }
       })
     })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 10))
-    })
+    await act(() => passerImages())
     // L'orientation est acceptée : le main l'écrit dans le fil et demande une relecture.
     avecConsigne = true
     await act(async () => appEvent({ type: 'refresh', scope: 'chat', convId: 'A' }))
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 10))
-    })
+    await act(() => passerImages())
     return { pilote, appEvent }
   }
 
@@ -144,9 +147,7 @@ describe('ChatView — progression d’une orchestration après une orientation'
         text: '52 min 10 s · clean · Bash en cours - npx vitest run src/renderer'
       })
     )
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20))
-    })
+    await act(() => passerImages())
 
     const texte = h!.container.textContent ?? ''
     // Ce que l'utilisateur n'a pas vu : la preuve que le run avançait.
@@ -170,9 +171,7 @@ describe('ChatView — progression d’une orchestration après une orientation'
         streamId: 's2'
       })
     )
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 30))
-    })
+    await act(() => passerImages())
 
     const texte = h!.container.textContent ?? ''
     expect(texte.indexOf('enleve le titre conversations')).toBeLessThan(
@@ -203,9 +202,7 @@ describe('ChatView — progression d’une orchestration après une orientation'
         data: { valid: false }
       })
     )
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20))
-    })
+    await act(() => passerImages())
 
     const texte = h!.container.textContent ?? ''
     // Le battement disparaît au verdict : l'action a bien été close là où elle vivait.

@@ -843,7 +843,12 @@ describe('ChatView behavior under concurrent UI actions', () => {
     const source = conversation('A', [{ role: 'user', content: 'Refais le graphe Git', ts: 1 }])
     const conversations = vi.fn().mockResolvedValue([source])
     const conversationsCreate = vi.fn()
-    const pilotChat = vi.fn().mockResolvedValue({ ok: true })
+    let envoiParti = (): void => {}
+    const envoi = new Promise<void>((resolve) => (envoiParti = resolve))
+    const pilotChat = vi.fn(async (..._demande: unknown[]) => {
+      envoiParti()
+      return { ok: true }
+    })
     const mockApi = api({ conversations, conversationsCreate, pilotChat })
 
     await mount(mockApi)
@@ -863,8 +868,7 @@ describe('ChatView behavior under concurrent UI actions', () => {
     })
     await click('.composer-send')
     await act(async () => {
-      await Promise.resolve()
-      await new Promise((resolve) => setTimeout(resolve, 5))
+      await envoi
     })
 
     expect(conversationsCreate).not.toHaveBeenCalled()
@@ -1543,7 +1547,7 @@ describe('ChatView behavior under concurrent UI actions', () => {
         })
       }, 0)
       pilot.resolve({ ok: true })
-      await new Promise((resolve) => setTimeout(resolve, 60))
+      await flushAnimationFrames()
     })
     expect(container!.textContent).toContain('Réponse tardive complète')
     expect(container!.textContent).not.toContain('aucune réponse')

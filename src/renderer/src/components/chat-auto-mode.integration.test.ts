@@ -3,13 +3,10 @@
  * UNE RÉPONSE, UNE SEULE LECTURE — de la saisie au tour suivant, sur l'assemblage réel.
  *
  * Écran, envoi, pilote, fil enregistré et relecture sont ceux de l'application. Seuls Electron, le
- * modèle et l'état git du dépôt sont simulés. Chaque cas joue la même réponse par toutes les voies
+ * modèle, l'état git du dépôt et l'écriture des journaux sont simulés. Chaque cas joue la même réponse par toutes les voies
  * (bouton, Tab, « go », mode auto à l'écran et en arrière-plan), dans le fil vivant puis après une
  * réouverture : un lecteur qui diverge fait échouer la ligne qui porte son nom.
  */
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { act } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { AgentPilot } from '../../../main/agent-pilot/agent-pilot'
@@ -18,7 +15,6 @@ import { createRunPilotChat, type RunPilotChatDeps } from '../../../main/chat/ru
 import { contenuDeNotificationDeFinDeTour } from '../../../main/app/notification-fin-de-tour'
 import { CATALOG } from '../../../main/commands/catalogue'
 import type { Message } from '../../../main/providers/types'
-import { attendreEcrituresJournal } from '../../../main/runs/turn-journal'
 import { ConversationStore } from '../../../main/store/conversations'
 import { CLE_MODE_AUTO_CONVS } from './chat-auto-convs'
 
@@ -30,6 +26,17 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => fenetres },
   app: { getPath: () => '', isPackaged: false, getVersion: () => '0.0.0' }
 }))
+/*
+ * Les journaux du tour sont tenus par leur vrai code (il refuse une clôture en double), mais leurs lignes
+ * ne vont pas sur le disque : aucun cas ne les relit. Leur dossier est partagé par tous les tests du
+ * poste : `prompt-observability/conv-1.jsonl` y pesait 47 Mo, que l'antivirus relisait à chaque ligne
+ * ajoutée (11 s au pire). Un cas dépassait son délai et laissait l'écran suivant sans aucun fil.
+ */
+vi.mock('node:fs/promises', async (charger) => {
+  const reel = await charger<typeof import('node:fs/promises')>()
+  const disque = { ...reel, appendFile: async () => undefined, mkdir: async () => undefined }
+  return { ...disque, default: disque }
+})
 vi.mock('../../../main/activity/conv-activity', async (charger) => ({
   ...(await charger<typeof import('../../../main/activity/conv-activity')>()),
   appendConvActivity: vi.fn()
@@ -50,7 +57,7 @@ vi.mock('../../../main/git/git-read-main', async (charger) => ({
   })
 }))
 
-const { chatApi, installRafShim, mountChat } = await import('./ChatView.harness')
+const { chatApi, installRafShim, mountChat, passerImages } = await import('./ChatView.harness')
 
 const DEMANDE = 'Relis les notes du panneau.'
 const AVIS_AVANT = '🔄 Copie du fil mise à jour avec main : 3 fichiers venus des autres fils.'
@@ -72,7 +79,6 @@ const ouvertes = new Set<() => Promise<void>>()
 
 /** L'application, sans Electron ni modèle : `repondre` tient lieu de fournisseur. */
 async function ouvrirApp(sauvegarde?: ReturnType<ConversationStore['list']>) {
-  const racine = mkdtempSync(join(tmpdir(), 'autowin-voies-'))
   const store = new ConversationStore()
   if (sauvegarde) store.hydrate(JSON.parse(JSON.stringify(sauvegarde)))
   else for (const title of ['A', 'B']) store.create({ title, provider: 'codex' })
@@ -128,7 +134,7 @@ async function ouvrirApp(sauvegarde?: ReturnType<ConversationStore['list']>) {
       append: () => undefined
     },
     pendingDirectives: new Map(),
-    turnJournalRoot: racine,
+    turnJournalRoot: 'aucun-journal',
     isolatedTestInstance: false,
     broadcast: (e: unknown) => surApp(e),
     drainPendingDirectives: () => [],
@@ -165,7 +171,7 @@ async function ouvrirApp(sauvegarde?: ReturnType<ConversationStore['list']>) {
     act(async () => {
       do {
         await Promise.all(enVol)
-        await new Promise((suite) => setTimeout(suite, 5))
+        await passerImages()
       } while (enVol.size)
     })
   const fermer = async (): Promise<void> => {
@@ -173,8 +179,6 @@ async function ouvrirApp(sauvegarde?: ReturnType<ConversationStore['list']>) {
     finir()
     await calmer()
     await vue.unmount()
-    await attendreEcrituresJournal()
-    rmSync(racine, { recursive: true, force: true })
   }
   ouvertes.add(fermer)
   return {

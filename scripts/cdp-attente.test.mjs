@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { agirJusqua, attendreDansLaPage, attendreStabilite } from './cdp-attente.mjs'
 
 describe('cdp-attente — attendre un ETAT, jamais une duree', () => {
+  afterEach(() => void vi.useRealTimers())
+
   it('rend la main DES que la condition est vraie, sans dormir le plafond', async () => {
+    vi.useFakeTimers()
     let vues = 0
     const debut = Date.now()
-    const ok = await attendreDansLaPage(
+    const attente = attendreDansLaPage(
       () => {
         vues += 1
         return vues >= 3
@@ -14,9 +17,11 @@ describe('cdp-attente — attendre un ETAT, jamais une duree', () => {
       8000,
       10
     )
-    expect(ok).toBe(true)
+    await vi.runAllTimersAsync()
+    expect(await attente).toBe(true)
     expect(vues).toBe(3)
-    expect(Date.now() - debut).toBeLessThan(1000)
+    // Trois lectures, deux pas de 10 ms entre elles.
+    expect(Date.now() - debut).toBe(20)
   })
 
   /*
@@ -62,21 +67,39 @@ describe('cdp-attente — attendre un ETAT, jamais une duree', () => {
    */
   it("n'agit PAS si l'etat est deja atteint", async () => {
     let actions = 0
-    const ok = await agirJusqua(() => true, 'deja vrai', () => (actions += 1), 8000, 10)
+    const ok = await agirJusqua(
+      () => true,
+      'deja vrai',
+      () => (actions += 1),
+      8000,
+      10
+    )
     expect(ok).toBe(true)
     expect(actions).toBe(0)
   })
 
   it("rejoue l'action jusqu'a ce que l'etat arrive, puis s'arrete", async () => {
     let actions = 0
-    const ok = await agirJusqua(() => actions >= 3, 'overlay parti', () => (actions += 1), 8000, 10)
+    const ok = await agirJusqua(
+      () => actions >= 3,
+      'overlay parti',
+      () => (actions += 1),
+      8000,
+      10
+    )
     expect(ok).toBe(true)
     expect(actions).toBe(3)
   })
 
   it('rend false au plafond au lieu de lever, comme les autres attentes', async () => {
     let actions = 0
-    const ok = await agirJusqua(() => false, 'jamais vrai', () => (actions += 1), 60, 10)
+    const ok = await agirJusqua(
+      () => false,
+      'jamais vrai',
+      () => (actions += 1),
+      60,
+      10
+    )
     expect(ok).toBe(false)
     expect(actions).toBeGreaterThan(0)
   })
