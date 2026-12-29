@@ -5,6 +5,7 @@ import {
   type OutcomeObservedV1
 } from '../../shared/run-learning'
 import {
+  attendSaPublication,
   causeDInterruption,
   classeTerminaleDEchec,
   classeTerminaleDuControle
@@ -168,6 +169,9 @@ describe('classeTerminaleDuControle', () => {
         'blocage d’intégration: base-in-progress — cause: fusion en cours'
       ])
     ).toBe('external')
+    const refus = (reason: string) => ({ outcome: 'blocked', reason })
+    expect(attendSaPublication(refus('controle-indisponible'))).toBe(true)
+    expect(attendSaPublication(refus('fusion-rouge'))).toBe(false)
   })
 
   it('garde le vocabulaire historique (quota, annulation, flaky…) en external', () => {

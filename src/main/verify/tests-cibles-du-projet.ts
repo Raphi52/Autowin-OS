@@ -80,10 +80,17 @@ export async function testsCiblesDuProjet(
       detail,
       testsEnEchec
     })
-    if (mesure.coupure) return { statut: 'non-verifie', raison: `${commande} : ${mesure.coupure}.` }
-    // Coupée, la commande a pu écrire un rapport partiel : il ne se lit pas.
-    if (mesure.exitCode === null) return verdictDUneCoupure(commande, mesure.output)
     const rapport = await lireLeRapport(versLeRapport)
+    // Coupée, la commande a pu écrire un rapport partiel : seuls ses échecs y comptent, jamais ses couvertures.
+    if (mesure.exitCode === null)
+      return verdictDUneCoupure({
+        ...mesure,
+        command: commande,
+        rougesAvantCoupure: mesure.rougesAvantCoupure && [
+          ...mesure.rougesAvantCoupure,
+          ...(rapport?.enEchec ?? [])
+        ]
+      })
     if (!mesure.ok || rapport?.enEchec.length) {
       const rouges = rapport?.enEchec ?? []
       return echec(

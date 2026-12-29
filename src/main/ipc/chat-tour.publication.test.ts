@@ -168,7 +168,11 @@ async function fin(
     : undefined
   const enCopie = { chemin: 'copie', depot: process.cwd() }
   let copieDuFil = options.partage || options.copieAPart ? undefined : enCopie
-  const coordinateur = { planDuFil: (id: string) => (id === 'fil' ? plan : undefined) }
+  const activites = vi.fn()
+  const coordinateur = {
+    planDuFil: (id: string) => (id === 'fil' ? plan : undefined),
+    surActiviteDesRuns: activites
+  }
   const os = Object.assign(Object.create(AutowinOS.prototype), {
     autoClose: options.auto ?? true,
     gitApresFil: options.apres ?? true,
@@ -237,7 +241,7 @@ async function fin(
   const finies = (): Promise<unknown> =>
     Promise.allSettled(publier.mock.results.map((appel) => appel.value))
   await finies()
-  return { publier, ajouter, retour, append, os, finies, ctx, deps }
+  return { publier, ajouter, retour, append, os, finies, ctx, deps, activites }
 }
 
 describe('fin de tour réelle, Git simulé', () => {
@@ -879,6 +883,52 @@ describe('fin de tour réelle, Git simulé', () => {
     )
     expect(retour.echecOrchestration).toBe('Tests absents')
     expect(ajouter).not.toHaveBeenCalled()
+  })
+
+  /*
+   * TESTS COUPÉS PAR LE TEMPS À L'ENVOI D'UN LOT : le plan attend la seule reprise, puis en reçoit l'issue.
+   */
+  it.each([
+    ['la reprise passe', 'vert', { publication: 'published', verdict: 'green' }],
+    ['coupée encore', 'coupée', { publication: 'blocked', plusDeReprise: true }],
+    ['envoi interdit entre-temps', 'refus', { publication: 'blocked', plusDeReprise: true }]
+  ] as const)('lot dont les tests sont coupés par le temps, %s', async (_, suite, attendu) => {
+    const detail = 'Tests non vérifiés : tests coupés par le temps, aucun test en échec (vitest)'
+    const coupe = (reprise: boolean): AutoCloseReport => ({
+      runId: 'fil',
+      branch: 'main',
+      at: '2026-12-26',
+      project: {
+        status: 'skipped',
+        reason: 'controle-indisponible',
+        detail: reprise ? detail : detail + SUITE_NOUVEL_ESSAI
+      }
+    })
+    doubles.direct.mockImplementation(async (input) => {
+      if (!input.reprise) {
+        input.attendre?.({ repo: 'D:/depot-coupe', empreinte: 'e', controle: 'tests' })
+        return coupe(false)
+      }
+      return suite === 'coupée'
+        ? coupe(true)
+        : {
+            ...coupe(true),
+            project: { status: 'committed', files: 1, chemins: ['src/facture.ts'] },
+            verification: { statut: 'vert', commande: 'vitest', testsJoues: 1 }
+          }
+    })
+    const { retour, activites } = await fin({ chef: 'Corrige' })
+    expect(retour.echecOrchestration).toBe(detail + SUITE_NOUVEL_ESSAI)
+    expect(activites).not.toHaveBeenCalled()
+
+    if (suite === 'refus') doubles.saisies.mockReturnValue([{ texte: 'Sans commit ni push' }])
+    reprisesDePublication.disponible('D:/depot-coupe', 'tests')
+    await vi.waitFor(() => expect(activites).toHaveBeenCalledOnce())
+    expect(activites.mock.calls[0][0]).toMatchObject([{ conversationId: 'fil', ...attendu }])
+    if (suite === 'coupée') expect(activites.mock.calls[0][0][0].detail).toBe(detail)
+    // Une seule reprise : le contrôle qui répond encore ne relance rien.
+    reprisesDePublication.disponible('D:/depot-coupe', 'tests')
+    expect(doubles.direct).toHaveBeenCalledTimes(suite === 'refus' ? 1 : 2)
   })
 
   it.each([

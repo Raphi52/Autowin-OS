@@ -411,6 +411,9 @@ export interface ActiviteDeRun {
   startedAtMs?: number
   publication?: string
   verdict?: string
+  detail?: string
+  /** Plus aucune reprise automatique : un lot qui l'attendait est en échec. */
+  plusDeReprise?: boolean
 }
 
 /** Ce que l'écran reçoit du canal `os:plansDeLots` (preload). */

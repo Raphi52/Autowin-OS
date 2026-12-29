@@ -110,6 +110,8 @@ export interface MesureVerifiee {
   rapport?: string
   /** Voir `VerifyOutcome.coupure`. */
   coupure?: string
+  /** Voir `VerifyOutcome` : chemins relatifs au dossier mesuré. */
+  rougesAvantCoupure?: string[]
 }
 
 /**

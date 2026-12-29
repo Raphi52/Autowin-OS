@@ -13,7 +13,11 @@ import {
   pointsDeRepriseVivantsSur
 } from '../runs/orchestration-state'
 import type { ControleDeLaFusionDuRun } from './controle-de-la-fusion-du-run'
-import { INTERVALLE_BALAYAGE_MS } from './repechage-automatique'
+import {
+  detailApresLesReprises,
+  INTERVALLE_BALAYAGE_MS,
+  plusDeRepriseAutomatique
+} from './repechage-automatique'
 import {
   AcquisitionDesCopies,
   type MetadonneesDeDepart,
@@ -412,7 +416,9 @@ export class RunWorktreeCoordinator {
       verdict: t.verdict,
       publication: t.publication,
       recovered: t.recovered,
-      detail: t.detail,
+      detail: detailApresLesReprises(t, this.essaisAutomatiques.get(t.runId) ?? 0),
+      plusDeReprise:
+        plusDeRepriseAutomatique(t, this.essaisAutomatiques.get(t.runId) ?? 0) || undefined,
       retryCount: this.suivi.retryCounts.get(t.runId)
     }))
   }

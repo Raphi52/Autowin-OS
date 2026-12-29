@@ -38,6 +38,11 @@ describe('le prédicat d’échec et l’attente de publication', () => {
     expect(orchestrationEnEchec(issueEnAttente('base-dirty'))).toBe(false)
   })
 
+  it('un contrôle d’entrée que l’app rejoue seule attend aussi ; un vrai rouge, non', () => {
+    expect(orchestrationEnEchec(issueEnAttente('controle-indisponible'))).toBe(false)
+    expect(orchestrationEnEchec(issueEnAttente('fusion-rouge'))).toBe(true)
+  })
+
   it('un blocage que rien ne lève seul reste un échec', () => {
     expect(orchestrationEnEchec(issueEnAttente('conflict'))).toBe(true)
     expect(orchestrationEnEchec(issueEnAttente('merge-failed'))).toBe(true)

@@ -14,7 +14,13 @@ import {
   ouvrirLaCopieDeTache,
   type ControleDeFusion
 } from '../copies/copie-de-tache'
-import { CAUSES_REESSAYABLES } from './repechage-automatique'
+import { AppCommandBus } from '../commands/commands'
+import { verifyTimeoutOutcome } from '../commands/verify-command'
+import {
+  CAUSES_REESSAYABLES,
+  DELAI_ENTRE_DEUX_REPECHAGES_MS,
+  ESSAIS_AUTOMATIQUES_MAX
+} from './repechage-automatique'
 import { RunWorktreeCoordinator } from './run-worktree-coordinator'
 import type { WorktreeManager } from './worktree-manager'
 import {
@@ -307,6 +313,86 @@ describe('fin de run : la fusion avec la base actuelle est contrôlée avant d�
     expect(issue).toMatchObject({ outcome: 'blocked', reason: 'controle-indisponible' })
     expect(git(b.repo, 'rev-parse', 'main')).toBe(main)
     expect(CAUSES_REESSAYABLES.has('controle-indisponible')).toBe(true)
+  })
+
+  /*
+   * SUITE COUPÉE PAR LE TEMPS, de la mesure à la base : le vrai choix des tests, la vraie file des entrées,
+   * les vraies reprises. Seul le lanceur est remplacé, par ce qu'il rend au plafond.
+   */
+  const bancCoupe = (sorties: string[], horloge: { t: number }) => {
+    const repo = tempRepo()
+    writeFileSync(join(repo, 'package.json'), '{"name":"b","scripts":{"test":"vitest run"}}')
+    commit(repo, 'run.test.ts', "import './run'\n")
+    const bus = new AppCommandBus({ executionWorkspace: repo } as never, () => undefined)
+    let mesures = 0
+    vi.spyOn(bus, 'spawnVerify').mockImplementation(async (_argv, _cwd, label) => ({
+      allowed: true,
+      ...verifyTimeoutOutcome(label, 600_000, sorties[mesures++] ?? sorties.at(-1))
+    }))
+    const gestionnaire = vraiGestionnaire(repo)
+    const co = new RunWorktreeCoordinator({
+      manager: gestionnaire,
+      nowFn: () => horloge.t,
+      controlerLaFusion: (runId) =>
+        controlerLaFusionDuRun({
+          repo,
+          copie: gestionnaire.pathFor(runId),
+          runId,
+          controler: controleurCommunDUnArbre({
+            typer: async () => ({ lancee: true, exitCode: 0, sortie: '' }),
+            verifier: (racine, fichiers) => bus.verifierAvantPublication(racine, fichiers)
+          })
+        })
+    })
+    co.arreterLeBalayageAutomatique()
+    co.begin('run-a', 'Builder', true)
+    writeFileSync(join(gestionnaire.pathFor('run-a'), 'run.ts'), 'export {}\n')
+    const balayer = async (): Promise<string[]> => {
+      horloge.t += DELAI_ENTRE_DEUX_REPECHAGES_MS
+      return co.repecherLesTravauxEnAttente()
+    }
+    return { repo, co, balayer, mesures: () => mesures }
+  }
+  const vue = (co: RunWorktreeCoordinator) => co.activity().find((a) => a.agentId === 'run-a')
+
+  it('coupée à chaque essai : la base ne bouge pas, les reprises s’arrêtent et le disent', async () => {
+    const b = bancCoupe([' ✓ autre.test.ts (3 tests) 12ms'], { t: 1 })
+    const main = git(b.repo, 'rev-parse', 'main')
+
+    expect(await b.co.endAsync('run-a')).toMatchObject({
+      outcome: 'blocked',
+      reason: 'controle-indisponible',
+      detail: expect.stringContaining('tests coupés par le temps, aucun test en échec')
+    })
+    for (let essai = 1; essai <= ESSAIS_AUTOMATIQUES_MAX; essai++) {
+      expect(vue(b.co)?.plusDeReprise).toBeFalsy()
+      expect(await b.balayer()).toEqual(['run-a'])
+    }
+    expect(vue(b.co)).toMatchObject({
+      publication: 'blocked',
+      attentionReason: 'controle-indisponible',
+      plusDeReprise: true
+    })
+    expect(vue(b.co)?.detail).toMatch(
+      /tests coupés par le temps, aucun test en échec.*3 reprises automatiques.*ne réessaie plus/s
+    )
+    expect(await b.balayer()).toEqual([])
+    expect(b.mesures()).toBe(1 + ESSAIS_AUTOMATIQUES_MAX)
+    expect(git(b.repo, 'rev-parse', 'main')).toBe(main)
+  })
+
+  it('coupée avec un test nommé en échec : rouge, aucune reprise, la base ne bouge pas', async () => {
+    const b = bancCoupe([' ❯ run.test.ts (2 tests | 1 failed) 12ms'], { t: 1 })
+    const main = git(b.repo, 'rev-parse', 'main')
+
+    expect(await b.co.endAsync('run-a')).toMatchObject({
+      outcome: 'blocked',
+      reason: 'fusion-rouge',
+      detail: expect.stringContaining('run.test.ts')
+    })
+    expect(vue(b.co)?.plusDeReprise).toBe(true)
+    expect(await b.balayer()).toEqual([])
+    expect(git(b.repo, 'rev-parse', 'main')).toBe(main)
   })
 
   it('fusion simulée en conflit : aucun contrôle lancé, finalize rend son conflit', async () => {

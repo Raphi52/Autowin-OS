@@ -19,7 +19,9 @@ import {
   paralleleRelu
 } from './plan-de-lots-contrats'
 import {
+  activiteDeLEnvoi,
   examinerFinDeTour,
+  RAISON_ENVOI_A_REPRENDRE,
   refusDuCompte,
   resultatDePublication,
   raisonDAttenteDePublication,
@@ -474,12 +476,14 @@ export function noterFinDeTour(
     lot.etat === 'echec' &&
     issue.orchestrationReussie === true &&
     (!issue.tour || issue.tour !== lot.tour)
-  if (lot.etat !== 'en-cours' && !reprisApresRedemarrage && !rattrapage)
+  // Un nouveau tour annule la reprise de l'envoi et renvoie toute la copie : c'est lui qui conclut.
+  const envoiRemplace = lot.etat === 'attend-publication' && lot.raison === RAISON_ENVOI_A_REPRENDRE
+  if (lot.etat !== 'en-cours' && !reprisApresRedemarrage && !rattrapage && !envoiRemplace)
     return { plan, effet: 'deja-note', lot }
   if (lot.etat === 'en-cours' && lot.agentAdopte && !issue.repris)
     return { plan, effet: 'autre-tour', lot }
   // Le tour du rattrapage n'est jamais celui du premier essai : ce contrôle ne vaut que pour l'essai.
-  if (!rattrapage && issue.tour && lot.tour && issue.tour !== lot.tour)
+  if (!rattrapage && !envoiRemplace && issue.tour && lot.tour && issue.tour !== lot.tour)
     return { plan, effet: 'autre-tour', lot }
   const { resultat, refusCompte } = examinerFinDeTour(plan.chef, issue)
   // Un rattrapage sans preuve laisse l’échec d’origine intact et ne rend aucun tour.
@@ -551,26 +555,47 @@ function publiePendantLeTour(
 }
 
 /**
+ * Le travail attendu n'entrera plus seul : tous les runs en route du tour du lot (à défaut, du fil) sont
+ * arrêtés. Un seul que l'app reprend encore suffit à attendre.
+ */
+function arreteSansEntrer(
+  duFil: readonly ActiviteDeRun[],
+  tour: string | undefined
+): ActiviteDeRun | undefined {
+  const enRoute = duFil.filter((a) => RUN_EN_ROUTE.has(a.publication ?? ''))
+  const duTour = enRoute.filter((a) => tour && a.turnId === tour)
+  const suivis = duTour.length ? duTour : enRoute
+  return suivis.every((a) => a.plusDeReprise) ? suivis.at(-1) : undefined
+}
+
+/**
  * LE LOT SUIT SON TRAVAIL GARDÉ DE CÔTÉ. Pour chaque lot qui attend sa publication : un run de son
  * fil vu BLOQUÉ est retenu. Sa publication avec contrôles réussis libère la suite, comme celle déjà
  * faite avant la fin du tour (`publiePendantLeTour`).
- * Sans résultat des contrôles, le chef garde la réception.
+ * Sans résultat des contrôles, le chef garde la réception. Reprises épuisées : le lot est en échec, avec la cause.
  */
 export function suivreLesPublications(
   plan: PlanDeLots,
   activites: readonly ActiviteDeRun[],
   maintenant: number
-): { plan: PlanDeLots; publies: number[] } {
+): { plan: PlanDeLots; publies: number[]; arretes: number[] } {
   let suivant = plan
   const publies: number[] = []
+  const arretes: number[] = []
   for (const lot of plan.lots) {
     if (lot.etat !== 'attend-publication' || !lot.fil) continue
-    const duFil = activites.filter((a) => a.conversationId === lot.fil)
+    const envoi = lot.raison === RAISON_ENVOI_A_REPRENDRE ? activiteDeLEnvoi(lot.fil) : undefined
+    const duFil = activites.filter(
+      (a) => a.conversationId === lot.fil && (!envoi || a.agentId === envoi)
+    )
     if (!duFil.length) continue
     const retenus = lot.runsAPublier ?? []
     const publie =
-      duFil.find((a) => retenus.includes(a.agentId) && RUN_PUBLIE.has(a.publication ?? '')) ??
-      publiePendantLeTour(duFil, lot.tour)
+      duFil.find(
+        (a) =>
+          (a.agentId === envoi || retenus.includes(a.agentId)) &&
+          RUN_PUBLIE.has(a.publication ?? '')
+      ) ?? publiePendantLeTour(duFil, lot.tour)
     if (publie) {
       const resultat = resultatDePublication(publie.verdict)
       suivant = avecLot(suivant, lot.rang, {
@@ -581,6 +606,17 @@ export function suivreLesPublications(
       publies.push(lot.rang)
       continue
     }
+    const arrete = arreteSansEntrer(duFil, lot.tour)
+    if (arrete) {
+      suivant = marquerEchec(
+        suivant,
+        lot.rang,
+        `le travail n’est pas entré : ${arrete.detail || 'l’app ne le reprend plus seule'}`,
+        maintenant
+      )
+      arretes.push(lot.rang)
+      continue
+    }
     const nouveaux = duFil
       .filter((a) => a.publication === 'blocked' && a.verdict !== 'red')
       .map((a) => a.agentId)
@@ -588,13 +624,26 @@ export function suivreLesPublications(
     if (nouveaux.length)
       suivant = avecLot(suivant, lot.rang, { runsAPublier: [...retenus, ...nouveaux] })
   }
-  return { plan: publies.length ? statutApres(suivant) : suivant, publies }
+  return { plan: publies.length ? statutApres(suivant) : suivant, publies, arretes }
 }
 
 export { statutApres as statutApresLancements }
 
 /** Un fil déjà repris par l’application au démarrage garde sa place, sans second lancement. */
-export function relireAuDemarrage(p: PlanDeLots, tourActif: (fil: string) => boolean): PlanDeLots {
+export function relireAuDemarrage(lu: PlanDeLots, tourActif: (fil: string) => boolean): PlanDeLots {
+  // La reprise d'un envoi ne vit qu'en mémoire : personne ne la rejouera, le lot l'attendrait toujours.
+  const p = lu.lots
+    .filter((l) => l.etat === 'attend-publication' && l.raison === RAISON_ENVOI_A_REPRENDRE)
+    .reduce(
+      (plan, l) =>
+        marquerEchec(
+          plan,
+          l.rang,
+          'l’app a redémarré avant le nouvel essai : le travail est resté dans la copie du fil.',
+          l.fin ?? Date.now()
+        ),
+      lu
+    )
   const interrompu = interrompreAuDemarrage({
     ...sansPauseAbandonnee(p),
     parallele: paralleleRelu(p.parallele),
