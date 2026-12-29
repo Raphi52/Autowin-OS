@@ -244,14 +244,18 @@ describe('WorktreeManager — acquisition (21/81 de la suite d’origine)', () =
     const baseSha = git(repo, 'rev-parse', 'HEAD')
     let staged = false
     let stagedStatus = ''
-    const tryGitFn = (dir: string, args: string[]) => {
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
       if (!staged && dir === repo && args.includes('merge') && args.includes('--ff-only')) {
         staged = true
         writeFileSync(join(repo, 'a.txt'), 'travail utilisateur indexé\n')
         git(repo, 'add', 'a.txt')
         stagedStatus = git(repo, 'status', '--porcelain')
       }
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       return {
         code: result.status ?? 1,
         stdout: result.stdout ?? '',
@@ -324,13 +328,17 @@ exit 0
     const baseSha = git(repo, 'rev-parse', 'HEAD')
     let bisectStarted = false
     let bisectStartPath = ''
-    const tryGitFn = (dir: string, args: string[]) => {
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
       if (!bisectStarted && dir === repo && args.includes('merge') && args.includes('--ff-only')) {
         bisectStarted = true
         git(repo, 'bisect', 'start')
         bisectStartPath = git(repo, 'rev-parse', '--git-path', 'BISECT_START')
       }
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       return {
         code: result.status ?? 1,
         stdout: result.stdout ?? '',
@@ -396,7 +404,7 @@ exit 0
     const repo = tempRepo()
     const baseSha = git(repo, 'rev-parse', 'HEAD')
     let attemptedAddStatus: number | null | undefined
-    const tryGitFn = (dir: string, args: string[]) => {
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
       if (
         attemptedAddStatus === undefined &&
         dir === repo &&
@@ -408,7 +416,11 @@ exit 0
           encoding: 'utf8'
         }).status
       }
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       return { code: result.status ?? 1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' }
     }
     const wtRoot = mkdtempSync(join(tmpdir(), 'autowin-wmroot-'))
@@ -449,7 +461,7 @@ exit 0
     const resumedRoot = mkdtempSync(join(tmpdir(), 'autowin-wmroot-'))
     roots.push(wtRoot, resumedRoot)
     let failOwnershipRelease = true
-    const tryGitFn = (dir: string, args: string[]) => {
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
       if (
         failOwnershipRelease &&
         args.includes('update-ref') &&
@@ -459,7 +471,11 @@ exit 0
         failOwnershipRelease = false
         return { code: 1, stdout: '', stderr: 'ref Windows transitoirement verrouillée' }
       }
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       return { code: result.status ?? 1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' }
     }
     const wm = new WorktreeManager({
@@ -532,8 +548,12 @@ exit 0
     const repo = tempRepo()
     const baseSha = git(repo, 'rev-parse', 'HEAD')
     let crashAfterMutation = true
-    const tryGitFn = (dir: string, args: string[]) => {
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       if (
         crashAfterMutation &&
         dir === repo &&
@@ -606,17 +626,20 @@ exit 0
   it('échec de persistance du plan → conserve les snapshots d’intégration pour reprise', () => {
     const repo = tempRepo()
     let failFirstCompensationRef = true
-    const tryGitFn = (dir: string, args: string[]) => {
-      const updateRef = args.indexOf('update-ref')
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
       if (
         failFirstCompensationRef &&
-        updateRef >= 0 &&
-        args[updateRef + 1]?.startsWith('refs/autowin/compensations/builder/')
+        args.includes('update-ref') &&
+        options?.input?.includes('create refs/autowin/compensations/builder/')
       ) {
         failFirstCompensationRef = false
         return { code: 128, stdout: '', stderr: 'ref compensation indisponible' }
       }
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       return { code: result.status ?? 1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' }
     }
     const wtRoot = mkdtempSync(join(tmpdir(), 'autowin-wmroot-'))
@@ -674,11 +697,15 @@ exit 0
       if (isIntegrationAdd(args)) throw new Error('worktree add indisponible')
       return git(dir, ...args)
     }
-    const tryGitFn = (dir: string, args: string[]) => {
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
       if (isIntegrationAdd(args)) {
         return { code: 128, stdout: '', stderr: 'worktree add indisponible' }
       }
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       return {
         code: result.status ?? 1,
         stdout: result.stdout ?? '',
@@ -727,8 +754,12 @@ exit 0
     const lateSha = detachedCommit(repo, publishedSha, 'late.txt', 'à préserver\n')
     let deleted = false
     let recreated = false
-    const tryGitFn = (dir: string, args: string[]) => {
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       if (
         dir === repo &&
         args[0] === 'update-ref' &&
@@ -773,11 +804,15 @@ exit 0
     const repo = tempRepo()
     const publishedBranch = git(repo, 'branch', '--show-current')
     let ownershipProbeUnavailable = false
-    const tryGitFn = (dir: string, args: string[]) => {
+    const tryGitFn = (dir: string, args: string[], options?: { input?: string }) => {
       if (ownershipProbeUnavailable && args[0] === 'rev-parse' && args[1] === '--git-common-dir') {
         return { code: 1, stdout: '', stderr: 'sonde Git temporairement indisponible' }
       }
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
+      const result = spawnSync('git', args, {
+        cwd: dir,
+        encoding: 'utf8',
+        input: options?.input
+      })
       return {
         code: result.status ?? 1,
         stdout: result.stdout ?? '',

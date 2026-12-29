@@ -87,8 +87,8 @@ function detachedAllowed(input: SurvivableSpawnInput): boolean {
 }
 
 /**
- * LE PROGRAMME QUI LANCE L'AGENT sous Windows : fenêtre cachée, priorité réduite, et un groupe de
- * processus que la mort du relais emporte.
+ * LE PROGRAMME QUI LANCE L'AGENT sous Windows : fenêtre cachée, priorité réduite, un plafond de
+ * processeur commun à tous les agents, et un groupe de processus que la mort du relais emporte.
  *
  * COMPILÉ UNE FOIS, PUIS LANCÉ TEL QUEL. Chaque agent ouvrait PowerShell, qui recompilait ce texte :
  * les deux étapes les plus longues du lancement sur un poste chargé (22/12/2026, 8 passages :
@@ -111,6 +111,14 @@ public static class AutowinHiddenRunner {
   const uint STARTF_USESTDHANDLES = 0x00000100;
   const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
   const int JobObjectExtendedLimitInformation = 9;
+  const int JobObjectCpuRateControlInformation = 15;
+  const uint JOB_OBJECT_CPU_RATE_CONTROL_ENABLE = 0x1;
+  const uint JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP = 0x4;
+  // Part du processeur que TOUS les agents reunis peuvent prendre : le reste demeure a l'utilisateur.
+  // Docker est hors du groupe : il a sa propre limite (processors, dans .wslconfig), a compter en plus.
+  // Le 29/12/2026, 24 calculs lances par deux agents sur 16 coeurs ont fige le PC malgre leur priorite
+  // reduite. Un script improvise echappe a toute file d'attente, pas a une limite tenue par Windows.
+  const uint PLAFOND_POURCENT = 60;
   const uint INFINITE = 0xFFFFFFFF;
   const uint SYNCHRONIZE = 0x00100000;
   const uint WAIT_OBJECT_0 = 0;
@@ -143,11 +151,15 @@ public static class AutowinHiddenRunner {
     public UIntPtr PeakJobMemoryUsed;
   }
 
+  [StructLayout(LayoutKind.Sequential)]
+  struct JOBOBJECT_CPU_RATE_CONTROL_INFORMATION { public uint ControlFlags; public uint CpuRate; }
+
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
   static extern bool CreateProcessW(string app, StringBuilder command, IntPtr processAttributes,
     IntPtr threadAttributes, bool inheritHandles, uint flags, IntPtr environment, string cwd,
     ref STARTUPINFO startup, out PROCESS_INFORMATION process);
-  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool inside);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint length);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
   [DllImport("kernel32.dll", SetLastError = true)] static extern uint ResumeThread(IntPtr thread);
@@ -182,6 +194,32 @@ public static class AutowinHiddenRunner {
     return result.ToString();
   }
 
+  // Le groupe commun a un NOM : chaque lanceur ouvre le meme, et Windows compte la somme. Un refus laisse
+  // l'agent partir sans plafond, et le dit au journal de diagnostic.
+  static IntPtr RejoindreLeGroupeCommun(IntPtr process) {
+    uint pourcent = PLAFOND_POURCENT; string nom = "agents";
+    // AUTOWIN_PLAFOND_PROCESSEUR=<pourcent>:<nom> : un groupe a part, pour les tests.
+    string[] regle = (Environment.GetEnvironmentVariable("AUTOWIN_PLAFOND_PROCESSEUR") ?? "").Split(':');
+    uint lu;
+    if (regle.Length == 2 && uint.TryParse(regle[0], out lu) && lu >= 1 && lu <= 100) { pourcent = lu; nom = regle[1]; }
+    IntPtr groupe = CreateJobObject(IntPtr.Zero, "Local\\autowin-plafond-" + nom);
+    if (groupe == IntPtr.Zero) { Console.Error.WriteLine("plafond processeur : groupe refuse, erreur " + Marshal.GetLastWin32Error()); return groupe; }
+    var plafond = new JOBOBJECT_CPU_RATE_CONTROL_INFORMATION();
+    plafond.ControlFlags = JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;
+    plafond.CpuRate = pourcent * 100;
+    int taille = Marshal.SizeOf(plafond); IntPtr memoire = Marshal.AllocHGlobal(taille);
+    try {
+      Marshal.StructureToPtr(plafond, memoire, false);
+      if (!SetInformationJobObject(groupe, JobObjectCpuRateControlInformation, memoire, (uint)taille))
+        Console.Error.WriteLine("plafond processeur : limite refusee, erreur " + Marshal.GetLastWin32Error());
+    } finally { Marshal.FreeHGlobal(memoire); }
+    // Un agent lance par un autre agent est deja dans le groupe : rien a rejoindre.
+    bool dedans;
+    if (!(IsProcessInJob(process, groupe, out dedans) && dedans) && !AssignProcessToJobObject(groupe, process))
+      Console.Error.WriteLine("plafond processeur : agent hors du groupe, erreur " + Marshal.GetLastWin32Error());
+    return groupe;
+  }
+
   public static int Run(string executable, string[] args, string cwd, string inputPath, string journalPath, string diagnosticPath, uint relayPid) {
     var command = new StringBuilder(Quote(executable));
     foreach (string arg in args) command.Append(' ').Append(Quote(arg ?? ""));
@@ -212,6 +250,8 @@ public static class AutowinHiddenRunner {
         CloseHandle(job); throw new Win32Exception(Marshal.GetLastWin32Error());
     }
       CloseHandle(startup.hStdInput); CloseHandle(startup.hStdOutput); CloseHandle(startup.hStdError);
+      // Avant le groupe de l'agent : Windows n'emboite que du plus large au plus etroit.
+      IntPtr groupe = RejoindreLeGroupeCommun(child.hProcess);
       try {
         if (!AssignProcessToJobObject(job, child.hProcess)) {
           TerminateProcess(child.hProcess, 1); throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -230,7 +270,7 @@ public static class AutowinHiddenRunner {
         if (waitResult != WAIT_OBJECT_0) { TerminateJobObject(job, 1); throw new Win32Exception(Marshal.GetLastWin32Error()); }
         uint exitCode; if (!GetExitCodeProcess(child.hProcess, out exitCode)) throw new Win32Exception(Marshal.GetLastWin32Error());
         output.Flush(); return unchecked((int)exitCode);
-      } finally { CloseHandle(child.hThread); CloseHandle(child.hProcess); CloseHandle(job); }
+      } finally { CloseHandle(child.hThread); CloseHandle(child.hProcess); CloseHandle(job); if (groupe != IntPtr.Zero) CloseHandle(groupe); }
       }
   }
 
@@ -423,7 +463,7 @@ function windowsSurvivalRelayPaths(root: string): {
 } {
   const runtime = join(root, '.runtime')
   mkdirSync(runtime, { recursive: true })
-  const powershell = join(runtime, 'windows-survivable-runner-v13.ps1')
+  const powershell = join(runtime, 'windows-survivable-runner-v14.ps1')
   const node = join(runtime, 'windows-survivable-relay-v5.cjs')
   ecrireScriptRelaisSiAbsent(powershell, WINDOWS_SURVIVAL_RELAY)
   ecrireScriptRelaisSiAbsent(node, WINDOWS_SURVIVAL_NODE_RELAY)

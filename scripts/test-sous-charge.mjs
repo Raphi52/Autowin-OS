@@ -5,23 +5,27 @@
  * un poste calme ne prouve donc rien. Ici, des processus de calcul occupent les cœurs pendant tous les
  * passages, et chaque passage rouge dit quel test est tombé et pourquoi.
  *
- * Usage : node scripts/test-sous-charge.mjs <fichier de test> [--passages 10] [--charge <processus>]
+ * Les autres fils ne doivent pas en payer le prix : tout le lancement, tests compris, tourne sous la priorité
+ * normale. Le test et les calculs se disputent les cœurs entre eux, et cèdent devant le reste du poste. Baisser
+ * les seuls calculs ne chargerait plus rien : le test passerait devant eux. Et une seule série tourne à la fois.
+ *
+ * Usage : node scripts/test-sous-charge.mjs <fichier de test> [--passages 3] [--charge <processus>]
  *                                           [--test <motif du nom>]
- * `--charge` : nombre de processus de calcul (défaut : la moitié des cœurs ; 0 = poste au repos). Un par
- * cœur sature le poste : les tests des autres fils tombent alors en dépassement de délai.
+ * `--charge` : nombre de processus de calcul (défaut : la moitié des cœurs, 4 au plus ; 0 = poste au repos).
  * `--test` : ne rejoue que les tests dont le nom contient ce motif (option `-t` de vitest).
  * Sortie 0 = tous les passages verts ; 1 = au moins un rouge ; 2 = mauvais appel, ou passage où aucun
  * test n'a tourné (un filtre qui ne trouve rien ne doit pas passer pour un vert).
  */
 import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { availableParallelism, tmpdir } from 'node:os'
+import { availableParallelism, constants, setPriority, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { FILE_DE_LA_CHARGE, prendreUnePlace } from './places-de-tests.mjs'
 
 const RACINE = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const USAGE =
-  'Usage : node scripts/test-sous-charge.mjs <fichier de test> [--passages 10] [--charge <n>] [--test <motif>]'
+  'Usage : node scripts/test-sous-charge.mjs <fichier de test> [--passages 3] [--charge <n>] [--test <motif>]'
 
 /** Calcule par tranches de 200 ms, et s'arrête dès que ce script disparaît (son entrée se ferme). */
 const CODE_DE_CHARGE = `process.stdin.on('end', () => process.exit(0)).resume()
@@ -29,7 +33,12 @@ const tranche = () => { const fin = Date.now() + 200; while (Date.now() < fin) M
 tranche()`
 
 export function lireArguments(argv, coeurs = availableParallelism()) {
-  const lu = { fichier: undefined, passages: 10, charge: Math.ceil(coeurs / 2), test: undefined }
+  const lu = {
+    fichier: undefined,
+    passages: 3,
+    charge: Math.min(4, Math.ceil(coeurs / 2)),
+    test: undefined
+  }
   for (let i = 0; i < argv.length; i++) {
     const option = argv[i]
     if (option === '--passages' || option === '--charge') {
@@ -112,10 +121,21 @@ export function chargerLeProcesseur(nombre) {
   }
 }
 
+/** Une série à la fois, sous la priorité normale : les processus lancés ensuite héritent de cette priorité. */
+export async function seFaireDiscret() {
+  setPriority(0, constants.priority.PRIORITY_BELOW_NORMAL)
+  // Une copie de l'environnement : la place de charge ne vaut pas place de test pour le vitest lancé ensuite.
+  return prendreUnePlace({
+    ...FILE_DE_LA_CHARGE,
+    cibles: ['test sous charge'],
+    env: { ...process.env }
+  })
+}
+
 export async function principal(
   argv = process.argv.slice(2),
   sortie = console.log,
-  { lancer = lancerVitest, charger = chargerLeProcesseur } = {}
+  { lancer = lancerVitest, charger = chargerLeProcesseur, discret = seFaireDiscret } = {}
 ) {
   const demande = lireArguments(argv)
   if (demande.erreur) {
@@ -124,6 +144,7 @@ export async function principal(
   }
   const { passages, charge } = demande
   sortie(`${demande.fichier} · ${passages} passages · ${charge} processus de calcul à côté`)
+  const place = await discret()
   const relacher = charger(charge)
   let reussis = 0
   let sansTest = 0
@@ -145,6 +166,7 @@ export async function principal(
     }
   } finally {
     await relacher()
+    await place.liberer()
   }
   sortie(`Bilan : ${reussis} vert(s) sur ${passages}`)
   if (sansTest) return 2

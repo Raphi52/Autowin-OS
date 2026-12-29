@@ -1,6 +1,6 @@
 import type { VerdictBureau } from './verdict-bureau'
 import { existsSync, linkSync, rmSync } from 'node:fs'
-import { isAbsolute, resolve } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { WorktreeConflictDiffResult } from '../../shared/worktree-activity-model'
 import { WorktreeOperationClient } from './worktree-operation-client'
@@ -41,6 +41,8 @@ import {
   FINALIZE_TIMEOUT_MS,
   assertSafeId,
   canonicalPath,
+  dossierGitSurDisque,
+  shellPath,
   type GitRunner,
   defaultGit,
   tryGit,
@@ -62,6 +64,9 @@ export {
   cheminDeStatutPorcelain
 } from './worktree-manager-outils'
 export type { GitRunner, VerdictRetention, WorktreeManagerOptions } from './worktree-manager-outils'
+
+/** Un nom d'objet COMPLET (SHA-1 ou SHA-256) : jamais une option ni une référence. */
+const OBJET_COMPLET = /^[0-9a-f]{40,64}$/i
 
 /** La sonde d'appartenance d'une copie : `--git-common-dir` et `--show-toplevel` en UN lancement. */
 const ARGS_SONDE_APPARTENANCE = ['rev-parse', '--git-common-dir', '--show-toplevel']
@@ -480,6 +485,80 @@ export class WorktreeManager {
   revisionExists(rev: string): boolean {
     if (!rev) return false
     return this.tryGitFn(this.baseRepo, ['cat-file', '-e', `${rev}^{commit}`]).code === 0
+  }
+
+  /** Ces objets sont-ils TOUS dans la base, et du type attendu ? Une seule commande pour la liste. */
+  objetsPresents(shas: readonly string[], type: 'commit' | 'tree'): boolean {
+    const uniques = [...new Set(shas)]
+    if (uniques.length === 0) return true
+    if (uniques.some((sha) => !OBJET_COMPLET.test(sha))) return false
+    return (
+      this.tryGitFn(this.baseRepo, ['rev-parse', ...uniques.map((sha) => `${sha}^{${type}}`)])
+        .code === 0
+    )
+  }
+
+  /**
+   * Les chemins de ces fichiers du dossier git PROPRE à la racine `repo` (`MERGE_HEAD`, `index`…),
+   * résolus à chaque appel. Vide si git lui-même ne sait pas répondre.
+   */
+  cheminsDuDossierGit(repo: string, noms: readonly string[]): string[] {
+    const dossier = dossierGitSurDisque(repo)
+    if (dossier !== undefined) return noms.map((nom) => join(dossier, nom))
+    const sonde = this.tryGitFn(repo, ['rev-parse', ...noms.flatMap((nom) => ['--git-path', nom])])
+    if (sonde.code !== 0) return []
+    return sonde.stdout
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((chemin) => (isAbsolute(chemin) ? chemin : resolve(repo, chemin)))
+  }
+
+  /** Les références qui existent parmi ces noms ou sous ces préfixes ; undefined si git échoue. */
+  lireRefs(motifs: readonly string[]): Map<string, string> | undefined {
+    const lues = this.tryGitFn(this.baseRepo, [
+      'for-each-ref',
+      '--format=%(objectname) %(refname)',
+      ...motifs
+    ])
+    if (lues.code !== 0) return undefined
+    return new Map(
+      lues.stdout
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .map((ligne) => {
+          const [sha, ref] = ligne.trim().split(' ')
+          return [ref, sha]
+        })
+    )
+  }
+
+  /**
+   * Pose ou retire plusieurs références en UNE transaction : toutes, ou aucune.
+   *
+   * Chaque ligne porte sa condition, vérifiée par git sous le verrou de la référence : `create` exige
+   * qu'elle n'existe pas, `delete` qu'elle porte encore ce sha. Une référence changée par un autre
+   * processus depuis sa lecture fait donc tout refuser. Le succès se lit à `commit: ok` : git sort
+   * aussi en 0, sans rien faire, quand son entrée est vide ou coupée avant `commit`.
+   */
+  transactionDeRefs(
+    hooksPath: string,
+    verbe: 'create' | 'delete',
+    refs: ReadonlyArray<{ ref: string; sha: string }>
+  ): boolean {
+    if (refs.length === 0) return true
+    const transaction = this.tryGitFn(
+      this.baseRepo,
+      ['-c', `core.hooksPath=${shellPath(hooksPath)}`, 'update-ref', '--stdin'],
+      {
+        input: [
+          'start',
+          ...refs.map(({ ref, sha }) => `${verbe} ${ref} ${sha}`),
+          'commit',
+          ''
+        ].join('\n')
+      }
+    )
+    return transaction.code === 0 && /^commit: ok\r?$/m.test(transaction.stdout)
   }
 
   /** Répertoire git PARTAGÉ (`--git-common-dir`) d'un dépôt, en absolu ; undefined si indéterminable. */
