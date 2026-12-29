@@ -12,7 +12,7 @@
 import { expect } from 'vitest'
 
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { WorktreeManager } from './worktree-manager'
@@ -61,9 +61,11 @@ export function tempRepo(): string {
   const dir = mkdtempSync(join(tmpdir(), 'autowin-wm-'))
   roots.push(dir)
   git(dir, 'init', '-q', '-b', 'main')
-  git(dir, 'config', 'user.email', 't@t')
-  git(dir, 'config', 'user.name', 'T')
-  git(dir, 'config', 'commit.gpgsign', 'false')
+  // Une écriture au lieu de trois `git config` : ce dépôt neuf n'a encore aucun autre lecteur.
+  appendFileSync(
+    join(dir, '.git', 'config'),
+    '[user]\n\temail = t@t\n\tname = T\n[commit]\n\tgpgsign = false\n'
+  )
   writeFileSync(join(dir, 'a.txt'), 'ligne1\nligne2\nligne3\n')
   git(dir, 'add', '-A')
   git(dir, 'commit', '-q', '-m', 'init')
