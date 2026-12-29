@@ -31,6 +31,31 @@ describe('relevé des ratés de la veille', () => {
       expect(estRecadrage(t)).toBe(false)
   })
 
+  it('reconnaît un recadrage écrit comme un SMS', () => {
+    for (const t of [
+      'c pas en ligne',
+      'sur mon localhost ya tjrs pas les themes',
+      "t'as oublié le haut",
+      'tu me les as pas mis dans le chat',
+      'je vois pas tes exemples',
+      "menu démarer et desktop t'as rien changé la",
+      'clade marche plu.',
+      "nan t'as pas fait d'effort la recommence",
+      'capioche était mieux avant garde lancien',
+      "j'ai perdu tous ceux que j'avais kiffé",
+      'ils sont pas assez bad ass et épique'
+    ])
+      expect(estRecadrage(t), t).toBe(true)
+    for (const t of [
+      "nan c'est parfait comme ca",
+      'nan c bon ca a grave de la gueule tu changerais quoi?',
+      'chaque tour rend la feature meilleure? ya pas de regression?',
+      'oui, implémente la 3',
+      'ajoute opus et sonnet 5.6'
+    ])
+      expect(estRecadrage(t), t).toBe(false)
+  })
+
   it('range les instants par jour de Paris, minuit compris', () => {
     expect(jourParis('2026-11-07T22:30:00Z')).toBe('2026-11-07')
     expect(jourParis('2026-11-07T23:30:00Z')).toBe('2026-11-08')
