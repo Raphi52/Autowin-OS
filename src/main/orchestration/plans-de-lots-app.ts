@@ -32,7 +32,11 @@ import {
 } from '../../shared/plan-de-lots-couts'
 import { annonceDAccord, correctionDuJuge } from '../../shared/plan-de-lots-correction'
 import { refusDAttenteSansMotif } from '../../shared/plan-de-lots-enchainement'
-import { attendLaRepriseDeLApp, fichiersBloquesParLaBase } from '../../shared/plan-de-lots-preuves'
+import {
+  attendLaRepriseDeLApp,
+  fichiersBloquesParLaBase,
+  RAISON_ENVOI_A_REPRENDRE
+} from '../../shared/plan-de-lots-preuves'
 import { estMurDeQuota } from '../../shared/reprise-quota'
 import {
   adopterLotRepris,
@@ -796,7 +800,7 @@ export class CoordinateurDesPlans {
     const vise = this.planDuFil(chef)?.plan.lots.find((l) => l.rang === rang)
     if (vise?.etat === 'attend-publication')
       throw new Error(
-        `plan_de_lots : le lot ${rang} attend sa publication — son travail est fini et vérifié, il entrera seul dans le dossier dès que les fichiers qui le bloquent seront commités. Ne le relance pas : il referait tout pour le même refus.${vise.raison ? ` (${vise.raison})` : ''}`
+        `plan_de_lots : le lot ${rang} attend sa publication — son travail est fini et vérifié, il entrera seul dans le dossier dès que ce qui le retient sera levé. Ne le relance pas : il referait tout pour le même refus.${vise.raison ? ` (${vise.raison})` : ''}`
       )
     // Seul le tableau fournit un identifiant à relancer, jamais les arguments de l’outil.
     const r = await this.relancer(chef, rang)
@@ -891,6 +895,7 @@ export class CoordinateurDesPlans {
             l.fil === fil &&
             (l.etat === 'en-cours' ||
               (l.etat === 'interrompu' && issue.repris) ||
+              (l.etat === 'attend-publication' && l.raison === RAISON_ENVOI_A_REPRENDRE) ||
               (l.etat === 'echec' && issue.orchestrationReussie === true))
         )
       )
@@ -1136,12 +1141,15 @@ export class CoordinateurDesPlans {
         const r = suivreLesPublications(plan, activites, this.#maintenant())
         if (r.plan === plan) continue
         this.#poser(r.plan)
-        if (!r.publies.length) continue
-        void this.#rendreLots(
-          r.plan,
-          r.publies,
-          'Le travail du lot est entré dans le dossier partagé après publication.'
-        ).catch((e) => this.#journal(`suite du plan ${plan.id} après publication`, e))
+        for (const [rangs, texte] of [
+          [r.publies, 'Le travail du lot est entré dans le dossier partagé après publication.'],
+          [r.arretes, 'Le travail du lot n’est pas entré : l’app a fini ses reprises automatiques.']
+        ] as const) {
+          if (!rangs.length) continue
+          void this.#rendreLots(r.plan, [...rangs], texte).catch((e) =>
+            this.#journal(`suite du plan ${plan.id} après publication`, e)
+          )
+        }
       }
     } catch (e) {
       this.#journal('activité des runs non suivie', e)

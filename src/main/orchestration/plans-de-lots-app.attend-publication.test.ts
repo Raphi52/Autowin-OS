@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+import { SUITE_NOUVEL_ESSAI } from '../../shared/echec-publication'
+import { activiteDeLEnvoi } from '../../shared/plan-de-lots-preuves'
 import { CoordinateurDesPlans, type DepsPlans } from './plans-de-lots-app'
 
 /*
@@ -355,6 +357,110 @@ describe('lot vérifié mais bloqué par le travail non commité d’un autre fi
     expect(b.lot(1)?.etat).toBe('attend-publication')
     expect(b.lot(1)?.raison).toMatch(/contrôle.*n’a pas pu finir/)
     expect(b.ordres).toEqual([])
+  })
+
+  describe('tests coupés par le temps à l’entrée', () => {
+    const detail = 'Tests non vérifiés : tests coupés par le temps, aucun test en échec (vitest)'
+    const run = { agentId: 'run-x', conversationId: 'conv-100', turnId: 'tour-1', verdict: 'green' }
+    const bloque = { ...run, publication: 'blocked', detail }
+    const lotCoupe = async () => {
+      const b = banc({ proprietaires: ['conv-1650'] })
+      await b.coord.outil('conv-1', { plan: plan2 })
+      b.coord.surActiviteDesRuns([bloque])
+      await b.coord.surFinDeTour('conv-100', {
+        ok: true,
+        tour: 'tour-1',
+        texte: 'Échec du workflow : refusé par le contrôle final.',
+        echecOrchestration: `refusé par le contrôle final : intégration locale non terminée ; blocage d’intégration: controle-indisponible — cause: ${detail} — fichiers en cause: src/main/providers/claude.ts`
+      })
+      return b
+    }
+
+    it('le lot attend la reprise, sans demande de commit, puis finit « fait » quand elle passe', async () => {
+      const b = await lotCoupe()
+      expect(b.lot(1)).toMatchObject({
+        etat: 'attend-publication',
+        raison: expect.stringMatching(/contrôle.*réessaie/s)
+      })
+      expect(b.ordres).toEqual([])
+      expect(b.demandesProprietaires).toEqual([])
+      b.coord.surActiviteDesRuns([bloque])
+      b.coord.surActiviteDesRuns([{ ...run, publication: 'pending' }])
+      expect(b.lot(1)?.etat).toBe('attend-publication')
+      b.coord.surActiviteDesRuns([{ ...run, publication: 'published' }])
+      expect(b.lot(1)?.etat).toBe('fait')
+      await vi.waitFor(() => expect(b.lancements.map((l) => l.fil)).toContain('conv-101'))
+    })
+
+    it('reprises épuisées : le lot échoue avec la cause, le chef est réveillé, la suite ne part pas', async () => {
+      const b = await lotCoupe()
+      b.coord.surActiviteDesRuns([bloque])
+      // Le chef a fini son premier réveil, celui qui lui disait que le lot attend.
+      await b.coord.surFinDeTour('conv-1', { ok: true, tour: 'reveil', texte: 'vu' })
+      b.lancements.length = 0
+      b.coord.surActiviteDesRuns([{ ...bloque, plusDeReprise: true }])
+      expect(b.lot(1)).toMatchObject({
+        etat: 'echec',
+        raison: expect.stringContaining('tests coupés par le temps, aucun test en échec')
+      })
+      await vi.waitFor(() => expect(b.lancements.map((l) => l.fil)).toContain('conv-1'))
+      expect(b.lancements.map((l) => l.fil)).not.toContain('conv-101')
+    })
+
+    it('envoi direct du fil : un run entré ne vaut pas l’envoi, seule son issue conclut', async () => {
+      const envoi = (publication: string, verdict?: string) => ({
+        agentId: activiteDeLEnvoi('conv-100'),
+        conversationId: 'conv-100',
+        publication,
+        verdict
+      })
+      const lotEnvoye = async () => {
+        const b = banc()
+        await b.coord.outil('conv-1', { plan: plan2 })
+        await b.coord.surFinDeTour('conv-100', {
+          ok: true,
+          tour: 'tour-1',
+          echecOrchestration: detail + SUITE_NOUVEL_ESSAI
+        })
+        expect(b.lot(1)?.etat).toBe('attend-publication')
+        b.coord.surActiviteDesRuns([{ ...run, publication: 'published' }])
+        expect(b.lot(1)?.etat).toBe('attend-publication')
+        return b
+      }
+      const reussi = await lotEnvoye()
+      reussi.coord.surActiviteDesRuns([envoi('published', 'green')])
+      expect(reussi.lot(1)?.etat).toBe('fait')
+
+      const rate = await lotEnvoye()
+      rate.coord.surActiviteDesRuns([{ ...envoi('blocked'), plusDeReprise: true, detail }])
+      expect(rate.lot(1)).toMatchObject({
+        etat: 'echec',
+        raison: expect.stringContaining('aucun test en échec')
+      })
+
+      // Un nouveau tour dans le fil annule la reprise : c'est lui qui conclut.
+      const remplace = await lotEnvoye()
+      await remplace.coord.surFinDeTour('conv-100', {
+        ok: true,
+        tour: 'tour-2',
+        orchestrationReussie: true
+      })
+      expect(remplace.lot(1)?.etat).toBe('fait')
+
+      // La reprise ne survit pas à l'app : le lot ne l'attend pas pour toujours.
+      const redemarre = new CoordinateurDesPlans((await lotEnvoye()).deps)
+      expect(redemarre.plans()[0].lots[0]).toMatchObject({
+        etat: 'echec',
+        raison: expect.stringContaining('redémarré')
+      })
+    })
+
+    it('un vieux run arrêté du même fil ne condamne pas celui que l’app reprend encore', async () => {
+      const b = await lotCoupe()
+      const vieux = { ...bloque, agentId: 'vieux', turnId: 'tour-0', plusDeReprise: true }
+      b.coord.surActiviteDesRuns([vieux, bloque])
+      expect(b.lot(1)?.etat).toBe('attend-publication')
+    })
   })
 
   it('un conflit de contenu (merge-failed) reste un échec : l’arbitrer revient à l’utilisateur', async () => {

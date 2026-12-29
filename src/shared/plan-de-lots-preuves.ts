@@ -1,4 +1,5 @@
 import { BLOCAGE_DECLARE, MARQUEUR_SEUL } from './blocage-declare'
+import { SUITE_NOUVEL_ESSAI } from './echec-publication'
 import { retirerLignePromptSuivant } from './prompt-suivant'
 import { estRefusDeConnexion } from './refus-de-connexion'
 import { estMurDeQuota } from './reprise-quota'
@@ -99,10 +100,17 @@ const RAISON_BASE_OCCUPEE =
 /** Le contrôle n'a rien jugé (suite coupée par le temps, disque plein…) : même reprise, sans l'agent. */
 const CONTROLE_INACHEVE = /blocage d[’']intégration:\s*controle-indisponible\b/u
 const RAISON_CONTROLE_INACHEVE =
-  'travail pas encore publié : son contrôle d’entrée n’a pas pu finir, aucun test n’est en échec. L’app réessaie d’elle-même (3 fois au plus) ; toujours pas entré ensuite, le chef vérifie et tranche.'
+  'travail pas encore publié : son contrôle d’entrée n’a pas pu finir, aucun test n’est en échec. L’app réessaie d’elle-même (3 fois au plus) ; toujours pas entré ensuite, le lot échoue avec cette cause.'
+/** Même attente pour le travail écrit directement dans le fil, sans run : `ipc/chat-tour.ts` en dit l'issue. */
+export const RAISON_ENVOI_A_REPRENDRE =
+  'travail fini, pas encore publié : le contrôle d’envoi n’a pas pu juger. L’app le réessaie une fois, dans l’heure.'
+/** L'activité qui porte l'issue de cet envoi : aucun run du fil ne peut la donner à sa place. */
+export const activiteDeLEnvoi = (fil: string): string => `envoi:${fil}`
 /** L'app réessaie d'elle-même : aucun fichier n'attend de commit, donc aucun fil n'est à prier. */
 export const attendLaRepriseDeLApp = (raison: string | undefined): boolean =>
-  raison === RAISON_BASE_OCCUPEE || raison === RAISON_CONTROLE_INACHEVE
+  raison === RAISON_BASE_OCCUPEE ||
+  raison === RAISON_CONTROLE_INACHEVE ||
+  raison === RAISON_ENVOI_A_REPRENDRE
 const FICHIERS_EN_CAUSE = /—\s*fichiers en cause:\s*([^;]*)/u
 
 /** Les fichiers d'un refus d'intégration par la base (au plus 5, nommés par le motif), sinon `undefined`. */
@@ -196,6 +204,8 @@ function resultatHorsQuota(
       return { etat: 'attend-publication', raison: RAISON_BASE_OCCUPEE }
     if (CONTROLE_INACHEVE.test(echecOrchestration))
       return { etat: 'attend-publication', raison: RAISON_CONTROLE_INACHEVE }
+    if (echecOrchestration.endsWith(SUITE_NOUVEL_ESSAI))
+      return { etat: 'attend-publication', raison: RAISON_ENVOI_A_REPRENDRE }
     return echec(`le travail lancé a échoué : ${echecOrchestration || visible}`)
   }
   const blocage = issue.ok && blocageDeclare(visible)

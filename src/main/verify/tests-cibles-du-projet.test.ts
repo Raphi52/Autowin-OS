@@ -239,6 +239,35 @@ describe('tests ciblés déclarés par un projet sans vitest', () => {
     expect(v.statut).toBe(statut)
   })
 
+  it.each([
+    ['rien d’écrit', '', 'non-verifie'],
+    ['un échec affiché', `console.log('not ok 1 - tests/test_jeu.gd')`, 'echec'],
+    [
+      'un échec déjà au rapport',
+      `writeFileSync(process.argv[3], '{"couvertures":{},"enEchec":["tests/test_jeu.gd"]}')`,
+      'echec'
+    ],
+    [
+      'un rapport sans échec ne prouve rien',
+      `writeFileSync(process.argv[3], '{"couvertures":{"jeu.gd":["tests/test_jeu.gd"]}}')`,
+      'non-verifie'
+    ]
+  ])('tests ciblés coupés par le temps, %s', async (_, corps, statut) => {
+    vi.stubEnv('AUTOWIN_VERIFY_TIMEOUT_MS', '15000')
+    try {
+      const repo = declarant({
+        'cibles.mjs': `import { writeFileSync } from 'node:fs'\n${corps}\nsetTimeout(() => {}, 60000)\n`
+      })
+      const { bus } = await banc(repo)
+      const v = await bus.verifierAvantPublication(repo, ['jeu.gd'], ['fil-lot'])
+      expect(v.statut).toBe(statut)
+      if (v.statut === 'echec') expect(v.testsEnEchec).toEqual(['tests/test_jeu.gd'])
+      if (v.statut === 'non-verifie') expect(v.raison).toContain('aucun test en échec')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('un dépôt vitest qui porterait ce script garde ses tests concernés', async () => {
     const repo = depot({ test: 'vitest run', 'test:cibles': 'node -e "process.exit(1)"' })
     const { bus } = await banc(repo)

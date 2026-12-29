@@ -156,6 +156,33 @@ export function estRepechable(candidat: CandidatAuRepechage): boolean {
 }
 
 /**
+ * L'app ne reprendra plus ce travail d'elle-même : essais dépensés, ou refus qu'aucun essai ne lève.
+ * Le bouton « Reprendre », lui, reste ouvert. Sans ce signe, ce qui attend la reprise (un lot de plan)
+ * attendrait pour toujours. Pendant un essai, rien n'est arrêté : le travail n'est plus `blocked`.
+ */
+export function plusDeRepriseAutomatique(
+  candidat: CandidatAuRepechage,
+  essaisFaits: number
+): boolean {
+  const { publication, attentionReason = '', detail } = candidat
+  if (publication !== 'blocked' && attentionReason !== 'retry-exhausted') return false
+  if (!estRepechable(candidat) || refusDefinitif(detail)) return true
+  return !CAUSES_OBSERVABLES.has(attentionReason) && essaisFaits >= ESSAIS_AUTOMATIQUES_MAX
+}
+
+/** La cause telle qu'elle a été écrite, complétée quand c'est la limite d'essais qui arrête tout. */
+export function detailApresLesReprises(
+  candidat: CandidatAuRepechage,
+  essaisFaits: number
+): string | undefined {
+  const { detail } = candidat
+  if (essaisFaits < ESSAIS_AUTOMATIQUES_MAX || !estRepechable(candidat)) return detail
+  if (!plusDeRepriseAutomatique(candidat, essaisFaits)) return detail
+  const arret = `${ESSAIS_AUTOMATIQUES_MAX} reprises automatiques sans succès : l’app ne réessaie plus seule.`
+  return detail ? `${detail} — ${arret}` : arret
+}
+
+/**
  * Le lot à repêcher lors de ce balayage.
  *
  * `derniersEssais` porte, par run, l'instant du dernier repêchage AUTOMATIQUE. Un run absent de

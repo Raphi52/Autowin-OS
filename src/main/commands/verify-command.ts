@@ -3,6 +3,7 @@ import { isAbsolute, join } from 'node:path'
 import { resolveVerifyCmd } from '../hooks/resolve-verify-cmd'
 import { declareVitest, dossierDeVerification, scriptsDeclares } from '../verify/projet-de-tests'
 import { sansSequencesAnsi } from '../../shared/ansi'
+import { testsNommesEnEchec } from '../verify/tests-coupes'
 import { ATTENTE_MAX_MS, attenteDansLaSortie } from '../../../scripts/places-de-tests.mjs'
 
 /**
@@ -140,6 +141,7 @@ export function verifyTimeoutOutcome(
     ok: false,
     exitCode: null,
     command,
+    rougesAvantCoupure: testsNommesEnEchec(partiel),
     output: acquis
       ? `${plafond}${SAUT}${SAUT}Ce que la suite avait écrit avant d'être coupée :${SAUT}${acquis}`
       : plafond
@@ -522,6 +524,8 @@ export interface VerifyOutcome {
   output: string
   /** Coupée par un plafond par silence : laquelle des deux bornes a joué, en toutes lettres. */
   coupure?: string
+  /** Coupée au plafond : les tests que sa sortie ENTIERE nommait déjà en échec (absent : pas coupée). */
+  rougesAvantCoupure?: string[]
 }
 
 export const VERIFY_OUTPUT_CAP = 4_000

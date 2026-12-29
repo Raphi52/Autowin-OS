@@ -18,11 +18,13 @@ import {
   lancerLaReparationDuRefus
 } from '../chat/reparation-du-refus'
 import { annonceEnvoiRegle } from '../chat/annonce-commit-local'
-import { TOUR_SUIVANT_ARRETE } from '../../shared/echec-publication'
+import { SUITE_NOUVEL_ESSAI, TOUR_SUIVANT_ARRETE } from '../../shared/echec-publication'
 import { relireLeGrosTour, type DependancesDeRelecture } from '../chat/relecture-gros-tour'
 import { lireLesCommitsDuLot } from '../chat/commits-du-lot'
 import { rendementEnFinDeTache } from '../chat/rendement-fin-de-tache'
 import { controlerRetourDuLot } from '../chat/controle-lot-direct'
+import { activiteDeLEnvoi } from '../../shared/plan-de-lots-preuves'
+import { raisonDeLErreur } from '../../shared/raison-de-l-erreur'
 import { jugementDuTour } from '../commands/jugement-plan'
 import type { SuiviDuPlan } from '../runs/relaunch-resumable-run'
 import { typerCeQuiPart, typeurTsc } from '../verify/typage-avant-publication'
@@ -449,6 +451,61 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
           if (rapport) broadcast({ type: 'refresh', scope: 'chat', convId: conversationId })
           return rapport
         }
+        const controlerLeLot = (
+          publication: Promise<AutoCloseReport | undefined>
+        ): ReturnType<typeof controlerRetourDuLot> =>
+          controlerRetourDuLot(
+            resultat,
+            publication,
+            (chemins) => {
+              const depot = dossierDuFilOuvertPar(os.conversations.get(conversationId))
+              return bus.verifierAvantPublication(depot ?? os.executionWorkspace, chemins, [
+                conversationId
+              ])
+            },
+            // Envoi éteint ou interdit : un commit resté local est alors ce qui était demandé, le chef examine.
+            debutPublication?.repo && !refus
+              ? async () =>
+                  lireLesCommitsDuLot({
+                    conversationId,
+                    depuis: departDuTour,
+                    depot:
+                      dossierDuFilOuvertPar(os.conversations.get(conversationId)) ??
+                      os.executionWorkspace,
+                    commandes: commandesDuTour,
+                    runGit: await defaultGitRunner()
+                  })
+              : undefined
+          )
+        // Le lot attend l'issue de la reprise : sans elle, il attendrait pour toujours.
+        const direAuPlan = (retour: { echec?: string; prouve?: boolean }): void => {
+          if (!lot) return
+          suiviDesPlans.coordinateur?.surActiviteDesRuns([
+            {
+              agentId: activiteDeLEnvoi(conversationId),
+              conversationId,
+              ...(retour.echec === undefined
+                ? { publication: 'published', verdict: retour.prouve ? 'green' : 'unknown' }
+                : { publication: 'blocked', plusDeReprise: true, detail: retour.echec })
+            }
+          ])
+        }
+        const conclureLaReprise = async (
+          envoi: Promise<AutoCloseReport | undefined>
+        ): Promise<void> => {
+          if (!lot) return
+          const rapport = await envoi.catch((error) => {
+            direAuPlan({ echec: raisonDeLErreur(error) })
+            throw error
+          })
+          // Un tour plus récent porte ce travail : c'est sa fin qui conclura le lot.
+          if (estLaisseAuSuivant(rapport)) return
+          const { echecOrchestration, orchestrationReussie } = await controlerLeLot(
+            Promise.resolve(rapport)
+          )
+          direAuPlan({ echec: echecOrchestration, prouve: orchestrationReussie })
+        }
+        let repriseManquee = false
         // Même sans photo de départ, les traces du tour permettent de signaler le travail retenu.
         if (resultat.ok && !resultat.cancelled && refus) {
           publicationDuTour = signaler(refus)
@@ -515,22 +572,30 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
                       conversationId,
                       travail,
                       () => {
-                        if (activeChatTurns.isInFlight(conversationId)) return
+                        if (activeChatTurns.isInFlight(conversationId)) {
+                          repriseManquee = true
+                          return
+                        }
                         const retrait = refusDuPassage(autoriser())
-                        if (retrait)
+                        if (retrait) {
+                          direAuPlan({ echec: retrait })
                           void signaler(retrait).catch((error) =>
                             console.warn('[enchainement chat] refus non annoncé :', error)
                           )
-                        else void publier(travail).then(reparerSeul, () => undefined)
+                        } else {
+                          const envoi = publier(travail)
+                          void conclureLaReprise(envoi).catch((error) =>
+                            console.warn('[enchainement chat] reprise du lot non conclue :', error)
+                          )
+                          void envoi.then(reparerSeul, () => undefined)
+                        }
                       },
                       () => {
+                        const detail = `${travail.controle} : aucun contrôle n’a répondu en une heure`
+                        direAuPlan({ echec: detail })
                         if (!refusDuPassage(autoriser()))
                           reparerSeul({
-                            project: {
-                              status: 'skipped',
-                              reason: 'controle-indisponible',
-                              detail: `${travail.controle} : aucun contrôle n’a répondu en une heure`
-                            }
+                            project: { status: 'skipped', reason: 'controle-indisponible', detail }
                           })
                       }
                     )
@@ -647,29 +712,14 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
           // Après le bloc : c'est lui qui pose la dernière mise à jour du fil, donc le départ du calme.
           .finally(planifierLeMenageDesCopies)
         if (!lot) return resultat
-        return await controlerRetourDuLot(
-          resultat,
-          publicationDuTour,
-          (chemins) => {
-            const depot = dossierDuFilOuvertPar(os.conversations.get(conversationId))
-            return bus.verifierAvantPublication(depot ?? os.executionWorkspace, chemins, [
-              conversationId
-            ])
-          },
-          // Envoi éteint ou interdit : un commit resté local est alors ce qui était demandé, le chef examine.
-          debutPublication?.repo && !refus
-            ? async () =>
-                lireLesCommitsDuLot({
-                  conversationId,
-                  depuis: departDuTour,
-                  depot:
-                    dossierDuFilOuvertPar(os.conversations.get(conversationId)) ??
-                    os.executionWorkspace,
-                  commandes: commandesDuTour,
-                  runGit: await defaultGitRunner()
-                })
-            : undefined
-        )
+        const retour = await controlerLeLot(publicationDuTour)
+        // La reprise s'est présentée pendant que ce tour finissait : elle ne reviendra pas, le lot ne l'attend pas.
+        return repriseManquee && retour.echecOrchestration?.endsWith(SUITE_NOUVEL_ESSAI)
+          ? {
+              ...retour,
+              echecOrchestration: retour.echecOrchestration.slice(0, -SUITE_NOUVEL_ESSAI.length)
+            }
+          : retour
       } finally {
         enArrierePlan.delete(conversationId)
         retirerCopieALaDemande()

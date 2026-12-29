@@ -115,7 +115,7 @@ export function composerPromptDeReparation(
   ].join('\n')
 }
 
-/** Ce qu'un contrôle rouge a nommé ; rien (suite coupée au plafond de temps) = rien à faire corriger. */
+/** Ce qu'un contrôle rouge a nommé ; rien (code de sortie sans test nommé) = rien à faire corriger. */
 function rougesNommes(reason: unknown, obstacles: ObstaclesDeLEnvoi | undefined): string[] {
   if (reason === 'tests-rouges') return [...(obstacles?.testsEnEchec ?? [])]
   if (reason === 'typage-rouge') return [...(obstacles?.erreursDeTypage ?? [])]

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AppCommandBus } from './commands'
 import type { MesureVerifiee } from './publication'
 import { verifierAvantPublication } from './verification-avant-publication'
+import { verifyTimeoutOutcome } from './verify-command'
 
 /**
  * UNE SUITE COUPÉE PAR LE TEMPS N'EST PAS UN TEST ROUGE. Sur un poste saturé, un lot de plan vérifié a été
@@ -31,10 +32,7 @@ function depot(scriptDeTest: string): string {
 
 const coupee = (output: string): MesureVerifiee => ({
   allowed: true,
-  ok: false,
-  exitCode: null,
-  command: 'vitest related',
-  output,
+  ...verifyTimeoutOutcome('vitest related', 600_000, output),
   parPortee: true
 })
 
@@ -67,5 +65,38 @@ describe('suite de tests coupée par le temps', () => {
       statut: 'non-verifie',
       raison: expect.stringMatching(/coupés par le temps/)
     })
+  })
+
+  it('deux projets de tests, l’un fini rouge, l’autre coupé : rouge', async () => {
+    const repo = depot('vitest run')
+    mkdirSync(join(repo, 'web'))
+    writeFileSync(join(repo, 'web', 'package.json'), '{"scripts":{"test":"vitest run"}}')
+    writeFileSync(join(repo, 'web', 'b.ts'), 'export const b = 1\n')
+    const rouge = join(repo, 'web', 'b.test.ts')
+    writeFileSync(rouge, "import './b'\n")
+    execFileSync('git', ['add', '-A'], { cwd: repo })
+    const rapport = JSON.stringify({
+      success: false,
+      numTotalTests: 1,
+      numFailedTests: 1,
+      testResults: [
+        {
+          name: rouge,
+          status: 'failed',
+          assertionResults: [{ status: 'failed', fullName: 'b', failureMessages: ['Error: b'] }]
+        }
+      ]
+    })
+    const mesurerAvecRapport = vi.fn(async (racine: string) =>
+      /web$/u.test(racine)
+        ? { ...coupee(''), exitCode: 1, rougesAvantCoupure: undefined, rapport }
+        : coupee(' ✓ src/a.test.ts (1 test) 2ms')
+    )
+    const bus = { mesurerAvecRapport } as unknown as AppCommandBus
+    expect(await verifierAvantPublication(bus, repo, ['src/a.ts', 'web/b.ts'])).toMatchObject({
+      statut: 'echec',
+      testsEnEchec: ['web/b.test.ts']
+    })
+    expect(mesurerAvecRapport).toHaveBeenCalledTimes(2)
   })
 })

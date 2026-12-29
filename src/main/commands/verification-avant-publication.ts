@@ -167,7 +167,7 @@ async function suiteDuProjet(
     return { statut: 'non-verifie', raison: mesure.reason ?? 'suite du projet indisponible' }
   if (mesure.ok)
     return { statut: 'vert', commande: mesure.command, testsJoues: 0, suiteDuProjet: true }
-  if (mesure.exitCode === null) return verdictDUneCoupure(mesure.command, mesure.output)
+  if (mesure.exitCode === null) return verdictDUneCoupure(mesure)
   return {
     statut: 'echec',
     commande: mesure.command,
@@ -194,7 +194,17 @@ async function mesurerParProjet(
       undefined,
       true
     )
-    mesures.push(dossier ? { ...mesure, command: `${mesure.command} (${dossier}/)` } : mesure)
+    mesures.push(
+      dossier
+        ? {
+            ...mesure,
+            command: `${mesure.command} (${dossier}/)`,
+            ...(mesure.rougesAvantCoupure
+              ? { rougesAvantCoupure: mesure.rougesAvantCoupure.map((f) => `${dossier}/${f}`) }
+              : {})
+          }
+        : mesure
+    )
   }
   return reunirLesMesures(mesures)
 }
@@ -215,7 +225,12 @@ async function verifierLaPortee(
   if (!mesure.allowed) {
     return { statut: 'non-verifie', raison: mesure.reason ?? 'vérification indisponible' }
   }
-  if (mesure.exitCode === null) return verdictDUneCoupure(mesure.command, mesure.output)
+  if (mesure.exitCode === null)
+    return verdictDUneCoupure({
+      ...mesure,
+      // Une suite peut IMPRIMER une ligne de rapport sans échouer : seul un fichier qui existe est un nom.
+      rougesAvantCoupure: mesure.rougesAvantCoupure?.map(versRelatif).filter(fichierExiste)
+    })
   const rapport = echecsDuRapport(mesure.rapport, fichierExiste)
   if (mesure.ok) {
     // Un exit 0 sans test joué n'est pas un vert : rien n'a été mesuré.
@@ -361,8 +376,17 @@ function reunirLesMesures(mesures: readonly MesureVerifiee[]): MesureVerifiee {
   const rapport = fusionnerRapportsVitest(mesures.map((m) => m.rapport))
   const coupee = mesures.some((m) => m.exitCode === null)
   // Un lancement mort sans rapport explique seul l'échec : la sortie des autres le noierait. Après une
-  // coupure, elles restent toutes : l'une peut nommer un test rouge.
+  // coupure, elles restent toutes.
   const muettes = coupee ? [] : mesures.filter((m) => !m.ok && !m.rapport)
+  // Un lancement coupé n'efface pas le rouge qu'un autre, allé au bout, a déjà établi.
+  const rouges = coupee
+    ? mesures.flatMap(
+        (m) => m.rougesAvantCoupure ?? lectureBruteDuRapport(m.rapport)?.suitesEnEchec ?? []
+      )
+    : []
+  const rougesAvantCoupure =
+    rouges.length || mesures.some((m) => m.rougesAvantCoupure) ? rouges : undefined
+  const coupure = mesures.find((m) => m.coupure)?.coupure
   return {
     allowed: true,
     // Un lot coupé au plafond rend la mesure entière coupée : aucun artefact n'est complet.
@@ -371,7 +395,9 @@ function reunirLesMesures(mesures: readonly MesureVerifiee[]): MesureVerifiee {
     command: `${mesures[0].command} (${mesures.length} lancements)`,
     output: (muettes.length ? muettes : mesures).map((m) => m.output).join('\n'),
     parPortee: mesures.every((m) => m.parPortee),
-    ...(rapport ? { rapport } : {})
+    ...(rapport ? { rapport } : {}),
+    ...(rougesAvantCoupure ? { rougesAvantCoupure } : {}),
+    ...(coupure ? { coupure } : {})
   }
 }
 

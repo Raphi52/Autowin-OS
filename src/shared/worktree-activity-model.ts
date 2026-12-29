@@ -125,6 +125,8 @@ export interface WorktreeAgentActivity {
     | 'blocked'
   recovered?: boolean
   detail?: string
+  /** L'app ne reprendra plus ce travail seule : un geste (« Reprendre ») ou une correction est attendu. */
+  plusDeReprise?: boolean
   retryCount?: number
 }
 
