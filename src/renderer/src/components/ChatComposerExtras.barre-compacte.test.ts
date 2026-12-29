@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 const lire = (...chemin: string[]): string => readFileSync(join(__dirname, ...chemin), 'utf8')
-const extras = lire('ChatComposerExtras.css')
+const feuille = lireFeuille('components/ChatComposerExtras.css')
+const extras = feuille.texte
 
 /**
  * BARRE DE PROMPT COMPACTE (2026-10-31). Demandes : « compacte la barre de prompt en
@@ -30,21 +32,25 @@ describe('barre de prompt compacte', () => {
     // « t'as remonté la barre au lieu de baisser le chiffre ». Le trait reste au pied de la rangée et
     // le rond descend sur son milieu (trait de 3 px) : il dépasse donc du cadre.
     const jauge =
-      extras.match(/\.composer-input-row > \.model-quota \.model-quota-trigger \{[^}]*\}/)?.[0] ?? ''
+      extras.match(/\.composer-input-row > \.model-quota \.model-quota-trigger \{[^}]*\}/)?.[0] ??
+      ''
     expect(jauge).toMatch(/align-items:\s*flex-end/)
     const rond =
-      extras.match(/\.composer-input-row > \.model-quota \.model-quota-bar-value \{[^}]*\}/)?.[0] ?? ''
+      extras.match(/\.composer-input-row > \.model-quota \.model-quota-bar-value \{[^}]*\}/)?.[0] ??
+      ''
     expect(rond).toMatch(/top:\s*calc\(100% - 1\.5px\)/)
     // Sans cette marge, `.chat` et `.chat-layout` coupent le bas du rond (mesuré : 5,5 px).
-    const marge =
-      extras.match(/:root \.cosmic-outline \.chat-layout,\s*:root \.cosmic-outline \.chat \{[^}]*\}/)?.[0] ??
-      ''
-    expect(marge).toMatch(/overflow:\s*clip/)
-    expect(marge).toMatch(/overflow-clip-margin:\s*8px/)
+    for (const cadre of ['.chat-layout', '.chat']) {
+      const marge = feuille.regle(`:root .cosmic-outline ${cadre}`)
+      expect(marge, cadre).toMatch(/overflow:\s*clip/)
+      expect(marge, cadre).toMatch(/overflow-clip-margin:\s*8px/)
+    }
     // La rangée garde sous ses icônes la place du rond, et descend jusqu'au bord du cadre.
-    expect(extras).toMatch(/\.composer-input-row:has\(> \.model-quota\) \{\s*padding-bottom:\s*14px;/)
     expect(extras).toMatch(
-      /\.composer-field:has\(> \.composer-input-row > \.model-quota\) \{\s*padding-bottom:\s*0;/
+      /\.composer-input-row:has\(> \.model-quota\) \{[^}]*padding-bottom:\s*14px;/
+    )
+    expect(extras).toMatch(
+      /\.composer-field:has\(> \.composer-input-row > \.model-quota\) \{[^}]*padding-bottom:\s*0;/
     )
   })
 
@@ -54,7 +60,9 @@ describe('barre de prompt compacte', () => {
   // dépasser, et ne fixer que le vertical pour garder les marges latérales de chaque thème.
   it('les marges du haut et du bas battent celles des thèmes', () => {
     const cadre =
-      extras.match(/:root \.cosmic-outline div\.composer\[data-origine='saisie'\] \{[^}]*\}/)?.[0] ?? ''
+      extras.match(
+        /:root \.cosmic-outline div\.composer\[data-origine='saisie'\] \{[^}]*\}/
+      )?.[0] ?? ''
     const champ =
       extras.match(
         /:root \.cosmic-outline \.composer\[data-origine='saisie'\] > \.composer-field \{[^}]*\}/
@@ -68,7 +76,8 @@ describe('barre de prompt compacte', () => {
     // Sans jauge (mosaïque), une marge sous le cadre dessinait un double trait au bas du panneau.
     expect(cadre).toMatch(/padding-bottom:\s*0;/)
     const jauge =
-      extras.match(/\.composer-input-row > \.model-quota \.model-quota-trigger \{[^}]*\}/)?.[0] ?? ''
+      extras.match(/\.composer-input-row > \.model-quota \.model-quota-trigger \{[^}]*\}/)?.[0] ??
+      ''
     expect(jauge).toMatch(/padding:\s*0/)
   })
 
@@ -76,14 +85,17 @@ describe('barre de prompt compacte', () => {
   // container ». Le champ porte le cadre visible dans la plupart des thèmes : la marge latérale de
   // `.composer` l'écartait de 12 px des deux bords du panneau.
   it('le cadre de la saisie va d’un bord à l’autre de son panneau', () => {
-    const colonne = lire('ChatView.css').match(/\.chat-layout \.composer \{[^}]*\}/)?.[0] ?? ''
+    const colonne =
+      lireFeuille('components/ChatView.css').texte.match(
+        /\.chat-layout \.composer \{[^}]*\}/
+      )?.[0] ?? ''
     expect(colonne, 'règle de la saisie introuvable').not.toBe('')
     expect(colonne).toMatch(/padding-left:\s*0 !important/)
     expect(colonne).toMatch(/padding-right:\s*0 !important/)
     // Collé au bord, le cadre prend l'arrondi du panneau : sinon ses coins en dépassent ou y
     // laissent un croissant.
     const arrondi = 'border-radius:\\s*inherit'
-    expect(lire('..', 'assets', 'cosmic-outline.css')).toMatch(
+    expect(lireFeuille('assets/cosmic-outline.css').texte).toMatch(
       new RegExp(`\\.cosmic-outline \\.chat > \\.composer \\{[^}]*${arrondi}`)
     )
     expect(extras).toMatch(
@@ -97,10 +109,15 @@ describe('barre de prompt compacte', () => {
   // contexte, passée sous l'en-tête du chat. Les 2 px réservés au trait partent avec lui : sinon le
   // fond de `.composer` dessine un liseré à la même place.
   it('aucun trait au-dessus du cadre, ni la place qu’il occupait', () => {
-    for (const css of [lire('ChatView.css'), lire('..', 'assets', 'cosmic-outline.css')])
+    for (const css of [
+      lireFeuille('components/ChatView.css').texte,
+      lireFeuille('assets/cosmic-outline.css').texte
+    ])
       expect(css).not.toMatch(/\.composer::after/)
     const cadre =
-      extras.match(/:root \.cosmic-outline div\.composer\[data-origine='saisie'\] \{[^}]*\}/)?.[0] ?? ''
+      extras.match(
+        /:root \.cosmic-outline div\.composer\[data-origine='saisie'\] \{[^}]*\}/
+      )?.[0] ?? ''
     expect(cadre).toMatch(/padding-top:\s*0;/)
   })
 
@@ -123,32 +140,37 @@ describe('barre de prompt compacte', () => {
   })
 
   it('la jauge du micro se pose au bout de la rangée, avec la ligne modèle et Stop', () => {
-    const bloc = extras.match(/\.composer-input-row > \.composer-meta,[^{]*\{[^}]*\}/)?.[0] ?? ''
-    expect(bloc).toContain('.composer-dictee-niveau')
-    expect(bloc).toMatch(/order:\s*3/)
+    for (const piece of ['.composer-meta', '.composer-dictee-niveau'])
+      expect(feuille.valeur(`.composer-input-row > ${piece}`, 'order'), piece).toBe('3')
   })
 
   it.each(['theme-nebuleuse-verre.css', 'theme-holographique-clair.css'])(
     '%s retire le rond de la question à côté comme celui de ses voisins',
     (theme) => {
-      const css = lire('..', 'assets', theme)
+      const css = lireFeuille(`assets/${theme}`)
       // Les deux listes « icônes nues » (repos, puis survol) nomment chaque bouton : un bouton oublié
       // garde son rond blanc, c'est le défaut constaté.
       // Liste close après `.composer-question-a-cote:not(.actif)` : le micro en est sorti.
-      const listes = css.match(/> :is\(\s*\.composer-auto:not\(\.actif\),[^)]*\)\s*\)/g)
-      expect(listes?.length).toBe(2)
-      for (const liste of listes ?? [])
-        expect(liste).toContain('.composer-question-a-cote:not(.actif)')
+      const listes = new Set(
+        css
+          .selecteurs()
+          .flatMap((s) => s.match(/> :is\(\s*\.composer-auto:not\(\.actif\),.*$/)?.[0] ?? [])
+      )
+      expect(listes.size).toBe(2)
+      for (const liste of listes) expect(liste).toContain('.composer-question-a-cote:not(.actif)')
       // Le survol nacré lit ses couleurs sur ces variables, posées bouton par bouton.
-      expect(css).toMatch(/:is\(\.composer-auto, \.attachment-button, \.composer-question-a-cote\)/)
+      expect(css.texte).toMatch(
+        /:is\(\.composer-auto, \.attachment-button, \.composer-question-a-cote\)/
+      )
     }
   )
 
   it('la question à côté a la même opacité que ses voisins au repos', () => {
-    const css = lire('QuestionACote.css')
+    const css = lireFeuille('components/QuestionACote.css').texte
     const bloc =
-      css.match(/\.composer-input-row > \.composer-question-a-cote\.btn:not\(:disabled\) \{[^}]*\}/)?.[0] ??
-      ''
+      css.match(
+        /\.composer-input-row > \.composer-question-a-cote\.btn:not\(:disabled\) \{[^}]*\}/
+      )?.[0] ?? ''
     expect(bloc).toMatch(/opacity:\s*1/)
   })
 })

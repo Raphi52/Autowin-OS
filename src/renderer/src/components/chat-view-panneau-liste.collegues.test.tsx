@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { act, createElement, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +13,7 @@ import {
   useCollegueChoisi
 } from './chat-collegue-choisi'
 import type { Conv } from './chat-view-types'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * Le menu des collègues au-dessus de la recherche de la liste des fils. Entrées qui doivent faire
@@ -540,7 +539,7 @@ describe('liste des fils du chat : le menu des collègues', () => {
     await choisir(vue, 'alice')
     expect(bouton()).toContain('chez-collegue')
     // happy-dom ne met rien en page : la règle qui lève la coupure se lit dans la feuille.
-    const feuille = readFileSync(join(__dirname, 'ChatView.css'), 'utf8')
+    const feuille = lireFeuille('components/ChatView.css').texte
     const regle = /\.conv-new-row\.chez-collegue \.conv-new-title \{([^}]*)\}/.exec(feuille)?.[1]
     expect(regle).toContain('white-space: normal')
     await choisir(vue, 'moi')

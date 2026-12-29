@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
+import { exigerAJour } from '../../../../scripts/feuilles-generees.mjs'
+import { lireFeuille } from '../feuille-resolue.harness'
 import { THEMES, baseDuTheme } from '../theme-mode'
 
 /**
@@ -12,7 +14,8 @@ import { THEMES, baseDuTheme } from '../theme-mode'
  * `node scripts/theme-nebuleuse-verre.mjs holographique-clair`.
  */
 const lire = (fichier: string): string => readFileSync(new URL(fichier, import.meta.url), 'utf8')
-const css = lire('./theme-holographique-clair.css')
+const feuille = lireFeuille('assets/theme-holographique-clair.css')
+const css = feuille.texte
 const app = lire('../App.tsx')
 const PREFIXE = ":root[data-theme='holographique-clair']"
 
@@ -27,7 +30,13 @@ function enHex(valeur: string): string {
   if (/^#[0-9a-f]{6}$/i.test(v)) return v.toLowerCase()
   const m = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(v)
   if (!m) throw new Error(`couleur opaque attendue, recu : ${v}`)
-  return '#' + m.slice(1).map((n) => Number(n).toString(16).padStart(2, '0')).join('')
+  return (
+    '#' +
+    m
+      .slice(1)
+      .map((n) => Number(n).toString(16).padStart(2, '0'))
+      .join('')
+  )
 }
 function jeton(nom: string): string {
   const m = new RegExp(`\\n\\s*${nom}:\\s*([^;]+);`).exec(blocRacine())
@@ -64,9 +73,8 @@ describe('theme Holographique blanc', () => {
 
   /* La regle de l'utilisateur : tout nouveau theme part d'Holographique noir. Si la feuille du noir
      change sans regeneration, ce test echoue (meme garde que la doree). */
-  it('est a jour : la feuille est exactement celle que derive le generateur depuis le noir', async () => {
-    const { genererMainClair } = await import('../../../../scripts/theme-nebuleuse-verre.mjs')
-    expect(genererMainClair()).toBe(css)
+  it('est a jour : la feuille est exactement celle que derive le generateur depuis le noir', () => {
+    exigerAJour('theme-holographique-clair.css')
   })
 
   /* 2026-10-11, capture : texte de l'agent sur un fond gris a lisere rose : « ecris juste en
@@ -77,9 +85,13 @@ describe('theme Holographique blanc', () => {
     const poids = (s: string): number => (s.match(/\[[^\]]+\]|\.[\w-]+|:(?!:)[\w-]+/g) ?? []).length
     let poidsCouche = 0
     postcss.parse(lire('./theme-holographique-clair.genere.css')).walkRules((regle) => {
-      const peint = regle.nodes.some((d) => d.type === 'decl' && /^(border|background)/.test(d.prop))
+      const peint = regle.nodes.some(
+        (d) => d.type === 'decl' && /^(border|background)/.test(d.prop)
+      )
       if (!peint) return
-      for (const s of regle.selectors) if (/\.msg-body$/.test(s) && !/\.msg\.user/.test(s)) poidsCouche = Math.max(poidsCouche, poids(s))
+      for (const s of regle.selectors)
+        if (/\.msg-body$/.test(s) && !/\.msg\.user/.test(s))
+          poidsCouche = Math.max(poidsCouche, poids(s))
     })
     expect(poidsCouche).toBeGreaterThan(0)
     const decl: Record<string, string> = {}
@@ -100,7 +112,11 @@ describe('theme Holographique blanc', () => {
   it('ne peint rien hors du theme', () => {
     const fautifs: string[] = []
     postcss.parse(css).walkRules((regle) => {
-      if (regle.parent?.type === 'atrule' && /keyframes/i.test((regle.parent as postcss.AtRule).name)) return
+      if (
+        regle.parent?.type === 'atrule' &&
+        /keyframes/i.test((regle.parent as postcss.AtRule).name)
+      )
+        return
       for (const s of regle.selectors) if (!s.trim().startsWith(PREFIXE)) fautifs.push(s)
     })
     expect(fautifs).toEqual([])
@@ -135,26 +151,21 @@ describe('theme Holographique blanc', () => {
   it('le titre des modules (bloc .shell) >= 4,5:1 sur la nacre et sur la page', () => {
     const m = /--module-title-color:s*([^;]+);/.exec(css)
     expect(m, '--module-title-color absent').not.toBeNull()
-    for (const fond of [NACRE, PAGE]) expect(contraste(enHex(m![1]), fond)).toBeGreaterThanOrEqual(4.5)
+    for (const fond of [NACRE, PAGE])
+      expect(contraste(enHex(m![1]), fond)).toBeGreaterThanOrEqual(4.5)
   })
 
   it('le texte pose sur le degrade reste blanc, et le blanc y passe 4,5:1 sur toute la bulle', () => {
     expect(jeton('--on-accent')).toBe('#ffffff')
     expect(jeton('--chat-corps-vous')).toBe('#ffffff')
-    const bulle = css.slice(css.indexOf(`${PREFIXE} .cosmic-outline .msg.user .msg-body.msg-bulle {`))
     // La bulle coule en lampe a lave depuis le 2026-10-27 : son fond est la lave du theme,
     // des gouttes posees sur le degrade #3c6eeb -> #d02b8c. CHAQUE couleur pleine de la lave (gouttes
     // et degrade) doit tenir le blanc a 4,5:1.
-    expect(bulle).toMatch(/^[^}]*background: var\(--nv-lave-fond\);/)
-    let lave = ''
-    postcss.parse(css).walkRules((r) => {
-      if (
-        !r.selectors.some((s) => s.replace(/\s+/g, ' ').trim() === `${PREFIXE} .msg.user .msg-body`)
-      )
-        return
-      r.walkDecls('--nv-lave-fond', (d) => void (lave = d.value))
-    })
-    expect(lave.replace(/\s+/g, ' ')).toMatch(/, linear-gradient\(135deg, #3c6eeb, #d02b8c\)$/)
+    expect(
+      feuille.valeur(`${PREFIXE} .cosmic-outline .msg.user .msg-body.msg-bulle`, 'background')
+    ).toBe('var(--nv-lave-fond)')
+    const lave = feuille.valeur(`${PREFIXE} .msg.user .msg-body`, '--nv-lave-fond') ?? ''
+    expect(lave).toMatch(/, linear-gradient\(135deg, #3c6eeb, #d02b8c\)$/)
     const pleines = [...new Set(lave.match(/#[0-9a-f]{6}\b/gi) ?? [])]
     expect(pleines.length).toBeGreaterThanOrEqual(3)
     for (const couleur of pleines)
@@ -169,7 +180,11 @@ describe('theme Holographique blanc', () => {
     const couleurs: string[] = []
     postcss.parse(css).walkRules((r) => {
       if (!r.selectors.some((s) => s.startsWith(PREFIXE) && s.includes('.conv-foot'))) return
-      r.walkDecls('color', (d) => void couleurs.push(`${r.selectors.find((s) => s.includes('.conv-foot'))} -> ${d.value}`))
+      r.walkDecls(
+        'color',
+        (d) =>
+          void couleurs.push(`${r.selectors.find((s) => s.includes('.conv-foot'))} -> ${d.value}`)
+      )
     })
     expect(couleurs.length).toBeGreaterThan(0)
     for (const c of couleurs) {
@@ -184,7 +199,9 @@ describe('theme Holographique blanc', () => {
   it('panneau Details : l onglet actif en trait seul reste lisible sur la nacre', () => {
     const couleurs: string[] = []
     postcss.parse(css).walkRules((r) => {
-      const sel = r.selectors.find((s) => s.startsWith(PREFIXE) && s.includes('.runs-pane .workflow-section-tab'))
+      const sel = r.selectors.find(
+        (s) => s.startsWith(PREFIXE) && s.includes('.runs-pane .workflow-section-tab')
+      )
       if (sel) r.walkDecls('color', (d) => void couleurs.push(`${sel} -> ${d.value}`))
     })
     expect(couleurs.some((c) => c.includes('.is-active'))).toBe(true)
@@ -198,18 +215,24 @@ describe('theme Holographique blanc', () => {
   it('« Le plus blanc » : satin nacre #f8f7fb, page #f6f5f9 unie', () => {
     // Teintes NOMMEES (l'entree des cadres les reprend une a une) : 0 %, 18 %,
     // 42/48/80 % et 64 % du satin.
-    expect(css).toContain('--nv-satin-a: #f8f7fb;')
-    expect(css).toContain('--nv-satin-b: #ffffff;')
-    expect(css).toContain('--nv-satin-c: #f5f4f9;')
-    expect(css).toContain('--nv-satin-d: #fcfbfe;')
+    expect(['a', 'b', 'c', 'd'].map((t) => jeton(`--nv-satin-${t}`))).toEqual([
+      '#f8f7fb',
+      '#ffffff',
+      '#f5f4f9',
+      '#fcfbfe'
+    ])
     expect(css).toContain('--nv-entree-lumiere: rgba(255, 255, 255, 0.97);')
-    expect(css).toMatch(new RegExp(`${PREFIXE.replace(/[[\]]/g, '\\$&')} body \\{\\s*background: #f6f5f9;`))
+    expect(feuille.valeur(`${PREFIXE} body`, 'background')).toBe('#f6f5f9')
   })
   it('« Feuille holo » : coins bleu et rose, lisere irise en haut des panneaux', () => {
     expect(css).toContain('--nv-chanfrein-haut: #3c6eeb;')
     expect(css).toContain('--nv-chanfrein-bas: #e63ca0;')
-    expect(css).toContain('--nv-holo-lisere: linear-gradient(90deg, #3c6eeb, #9b8cff 35%, #e63ca0 70%, #cfd6e4);')
-    expect(css.match(/var\(--nv-holo-lisere\) left top \/ 100% 3px no-repeat/g)?.length ?? 0).toBeGreaterThanOrEqual(4)
+    expect(css).toContain(
+      '--nv-holo-lisere: linear-gradient(90deg, #3c6eeb, #9b8cff 35%, #e63ca0 70%, #cfd6e4);'
+    )
+    expect(
+      css.match(/var\(--nv-holo-lisere\) left top \/ 100% 3px no-repeat/g)?.length ?? 0
+    ).toBeGreaterThanOrEqual(4)
   })
   /* 2026-10-16, capture : pendant l'entree des cadres a chanfrein, le lisere flottait seul
      en haut de cadres encore vides. Il se pose desormais avec le satin, dans les MEMES teintes que le
@@ -217,13 +240,22 @@ describe('theme Holographique blanc', () => {
   // Le menu de gauche aussi (« et quand je reduis deploi la left bar aussi ») : il porte
   // le meme lisere au repos.
   it('pose le lisere avec le satin pendant l entree des cadres, dans ses teintes de repos', () => {
-    const debut = css.indexOf(`${PREFIXE} :is(.view-page, .home-tile__panel, .home-view__masthead)[data-entree-chanfrein],\n${PREFIXE} .cosmic-outline :is(.conv-pane, .chat, .runs-pane)[data-entree-chanfrein],\n${PREFIXE} .theme-serious .rail[data-entree-chanfrein] {\n  --nv-holo-lisere:`)
-    expect(debut).toBeGreaterThan(-1)
-    const entree = css.slice(debut, css.indexOf('}', debut))
-    const teintes = [...entree.matchAll(/color-mix\(in srgb, (#[0-9a-f]{6}) calc\(var\(--ch-fond\) \* 100%\), transparent\)( \d+%)?/g)].map(
-      (m) => `${m[1]}${m[2] ?? ''}`
-    )
-    expect(teintes.join(', ')).toBe('#3c6eeb, #9b8cff 35%, #e63ca0 70%, #cfd6e4')
+    for (const cadre of [
+      ':is(.view-page, .home-tile__panel, .home-view__masthead)',
+      '.cosmic-outline :is(.conv-pane, .chat, .runs-pane)',
+      '.theme-serious .rail'
+    ]) {
+      const lisere = feuille.valeur(
+        `${PREFIXE} ${cadre}[data-entree-chanfrein]`,
+        '--nv-holo-lisere'
+      )
+      const teintes = [
+        ...(lisere ?? '').matchAll(
+          /color-mix\(in srgb, (#[0-9a-f]{6}) calc\(var\(--ch-fond\) \* 100%\), transparent\)( \d+%)?/g
+        )
+      ].map((m) => `${m[1]}${m[2] ?? ''}`)
+      expect(teintes.join(', '), cadre).toBe('#3c6eeb, #9b8cff 35%, #e63ca0 70%, #cfd6e4')
+    }
   })
   // Le neon Brume (copie floutee de la bulle) est retire le 2026-11-05 (« enleve les
   // effets de flou ») : son absence est tenue par assets/aucun-flou.test.ts.
@@ -238,7 +270,8 @@ describe('theme Holographique blanc', () => {
   it('bloc ASK : les reponses sont des plaques nacrees, plus aucun fond #202020 / #2c2c2c', () => {
     const regles: string[] = []
     postcss.parse(css).walkRules((r) => {
-      if (/\.askd-item/.test(r.selector)) r.walkDecls(/^background/, (d) => void regles.push(d.value))
+      if (/\.askd-item/.test(r.selector))
+        r.walkDecls(/^background/, (d) => void regles.push(d.value))
     })
     expect(regles.length).toBeGreaterThan(0)
     expect(regles.join(' ')).not.toMatch(/#202020|#2c2c2c|#222222/i)
@@ -267,20 +300,20 @@ describe('theme Holographique blanc', () => {
       border: '1px solid rgba(20, 15, 40, 0.12)',
       background: '#ffffff'
     })
-    expect(regle('.askd:not(.est-repondu) .askd-item:is(:hover, :focus-within, .est-reco)').background).toBe(
-      'linear-gradient(#ffffff, #ffffff) padding-box, var(--nv-askd-holo) border-box'
-    )
+    expect(
+      regle('.askd:not(.est-repondu) .askd-item:is(:hover, :focus-within, .est-reco)').background
+    ).toBe('linear-gradient(#ffffff, #ffffff) padding-box, var(--nv-askd-holo) border-box')
     expect(regle('.askd .askd-pied')).toMatchObject({
       'border-image': 'none',
       'border-top': '1px solid rgba(20, 15, 40, 0.1)'
     })
     // La reponse cochee ou retenue garde le degrade de la bulle : rien ne doit la repeindre en blanc.
-    expect(regle('.askd .askd-item:has(.askd-coche input:checked)').background).toContain('var(--nv-degrade) padding-box')
+    expect(regle('.askd .askd-item:has(.askd-coche input:checked)').background).toContain(
+      'var(--nv-degrade) padding-box'
+    )
   })
   it('capsule d actions terminee : trait vert du theme et teinte verte, plus le sarcelle de la base claire', () => {
-    const i = css.indexOf(`${PREFIXE} .cosmic-outline .activity-group[data-state='done'] {`)
-    expect(i).toBeGreaterThan(0)
-    const regle = css.slice(i, css.indexOf('}', i))
+    const regle = feuille.regle(`${PREFIXE} .cosmic-outline .activity-group[data-state='done']`)
     expect(regle).toContain('border-left-color: #09712c;')
     expect(regle).toMatch(/rgba\(0, 190, 70, 0\.14\)/)
     expect(contraste('#09712c', NACRE)).toBeGreaterThanOrEqual(4.5)
@@ -292,24 +325,27 @@ describe('theme Holographique blanc', () => {
   it('bloc Fait : cadre holo du bloc ASK, « Fait » en degrade, emoji garde, filet irise sous la liste', () => {
     const P = `${PREFIXE}[data-base='clair'] .md-final-summary`
     const bloc = (suffixe: string): string => {
-      const i = css.indexOf(`${P}${suffixe}`)
-      expect(i, `${P}${suffixe} absent`).toBeGreaterThan(0)
-      return css.slice(i, css.indexOf('}', i))
+      const corps = feuille.regle(`${P}${suffixe}`)
+      expect(corps, `${P}${suffixe} absent`).not.toBe('')
+      return corps
     }
-    expect(bloc(' {')).toMatch(
+    expect(bloc('')).toMatch(
       /repeating-linear-gradient\(100deg, #3c6eeb 0, #d02b8c 60px, #d9d9d9 120px, #ff8cc8 180px, #3c6eeb 240px\)/
     )
-    expect(bloc(' {')).toContain('box-shadow: none;')
+    expect(bloc('')).toContain('box-shadow: none;')
     // Le titre garde l'encre (l'emoji reste en couleur) ; un calque « eclaircir » colore le mot seul.
     // Un decoupage background-clip: text reduisait l'emoji a un carre bleu (capture du 2026-10-11).
-    const titre = bloc(' > span:first-child > span:first-child,')
+    const titre = bloc(' > span:first-child > span:first-child')
     expect(titre).toContain('color: #1c172b;')
     expect(titre).not.toMatch(/text-fill-color: transparent|background-clip: text/)
-    const calque = bloc(' > span:first-child > span:first-child::after,')
+    const calque = bloc(' > span:first-child > span:first-child::after')
     expect(calque).toMatch(/mix-blend-mode: lighten;/)
     expect(calque).toMatch(/left: 1.5em;/)
-    expect(bloc(' > span:first-child > .md-list:nth-child(2) {')).toMatch(/border-image: linear-gradient\(90deg, #3c6eeb/)
-    for (const c of ['#2f56c9', '#b01d7c']) expect(contraste(c, '#fdfdff')).toBeGreaterThanOrEqual(4.5)
+    expect(bloc(' > span:first-child > .md-list:nth-child(2)')).toMatch(
+      /border-image: linear-gradient\(90deg, #3c6eeb/
+    )
+    for (const c of ['#2f56c9', '#b01d7c'])
+      expect(contraste(c, '#fdfdff')).toBeGreaterThanOrEqual(4.5)
   })
 })
 
@@ -318,11 +354,11 @@ describe('theme Holographique blanc', () => {
  * a une couche qui retraduit les couleurs ecrites en dur dans les composants.
  */
 describe('theme Holographique blanc — couche generee des composants', () => {
-  const couche = lire('./theme-holographique-clair.genere.css')
+  const feuilleDeCouche = lireFeuille('assets/theme-holographique-clair.genere.css')
+  const couche = feuilleDeCouche.texte
 
-  it('est a jour avec les feuilles des composants', async () => {
-    const { genererCoucheClaire } = await import('../../../../scripts/theme-nebuleuse-verre.mjs')
-    expect(genererCoucheClaire().css).toBe(couche)
+  it('est a jour avec les feuilles des composants', () => {
+    exigerAJour('theme-holographique-clair.genere.css')
   })
 
   /* Importee APRES la base claire, elle l'ecrasait a specificite egale : decor etoile revenu, menu
@@ -339,7 +375,11 @@ describe('theme Holographique blanc — couche generee des composants', () => {
   it('ne peint rien hors du theme et ne recopie aucune image', () => {
     const fautifs: string[] = []
     postcss.parse(couche).walkRules((regle) => {
-      if (regle.parent?.type === 'atrule' && /keyframes/i.test((regle.parent as postcss.AtRule).name)) return
+      if (
+        regle.parent?.type === 'atrule' &&
+        /keyframes/i.test((regle.parent as postcss.AtRule).name)
+      )
+        return
       for (const s of regle.selectors) if (!s.trim().startsWith(PREFIXE)) fautifs.push(s)
     })
     expect(fautifs).toEqual([])
@@ -349,9 +389,9 @@ describe('theme Holographique blanc — couche generee des composants', () => {
 
   it('les fonds d encre des vues deviennent nacre (Knowledge, Agent Studio)', () => {
     const fond = (selecteur: string): string => {
-      const i = couche.indexOf(`${PREFIXE} ${selecteur} {`)
-      expect(i, `${selecteur} absent de la couche`).toBeGreaterThan(0)
-      return couche.slice(i, couche.indexOf('}', i))
+      const corps = feuilleDeCouche.regle(`${PREFIXE} ${selecteur}`)
+      expect(corps, `${selecteur} absent de la couche`).not.toBe('')
+      return corps
     }
     expect(fond('.graph-toolbar select')).toMatch(/rgba\(253, 253, 255, 0\.95\)/)
     expect(fond('.theme-cluster-label')).toMatch(/rgba\(253, 253, 255, 0\.9\)/)
@@ -390,7 +430,11 @@ describe('ascenseurs du theme Holographique blanc', () => {
     return (
       '#' +
       [r, g, b]
-        .map((c, i) => Math.round(f[i] + (c - f[i]) * a).toString(16).padStart(2, '0'))
+        .map((c, i) =>
+          Math.round(f[i] + (c - f[i]) * a)
+            .toString(16)
+            .padStart(2, '0')
+        )
         .join('')
     )
   }

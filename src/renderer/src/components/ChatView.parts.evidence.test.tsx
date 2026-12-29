@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { StepThread } from './ChatView.parts'
 import type { OrchStep } from './chat-view-model'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 let container: HTMLDivElement
 let root: Root
@@ -218,7 +218,7 @@ describe('StepThread — prompt système rendu en Markdown', () => {
 
   it('scroll et largeur conservés : la zone garde les bornes de l’ancien <pre>', () => {
     // happy-dom : import.meta.url n'est pas de schéma file → chemin depuis la racine du repo
-    const css = readFileSync('src/renderer/src/components/ChatView.css', 'utf8')
+    const css = lireFeuille('components/ChatView.css').texte
     const block = css.slice(css.indexOf('.prompt-envelope-system {'))
     const rule = block.slice(0, block.indexOf('}'))
     expect(rule).toContain('max-height: 320px')

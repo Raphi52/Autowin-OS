@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs'
 // Le composant est découpé en fichiers voisins : la source lue les réunit.
 import { lireSourceDuChatView } from './ChatView.source-complete'
 import { describe, expect, it } from 'vitest'
 
 import { deriveConversationState } from './chat-view-model'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * CONTRAT DES PASTILLES DE CONVERSATION (remake).
@@ -19,9 +19,10 @@ import { deriveConversationState } from './chat-view-model'
  * chercher des sélecteurs.
  */
 
-const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+const feuille = lireFeuille('components/ChatView.css')
+const css = feuille.texte
 /** L'atome du spinner vit dans theme.css : c'est la SOURCE UNIQUE de l'animation « en cours ». */
-const theme = readFileSync(new URL('../assets/theme.css', import.meta.url), 'utf8')
+const theme = lireFeuille('assets/theme.css').texte
 
 /**
  * UNE COULEUR PEUT DESORMAIS VENIR D'UN JETON. ChatView.css n'ecrit plus ses couleurs en dur :
@@ -86,10 +87,20 @@ describe('pastilles de conversation — chaque état a sa propre couleur', () =>
     const tsx = lireSourceDuChatView()
     expect(tsx).toMatch(/conversationState\.key === 'running' \? \(\s*<Spinner/s)
     expect(theme).toMatch(/\.aw-atom__rot\s*\{[^}]*animation:\s*aw-atom-spin/s)
-    for (const key of ['completed', 'failed', 'interrupted', 'cancelled', 'waiting']) {
-      const bloc = css.match(new RegExp(`\\.conversation-state\\.is-${key}\\s*\\{[^}]*\\}`, 's'))
-      expect(bloc?.[0] ?? '', `is-${key} ne doit pas s'animer`).not.toMatch(/animation:/)
+    for (const key of ['completed', 'failed', 'interrupted', 'cancelled']) {
+      const animation = feuille.valeur(`.conversation-state.is-${key}`, 'animation')
+      expect(animation, `is-${key} ne doit pas s'animer`).toBeUndefined()
     }
+    // L'attente et la question s'animent aussi (ChatView.style.test.ts), sauf mouvement réduit.
+    for (const key of ['waiting', 'asking'])
+      expect(
+        feuille.valeur(
+          `.conversation-state.is-${key}`,
+          'animation',
+          '@media (prefers-reduced-motion: reduce)'
+        ),
+        key
+      ).toBe('none')
     // PLUS DE reduced-motion SUR LE SPINNER — decision du 2026-08-28, verrouillee en sens
     // inverse par assets/spinner-motion.test.ts : le spinner est un indicateur d'ETAT, pas un
     // effet decoratif. Fige, il affirmerait faussement que rien ne tourne.
@@ -101,7 +112,9 @@ describe('pastilles de conversation — chaque état a sa propre couleur', () =>
     // a la souris. Une couleur muette oblige a venir demander ce qu'elle veut dire.
     const tsx = lireSourceDuChatView()
     // Le texte de l'info-bulle : libelle + explication, la meme chaine pour les deux branches.
-    expect(tsx).toMatch(/const stateDescription = `\$\{conversationState\.label\} — \$\{conversationState\.detail\}`/)
+    expect(tsx).toMatch(
+      /const stateDescription = `\$\{conversationState\.label\} — \$\{conversationState\.detail\}`/
+    )
     const spinner = tsx.match(/<Spinner\b[^>]*className="conversation-state is-running"[\s\S]*?\/>/)
     expect(spinner?.[0] ?? '', 'le spinner « en cours » doit porter title').toMatch(
       /title=\{stateDescription\}/
@@ -127,7 +140,9 @@ describe('pastilles de conversation — chaque état a sa propre couleur', () =>
     // cale a gauche, avait son centre ~3,5px a droite de celui des pastilles.
     // ENTREE QUI DOIT FAIRE ECHOUER : retirer la case, ou changer `size` du spinner sans elle.
     const tsx = lireSourceDuChatView()
-    const taille = /<Spinner\s+size=\{(\d+)\}\s+className="conversation-state is-running"/.exec(tsx)?.[1]
+    const taille = /<Spinner\s+size=\{(\d+)\}\s+className="conversation-state is-running"/.exec(
+      tsx
+    )?.[1]
     expect(taille, 'taille du spinner « en cours » introuvable').toBeDefined()
     // Les DEUX branches (spinner et pastille) vivent dans la case.
     expect(tsx).toMatch(

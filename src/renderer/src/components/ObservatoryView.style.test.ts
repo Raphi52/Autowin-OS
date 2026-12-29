@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 describe('Observatory visual contracts', () => {
   it('ne redéfinit PAS la police du titre : elle suit celle de toutes les vues', () => {
@@ -9,7 +9,7 @@ describe('Observatory visual contracts', () => {
     // trace de decision. L'utilisateur a explicitement demande que la police soit la meme d'un onglet
     // a l'autre : c'est cette instruction, datee et attribuable, qui tranche contre une assertion
     // muette. Si un motif de densite justifiait le sans-serif, il devra revenir avec son motif ecrit.
-    const css = readFileSync(new URL('./ObservatoryView.css', import.meta.url), 'utf8')
+    const css = lireFeuille('components/ObservatoryView.css').texte
 
     expect(css).not.toMatch(/\.module-header\s*>?\s*h1\s*{[^}]*font-family/s)
   })
@@ -22,8 +22,8 @@ describe('Observatory visual contracts', () => {
     // sept vues : la copie n'existe plus, donc l'intention est mieux servie qu'elle ne le demandait —
     // il n'y a plus deux formes à comparer, il n'y en a qu'une. Le test vérifie désormais cette
     // source unique, et qu'Observatory la consomme au lieu de redécrire un cadre en propre.
-    const cadre = readFileSync(new URL('./ViewPage.css', import.meta.url), 'utf8')
-    const observatory = readFileSync(new URL('./ObservatoryView.css', import.meta.url), 'utf8')
+    const cadre = lireFeuille('components/ViewPage.css').texte
+    const observatory = lireFeuille('components/ObservatoryView.css').texte
     const liseré =
       /linear-gradient\(\s*90deg,\s*var\(--rose\),\s*transparent 42%,\s*color-mix\(in srgb, var\(--gold\) 70%, transparent\)\s*\)/s
 
@@ -48,14 +48,14 @@ describe('Observatory visual contracts', () => {
   })
 
   it('keeps the six Observatory metric cards on one row when space is available', () => {
-    const css = readFileSync(new URL('./ObservatoryView.css', import.meta.url), 'utf8')
+    const css = lireFeuille('components/ObservatoryView.css').texte
     const metricsRule = css.match(/\.observatory-metrics\s*{[^}]*}/s)?.[0]
 
     expect(metricsRule).toMatch(/grid-template-columns:\s*repeat\(6,\s*minmax\(82px,\s*1fr\)\)/)
   })
 
   it('étale les chiffres sous le titre en fenêtre étroite, sans cacher la chronologie', () => {
-    const css = readFileSync(new URL('./ObservatoryView.css', import.meta.url), 'utf8')
+    const css = lireFeuille('components/ObservatoryView.css').texte
     const etroit = css.match(/@media \(max-width: 1050px\) {[\s\S]*?\n}/)?.[0]
 
     expect(etroit).toMatch(/\.observatory-head\s*{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/)
@@ -63,11 +63,8 @@ describe('Observatory visual contracts', () => {
   })
 
   it('uses the same serious-theme surface and selection palette as Models', () => {
-    const css = readFileSync(new URL('./ObservatoryView.css', import.meta.url), 'utf8')
-    const viewRule = css.match(/\.theme-serious \.observatory-view\s*{[^}]*}/s)?.[0]
-    const selectedRule = css.match(
-      /\.theme-serious \.observatory-view \.observatory-conversations > button\.is-active,[\s\S]*?\.theme-serious \.observatory-view \.observatory-event\.is-selected\s*{[^}]*}/
-    )?.[0]
+    const feuille = lireFeuille('components/ObservatoryView.css')
+    const viewRule = feuille.regle('.theme-serious .observatory-view')
 
     expect(viewRule).toMatch(/--surface-selected:\s*rgba\(225,\s*193,\s*103,\s*0\.1\)/)
     // La surface de Models est CONSERVEE, mais desormais composee avec le lisere partage : la regle
@@ -76,12 +73,18 @@ describe('Observatory visual contracts', () => {
     // exigence qui a fait disparaitre le lisere d'Observatory. L'intention (« meme surface que
     // Models ») est intacte ; seule la forme exacte de la declaration est assouplie.
     expect(viewRule).toMatch(/background:\s*var\(--lisere-haut\),\s*var\(--surface-panel\)/)
-    expect(selectedRule).toMatch(/border-color:\s*rgba\(225,\s*193,\s*103,\s*0\.88\)/)
-    expect(selectedRule).toMatch(/background:\s*var\(--surface-selected\)/)
+    for (const choisi of [
+      '.observatory-conversations > button.is-active',
+      '.observatory-event.is-selected'
+    ]) {
+      const selectedRule = feuille.regle(`.theme-serious .observatory-view ${choisi}`)
+      expect(selectedRule, choisi).toMatch(/border-color:\s*rgba\(225,\s*193,\s*103,\s*0\.88\)/)
+      expect(selectedRule, choisi).toMatch(/background:\s*var\(--surface-selected\)/)
+    }
   })
 
   it('keeps every serious-theme palette override scoped to Observatory', () => {
-    const css = readFileSync(new URL('./ObservatoryView.css', import.meta.url), 'utf8')
+    const css = lireFeuille('components/ObservatoryView.css').texte
 
     expect(css).toContain('.theme-serious .observatory-view .rag-trace-card')
     expect(css).toContain('.theme-serious .observatory-view .brain-nav-card')
@@ -106,8 +109,7 @@ describe('Observatory visual contracts', () => {
     'boundary',
     'response-displayed'
   ] as const
-  const readCss = (): string =>
-    readFileSync(new URL('./ObservatoryView.css', import.meta.url), 'utf8')
+  const readCss = (): string => lireFeuille('components/ObservatoryView.css').texte
   const barColor = (css: string, kind: string): string | undefined => {
     const rule = css.match(new RegExp(`\\.observatory-event\\.is-${kind}\\s*{[^}]*}`, 's'))?.[0]
     return rule?.match(/box-shadow:\s*inset 3px 0 (#[0-9a-fA-F]{6})/)?.[1]?.toLowerCase()
@@ -149,23 +151,25 @@ describe('Observatory visual contracts', () => {
     // systeme, dans une vue sombre — parce que `.observatory-transcripts button` avait ete oublie de
     // la regle partagee des listes. Un bouton sans regle retombe sur le style par defaut du
     // navigateur : c'est invisible en test unitaire, et criant a l'ecran.
-    const css = readFileSync(new URL('./ObservatoryView.css', import.meta.url), 'utf8')
-    const listeRule = css.match(/[^}]*\.observatory-diagnostics button\s*{[^}]*}/s)?.[0]
+    const feuille = lireFeuille('components/ObservatoryView.css')
+    const transcripts = (prop: string): string | undefined =>
+      feuille.valeur('.observatory-transcripts button', prop)
 
-    expect(listeRule).toMatch(/\.observatory-transcripts button/)
-    expect(listeRule).toMatch(/background:\s*var\(--surface-card\)/)
+    expect(transcripts('background')).toBe('var(--surface-card)')
+    for (const prop of ['display', 'padding', 'border', 'border-radius', 'text-align']) {
+      expect(transcripts(prop), prop).toBeDefined()
+      expect(transcripts(prop), prop).toBe(feuille.valeur('.observatory-calls button', prop))
+    }
 
     // Le theme serious a sa PROPRE liste de surcharges : l'oubli s'y repetait a l'identique.
-    const seriousRule = css.match(
-      /[^}]*\.theme-serious \.observatory-view \.observatory-diagnostics button,[^}]*{[^}]*}/s
-    )?.[0]
-    expect(seriousRule).toMatch(
-      /\.theme-serious \.observatory-view \.observatory-transcripts button/
-    )
+    const serieux = (liste: string): string =>
+      feuille.regle(`.theme-serious .observatory-view ${liste} button`)
+    expect(serieux('.observatory-transcripts')).not.toBe('')
+    expect(serieux('.observatory-transcripts')).toBe(serieux('.observatory-diagnostics'))
   })
 
   it('uses the Models gold selection in the critical-path view', () => {
-    const css = readFileSync(new URL('./ObservatoryView.css', import.meta.url), 'utf8')
+    const css = lireFeuille('components/ObservatoryView.css').texte
     const selectedCausalRule = css.match(
       /\.theme-serious \.observatory-view \.observatory-causal-node-wrap > button\.is-selected\s*{[^}]*}/s
     )?.[0]
@@ -191,7 +195,7 @@ describe('Observatory visual contracts', () => {
    * Retirer cette regle ferait revenir le defaut en silence.
    */
   it('garde une hauteur minimale au contenu quand la fenêtre est courte', () => {
-    const css = readFileSync(new URL('./ObservatoryView.css', import.meta.url), 'utf8')
+    const css = lireFeuille('components/ObservatoryView.css').texte
     const requete = css.match(/@media \(max-height: 820px\) \{([\s\S]*?)\n\}/)?.[1]
 
     expect(requete, 'la requête média des fenêtres courtes a disparu').toBeTruthy()

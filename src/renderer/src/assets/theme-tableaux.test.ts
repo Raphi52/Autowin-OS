@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
+import { exigerAJour } from '../../../../scripts/feuilles-generees.mjs'
 import { APP_DESTINATIONS } from '../../../shared/navigation'
 import { JEUX_DESSINES, OBJETS, OBJETS_DE_LA_BARRE, TRACES } from '../apparence/dessins-icones'
 import { HOME_WIDGET_IDS } from '../components/home-layout'
@@ -51,10 +52,8 @@ describe('thème Tableaux vivants : confiné à lui-même', () => {
     expect([...rangs].sort((a, b) => a - b)).toEqual(rangs)
   })
 
-  it('les deux couches sur disque sont celles du générateur', async () => {
-    const generateur = await import('../../../../scripts/theme-nebuleuse-verre.mjs')
-    for (const id of COUCHES)
-      expect(generateur.genererTableaux(id).css).toBe(lire(`./theme-${id}.genere.css`))
+  it.each([...COUCHES])('la couche %s sur disque est celle du générateur', (id) => {
+    exigerAJour(`theme-${id}.genere.css`)
   })
 })
 

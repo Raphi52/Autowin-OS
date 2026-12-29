@@ -3,7 +3,7 @@
  * importer — ceux que `vitest related` ne trouve pas.
  */
 import { describe, expect, it } from 'vitest'
-import { testsLies } from './tests-des-feuilles.mjs'
+import { balayeursParmi, testsLies } from './tests-des-feuilles.mjs'
 
 const GARDE_FLOU = {
   chemin: 'src/renderer/src/assets/aucun-flou.test.ts',
@@ -70,6 +70,16 @@ describe('tests-des-feuilles', () => {
         balayeurs: ['theme-nebuleuse-verre.mjs']
       })
     ).not.toContain(PAR_GENERATEUR.chemin)
+  })
+
+  it('un script qui importe un balayeur compte aussi, même de loin', () => {
+    const scripts = [
+      { nom: 'loin.mjs', contenu: "import { b } from './appelle.mjs'" },
+      { nom: 'appelle.mjs', contenu: "import { a } from './balaie.mjs'" },
+      { nom: 'balaie.mjs', contenu: "readdirSync(d).filter((f) => f.endsWith('.css'))" },
+      { nom: 'autre.mjs', contenu: "import { x } from './rien.mjs'" }
+    ]
+    expect(balayeursParmi(scripts)).toEqual(['loin.mjs', 'appelle.mjs', 'balaie.mjs'])
   })
 
   it('un fichier sans rapport ne retient rien', () => {

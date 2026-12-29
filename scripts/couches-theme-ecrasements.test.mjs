@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { exigerAJour } from './feuilles-generees.mjs'
 import { analyser, THEMES_CLAUDE, variantesEcrasees } from './couches-theme-ecrasements.mjs'
 
 /**
@@ -112,6 +113,8 @@ describe('analyse des variantes ecrasees par une couche de theme', () => {
         (c) =>
           `${c.variante} ${c.selecteur} { ${c.prop}: ${c.valeurPerdue} } battue par ${c.battueePar}`
       )
+      // Une couche en retard perd aussi des variantes : la relancer suffit alors, inutile de lire la liste.
+      if (cas.length) exigerAJour(`theme-${theme}.genere.css`)
       expect(cas).toEqual([])
     })
   }

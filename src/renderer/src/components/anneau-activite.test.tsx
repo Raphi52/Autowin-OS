@@ -31,6 +31,7 @@ import {
 import { AssistantActivityGroup } from './ChatView.parts'
 import { MARGE } from './reflet-du-pin'
 import { ThinkingBlock } from './ThinkingBlock'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 const ICI = dirname(fileURLToPath(import.meta.url))
 
@@ -228,7 +229,7 @@ describe('la barre d activite porte le rond de verre, la legende et le verdict',
 })
 
 describe('le cadre est dessine par les jetons du theme, et par lui seul', () => {
-  const css = readFileSync(join(ICI, 'anneau-activite.css'), 'utf8')
+  const css = lireFeuille('components/anneau-activite.css').texte
 
   it('n ecrit aucune couleur en dur (hors masques, ou seule l opacite compte)', () => {
     // Une declaration de masque peut tenir sur plusieurs lignes : on la retire entiere.
@@ -276,8 +277,8 @@ describe('le cadre est dessine par les jetons du theme, et par lui seul', () => 
     couches.push(courante.trim())
     return { valeur, couches }
   }
-  const THEME = readFileSync(join(ICI, '..', 'assets', 'theme.css'), 'utf8')
-  const MODES = readFileSync(join(ICI, '..', 'assets', 'theme-modes.css'), 'utf8')
+  const THEME = lireFeuille('assets/theme.css').texte
+  const MODES = lireFeuille('assets/theme-modes.css').texte
 
   /**
    * ANNEAU HOLOGRAPHIQUE : un seul dessin pour le bord de tous les blocs encadres du fil, copie de
@@ -304,7 +305,7 @@ describe('le cadre est dessine par les jetons du theme, et par lui seul', () => 
   })
 
   it('donne aux tranches de la pile d images le meme metal que le bord', () => {
-    const pile = readFileSync(join(ICI, 'ArtifactPreview.css'), 'utf8')
+    const pile = lireFeuille('components/ArtifactPreview.css').texte
     const debut = pile.indexOf('.artifact-pile__tranches > span {')
     expect(debut).toBeGreaterThan(-1)
     const regle = pile.slice(debut, pile.indexOf('\n}', debut))
@@ -351,7 +352,7 @@ describe('le cadre est dessine par les jetons du theme, et par lui seul', () => 
 })
 
 describe('le reflet du cadre — la lumiere du pin, rejouee sur le bord', () => {
-  const css = readFileSync(join(ICI, 'anneau-activite.css'), 'utf8')
+  const css = lireFeuille('components/anneau-activite.css').texte
   /** Le corps d'une regle d'une feuille, sans ses commentaires. */
   function regleDe(selecteur: string, feuille = css): string {
     const debut = feuille.indexOf(`${selecteur} {`)
@@ -372,7 +373,7 @@ describe('le reflet du cadre — la lumiere du pin, rejouee sur le bord', () => 
       'CANVAS.cadre-reflet__anneau'
     ])
     expect(reflet?.textContent).toBe('')
-    expect(regleDe('.cadre-reflet > canvas')).toMatch(/\bwidth: 100%;[\s\S]*\bheight: 100%;/)
+    expect(regleDe('.cadre-reflet > canvas')).toMatch(/\bheight: 100%;[\s\S]*\bwidth: 100%;/)
     act(() => root.unmount())
     host.remove()
   })

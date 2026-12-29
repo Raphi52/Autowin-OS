@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * LE SUIVI DES ÉTAPES NE REPEINT PAS LA PAGE. Il est à l'écran pendant tout le travail d'un agent, et ses
@@ -9,7 +8,7 @@ import { describe, expect, it } from 'vitest'
  * 7,6 s de travail sur 8, une peinture de 1920 × 1032 toutes les 20 ms. `transform` et `opacity`, eux, se
  * jouent dans la carte graphique, sans rien repeindre.
  */
-const css = readFileSync(join(__dirname, 'ChatView.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const css = lireFeuille('components/ChatView.css').texte
 
 /** Chaque règle qui lance une animation sans fin : son sélecteur et le nom de l'animation. */
 const permanentes = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, selecteur, corps]) => {

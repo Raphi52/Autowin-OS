@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * LES CONTROLES NATIFS DE L'APPLICATION SONT SOMBRES, DECLARE UNE SEULE FOIS.
@@ -12,10 +13,7 @@ import { describe, expect, it } from 'vitest'
  * defaut redeviendrait latent sur TOUS les controles natifs de l'application.
  */
 describe('theme.css — les contrôles natifs suivent le thème sombre', () => {
-  const css = readFileSync(new URL('./theme.css', import.meta.url), 'utf8').replace(
-    /\/\*[\s\S]*?\*\//g,
-    ''
-  )
+  const css = lireFeuille('assets/theme.css').texte
 
   it('déclare color-scheme: dark sur la racine', () => {
     const racine = css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {')))

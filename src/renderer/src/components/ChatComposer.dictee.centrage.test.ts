@@ -1,17 +1,12 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 // Sans les commentaires : un commentaire qui CITE le micro ne doit pas attirer la règle suivante.
-const styles = readFileSync('src/renderer/src/components/ChatView.css', 'utf8').replace(
-  /\/\*[\s\S]*?\*\//g,
-  ''
-)
+const styles = lireFeuille('components/ChatView.css').texte
 
 /** Corps de toutes les règles dont le sélecteur vérifie `test`. */
 function regles(test: (selecteur: string) => boolean): string[] {
-  return [...styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter((m) => test(m[1]))
-    .map((m) => m[2])
+  return [...styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => test(m[1])).map((m) => m[2])
 }
 
 /**

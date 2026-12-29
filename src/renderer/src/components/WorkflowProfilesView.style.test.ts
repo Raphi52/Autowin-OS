@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /** Toutes les feuilles de style sous une racine, en descendant. */
 const fichiersCss = (racine: URL | string): string[] => {
@@ -15,10 +16,8 @@ const fichiersCss = (racine: URL | string): string[] => {
 
 const lire = (nom: string): string => readFileSync(new URL(`./${nom}`, import.meta.url), 'utf8')
 
-const corpsDeRegle = (nom: string, selecteur: string): string | undefined => {
-  const echappe = selecteur.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return lire(nom).match(new RegExp(`${echappe}\\s*{([^}]*)}`, 's'))?.[1]
-}
+const corpsDeRegle = (nom: string, selecteur: string): string | undefined =>
+  lireFeuille(`components/${nom}`).regle(selecteur) || undefined
 
 /**
  * Gardes nées de défauts RÉELS signalés par l'utilisateur le 2026-08-06 sur la vue Workflows.
@@ -84,7 +83,7 @@ describe('vue Workflows — le style tient ses promesses', () => {
   it('le voile flouté ne recouvre pas le quadrillage du plan', () => {
     // Régression vécue : la règle de voile visait `.wf-plan` et, venant APRÈS, écrasait le
     // `background` quadrillé déclaré plus haut. Le papier millimétré avait disparu en silence.
-    const css = lire('WorkflowCanvas.css')
+    const css = lireFeuille('components/WorkflowCanvas.css').texte
     const voile = css.match(/([^}]*)\{[^}]*backdrop-filter[^}]*\}/g)?.join('\n') ?? ''
     expect(voile).not.toMatch(/\.wf-plan\s*[,{]/)
     expect(corpsDeRegle('WorkflowCanvas.css', '.wf-plan')).toMatch(/linear-gradient/)

@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
-const styles = readFileSync(new URL('./ChatComposerExtras.css', import.meta.url), 'utf8')
+const styles = lireFeuille('components/ChatComposerExtras.css').texte
 
 /**
  * UNE LONGUE SUGGESTION NE DOIT PAS ÉLARGIR LA ZONE DE SAISIE (2026-10-22).

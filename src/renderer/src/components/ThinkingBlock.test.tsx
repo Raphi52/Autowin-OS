@@ -1,13 +1,11 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ThinkingBlock } from './ThinkingBlock'
+import { lireFeuille } from '../feuille-resolue.harness'
 
- ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let root: Root | null = null
 let host: HTMLDivElement | null = null
@@ -91,10 +89,7 @@ describe('bloc Raisonnement', () => {
  * grossissement du glyphe « ▾ » laisserait `content` non vide et aucune rotation directionnelle.
  */
 describe('chevron du bloc Réflexion', () => {
-  const css = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), 'ChatView.css'),
-    'utf8'
-  )
+  const css = lireFeuille('components/ChatView.css').texte
   const corps = (selecteur: string): string => {
     const i = css.indexOf(selecteur + ' {')
     expect(i, 'règle absente : ' + selecteur).toBeGreaterThan(-1)

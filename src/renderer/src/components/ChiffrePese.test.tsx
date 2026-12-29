@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { PourcentPese } from './ChiffrePese'
 import { pese } from './chiffre-pese'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 describe('PourcentPese', () => {
   it('n’épaissit que le nombre : les mots autour gardent la police du texte', () => {
@@ -28,7 +28,7 @@ describe('PourcentPese', () => {
 })
 
 it('la feuille fait monter l’épaisseur avec la valeur, du trait fin au trait plein', () => {
-  const css = readFileSync('src/renderer/src/assets/theme.css', 'utf8')
+  const css = lireFeuille('assets/theme.css').texte
   const regle = /\.chiffre-pese\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
   expect(regle).toMatch(/font-family:\s*var\(--chiffres\)/)
   expect(regle).toMatch(

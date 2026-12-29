@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
+import { exigerAJour } from '../../../../scripts/feuilles-generees.mjs'
 import { THEMES, baseDuTheme } from '../theme-mode'
 
 /**
@@ -48,6 +49,10 @@ describe('theme Nebuleuse de verre', () => {
     const main = app.indexOf("import './assets/theme-nebuleuse-verre.css'")
     expect(genere).toBeGreaterThan(-1)
     expect(main).toBeGreaterThan(genere)
+  })
+
+  it('la couche sur disque est a jour avec son generateur', () => {
+    exigerAJour('theme-nebuleuse-verre.genere.css')
   })
 
   it('ne peint rien hors du theme : chaque selecteur porte le prefixe du theme', () => {

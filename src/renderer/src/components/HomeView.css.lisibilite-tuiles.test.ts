@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * Lisibilite des tuiles d'accueil : hierarchie et contraste, DISPOSITION INCHANGEE.
@@ -22,11 +22,13 @@ import { describe, expect, it } from 'vitest'
  * padding du panneau modifie), le point 4 passe au rouge.
  */
 describe('HomeView.css — tuiles plus lisibles sans changer la disposition', () => {
-  const brut = readFileSync(new URL('./HomeView.css', import.meta.url), 'utf8')
+  const brut = lireFeuille('components/HomeView.css').texte
   const css = brut.replace(/\/\*[\s\S]*?\*\//g, '')
 
   function regle(selecteur: string): string {
-    const debut = css.search(new RegExp('^' + selecteur.replace(/[.[\]$^*+?()|{}\\]/g, '\\$&') + '\\s*\\{', 'm'))
+    const debut = css.search(
+      new RegExp('^' + selecteur.replace(/[.[\]$^*+?()|{}\\]/g, '\\$&') + '\\s*\\{', 'm')
+    )
     expect(debut, `regle ${selecteur} absente`).toBeGreaterThanOrEqual(0)
     const fin = css.indexOf('}', debut)
     expect(fin).toBeGreaterThan(debut)

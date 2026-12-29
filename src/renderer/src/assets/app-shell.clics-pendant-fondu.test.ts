@@ -1,11 +1,8 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 // Sans les commentaires : un commentaire qui CITE une règle ne doit pas compter comme la règle.
-const styles = readFileSync('src/renderer/src/assets/app-shell.css', 'utf8').replace(
-  /\/\*[\s\S]*?\*\//g,
-  ''
-)
+const styles = lireFeuille('assets/app-shell.css').texte
 
 /** Toutes les règles : [sélecteurs un par un, corps]. */
 const regles = [...styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({

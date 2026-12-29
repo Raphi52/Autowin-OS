@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { patchLast } from './chat-view-fil'
 import { settleIfDone, type HydratedAssistantMessage } from './chat-view-model'
+import type { Msg } from './chat-view-types'
 
 /**
  * INVARIANT : un tour declare `done` n'a plus AUCUNE action « en cours ».
@@ -64,18 +65,25 @@ describe('un tour clos ne laisse rien « en cours »', () => {
     expect(settleIfDone(already)).toBe(already)
   })
 
-  it('`patchLast` applique l’invariant — sinon la correction ne toucherait que les tests', () => {
-    // Contrat de SOURCE : `patchLast` est une closure dans un composant de 2600 lignes, non importable.
-    // On verifie donc que l'entonnoir de mutation appelle bien le regleur, sans quoi les tests ci-dessus
-    // passeraient sur une fonction que l'application n'utilise jamais.
-    // Depuis la découpe de ChatView, son corps vit dans `chat-view-fil.ts` (fonction de module) et
-    // ChatView n'en garde que le relais : les deux moitiés comptent.
-    const vue = readFileSync(new URL('./ChatView.tsx', import.meta.url), 'utf8')
-    expect(vue).toContain('return chargementFil.patchLast(ctxFil(), ')
-    const source = readFileSync(new URL('./chat-view-fil.ts', import.meta.url), 'utf8')
-    const start = source.indexOf('export function patchLast(')
-    expect(start, 'patchLast introuvable').toBeGreaterThan(-1)
-    const body = source.slice(start, source.indexOf('\n}\n', start))
-    expect(body).toContain('settleIfDone(')
+  it('la dernière écriture d’un tour clos applique cette règle au fil affiché', () => {
+    // Vérifié sur la vraie fonction : sans elle, la correction ne toucherait que les tests.
+    const fil = [
+      {
+        role: 'assistant' as const,
+        parts: [{ kind: 'action' as const, name: 'scout', args: { task: 'auditer X' } }],
+        status: 'streaming' as const,
+        done: false
+      }
+    ]
+    const fils = new Map<string, Msg[]>([['A', fil]])
+    let affiche: Msg[] = []
+    patchLast(
+      { liveMessagesRef: { current: fils }, publierFil: (_id, suivant) => (affiche = suivant) },
+      'A',
+      (m) => {
+        m.done = true
+      }
+    )
+    expect(affiche[0]).toMatchObject({ parts: [{ name: 'scout', interrupted: true }] })
   })
 })

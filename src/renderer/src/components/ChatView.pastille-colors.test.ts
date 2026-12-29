@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
-const css = () => readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+const css = () => lireFeuille('components/ChatView.css').texte
 /**
  * `is-running` a migre dans l'ATOME 5A de theme.css (SOURCE UNIQUE du « ca bosse »), et sa couleur y
  * est portee par `border-top-color` : c'est l'anneau qui est colore, plus un point plein.
@@ -10,7 +10,7 @@ const css = () => readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8
  * propre » alors que la couleur existait — ailleurs. Corrige a sa cause : on lit les DEUX sources et
  * les DEUX proprietes. L'exigence ne bouge pas : chaque etat garde une couleur, les six distinctes.
  */
-const theme = () => readFileSync(new URL('../assets/theme.css', import.meta.url), 'utf8')
+const theme = () => lireFeuille('assets/theme.css').texte
 
 /**
  * LA COULEUR PASSE PAR UN JETON, ELLE N'EST PLUS ECRITE EN DUR. ChatView.css appelle desormais

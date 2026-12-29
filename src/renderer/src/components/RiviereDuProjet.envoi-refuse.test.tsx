@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +10,7 @@ import type {
 import { phraseDuRefus } from '../../../shared/echec-publication'
 import { RiviereDuProjet } from './RiviereDuProjet'
 import { CLE_ETATS_MANUELS_CARTE } from './etats-manuels-carte'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * UN ENVOI REFUSÉ SE VOIT SUR LA DEMANDE CONCERNÉE. Le refus est écrit par `echec-publication.ts` (la même
@@ -97,7 +96,7 @@ describe('RiviereDuProjet — un envoi refusé se voit sur sa demande', () => {
   })
 
   it('le CSS montre la phrase en couleur d’erreur, sans la couper', () => {
-    const css = readFileSync(join(__dirname, 'RiviereDuProjet.css'), 'utf8')
+    const css = lireFeuille('components/RiviereDuProjet.css').texte
     const regle = /\.riviere-fiche-refus\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
     expect(regle).toMatch(/color:\s*var\(--err\)/)
     expect(regle).not.toMatch(/nowrap|ellipsis/)

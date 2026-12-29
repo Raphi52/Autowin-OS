@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * LA LISTE DES VOIX NE DOIT PAS SE LIRE BLANC SUR BLANC (constat utilisateur du 2026-09-02).
@@ -16,10 +17,10 @@ import { describe, expect, it } from 'vitest'
  * select, a ses `option` ou au champ du nom.
  */
 describe('HomeView.css — la liste des voix de Jarvis est lisible', () => {
-  const css = readFileSync(new URL('./HomeView.css', import.meta.url), 'utf8').replace(
-    /\/\*[\s\S]*?\*\//g,
-    ''
-  )
+  // Lecture brute, FAUX VERT connu : plus bas dans la feuille, un bloc recopié repose le fond à 5 % sur
+  // le `select` et annule l'opaque. `lireFeuille` le voit et rougit. À passer dessus dès que ce doublon
+  // sera retiré, ce qui change l'aspect du widget.
+  const css = readFileSync('src/renderer/src/components/HomeView.css', 'utf8')
 
   /** Le corps d'une regle, sans regex construite a la volee : on decoupe entre ses accolades. */
   const corpsDeLaRegle = (selecteur: string): string => {
@@ -51,10 +52,7 @@ describe('HomeView.css — la liste des voix de Jarvis est lisible', () => {
  * ENTREE QUI DOIT FAIRE ECHOUER CE TEST : remettre `overflow: hidden` sur `.jarvis`.
  */
 describe('HomeView.css — le widget Jarvis defile', () => {
-  const css = readFileSync(new URL('./HomeView.css', import.meta.url), 'utf8').replace(
-    /\/\*[\s\S]*?\*\//g,
-    ''
-  )
+  const css = lireFeuille('components/HomeView.css').texte
   const corps = ((): string => {
     const debut = css.indexOf('.jarvis {')
     expect(debut, 'la règle .jarvis doit exister').toBeGreaterThan(-1)

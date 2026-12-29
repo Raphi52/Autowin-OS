@@ -1,5 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { exigerAJour } from './feuilles-generees.mjs'
 import {
   contraste,
   FONDS,
@@ -105,10 +106,6 @@ describe('tableaux vivants : chaque fond avec chaque panneau', () => {
   })
 
   it('la feuille sur disque est celle du générateur', () => {
-    const feuille = new URL(
-      '../src/renderer/src/assets/theme-tableaux.palettes.css',
-      import.meta.url
-    )
-    expect(readFileSync(feuille, 'utf8')).toBe(genererPalettes())
+    exigerAJour('theme-tableaux.palettes.css')
   })
 })

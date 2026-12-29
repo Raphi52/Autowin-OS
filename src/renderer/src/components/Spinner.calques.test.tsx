@@ -1,9 +1,8 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Spinner } from './Spinner'
 import { BOOT_SPLASH_MARKUP } from '../../../shared/boot-splash'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * L'ÉTOILE DE L'ATOME S'ANIME D'UN BLOC. Un élément à la fois animé et découpé (`clip-path`) oblige la
@@ -11,7 +10,7 @@ import { BOOT_SPLASH_MARKUP } from '../../../shared/boot-splash'
  * image pour huit fils en cours au lieu de 3, et 59 % du travail de la carte. Le battement va donc sur
  * le groupe, la découpe sur ses trois couches.
  */
-const css = readFileSync(join(__dirname, '../assets/theme.css'), 'utf8')
+const css = lireFeuille('assets/theme.css').texte
 
 /** Le corps de la règle `selecteur`, espaces retirés. */
 function regle(feuille: string, selecteur: string): string {

@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { describe, expect, it, vi } from 'vitest'
+import type { HarnessTraceEvent } from './harness-timeline-model'
+import { WorkflowExecutionGraph } from './WorkflowExecutionGraph'
 import { settleStrandedExecutionStatus, statusLabel } from './execution-interrupted-status'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * VUE GRAPHE — « je vois encore des choses en cours dedans mais je suis quasi sûr que ça a juste
@@ -82,28 +86,52 @@ describe('le libellé du statut dit « interrompu », pas « terminé »', () =>
   })
 })
 
-describe('câblage — le graphe consulte la réconciliation, et il la peint', () => {
-  const source = readFileSync(join(__dirname, 'WorkflowExecutionGraph.tsx'), 'utf8')
-  const css = readFileSync(join(__dirname, 'WorkflowExecutionGraph.css'), 'utf8')
+describe('le graphe applique ces statuts', () => {
+  const css = lireFeuille('components/WorkflowExecutionGraph.css')
 
-  it('les nœuds rendus passent par settleStrandedExecutionStatus', () => {
-    // FAIBLESSE MESUREE le 2026-08-26 : cette assertion ne verifiait QUE la presence de l'appel.
-    // Sabotage joue — debrancher la CONSOMMATION (`buildCausalPath(events)` au lieu de
-    // `buildCausalPath(settledEvents)`) laissait le test VERT. Un garde qui voit l'appel mais pas
-    // son usage ne detecte pas « expose mais pas integre » : exactement ce qu'il existe pour
-    // empecher. On exige desormais que le resultat ALIMENTE le graphe.
-    const normalise = source.replace(/\s+/g, ' ')
-    expect(normalise).toContain('settleStrandedExecutionStatus(events, { live })')
-    // Trois faits SIMPLES plutot qu'une regex qui enjambe : la premiere version butait sur la
-    // parenthese de `() =>` et echouait sur du code CORRECT — un garde faux dans l'autre sens.
-    expect(normalise).toContain('const settledEvents = useMemo(')
-    expect(
-      normalise,
-      'le resultat de la reconciliation doit ALIMENTER le graphe, pas rester inutilise'
-    ).toContain('buildCausalPath(settledEvents)')
+  it('hors run vivant, une étape restée « en cours » s’affiche interrompue', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    const etape: HarnessTraceEvent = {
+      id: 'etape',
+      conversationId: 'A',
+      turnId: 'tour',
+      timestamp: '2026-07-30T12:00:01.000Z',
+      sequence: 1,
+      type: 'tool-call',
+      status: 'running',
+      channel: 'tool',
+      actor: { id: 'agent', kind: 'agent', label: 'Agent' },
+      recipient: { id: 'outil', kind: 'tool', label: 'Terminal' },
+      payloads: [{ kind: 'tool-call', content: 'npm test', name: 'npm test' }],
+      observation: { boundary: 'orchestrator', fidelity: 'exact' }
+    }
+    vi.stubGlobal('api', { causalTrace: vi.fn().mockResolvedValue([etape]) })
+    const page = document.createElement('div')
+    document.body.append(page)
+    const racine = createRoot(page)
+    const afficher = (live: boolean): Promise<void> =>
+      act(async () => {
+        racine.render(createElement(WorkflowExecutionGraph, { conversationId: 'A', live }))
+        await new Promise((fin) => setTimeout(fin, 20))
+      })
+    try {
+      // Témoin : la même étape, run vivant, reste en cours.
+      await afficher(true)
+      expect(page.querySelector('.workflow-execution-node.is-running')).not.toBeNull()
+      await afficher(false)
+      expect(page.querySelector('.workflow-execution-node.is-running')).toBeNull()
+      expect(page.querySelector('.workflow-execution-node.is-interrupted')).not.toBeNull()
+    } finally {
+      await act(async () => racine.unmount())
+      page.remove()
+      vi.unstubAllGlobals()
+    }
   })
 
-  it('un nœud interrompu a sa propre classe, distincte de « terminé »', () => {
-    expect(css).toContain('.workflow-execution-node.is-interrupted')
+  it('un nœud interrompu a sa propre teinte, distincte de celle de l’échec', () => {
+    const point = (statut: string): string | undefined =>
+      css.valeur(`.workflow-execution-node.is-${statut} .workflow-execution-dot`, 'background')
+    expect(point('interrupted')).toBe('var(--text-faint)')
+    expect(point('failed')).toBe('var(--err)')
   })
 })

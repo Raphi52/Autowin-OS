@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AskDecisionBlock } from './AskDecision'
 import { parseAskDecision } from './ask-choices'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 let hote: HTMLDivElement
 let racine: Root
@@ -59,7 +59,7 @@ describe('AskDecisionBlock — une ligne par réponse, jamais côte à côte', (
    * le seul oracle.
    */
   it('le libellé et la conséquence sont des blocs, jamais collés sur une ligne', () => {
-    const css = readFileSync('src/renderer/src/components/AskDecision.css', 'utf8')
+    const css = lireFeuille('components/AskDecision.css').texte
     for (const classe of ['askd-libelle', 'askd-consequence']) {
       // Pas de RegExp construite par chaine : dans un template literal, `\.` devient `.` et `\s`
       // devient `s`, donc la regle ne matcherait rien et le test passerait sur du vide.
@@ -79,7 +79,7 @@ describe('AskDecisionBlock — une ligne par réponse, jamais côte à côte', (
   it('la feuille n’autorise pas la liste a redevenir une rangée', () => {
     // Chemin depuis la racine du dépôt : `import.meta.url` n'est pas de schéma file sous la
     // transformation vite, et le lire renvoie un TypeError plutôt qu'un faux vert.
-    const css = readFileSync('src/renderer/src/components/AskDecision.css', 'utf8')
+    const css = lireFeuille('components/AskDecision.css').texte
     const regle = /\.askd-liste\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
     expect(regle).not.toMatch(/flex-direction\s*:\s*row/)
     expect(regle).not.toMatch(/display\s*:\s*(flex|inline-flex)/)
@@ -195,7 +195,7 @@ describe('AskDecisionBlock — la ligne entière est cliquable', () => {
    * colonne du texte repondait au clic.
    */
   it('la zone de clic est étirée sur la ligne, pas limitée au texte', () => {
-    const css = readFileSync('src/renderer/src/components/AskDecision.css', 'utf8')
+    const css = lireFeuille('components/AskDecision.css').texte
     const debut = css.indexOf('.askd-choix::after {')
     expect(debut).toBeGreaterThan(-1)
     const regle = css.slice(debut, css.indexOf('}', debut))

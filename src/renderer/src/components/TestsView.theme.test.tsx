@@ -5,6 +5,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { TestsView } from './TestsView'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * Divergence signalee a l'oeil : la vue Tests etait la SEULE vue de contenu sans `.view-page` ni
@@ -46,7 +47,7 @@ describe('TestsView — meme theme que les autres vues', () => {
   it('la feuille consomme les tokens et ne peint plus de fond opaque en dur', () => {
     // happy-dom : import.meta.url n'est pas un file:// -> chemin depuis la racine du depot.
     const dossier = resolve(process.cwd(), 'src/renderer/src/components')
-    const css = readFileSync(resolve(dossier, 'TestsView.css'), 'utf8')
+    const css = lireFeuille('components/TestsView.css').texte
     const jsx = readFileSync(resolve(dossier, 'TestsView.tsx'), 'utf8')
     expect(jsx).toContain("import './ViewPage.css'")
     expect(jsx).toContain('ViewTopBar')

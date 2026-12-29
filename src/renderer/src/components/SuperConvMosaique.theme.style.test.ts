@@ -1,10 +1,7 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
-const styles = readFileSync(new URL('./SuperConvMosaique.css', import.meta.url), 'utf8').replace(
-  /\/\*[\s\S]*?\*\//g,
-  ''
-)
+const styles = lireFeuille('components/SuperConvMosaique.css').texte
 
 /** Corps réunis des règles dont un sélecteur vaut exactement `cible` (commentaires retirés). */
 const regles = (cible: string): string =>
@@ -45,7 +42,7 @@ describe('frise des lots — le style vient du thème', () => {
     expect(regles('.scm-bandeau')).toMatch(/--scm-sur-jauge:\s*var\(--on-accent\)/)
     expect(regles('.scm-bloc.scm-etat--en-cours')).toMatch(/color:\s*var\(--scm-sur-jauge\)/)
     expect(regles('.scm-relancer')).toMatch(/color:\s*var\(--scm-sur-jauge\)/)
-    const modes = readFileSync(new URL('../assets/theme-modes.css', import.meta.url), 'utf8')
+    const modes = lireFeuille('assets/theme-modes.css').texte
     for (const theme of ['machine-a-ecrire', 'malvoyant-sombre'])
       expect(modes).toMatch(
         new RegExp(

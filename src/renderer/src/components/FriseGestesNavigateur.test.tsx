@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -7,6 +6,7 @@ import type { GesteNavigateur } from '../../../shared/navigateur'
 import { appliquerLangue } from '../langue'
 import { FriseGestesNavigateur } from './FriseGestesNavigateur'
 import { gestesDeLOnglet, rangDuGeste, tempsDepuis } from './navigateur-integre-outils'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * FRISE DES GESTES DE L'AGENT (maquette « 1 · Jalons », 2026-10-30).
@@ -185,7 +185,7 @@ describe('rangDuGeste — « geste N / M » du bandeau', () => {
  * resterait vert ici. Le rendu réel est prouvé par la capture.
  */
 describe('FriseGestesNavigateur.css — le code couleur de la frise', () => {
-  const css = readFileSync('src/renderer/src/components/FriseGestesNavigateur.css', 'utf8')
+  const css = lireFeuille('components/FriseGestesNavigateur.css').texte
   const regle = (selecteur: string): string => {
     const debut = css.indexOf(`${selecteur} {`)
     expect(debut, `règle absente : ${selecteur}`).toBeGreaterThanOrEqual(0)

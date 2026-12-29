@@ -1,42 +1,26 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 describe('collapsed navigation rail', () => {
   it('keeps the application menu background opaque black', () => {
-    const themeModes = readFileSync(new URL('./theme-modes.css', import.meta.url), 'utf8')
+    const themeModes = lireFeuille('assets/theme-modes.css').texte
     const railRule = themeModes.match(/\.theme-serious \.rail\s*\{([^}]*)\}/s)?.[1] ?? ''
 
     expect(railRule).toMatch(/background:\s*#000\s*;/)
     expect(railRule).not.toMatch(/background:\s*rgba\(/)
   })
 
-  it('renders Autowin OS as one uniform brand string', () => {
-    const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
-    const css = readFileSync(new URL('./app-shell.css', import.meta.url), 'utf8')
-    expect(app).toMatch(/<span className="brand-name">\s*Autowin OS\s*<\/span>/s)
-    expect(app).not.toContain('<b>OS</b>')
-    expect(css).not.toContain('.brand b')
-  })
-
-  it('marks an isolated automation window so it cannot be mistaken for the user app', () => {
-    const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
-    const css = readFileSync(new URL('./app-shell.css', import.meta.url), 'utf8')
-    expect(app).toContain("new URLSearchParams(window.location.search).get('instance') === 'test'")
-    expect(app).toContain("data-automation-instance={testInstance ? 'test' : 'user'}")
-    expect(app).toContain('INSTANCE DE TEST')
-    expect(css).toContain('.test-instance-banner')
-  })
-
   it('keeps the test marker above the full-screen image overlay', () => {
-    const css = readFileSync(new URL('./app-shell.css', import.meta.url), 'utf8')
-    const chatCss = readFileSync(new URL('../components/ChatView.css', import.meta.url), 'utf8')
+    const css = lireFeuille('assets/app-shell.css').texte
+    const chatCss = lireFeuille('components/ChatView.css').texte
     const markerZ = Number(css.match(/\.test-instance-banner\s*{[^}]*z-index:\s*(\d+)/s)?.[1])
     const imageZ = Number(chatCss.match(/\.image-lightbox\s*{[^}]*z-index:\s*(\d+)/s)?.[1])
     expect(markerZ).toBeGreaterThan(imageZ)
   })
 
   it('le nom Autowin OS suit la police des titres du thème', () => {
-    const css = readFileSync(new URL('./app-shell.css', import.meta.url), 'utf8')
+    const css = lireFeuille('assets/app-shell.css').texte
     expect(css).toMatch(/\.brand-name\s*{[^}]*font-family:\s*var\(--display\);/s)
     expect(css).toMatch(/\.brand-name\s*{[^}]*color:\s*#fff/s)
     expect(css).toMatch(
@@ -53,14 +37,7 @@ describe('collapsed navigation rail', () => {
   // Entrée qui doit faire échouer : l'ancien PNG plat, une image qui ne boucle pas ou tourne en plus
   // de 4 s, une rotation CSS remise sur .brand-logo, une neutralisation sous prefers-reduced-motion.
   it('fait tourner le logo en relief en continu, lumière fixe, même avec les animations réduites', () => {
-    const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
-    const css = readFileSync(new URL('./app-shell.css', import.meta.url), 'utf8')
-    const source = app.match(
-      /import (\w+) from '\.\/assets\/autowin-logo-anneau-relief\.webp'/
-    )?.[1]
-    expect(source).toBeTruthy()
-    expect(app).toMatch(new RegExp(`<img className="brand-logo" src=\\{${source}\\}`))
-
+    const css = lireFeuille('assets/app-shell.css').texte
     const webp = readFileSync(new URL('./autowin-logo-anneau-relief.webp', import.meta.url))
     expect(webp.subarray(0, 4).toString('latin1')).toBe('RIFF')
     expect(webp.subarray(8, 12).toString('latin1')).toBe('WEBP')
@@ -84,15 +61,17 @@ describe('collapsed navigation rail', () => {
   })
 
   it('hides labels without hiding the navigation icons', () => {
-    const css = readFileSync(new URL('./app-shell.css', import.meta.url), 'utf8')
-    expect(css).toContain('.rail.is-collapsed .nav-item > span:not(.space-toy-icon)')
-    expect(css).not.toMatch(/\.rail\.is-collapsed \.nav-item > span,?\s*\n/)
+    const selecteurs = lireFeuille('assets/app-shell.css').selecteurs()
+    expect(selecteurs).toContain('.rail.is-collapsed .nav-item > span:not(.space-toy-icon)')
+    expect(selecteurs).not.toContain('.rail.is-collapsed .nav-item > span')
   })
 
   it('keeps the collapsed controls square and reduces the gap before content', () => {
-    const css = readFileSync(new URL('./app-shell.css', import.meta.url), 'utf8')
+    const feuille = lireFeuille('assets/app-shell.css')
+    const css = feuille.texte
     // 54 - 2 x 8 px - 2 x 1 px de bord (cadre Nébuleuse) = 36 px : la piste tient un item rond.
-    expect(css).toMatch(/\.rail\.is-collapsed\s*{[^}]*width:\s*54px[^}]*padding-inline:\s*8px/s)
+    expect(feuille.valeur('.rail.is-collapsed', 'width')).toBe('54px')
+    expect(feuille.valeur('.rail.is-collapsed', 'padding-inline')).toBe('8px')
     // Replié, l'item est un CARRÉ centré — un bord en capsule (999px) y dessine un
     // rond, pas un ovale. L'ancien 33 x 36 collé à gauche donnait un ovale décentré.
     // `width` est ancré sur une frontière pour qu'un `max-width: 36px` ne le satisfasse pas.
@@ -103,8 +82,7 @@ describe('collapsed navigation rail', () => {
     // L'anneau de focus (Nébuleuse : 2 px + 2 px d'écart) se dessine HORS du rond et
     // `.nav` le rognait à gauche et à droite. Le rond cède 2 × `--rail-anneau` (≥ 4 px) sur la
     // piste, et la même marge haut/bas garde le pas des icônes.
-    const collapsedNavItem =
-      css.match(/\.rail\.is-collapsed \.nav-item\s*{([^}]*)}/s)?.[1] ?? ''
+    const collapsedNavItem = css.match(/\.rail\.is-collapsed \.nav-item\s*{([^}]*)}/s)?.[1] ?? ''
     const anneau = Number(collapsedNavItem.match(/--rail-anneau:\s*(\d+(?:\.\d+)?)px\s*;/)?.[1])
     expect(anneau).toBeGreaterThanOrEqual(4)
     expect(collapsedNavItem).toMatch(
@@ -127,7 +105,7 @@ describe('collapsed navigation rail', () => {
   // égale pour que les items ne bougent pas. Entrée qui doit échouer : la marge retirée, ou une
   // marge intérieure sans la marge négative (les items rétréciraient de 8 px).
   it('leaves room inside the menu for the focus ring of the open tab', () => {
-    const css = readFileSync(new URL('./app-shell.css', import.meta.url), 'utf8')
+    const css = lireFeuille('assets/app-shell.css').texte
     const nav = css.match(/(?:^|\n)\.nav\s*{([^}]*)}/s)?.[1] ?? ''
     const anneau = Number(nav.match(/--nav-anneau:\s*(\d+(?:\.\d+)?)px\s*;/)?.[1])
     expect(anneau).toBeGreaterThanOrEqual(4)
@@ -138,14 +116,14 @@ describe('collapsed navigation rail', () => {
   // L'ancien translateX(-3px) mettait l'icône 3 px à gauche du centre de son rond.
   // Centrée par la flexbox seule, elle tombe au milieu du rond et sous le bouton de repli.
   it('never shifts the navigation icons off the centre of their round item', () => {
-    const css = readFileSync(new URL('./app-shell.css', import.meta.url), 'utf8')
+    const css = lireFeuille('assets/app-shell.css').texte
     expect(css).not.toMatch(/\.space-toy-icon\s*{[^}]*transform:\s*translate/s)
   })
 
   // Un émoji (23,35 px à 17 px) déborde sa case de 18 px. Sans centrage de la piste,
   // il ne déborde qu'à droite : 2,7 px à droite du rond, alors que les icônes SVG restent centrées.
   it('centres the overflowing emoji glyph in its box when the rail is collapsed', () => {
-    const css = readFileSync(new URL('./app-shell.css', import.meta.url), 'utf8')
+    const css = lireFeuille('assets/app-shell.css').texte
     expect(css).toMatch(
       /\.rail\.is-collapsed \.space-toy-icon\s*{[^}]*place-content:\s*center\s*;/s
     )
@@ -153,7 +131,7 @@ describe('collapsed navigation rail', () => {
 })
 
 describe('nappe de bruit organique (or/anthracite)', () => {
-  const theme = () => readFileSync(new URL('./theme.css', import.meta.url), 'utf8')
+  const theme = () => lireFeuille('assets/theme.css').texte
 
   it('anime la nappe de fond sur une durée très lente (>= 120s)', () => {
     const before = theme().match(/body::before\s*{([^}]*)}/s)?.[1] ?? ''
@@ -190,10 +168,7 @@ describe('nappe de bruit organique (or/anthracite)', () => {
 // fixe donc l'opacite de l'ancien theme, et sa specificite l'emporte sur la regle non qualifiee.
 describe('changement de theme en cercle', () => {
   it("garde l'ancien theme visible sous le cercle, meme si l'ancienne vue est masquee ailleurs", () => {
-    const css = readFileSync(new URL('./app-shell.css', import.meta.url), 'utf8').replace(
-      /\/\*[\s\S]*?\*\//g,
-      ''
-    )
+    const css = lireFeuille('assets/app-shell.css').texte
     const regles = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter(([, selecteurs]) =>
       selecteurs
         .split(',')

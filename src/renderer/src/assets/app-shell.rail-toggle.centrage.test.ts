@@ -1,11 +1,8 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 // Sans les commentaires : un commentaire qui CITE le chevron ne doit pas attirer la règle suivante.
-const styles = readFileSync('src/renderer/src/assets/app-shell.css', 'utf8').replace(
-  /\/\*[\s\S]*?\*\//g,
-  ''
-)
+const styles = lireFeuille('assets/app-shell.css').texte
 
 /** Corps de la règle dont le sélecteur est EXACTEMENT `selecteur`. */
 function regle(selecteur: string): string {

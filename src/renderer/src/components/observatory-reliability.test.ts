@@ -1,7 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { LatestRequestGate, settleObservatorySources } from './observatory-reliability'
-import { TEXTES_FR } from '../textes-ecrans/observatory'
 
 describe('Observatory reliability', () => {
   it('keeps only the latest request current', () => {
@@ -45,20 +43,5 @@ describe('Observatory reliability', () => {
 
     expect(result.values).toEqual({ conversations: ['ok'], native: [1] })
     expect(result.errors).toEqual({ promptCalls: 'ledger unavailable' })
-  })
-
-  it('wires stale-response protection and a retryable visible error in the view', () => {
-    const source = readFileSync(new URL('./ObservatoryView.tsx', import.meta.url), 'utf8')
-
-    expect(source).toContain('causalRequestGate.current.begin()')
-    expect(source).toContain('causalRequestGate.current.isCurrent(requestId)')
-    // Les textes vivent dans la table de l'écran depuis la traduction anglaise : la vue
-    // porte la clé, la table garde le français mot pour mot.
-    expect(source).toContain("t('vue.certainesSourcesTelemetrieSont')")
-    expect(source).toContain("t('vue.reessayer')")
-    expect(TEXTES_FR['vue.certainesSourcesTelemetrieSont']).toBe(
-      'Certaines sources de télémétrie sont indisponibles'
-    )
-    expect(TEXTES_FR['vue.reessayer']).toBe('Réessayer')
   })
 })

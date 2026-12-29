@@ -4,12 +4,10 @@
  * pose la position du curseur sur les cinq panneaux ; le thème Nébuleuse de verre peint une seule
  * lumière pour la page, calée sur l'écran, qui ne se voit qu'à travers les panneaux.
  */
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import postcss from 'postcss'
 import { afterEach, describe, expect, it } from 'vitest'
 import { installerLumiereDesPanneaux, positionDeLaLumiere } from './panneaux-lumiere'
+import { lireFeuille } from './feuille-resolue.harness'
 
 describe('positionDeLaLumiere', () => {
   it('donne la position du curseur en fractions de l’ecran', () => {
@@ -41,7 +39,11 @@ describe('installerLumiereDesPanneaux', () => {
       <div class="home-tile"><div class="home-tile__panel">tuile</div></div>
       <p id="ailleurs">hors panneau</p>`
     return {
-      panneaux: [...document.querySelectorAll<HTMLElement>('.conv-pane, .chat, .composer, .view-page, .home-tile__panel')],
+      panneaux: [
+        ...document.querySelectorAll<HTMLElement>(
+          '.conv-pane, .chat, .composer, .view-page, .home-tile__panel'
+        )
+      ],
       texte: document.getElementById('texte')!,
       ailleurs: document.getElementById('ailleurs')!
     }
@@ -98,10 +100,7 @@ describe('installerLumiereDesPanneaux', () => {
 describe('theme Nebuleuse de verre : la lumiere de la souris', () => {
   // Chemin de fichier, pas `new URL` : sous happy-dom, `URL` est celle du navigateur simule, que
   // `readFileSync` refuse (« The URL must be of scheme file »).
-  const css = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), 'assets/theme-nebuleuse-verre.css'),
-    'utf8'
-  )
+  const css = lireFeuille('assets/theme-nebuleuse-verre.css').texte
   const racine = postcss.parse(css)
   const declarations = (selecteur: string, propriete: string): string[] => {
     const valeurs: string[] = []

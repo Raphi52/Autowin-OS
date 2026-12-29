@@ -9,6 +9,7 @@ import type { CibleDeLaDemande, FilPartage, FilsDesCollegues } from '../../../sh
 import { traduireEquipe } from '../textes-ecrans/equipe'
 import { RELECTURE_DES_COLLEGUES_MS, reinitialiserCollegueChoisi } from './chat-collegue-choisi'
 import type { Traduire } from './equipe-demandes'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * Le fil d'un collègue ouvert dans la colonne principale du chat. Entrées qui doivent faire échouer
@@ -193,10 +194,12 @@ describe('le fil d’un collègue dans la colonne principale du chat', () => {
     expect(filDUnCollegue).toHaveBeenCalledWith('alice', 'conv-10')
     // Dans la colonne principale, à côté de ma conversation que la feuille du chat masque alors.
     expect(fil.parentElement).toBe(disposition)
-    const css = readFileSync(join(__dirname, 'ChatView.css'), 'utf8')
-    expect(css).toMatch(
-      /\.chat-layout:has\(> \.fil-collegue\) > \.fil-colonne:not\(\.fil-collegue\)[^{]*\{\s*display: none;/
-    )
+    expect(
+      lireFeuille('components/ChatView.css').valeur(
+        '.chat-layout:has(> .fil-collegue) > .fil-colonne:not(.fil-collegue)',
+        'display'
+      )
+    ).toBe('none')
     // Ma barre du haut, posée au-dessus du panneau : le titre, le collègue, son fil, son projet.
     const barre = fil.querySelector(':scope > header.barre-fil > .barre-fil-capsule') as HTMLElement
     expect(parId(barre, 'fil-collegue-titre')?.textContent).toBe('Refonte de la facturation')

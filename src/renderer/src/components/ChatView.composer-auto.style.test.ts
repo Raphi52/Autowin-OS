@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
-const styles = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+const feuille = lireFeuille('components/ChatView.css')
+const styles = feuille.texte
 
 /**
  * LE ROND DU MODE AUTO — geometrie et couleur figees par l'oeil de l'utilisateur, donc verifiees
@@ -29,14 +30,12 @@ describe('bouton mode auto du composer — rond, petit, dore', () => {
   // Le micro de 34 px est devenu le bouton d'envoi quand le champ est vide (2026-12-02) : le
   // rond se mesure à ce bouton-là, dans la règle « COMPOSER PLUS BAS » de ChatView.css.
   it('reste PLUS PETIT que le bouton d envoi, qui porte le micro champ vide (34 px)', () => {
-    const envoi = Number(
-      /^\.composer-input-row > \.composer-send,\s*\.cosmic-outline \.composer-input-row > \.composer-send\s*\{[^}]*?\swidth:\s*(\d+)px/m.exec(
-        styles
-      )?.[1]
+    const envois = ['', '.cosmic-outline '].map((theme) =>
+      feuille.valeur(`${theme}.composer-input-row > .composer-send`, 'width')
     )
     const largeur = Number(/(?:^|\s)width:\s*(\d+)px/.exec(base)?.[1])
-    expect(envoi).toBe(34)
-    expect(largeur).toBeLessThan(envoi)
+    expect(envois).toEqual(['34px', '34px'])
+    expect(largeur).toBeLessThan(34)
   })
 
   it('allume, il est DORE et non rose', () => {

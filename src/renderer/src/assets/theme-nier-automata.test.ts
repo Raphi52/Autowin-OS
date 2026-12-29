@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
+import { exigerAJour } from '../../../../scripts/feuilles-generees.mjs'
 
 /**
  * Theme « NieR:Automata » (2026-10-19) : papier beige, encre brune, coins carres. Base
@@ -90,9 +91,8 @@ describe('theme NieR:Automata', () => {
   })
 
   /** Un fichier retouche a la main ou une base claire modifiee sans regenerer fait echouer ce cas. */
-  it('la couche sur disque est a jour avec son generateur', async () => {
-    const { genererNierAutomata } = await import('../../../../scripts/theme-nebuleuse-verre.mjs')
-    expect(genererNierAutomata().css).toBe(lire('./theme-nier-automata.genere.css'))
+  it('la couche sur disque est a jour avec son generateur', () => {
+    exigerAJour('theme-nier-automata.genere.css')
   })
 
   /**

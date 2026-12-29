@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { lireFeuille } from '../feuille-resolue.harness'
 
-const css = readFileSync(join(__dirname, 'ChatView.css'), 'utf8')
+const css = lireFeuille('components/ChatView.css').texte
 
 /**
  * DEUX LIGNES VISIBLES DANS LA ZONE DE SAISIE (demande utilisateur du 2026-09-18).

@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   THEMES,
@@ -9,6 +8,7 @@ import {
   ecrireThemeMode,
   lireThemeMode
 } from './theme-mode'
+import { lireFeuille } from './feuille-resolue.harness'
 
 /**
  * ENTRÉE QUI DOIT FAIRE ÉCHOUER CE TEST : changer le thème par défaut (Holographique depuis le
@@ -58,8 +58,15 @@ describe('mode d’affichage sombre / clair', () => {
    * ENTREE QUI DOIT FAIRE ECHOUER CE CAS : remettre l un d eux dans le registre ou sa feuille.
    */
   it('n’offre plus les six themes retires, et retombe sur le defaut si l’un etait memorise', () => {
-    const retires = ['obsidian-nebula', 'solar-rose', 'rose-poudre', 'black-versailles', 'ardoise', 'parchemin']
-    const css = readFileSync('src/renderer/src/assets/theme-modes.css', 'utf8')
+    const retires = [
+      'obsidian-nebula',
+      'solar-rose',
+      'rose-poudre',
+      'black-versailles',
+      'ardoise',
+      'parchemin'
+    ]
+    const css = lireFeuille('assets/theme-modes.css').texte
     for (const id of retires) {
       expect(THEMES.map((t) => t.id)).not.toContain(id)
       expect(css).not.toContain(`data-theme='${id}'`)
@@ -185,7 +192,7 @@ describe('mode d’affichage sombre / clair', () => {
 
   it('la feuille de style porte bien des surcharges pour le mode clair', () => {
     // Chemin depuis la racine du dépôt : sous happy-dom, `import.meta.url` n'est pas un `file:`.
-    const css = readFileSync('src/renderer/src/assets/theme-modes.css', 'utf8')
+    const css = lireFeuille('assets/theme-modes.css').texte
     // LA BASE, PAS LE NOM. Les surcharges claires visaient `data-theme=clair`, donc le seul
     // theme nomme ainsi. Mesure a l ecran le 2026-09-07 : Ardoise, Parchemin et Rose poudre
     // heritaient du fond clair SANS les corrections de texte -- gris pale sur blanc, illisible.

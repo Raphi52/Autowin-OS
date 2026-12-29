@@ -1,7 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ATTRIBUT_CHANFREIN,
@@ -18,6 +15,7 @@ import {
   jouerEntreeCadre,
   jouerEntreeCascade
 } from './entree-cascade'
+import { lireFeuille } from './feuille-resolue.harness'
 
 /**
  * LA CASCADE D'ENTREE D'UNE VUE (2026-10-16, direction « 1 · Cascade » du draft) : les
@@ -135,12 +133,7 @@ describe('blocsDeCascade', () => {
 describe('app-shell.css', () => {
   // Le CSS joue l'animation, ce module minute la fin : deux durees qui divergent laisseraient
   // l'attribut retire en pleine entree (bloc qui saute a sa place) ou pose bien apres.
-  // Chemin et non `new URL(...)` : sous happy-dom, `URL` est celle du faux navigateur, que
-  // `readFileSync` refuse (« The URL must be of scheme file »).
-  const css = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), 'assets/app-shell.css'),
-    'utf8'
-  )
+  const css = lireFeuille('assets/app-shell.css').texte
   const regle = css.match(/\.view-slot \[data-entree-cascade\]\s*\{([^}]*)\}/)?.[1] ?? ''
 
   it('joue la cascade de la maquette : 8 px, DUREE_MS, PAS_MS par rang, sans garde reduced-motion', () => {
@@ -327,14 +320,8 @@ describe('cadres a chanfrein', () => {
   })
 
   it('app-shell.css porte le minutage de l Elan : 1 s cote theme, coins a 10 %, traits a 65 %', () => {
-    const css = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), 'assets/app-shell.css'),
-      'utf8'
-    )
-    const theme = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), 'assets/theme-nebuleuse-verre.css'),
-      'utf8'
-    )
+    const css = lireFeuille('assets/app-shell.css').texte
+    const theme = lireFeuille('assets/theme-nebuleuse-verre.css').texte
     expect(theme).toContain(
       `animation: ${NOM_ANIMATION_CHANFREIN} ${DUREE_CHANFREIN_MS}ms linear both;`
     )
@@ -342,7 +329,7 @@ describe('cadres a chanfrein', () => {
     expect(cles).toMatch(
       /10% \{\s*--ch-coin: 1;\s*--ch-trait: 0;\s*animation-timing-function: cubic-bezier\(0\.12, 0\.75, 0\.2, 1\);/
     )
-    expect(cles).toMatch(/65% \{\s*--ch-trait: 1;/)
+    expect(cles).toMatch(/65% \{[^}]*--ch-trait: 1;/)
     for (const p of ['coin', 'trait', 'trait-a', 'contour', 'fond', 'lum']) {
       expect(css, p).toMatch(new RegExp(`@property --ch-${p} \\{[^}]*inherits: false;`))
     }
@@ -445,16 +432,16 @@ describe('jouerEntreeCadre', () => {
       ['theme-nebuleuse-verre.css', 'nebuleuse-verre'],
       ['theme-holographique-clair.css', 'holographique-clair']
     ]) {
-      const css = readFileSync(
-        join(dirname(fileURLToPath(import.meta.url)), 'assets', fichier),
-        'utf8'
-      )
-      expect(css, fichier).toContain(
-        `:root[data-theme='${theme}'] .runs-pane.fade-in {\n  animation: none;\n}`
-      )
-      expect(css, fichier).toContain(
-        `:root[data-theme='${theme}'] .cosmic-outline :is(.conv-pane, .chat, .runs-pane)[data-entree-chanfrein],\n:root[data-theme='${theme}'] .theme-serious .rail[data-entree-chanfrein] {\n  animation: ${NOM_ANIMATION_CHANFREIN}`
-      )
+      const feuille = lireFeuille(`assets/${fichier}`)
+      const racine = `:root[data-theme='${theme}']`
+      expect(feuille.valeur(`${racine} .runs-pane.fade-in`, 'animation'), fichier).toBe('none')
+      for (const cadre of [
+        `${racine} .cosmic-outline :is(.conv-pane, .chat, .runs-pane)[data-entree-chanfrein]`,
+        `${racine} .theme-serious .rail[data-entree-chanfrein]`
+      ])
+        expect(feuille.valeur(cadre, 'animation'), cadre).toMatch(
+          new RegExp(`^${NOM_ANIMATION_CHANFREIN}\\b`)
+        )
     }
   })
 })

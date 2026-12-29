@@ -1,17 +1,10 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
-const styles = readFileSync(new URL('./SuperConvMosaique.css', import.meta.url), 'utf8').replace(
-  /\/\*[\s\S]*?\*\//g,
-  ''
-)
+const feuille = lireFeuille('components/SuperConvMosaique.css')
+const styles = feuille.texte
 
-/** Corps réunis des règles dont un sélecteur vaut exactement `cible` (commentaires retirés). */
-const regles = (cible: string): string =>
-  [...styles.matchAll(/([^{}]+){([^}]*)}/g)]
-    .filter((m) => m[1].split(',').some((s) => s.trim() === cible))
-    .map((m) => m[2])
-    .join('\n')
+const regles = (cible: string): string => feuille.regle(cible)
 
 /**
  * LE BANDEAU D'UN LOT NE DÉFILE PAS (2026-10-30 : « c dégueu que ça soit scrollable comme

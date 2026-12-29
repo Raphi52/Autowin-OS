@@ -1,14 +1,15 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from './feuille-resolue.harness'
 
 const read = (relativePath: string): string =>
   readFileSync(new URL(relativePath, import.meta.url), 'utf8')
 
 describe('single Dark theme contract', () => {
   const app = read('./App.tsx')
-  const shellCss = read('./assets/app-shell.css')
-  const modesCss = read('./assets/theme-modes.css')
-  const systemCss = read('./assets/ui-system.css')
+  const shellCss = lireFeuille('assets/app-shell.css').texte
+  const modesCss = lireFeuille('assets/theme-modes.css').texte
+  const systemCss = lireFeuille('assets/ui-system.css').texte
 
   it('renders one fixed serious shell without a global Glass control', () => {
     // Le choix sombre / clair existe désormais (Settings · Interface), mais il ne passe PAS par

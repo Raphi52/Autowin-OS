@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { WorkflowExecutionGraph } from './WorkflowExecutionGraph'
 import type { HarnessTraceEvent } from './harness-timeline-model'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -421,7 +420,7 @@ describe('WorkflowExecutionGraph', () => {
   })
 
   it('ne peint pas en rouge une étape annulée : un Stop n’est pas un échec', () => {
-    const css = readFileSync(join(__dirname, 'WorkflowExecutionGraph.css'), 'utf8')
+    const css = lireFeuille('components/WorkflowExecutionGraph.css').texte
     const regleRouge = css.match(/[^{}]*\{[^{}]*background:\s*var\(--err\)[^{}]*\}/)?.[0] ?? ''
 
     expect(regleRouge).toContain('.is-failed')
@@ -471,7 +470,7 @@ describe('WorkflowExecutionGraph', () => {
   })
 
   it('peint les perles par jetons de thème, le bleu plein, sans couleur écrite en dur', () => {
-    const css = readFileSync(join(__dirname, 'WorkflowExecutionGraph.css'), 'utf8')
+    const css = lireFeuille('components/WorkflowExecutionGraph.css').texte
     // Le dégradé de la perle part du bleu du thème, sans transparence sur lui.
     expect(css).toMatch(/linear-gradient\(135deg, var\(--wx-froid\), var\(--wx-chaud\)\)/)
     expect(css).not.toMatch(/--wx-froid\)?\s*\d+%/)

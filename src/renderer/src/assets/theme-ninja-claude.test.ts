@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
+import { exigerAJour } from '../../../../scripts/feuilles-generees.mjs'
 
 // fix-ok: vu rouge d abord (feuille et import absents), puis mis en forme par prettier ; aucune assertion desserree.
 /**
@@ -57,9 +58,8 @@ describe('theme Ninja Claude', () => {
    * La couche sur disque est EXACTEMENT ce que produit le generateur : un fichier retouche a la main
    * ou une source modifiee sans regenerer fait echouer ce cas.
    */
-  it('la couche sur disque est a jour avec son generateur', async () => {
-    const { genererNinjaClaude } = await import('../../../../scripts/theme-nebuleuse-verre.mjs')
-    expect(genererNinjaClaude().css).toBe(lire('./theme-ninja-claude.genere.css'))
+  it('la couche sur disque est a jour avec son generateur', () => {
+    exigerAJour('theme-ninja-claude.genere.css')
   })
 
   /**

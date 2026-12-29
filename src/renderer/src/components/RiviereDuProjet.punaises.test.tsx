@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { readFileSync } from 'node:fs'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type {
   CarteDesBesoins,
@@ -11,6 +10,7 @@ import type {
 import { POSTIT_H } from './carte-riviere'
 import { RiviereDuProjet } from './RiviereDuProjet'
 import type { BilanDeVerification } from './verification-du-board'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * LE TABLEAU DE LIÈGE ET SES PUNAISES (2026-10-28) : « le tableau de fond du board doit
@@ -139,7 +139,7 @@ describe('RiviereDuProjet — liège et punaises (conv-1204)', () => {
   })
 
   it('la feuille plante la punaise au milieu du haut et peint le liège', () => {
-    const css = readFileSync('src/renderer/src/components/RiviereDuProjet.css', 'utf8')
+    const css = lireFeuille('components/RiviereDuProjet.css').texte
     const regle = (selecteur: string): string => {
       const debut = css.indexOf(`${selecteur} {`)
       expect(debut).toBeGreaterThanOrEqual(0)
@@ -179,7 +179,7 @@ describe('RiviereDuProjet — liège et punaises (conv-1204)', () => {
       expect(parseFloat(g.style.left)).toBeCloseTo(tx + parseFloat(p.style.width) / 2, 6)
       expect(parseFloat(g.style.top)).toBeGreaterThan(ty + POSTIT_H * k)
     }
-    const css = readFileSync('src/renderer/src/components/VerificationDuBoard.css', 'utf8')
+    const css = lireFeuille('components/VerificationDuBoard.css').texte
     const debut = css.indexOf('.riviere-verif-postit {')
     const regle = css.slice(debut, css.indexOf('}', debut))
     expect(regle).toMatch(/transform:\s*translateX\(-50%\)/u)
@@ -225,7 +225,7 @@ describe('RiviereDuProjet — liège et punaises (conv-1204)', () => {
 
   // « réduis un peu la taille de la police et passe à 4 lignes le contenu des post it ».
   it('le titre d’un post-it tient sur 4 lignes, dans une police plus petite qu’avant', () => {
-    const css = readFileSync('src/renderer/src/components/RiviereDuProjet.css', 'utf8')
+    const css = lireFeuille('components/RiviereDuProjet.css').texte
     // La règle propre au sélecteur, en début de ligne : `.riviere-postit[data-taille='puce']
     // .riviere-postit-meta {`, plus haut, n'a pas de police.
     const regle = (selecteur: string): string => {

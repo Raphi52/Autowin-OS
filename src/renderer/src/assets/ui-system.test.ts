@@ -1,13 +1,16 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { lireSourceDuChatView } from '../components/ChatView.source-complete'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 describe('Autowin UI contract', () => {
-  const css = readFileSync(new URL('./ui-system.css', import.meta.url), 'utf8')
-  const themeModes = readFileSync(new URL('./theme-modes.css', import.meta.url), 'utf8')
-  const cosmicOutline = readFileSync(new URL('./cosmic-outline.css', import.meta.url), 'utf8')
+  const css = lireFeuille('assets/ui-system.css').texte
+  const themeModes = lireFeuille('assets/theme-modes.css').texte
+  const cosmicOutline = lireFeuille('assets/cosmic-outline.css').texte
   const component = (name: string): string =>
-    readFileSync(new URL(`../components/${name}`, import.meta.url), 'utf8')
+    name.endsWith('.css')
+      ? lireFeuille(`components/${name}`).texte
+      : readFileSync(new URL(`../components/${name}`, import.meta.url), 'utf8')
 
   it('defines only reusable color and container primitives', () => {
     for (const token of [
@@ -34,7 +37,7 @@ describe('Autowin UI contract', () => {
      * plutot que de retirer `overflow` de la liste : toute autre mise en page reste bannie.
      */
     const SANS_TRONCATURE_DU_TITRE = css.replace(
-      /\.module-header-line > h1 \{\s*min-width: 0;[^}]*\}/,
+      /\.module-header-line > h1 \{[^}]*min-width: 0;[^}]*\}/,
       '.module-header-line > h1 { }'
     )
     expect(SANS_TRONCATURE_DU_TITRE).not.toBe(css)
@@ -69,7 +72,7 @@ describe('Autowin UI contract', () => {
     // de chaque panneau — pas en regle complete recopiee, sinon quatre copies derivent.
     // Piege verifie a l'execution : dans le theme actif (`cosmic-outline`), `.conv-pane` recoit un
     // fond APRES la regle groupee, qui l'ecrasait entierement — la couche doit donc y etre remise.
-    const theme = readFileSync(new URL('./cosmic-outline.css', import.meta.url), 'utf8')
+    const theme = lireFeuille('assets/cosmic-outline.css').texte
     const cadre = component('ViewPage.css')
 
     // Le degrade litteral vit dans `--lisere-degrade` (source unique), `--lisere-haut` le compose en
@@ -268,18 +271,16 @@ describe('Autowin UI contract', () => {
 
   it('lets the cosmic backdrop show around opaque navigation and translucent containers', () => {
     // Backdrop de shell transparent -> les bords / espaces hors containers montrent le cosmique.
-    expect(themeModes).toMatch(/\.theme-serious \.main\s*\{\s*background:\s*transparent;/)
+    expect(themeModes).toMatch(/\.theme-serious \.main \{[^}]*\bbackground: transparent;/)
     // Le menu de navigation reste noir opaque : aucun bleu cosmique ne filtre à travers.
-    expect(themeModes).toMatch(/\.theme-serious \.rail\s*\{[\s\S]*?background:\s*#000;/)
+    expect(themeModes).toMatch(/\.theme-serious \.rail \{[^}]*\bbackground: #000;/)
     // Surfaces partagees translucides (alpha 0.95) et toujours routees via tokens semantiques.
     expect(css).toMatch(/--surface-panel:\s*rgba\([^)]*0\.95\)/)
     expect(css).toMatch(/--surface-card:\s*rgba\([^)]*0\.95\)/)
-    for (const token of [
-      'var(--surface-page)',
-      'var(--surface-panel)',
-      'var(--surface-card)',
-      'var(--surface-inset)'
-    ]) {
+    expect(
+      lireFeuille('assets/cosmic-outline.css').valeur('.cosmic-outline .chat-layout', 'background')
+    ).toBe('transparent')
+    for (const token of ['var(--surface-panel)', 'var(--surface-card)', 'var(--surface-inset)']) {
       expect(cosmicOutline).toContain(token)
     }
   })

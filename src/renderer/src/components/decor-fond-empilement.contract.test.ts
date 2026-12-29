@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * DEUX REGRESSIONS VUES PAR L'UTILISATEUR LE MEME JOUR (2026-08-31), toutes deux nees d'un fond.
@@ -15,22 +16,18 @@ import { describe, expect, it } from 'vitest'
  * Ces regles sont VERIFIEES SUR LE CSS, pas sur un rendu : un test de rendu jsdom ne calcule aucun
  * ordre de peinture, il aurait passe au vert dans les deux cas.
  */
-const css = (name: string): string =>
-  readFileSync(new URL(`../assets/${name}`, import.meta.url), 'utf8')
 
 /**
  * Extrait le corps d'une regle. ANCRE EN DEBUT DE LIGNE (`^` multiligne) : sans cet ancrage, le
  * selecteur `body` etait d'abord trouve DANS un commentaire qui le mentionne, et le test lisait un
  * corps qui n'etait pas le bon -- il echouait sur un CSS pourtant juste.
  */
-const regle = (feuille: string, selecteur: string): string => {
-  const echappe = selecteur.replace(/[.]/g, '[.]')
-  return feuille.match(new RegExp('^' + echappe + '[ ]*[{]([^}]*)[}]', 'ms'))?.[1] ?? ''
-}
+const regle = (feuille: string, selecteur: string): string =>
+  lireFeuille(`assets/${feuille}`).regle(selecteur)
 
 describe('empilement du decor de fond', () => {
   it('le decor passe DERRIERE la coque, jamais devant (menu de gauche visible)', () => {
-    const corps = regle(css('theme.css'), '.decor-de-fond')
+    const corps = regle('theme.css', '.decor-de-fond')
     expect(corps).toMatch(/z-index:\s*-1\s*;/)
     // Le piege exact a re-interdire : un z-index nul ou positif recouvrirait `.rail`, statique.
     expect(corps).not.toMatch(/z-index:\s*[0-9]/)
@@ -39,12 +36,12 @@ describe('empilement du decor de fond', () => {
   it('le menu de gauche n’a besoin d’aucun z-index pour rester visible', () => {
     // Si un jour `.rail` doit se defendre par un z-index, c'est que le fond est repasse devant :
     // la regle ci-dessus a saute. On verrouille l'invariant, pas un contournement.
-    const rail = regle(css('app-shell.css'), '.rail')
+    const rail = regle('app-shell.css', '.rail')
     expect(rail).not.toMatch(/z-index/)
   })
 
   it('le fond 2D reste le defaut, pour les vues sans decor 3D', () => {
-    const corps = regle(css('theme.css'), 'body')
+    const corps = regle('theme.css', 'body')
     expect(corps).toContain('autowin-galaxy-bg-hq.png')
     // Un aplat de repli DOIT subsister sous l'image (chargement, image absente).
     expect(corps).toMatch(/#05060c/)

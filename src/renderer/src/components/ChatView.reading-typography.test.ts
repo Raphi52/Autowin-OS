@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * Lisibilité du fil : le corps d'un message se lisait à 13px (hérité du body) avec une
@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
  * Entrée qui ferait échouer ce test si la correction était fausse : remettre
  * `font-size: 13px` (ou aucune règle) sur `.msg-body`, ou une interligne < 1.65.
  */
-const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+const css = lireFeuille('components/ChatView.css').texte
 
 const rule = (selector: string): string | undefined => {
   const marker = '\n' + selector + ' {'

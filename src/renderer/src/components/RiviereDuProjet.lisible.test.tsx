@@ -8,10 +8,10 @@ import type {
   ProjetDeLaCarte,
   StatutDemande
 } from '../../../shared/carte-des-besoins'
-import { readFileSync } from 'node:fs'
 import { RiviereDuProjet } from './RiviereDuProjet'
 import { POSTIT_H, POSTIT_L, texteDuPostit } from './carte-riviere'
 import { CLE_ETATS_MANUELS_CARTE } from './etats-manuels-carte'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * LE BOARD RESTE LISIBLE QUAND IL EST CHARGÉ OU ZOOMÉ (2026-10-28) : « la vue board elle
@@ -226,7 +226,7 @@ describe('texteDuPostit : la taille à l’écran tient, les lignes cèdent', ()
   })
 
   it('les mesures du calcul sont celles de la feuille de style', () => {
-    const css = readFileSync('src/renderer/src/components/RiviereDuProjet.css', 'utf8')
+    const css = lireFeuille('components/RiviereDuProjet.css').texte
     const regle = (selecteur: string): string => {
       const debut = css.search(new RegExp(`^${selecteur.replace(/\./gu, '\\.')} \\{`, 'mu'))
       expect(debut, selecteur).toBeGreaterThanOrEqual(0)

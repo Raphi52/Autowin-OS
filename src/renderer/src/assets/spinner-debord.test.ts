@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * L'orbite de l'atome tourne et déborde de sa boîte carrée. Sans confinement, ce débord compte
@@ -10,7 +9,7 @@ import { describe, expect, it } from 'vitest'
  * Le confinement va sur les PLANS : posé sur .aw-atom, il lui retire sa ligne de base et
  * l'atome remonte d'environ 1 px dans le texte.
  */
-const css = readFileSync(join(__dirname, 'theme.css'), 'utf8')
+const css = lireFeuille('assets/theme.css').texte
 
 function bloc(selecteur: string): string {
   const debut = css.indexOf(`\n${selecteur} {`)

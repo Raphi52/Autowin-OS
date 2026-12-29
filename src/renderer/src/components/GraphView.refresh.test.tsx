@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
 import { act, createElement, forwardRef, useImperativeHandle } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('react-force-graph-3d', () => ({
@@ -44,6 +42,7 @@ vi.mock('react-force-graph-3d', () => ({
 }))
 
 import { GraphView } from './GraphView'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 ;(
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -107,7 +106,7 @@ afterEach(() => {
 
 describe('GraphView refresh', () => {
   it('rend les canaux Memory lisibles dans la colonne étroite', () => {
-    const css = readFileSync(join(__dirname, 'GraphView.css'), 'utf8')
+    const css = lireFeuille('components/GraphView.css').texte
     const metadataRule = css.match(/\.node-search-result__meta\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(metadataRule).toContain('grid-column: 2')
     expect(metadataRule).toContain('white-space: normal')

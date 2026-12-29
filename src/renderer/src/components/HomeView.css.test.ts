@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * L'accueil ne montre PAS l'image plate du fond d'ecran : il en montre la reproduction 3D.
@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest'
  * regle `.home-view`. Verifie en le reintroduisant : ce test passe au rouge.
  */
 describe('HomeView.css — l accueil laisse passer le decor 3D global', () => {
-  const brut = readFileSync(new URL('./HomeView.css', import.meta.url), 'utf8')
+  const brut = lireFeuille('components/HomeView.css').texte
   // Les commentaires sont RETIRES avant analyse : sans cela, un commentaire citant la valeur fautive
   // suffisait a faire echouer le test alors que la declaration reelle etait correcte.
   const css = brut.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -65,17 +65,11 @@ describe('HomeView.css — l accueil laisse passer le decor 3D global', () => {
     const calque = css.match(/\.home-view::after\s*\{([^}]*)\}/)
     expect(calque, 'le calque du centre reste : la base claire y pose son eclairci').not.toBeNull()
     expect((calque as RegExpMatchArray)[1]).not.toMatch(/background/)
-    const holo = readFileSync(
-      new URL('../assets/theme-nebuleuse-verre.css', import.meta.url),
-      'utf8'
-    ).replace(/\/\*[\s\S]*?\*\//g, '')
+    const holo = lireFeuille('assets/theme-nebuleuse-verre.css').texte
     const decor = holo.match(/\[data-theme='nebuleuse-verre'\] \.decor-de-fond\s*\{([^}]*)\}/)
     expect(decor?.[1]).toMatch(/opacity:\s*1;/)
     // la couche generee recopiait l'assombrissement : elle doit avoir ete regeneree sans lui
-    const genere = readFileSync(
-      new URL('../assets/theme-nebuleuse-verre.genere.css', import.meta.url),
-      'utf8'
-    )
+    const genere = lireFeuille('assets/theme-nebuleuse-verre.genere.css').texte
     expect(genere).not.toMatch(/\.home-view::after/)
   })
 
@@ -97,7 +91,7 @@ describe('HomeView.css — l accueil laisse passer le decor 3D global', () => {
  * a `0`). Verifie en le retirant : ce test passe au rouge.
  */
 describe('HomeView.css — la zone de depot du message neuf remplit la tuile', () => {
-  const brut = readFileSync(new URL('./HomeView.css', import.meta.url), 'utf8')
+  const brut = lireFeuille('components/HomeView.css').texte
   const css = brut.replace(/\/\*[\s\S]*?\*\//g, '')
 
   it('.home-chat__nouveau grandit au lieu de rester colle en bas', () => {

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { lireFeuille } from '../feuille-resolue.harness'
 
-const css = readFileSync(join(__dirname, 'theme-modes.css'), 'utf8')
+const css = lireFeuille('assets/theme-modes.css').texte
 
 /**
  * LISTE « MODE » DU WIDGET TRANSCRIPTION EN MODE CLAIR (signalé avec capture le 2026-09-28).

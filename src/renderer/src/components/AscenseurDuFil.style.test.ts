@@ -1,16 +1,11 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
-const styles = readFileSync(new URL('./AscenseurDuFil.css', import.meta.url), 'utf8').replace(
-  /\/\*[\s\S]*?\*\//g,
-  ''
-)
+const feuille = lireFeuille('components/AscenseurDuFil.css')
+const styles = feuille.texte
 
-/** Corps de la règle dont le sélecteur contient `morceau` (commentaires retirés). */
-const regle = (morceau: string): string => {
-  for (const m of styles.matchAll(/([^{}]+){([^}]*)}/g)) if (m[1].includes(morceau)) return m[2]
-  return ''
-}
+/** Ce que pose exactement ce sélecteur. */
+const regle = (selecteur: string): string => feuille.regle(selecteur)
 
 /**
  * LE TEXTE NE SE RÉAGENCE JAMAIS QUAND LA CARTE S'OUVRE (2026-10-28 : « je veux pas que
@@ -25,12 +20,13 @@ const regle = (morceau: string): string => {
  * Happy-dom ne calcule aucune mise en page : la règle est vérifiée dans la feuille.
  */
 describe('ascenseur du fil — la largeur du texte ne dépend pas de la carte', () => {
-  const repos = regle('.chat-scroll.chat-scroll--ascenseur,')
-
   // Carte de 36 px + 8 d'écart : largeur divisée par 2 (« divise par 2 la largeur de la
   // barre […] pour gagner de la place pour le contenu du chat ») — avant 72 + 8 = 80 px.
   it('la place de la carte ouverte est réservée au repos', () => {
-    expect(repos).toMatch(/padding-right:\s*var\(--adf-reserve,\s*44px\)\s*!important/)
+    for (const cadre of ['.chat-layout', '.chat'])
+      expect(feuille.regle(`${cadre} .chat-scroll.chat-scroll--ascenseur`), cadre).toMatch(
+        /padding-right: var\(--adf-reserve, 44px\) !important/
+      )
   })
 
   it('la carte ouverte fait 36 px, et la réserve par défaut 44 px', () => {

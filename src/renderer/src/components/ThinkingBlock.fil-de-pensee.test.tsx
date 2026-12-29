@@ -13,14 +13,12 @@
  * Le numéro du point est un ATTRIBUT (`data-n`, dessiné par `content: attr(data-n)`) : le texte du
  * corps reste la pensée, et rien d'autre.
  */
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ThinkingBlock } from './ThinkingBlock'
 import { paragraphesDeLaPensee } from './thinking-block-corps'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -173,7 +171,7 @@ describe('bloc plié : aucune mesure de mise en page', () => {
 })
 
 describe('feuille du corps déplié (ChatView.css)', () => {
-  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'ChatView.css'), 'utf8')
+  const css = lireFeuille('components/ChatView.css').texte
   const regle = (selecteur: string): string => {
     const i = css.indexOf(selecteur + ' {')
     expect(i, 'règle absente : ' + selecteur).toBeGreaterThan(-1)

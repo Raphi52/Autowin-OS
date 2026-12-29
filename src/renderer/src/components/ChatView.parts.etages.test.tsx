@@ -1,12 +1,10 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AssistantActivityGroup } from './ChatView.parts'
 import { iconeFamille, raisonDuLien } from './chat-parts-helpers'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * Les 4 points du design convergé (B3-γ + L4) encore absents du FIL D'ACTIVITÉ du chat :
@@ -37,11 +35,8 @@ function render(actions: Action[]): void {
   const entete = container.querySelector<HTMLButtonElement>('[data-testid="activity-group"]')
   if (entete && entete.getAttribute('aria-expanded') === 'false') act(() => entete.click())
 }
-const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'ChatView.css'), 'utf8')
-const theme = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'cosmic-outline.css'),
-  'utf8'
-)
+const css = lireFeuille('components/ChatView.css').texte
+const theme = lireFeuille('assets/cosmic-outline.css').texte
 const corps = (source: string, selecteur: string): string | null => {
   const i = source.indexOf(selecteur + ' {')
   if (i < 0) return null
@@ -83,9 +78,9 @@ describe('2 — etages en sous-lignes pointillees', () => {
 
 describe('3 — etiquette de lien L4', () => {
   it('nomme la raison de l enchainement, et se tait sans regle', () => {
-    expect(raisonDuLien(action({ name: 'edit_file', ok: false }), action({ name: 'edit_file' }))).toBe(
-      '2ᵉ TENTATIVE'
-    )
+    expect(
+      raisonDuLien(action({ name: 'edit_file', ok: false }), action({ name: 'edit_file' }))
+    ).toBe('2ᵉ TENTATIVE')
     expect(raisonDuLien(action({ name: 'edit_file', ok: false }), action({ name: 'verify' }))).toBe(
       'REPRISE APRÈS ÉCHEC'
     )
@@ -94,7 +89,9 @@ describe('3 — etiquette de lien L4', () => {
     )
     // ENTRÉE QUI FAIT ÉCHOUER UNE FAUSSE CORRECTION : deux actions sans relation ne doivent
     // recevoir AUCUNE étiquette — une étiquette constante inventerait une causalité.
-    expect(raisonDuLien(action({ name: 'navigate', ok: true }), action({ name: 'get_state' }))).toBeUndefined()
+    expect(
+      raisonDuLien(action({ name: 'navigate', ok: true }), action({ name: 'get_state' }))
+    ).toBeUndefined()
     expect(raisonDuLien(undefined, action({ name: 'verify' }))).toBeUndefined()
   })
 

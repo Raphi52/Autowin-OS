@@ -1,58 +1,84 @@
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
-import { appliquerAffichage } from './affichage-session'
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  LARGEUR_FENETRE_ETROITE,
+  appliquerAffichage,
+  useAffichageSession
+} from './affichage-session'
+import { lireFeuille } from './feuille-resolue.harness'
 
 /**
- * L'AFFICHAGE SELON LA CONNEXION — côté interface.
- *
- * À DISTANCE, RIEN NE SE COUPE : la première version coupait le décor 3D en connexion Windows App
- * (« je veux pas que ça me cache mon accueil », 2026-11-03), la suivante figeait toutes les
- * animations hors de l'Accueil — retirée à son tour : « sur rdp ça m'a enlevé toutes mes animations
- * […] remet tout » (2026-11-04). Vérifié sur les sources, comme
- * `decor-fond-empilement.contract.test.ts` : le banc ne calcule ni animation ni rendu WebGL.
+ * L'AFFICHAGE SELON LA CONNEXION — côté interface. À distance, rien ne se coupe : ni le décor de
+ * l'Accueil (vérifié par `App.decor-accueil.test.tsx`), ni les animations.
  */
-const source = (chemin: string): string => readFileSync(new URL(chemin, import.meta.url), 'utf8')
-
 describe('affichage selon la connexion — interface', () => {
-  it('pose puis retire les attributs lus par la feuille de style', () => {
-    // Ce test tourne sans page web (environnement node) : un faux élément suffit, la fonction ne
-    // touche que ses attributs.
-    const attributs = new Map<string, string>()
-    const racine = {
-      setAttribute: (nom: string, valeur: string) => void attributs.set(nom, valeur),
-      removeAttribute: (nom: string) => void attributs.delete(nom),
-      getAttribute: (nom: string) => attributs.get(nom) ?? null,
-      hasAttribute: (nom: string) => attributs.has(nom)
-    } as unknown as Element
-    appliquerAffichage(racine, { distante: true, telephone: true })
-    expect(racine.getAttribute('data-session')).toBe('distante')
-    expect(racine.getAttribute('data-ecran')).toBe('telephone')
+  let racine: Root | null = null
 
-    appliquerAffichage(racine, { distante: false, telephone: false })
-    expect(racine.hasAttribute('data-session')).toBe(false)
-    expect(racine.hasAttribute('data-ecran')).toBe(false)
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  })
+  afterEach(() => {
+    act(() => racine?.unmount())
+    racine = null
+    document.documentElement.removeAttribute('data-session')
+    document.documentElement.removeAttribute('data-ecran')
+    vi.restoreAllMocks()
   })
 
-  it('le décor 3D de l’Accueil ne dépend ni de la connexion ni de la peinture choisie', () => {
-    const app = source('./App.tsx')
-    // Le décor est monté sur le seul critère de l'Accueil (decor-veille.ts) : ni la session ni une
-    // peinture choisie dans les réglages d'apparence ne le retirent.
-    expect(app).toMatch(/\{decorMonte && \(\s*<BarriereErreur zone="decor">\s*<DecorDeFond/)
-    expect(app).not.toMatch(/decorMonte && !affichage/)
+  it('pose puis retire les attributs lus par la feuille de style', () => {
+    const element = document.createElement('div')
+    appliquerAffichage(element, { distante: true, telephone: true })
+    expect(element.getAttribute('data-session')).toBe('distante')
+    expect(element.getAttribute('data-ecran')).toBe('telephone')
+
+    appliquerAffichage(element, { distante: false, telephone: false })
+    expect(element.hasAttribute('data-session')).toBe(false)
+    expect(element.hasAttribute('data-ecran')).toBe(false)
   })
 
   it('une fenêtre réduite en largeur prend la mise en page téléphone, en direct', () => {
-    // La fenêtre étroite est lue à la largeur CSS courante (matchMedia), jamais au seul téléphone.
-    const hook = source('./affichage-session.ts')
-    expect(hook).toMatch(
-      /REQUETE_FENETRE_ETROITE\s*=\s*`\(max-width: \$\{LARGEUR_FENETRE_ETROITE\}px\)`/
-    )
-    expect(hook).toMatch(/addEventListener\('change', suivre\)/)
-    expect(hook).toMatch(/telephone: true \}/)
+    let largeur = 1400
+    const abonnes = new Set<() => void>()
+    // Lit la borne DANS la requête : écrite autrement mais équivalente, elle reste comprise.
+    vi.spyOn(window, 'matchMedia').mockImplementation((requete: string) => {
+      const borne = Number(/max-width:\s*(\d+)px/.exec(requete)?.[1])
+      return {
+        get matches() {
+          return largeur <= borne
+        },
+        addEventListener: (_: string, abonne: () => void) => abonnes.add(abonne),
+        removeEventListener: (_: string, abonne: () => void) => abonnes.delete(abonne)
+      } as unknown as MediaQueryList
+    })
+    const redimensionner = (px: number): void =>
+      act(() => {
+        largeur = px
+        for (const abonne of abonnes) abonne()
+      })
+    const ecran = (): string | null => document.documentElement.getAttribute('data-ecran')
+
+    const Sonde = (): null => {
+      useAffichageSession()
+      return null
+    }
+    racine = createRoot(document.createElement('div'))
+    act(() => racine!.render(createElement(Sonde)))
+    expect(ecran()).toBeNull()
+
+    redimensionner(LARGEUR_FENETRE_ETROITE)
+    expect(ecran()).toBe('telephone')
+    redimensionner(LARGEUR_FENETRE_ETROITE + 1)
+    expect(ecran()).toBeNull()
+
+    act(() => racine!.unmount())
+    racine = null
+    expect(abonnes.size).toBe(0)
   })
 
   it('à distance, aucune règle ne fige les animations ni les transitions', () => {
-    const css = source('./assets/affichage-session.css')
+    const css = lireFeuille('assets/affichage-session.css').texte
     // Aucune règle ne vise la session distante : seul l'écran de téléphone change la page.
     expect(css).not.toMatch(/^:root\[data-session=/m)
     expect(css).not.toMatch(/animation-duration|transition-duration|animation-iteration-count/)

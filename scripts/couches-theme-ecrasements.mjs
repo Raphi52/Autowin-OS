@@ -53,8 +53,21 @@ function couper(liste, estSeparateur) {
   return morceaux
 }
 
+/**
+ * Un calcul pur, garde en memoire : les memes selecteurs et les memes feuilles reviennent a chaque
+ * passe et pour chaque theme. Sans cela une couche prend 5 a 8 s sur un poste charge, et les tests
+ * qui la comparent au disque depassent leur delai sans qu'aucune feuille soit fautive.
+ */
+function memoriser(calculer) {
+  const connus = new Map()
+  return (cle) => {
+    if (!connus.has(cle)) connus.set(cle, calculer(cle))
+    return connus.get(cle)
+  }
+}
+
 /** Les selecteurs simples d'un compose : `.a[data-x='y']:hover` -> ['.a', "[data-x='y']", ':hover']. */
-function simples(compose) {
+const simples = memoriser((compose) => {
   const sortie = []
   let i = 0
   while (i < compose.length) {
@@ -82,12 +95,12 @@ function simples(compose) {
     sortie.push(compose.slice(debut, i).replace(/"/g, "'"))
   }
   return sortie
-}
+})
 
 const PSEUDO_ELEMENTS_ANCIENS = /^:(before|after|first-line|first-letter)$/
 
 /** Specificite [a, b, c] d'un selecteur complexe (`:where` = 0, `:is/:not/:has` = sa branche la plus lourde). */
-export function specificite(selecteur) {
+export const specificite = memoriser((selecteur) => {
   const total = [0, 0, 0]
   for (const compose of composes(selecteur).composes) {
     for (const simple of simples(compose)) {
@@ -96,7 +109,7 @@ export function specificite(selecteur) {
     }
   }
   return total
-}
+})
 
 function specificiteSimple(simple) {
   if (simple === '*' || simple === '') return [0, 0, 0]
@@ -120,7 +133,7 @@ function specificiteSimple(simple) {
 const comparer = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
 
 /** Composes et combinateurs d'un selecteur complexe. */
-function composes(selecteur) {
+const composes = memoriser((selecteur) => {
   const s = selecteur
     .trim()
     .replace(/\s*([>+~])\s*/g, '$1')
@@ -140,7 +153,7 @@ function composes(selecteur) {
   }
   liste.push(courant)
   return { composes: liste, combinateurs }
-}
+})
 
 /**
  * Le CONTEXTE d'un selecteur (son compose `:root`/`html` de tete) : s'applique-t-il dans `theme` ?
@@ -237,12 +250,14 @@ export function feuillesDuDisque(theme) {
   return sortie
 }
 
+/** L'arbre d'une feuille : lu seulement, jamais modifie ici. */
+const arbre = memoriser((css) => postcss.parse(css))
+
 /** Chaque declaration de couleur applicable dans `theme`, avec sa cible, son poids et son rang. */
 function declarations(theme, feuilles) {
   const sortie = []
   for (const { fichier, css, origine, rang } of feuilles) {
-    const racine = postcss.parse(css, { from: fichier })
-    racine.walkRules((regle) => {
+    arbre(css).walkRules((regle) => {
       if (regle.parent?.type === 'atrule' && /keyframes/i.test(regle.parent.name)) return
       const contextes = []
       for (let p = regle.parent; p && p.type === 'atrule'; p = p.parent)

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
+import { exigerAJour } from '../../../../scripts/feuilles-generees.mjs'
 
 /**
  * Theme « Vanilla Claude » (2026-10-16) : la version CLAIRE de Ninja Claude, l'apparence
@@ -172,9 +173,8 @@ describe('theme Vanilla Claude', () => {
   })
 
   /** Un fichier retouche a la main ou une base claire modifiee sans regenerer fait echouer ce cas. */
-  it('la couche sur disque est a jour avec son generateur', async () => {
-    const { genererVanillaClaude } = await import('../../../../scripts/theme-nebuleuse-verre.mjs')
-    expect(genererVanillaClaude().css).toBe(lire('./theme-vanilla-claude.genere.css'))
+  it('la couche sur disque est a jour avec son generateur', () => {
+    exigerAJour('theme-vanilla-claude.genere.css')
   })
 
   /**

@@ -2,10 +2,11 @@ import { readFileSync } from 'node:fs'
 // Le composant est découpé en fichiers voisins : la source lue les réunit.
 import { lireSourceDuChatView } from './ChatView.source-complete'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 describe('chat wallpaper', () => {
   it('keeps the root layout free of backdrop blur', () => {
-    const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+    const css = lireFeuille('components/ChatView.css').texte
     const layout = css.match(/\.chat-layout\s*{([^}]*)}/s)?.[1]
     expect(layout).toBeDefined()
     expect(layout).not.toContain('backdrop-filter')
@@ -14,7 +15,7 @@ describe('chat wallpaper', () => {
 
 describe('chat message scrolling', () => {
   it('does not pin user messages to the top of the conversation', () => {
-    const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+    const css = lireFeuille('components/ChatView.css').texte
     const userMessage = css.match(/\.msg\.user\s*{([^}]*)}/s)?.[1]
 
     expect(userMessage).toBeDefined()
@@ -25,7 +26,7 @@ describe('chat message scrolling', () => {
 
 describe('chat message image attachments', () => {
   it('keeps image thumbnails proportional and contained in their message', () => {
-    const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+    const css = lireFeuille('components/ChatView.css').texte
     const thumbnail = css.match(/\.attachment-thumb\s*{([^}]*)}/s)?.[1]
 
     expect(thumbnail).toBeDefined()
@@ -46,19 +47,20 @@ describe('workflow sidebar header', () => {
    * les actions restent fixes, et le CSS du titre supprime ne survit pas au balisage retire.
    */
   it('keeps a fixed-height header with the three tabs, fixed actions, and no dead title rule', () => {
-    const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+    const feuille = lireFeuille('components/ChatView.css')
+    const css = feuille.texte
 
-    expect(css).toMatch(
-      /\.workflow-panel-head\s*{[^}]*display:\s*flex;[^}]*min-width:\s*0;[^}]*height:\s*34px/s
-    )
+    expect(feuille.valeur('.workflow-panel-head', 'display')).toBe('flex')
+    expect(feuille.valeur('.workflow-panel-head', 'min-width')).toBe('0')
+    expect(feuille.valeur('.workflow-panel-head', 'height')).toBe('34px')
     // Le titre a ete retire du balisage : sa regle ne doit pas survivre en CSS mort.
     expect(css).not.toMatch(/\.workflow-panel-title/)
     // 56 -> 28 px (2026-09-28) : la barre portait DEUX boutons de 28 px ; le bouton
     // « Rafraîchir » est parti sur demande du 2026-09-26 (WorkflowsPanel.test.tsx : seule la
     // fermeture reste). La largeur fixe doit valoir UNE colonne, exactement celle de la grille.
-    expect(css).toMatch(
-      /\.workflow-panel-actions\s*{[^}]*width:\s*28px;[^}]*flex:\s*none;[^}]*grid-template-columns:\s*28px;/s
-    )
+    expect(feuille.valeur('.workflow-panel-actions', 'width')).toBe('28px')
+    expect(feuille.valeur('.workflow-panel-actions', 'flex')).toBe('none')
+    expect(feuille.valeur('.workflow-panel-actions', 'grid-template-columns')).toBe('28px')
     // Les onglets, eux, ont bien leur traitement : souligne actif, aucun fond opaque.
     // Le souligne actif est rattache au jeton or (plus jamais #d4a94f en dur) :
     // il suit ainsi les huit themes au lieu de rester fige en sombre.
@@ -107,10 +109,7 @@ describe('workflow header toggle', () => {
    * haut (-135deg) ; fermées, vers la droite (-45deg).
    */
   it('tourne la flèche des capsules à l’ouverture', () => {
-    const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8').replace(
-      /\/\*[\s\S]*?\*\//g,
-      ''
-    )
+    const css = lireFeuille('components/ChatView.css').texte
     const rotation = (selecteur: string): string | undefined => {
       const echappe = selecteur.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       return css.match(new RegExp(`(?:^|})\\s*${echappe}\\s*\\{[^}]*transform:\\s*([^;]+);`))?.[1]
@@ -124,8 +123,9 @@ describe('workflow header toggle', () => {
 
 describe('minimal conversation status lights', () => {
   it('keeps the Native-style dot compact and reserves animation for running work', () => {
-    const theme = readFileSync(new URL('../assets/theme.css', import.meta.url), 'utf8')
-    const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+    const theme = lireFeuille('assets/theme.css').texte
+    const feuille = lireFeuille('components/ChatView.css')
+    const css = feuille.texte
     /*
      * LA TEINTE DE LA PASTILLE PASSE PAR UN JETON. Les cinq couleurs de `.conversation-state`
      * etaient ecrites en dur : les pastilles restaient donc en teintes de nuit sur une page
@@ -133,9 +133,12 @@ describe('minimal conversation status lights', () => {
      * desormais le JETON dans la regle, et sa valeur de nuit dans theme.css -- la geometrie et
      * le `currentColor`, eux, sont exiges exactement comme avant.
      */
-    expect(css).toMatch(
-      /\.conversation-state\s*{[^}]*width:\s*7px;[^}]*height:\s*7px;[^}]*background:\s*currentColor;[^}]*color:\s*var\(--chat-etat-defaut\);[^}]*box-shadow:/s
-    )
+    const pastille = (prop: string): string | undefined =>
+      feuille.valeur('.conversation-state', prop)
+    expect([pastille('width'), pastille('height')]).toEqual(['7px', '7px'])
+    expect(pastille('background')).toBe('currentColor')
+    expect(pastille('color')).toBe('var(--chat-etat-defaut)')
+    expect(pastille('box-shadow')).toBeDefined()
     expect(theme).toMatch(/--chat-etat-defaut:\s*#38bdf8;/)
     // L'etat EN COURS n'est plus un pseudo-element anime : il rend le composant <Spinner/>
     // (.aw-atom), le MEME atome que partout ailleurs dans l'app. La pastille etait le dernier
@@ -165,15 +168,17 @@ describe('minimal conversation status lights', () => {
     // L'attente (is-waiting) garde sa rangee horizontale.
     const asking = css.match(/\.conversation-state\.is-asking\s*{([^}]*)}/s)?.[1]
     const question = css.match(/\.conversation-state\.is-asking::before\s*{([^}]*)}/s)?.[1]
-    expect(asking).toMatch(/width:\s*18px;[^]*height:\s*15px;/)
+    expect(feuille.valeur('.conversation-state.is-asking', 'width')).toBe('18px')
+    expect(feuille.valeur('.conversation-state.is-asking', 'height')).toBe('15px')
     expect(question).toMatch(/content:\s*'\?';/)
     const dureeColonne = asking?.match(/animation:\s*conv-asking-list\s+([\d.]+s)\b/)?.[1]
     const dureeQuestion = question?.match(/animation:\s*conv-asking-wiggle\s+([\d.]+s)\b/)?.[1]
     expect(dureeColonne).toBeDefined()
     expect(dureeQuestion).toBe(dureeColonne)
-    expect(css).toMatch(
-      /\.conversation-state\.is-waiting\s*{[^}]*width:\s*15px;[^}]*height:\s*9px;[^}]*animation:\s*conv-asking-dots\b/s
-    )
+    const attente = (prop: string): string | undefined =>
+      feuille.valeur('.conversation-state.is-waiting', prop)
+    expect([attente('width'), attente('height')]).toEqual(['15px', '9px'])
+    expect(attente('animation')).toMatch(/^conv-asking-dots\b/)
     // PLUS DE reduced-motion SUR LE SPINNER — decision du 2026-08-28, verrouillee par
     // assets/spinner-motion.test.ts : le spinner est un indicateur d'ETAT, pas un effet
     // decoratif. Fige, il affirme faussement que rien ne tourne. Reintroduire l'assertion
@@ -183,7 +188,7 @@ describe('minimal conversation status lights', () => {
 
 describe('model final summary', () => {
   it('uses a scoped gold frame without backdrop blur', () => {
-    const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+    const css = lireFeuille('components/ChatView.css').texte
     const summary = css.match(/\.md-final-summary\s*{([^}]*)}/s)?.[1]
 
     expect(summary).toBeDefined()
@@ -195,7 +200,7 @@ describe('model final summary', () => {
 
 describe('chat action outcome', () => {
   it('keeps a successful orchestration label readable over its success background', () => {
-    const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+    const css = lireFeuille('components/ChatView.css').texte
     const success = css.match(/\.activity-outcome\.st-ok\s*{([^}]*)}/s)?.[1]
 
     expect(success).toBeDefined()
@@ -218,7 +223,7 @@ describe('chat action outcome', () => {
 
 describe('chat image containment', () => {
   it('keeps thumbnails inside their chip and lightbox images inside the viewport', () => {
-    const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+    const css = lireFeuille('components/ChatView.css').texte
     const thumb = css.match(/\.attachment-thumb\s*{([^}]*)}/s)?.[1]
     const thumbButton = css.match(/\.attachment-chip \.attachment-thumb-button\s*{([^}]*)}/s)?.[1]
     const lightboxImage = css.match(/\.image-lightbox-content img\s*{([^}]*)}/s)?.[1]
@@ -246,7 +251,7 @@ describe('chat image containment', () => {
  */
 describe('vignette de pièce jointe du champ de saisie — bordure et croix blanches', () => {
   it('peint la bordure et la croix en blanc, sans repeinte par les thèmes Nébuleuse', () => {
-    const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+    const css = lireFeuille('components/ChatView.css').texte
     const chip = css.match(/\n\.attachment-chip\s*{([^}]*)}/s)?.[1]
     const croix = css.match(
       /\.attachment-chip > button:not\(\.attachment-thumb-button\)\s*{([^}]*)}/s

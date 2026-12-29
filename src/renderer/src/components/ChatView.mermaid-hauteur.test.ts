@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * GARDE DE LA TAILLE DES SCHEMAS DANS LE FIL.
@@ -20,7 +20,7 @@ import { describe, expect, it } from 'vitest'
  * fil tient sous les yeux — seul l'endroit qui la porte a change ; ce test citait l'ancien.
  */
 describe('hauteur des schemas mermaid dans le fil', () => {
-  const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+  const css = lireFeuille('components/ChatView.css').texte
 
   /*
    * CE TEST CITAIT UN CHOIX ABANDONNE. Le commit 5534d939 (« un schema trop haut est mis a
@@ -62,7 +62,7 @@ describe('hauteur des schemas mermaid dans le fil', () => {
    * espacement, le texte fait 107,31 px. Invisible a 420 px de haut, flagrant a taille reelle.
    */
   it('n herite pas de l espacement entre lettres du fil, que mermaid n a pas mesure', () => {
-    const feuille = readFileSync(new URL('./VisionneuseDiagramme.css', import.meta.url), 'utf8')
+    const feuille = lireFeuille('components/VisionneuseDiagramme.css').texte
     const bloc = feuille.slice(feuille.indexOf('.artifact-diagram__dessin {'))
     expect(bloc.slice(0, bloc.indexOf('}'))).toMatch(/letter-spacing:\s*normal/)
   })

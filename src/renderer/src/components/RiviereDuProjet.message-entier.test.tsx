@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +9,7 @@ import type {
 } from '../../../shared/carte-des-besoins'
 import { RiviereDuProjet } from './RiviereDuProjet'
 import { CLE_ETATS_MANUELS_CARTE } from './etats-manuels-carte'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * LE MESSAGE ENTIER DANS LA FICHE DU BOARD (2026-10-29) : « dans board je veux pouvoir
@@ -96,7 +95,7 @@ describe('RiviereDuProjet — la fiche montre le message entier', () => {
   })
 
   it('le CSS laisse le texte passer à la ligne au lieu de le couper par « … »', () => {
-    const css = readFileSync(join(__dirname, 'RiviereDuProjet.css'), 'utf8')
+    const css = lireFeuille('components/RiviereDuProjet.css').texte
     const regle = /\.riviere-fiche-texte\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
     expect(regle).toMatch(/white-space:\s*pre-wrap/)
     expect(regle).not.toMatch(/nowrap|ellipsis/)

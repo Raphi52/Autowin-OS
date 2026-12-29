@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 vi.mock('./Markdown', () => ({
   Markdown: ({ text }: { text: string }) => createElement('span', null, text),
@@ -11,7 +11,7 @@ vi.mock('./Markdown', () => ({
 const { chatApi, conversation, installRafShim, mountChat } = await import('./ChatView.harness')
 type Harness = Awaited<ReturnType<typeof mountChat>>
 
-const styles = readFileSync('src/renderer/src/components/ChatView.css', 'utf8')
+const styles = lireFeuille('components/ChatView.css').texte
 
 /**
  * DÉFAUT VÉCU (2026-10-06) : « l'icône est trop haut dans 90 % des cas quand je la

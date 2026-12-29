@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
-const css = readFileSync(new URL('./UpdateBanner.css', import.meta.url), 'utf8')
+const css = lireFeuille('components/UpdateBanner.css').texte
 const component = readFileSync(new URL('./UpdateBanner.tsx', import.meta.url), 'utf8')
 
-const chatCss = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+const chatCss = lireFeuille('components/ChatView.css').texte
 
 /** Corps de la PREMIÈRE règle dont la liste de sélecteurs contient exactement `selecteur`. */
 const regle = (feuille: string, selecteur: string): string | null => {
@@ -77,7 +78,9 @@ describe('boutons de mise à jour — même gueule que Détails (conv-181)', () 
       .filter((s) => s.startsWith('.thinking-block.is-done > summary'))
     expect(eteintes.length).toBe(6)
     for (const s of eteintes) {
-      expect(s, s).toMatch(/^\.thinking-block\.is-done > summary:not\(:focus-visible\) \.thinking-capsule:not\(:hover\)/)
+      expect(s, s).toMatch(
+        /^\.thinking-block\.is-done > summary:not\(:focus-visible\) \.thinking-capsule:not\(:hover\)/
+      )
     }
   })
 
@@ -158,7 +161,8 @@ describe('boutons de mise à jour — même gueule que Détails (conv-181)', () 
       )
     }
     // Même taille de police que la capsule (même règle), sinon les em ne mesurent pas la même chose.
-    const police = (s: string) => toutes(s).find((c) => /font-size\s*:/.test(c))
+    const police = (s: string): string | undefined =>
+      lireFeuille('components/UpdateBanner.css').valeur(s, 'font-size')
     expect(police('.rail-update-who')).toBeDefined()
     expect(police('.rail-update-who')).toBe(police('.rail-update-btn.capsule-bouton'))
   })

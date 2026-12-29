@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /** Toutes les feuilles de style sous une racine, en descendant. */
 const fichiersCss = (racine: URL | string): string[] => {
@@ -13,7 +14,7 @@ const fichiersCss = (racine: URL | string): string[] => {
   })
 }
 
-const css = (): string => readFileSync(new URL('./RouterView.css', import.meta.url), 'utf8')
+const css = (): string => lireFeuille('components/RouterView.css').texte
 
 const ruleBody = (selector: string): string | undefined => {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -48,12 +49,12 @@ describe('boutons de comptes — lisibles sur le thème sombre', () => {
   it('le compte actif reste lisible malgré son état désactivé', () => {
     // Il est `disabled` (on ne rebascule pas sur soi-même) : sans règle dédiée il hériterait de
     // l'opacité « indisponible », qui dit l'inverse de « c'est celui-ci qui est en cours ».
-    const body = ruleBody(
-      '.router-account-chip.is-active,\n.router-account-chip.is-active:disabled'
-    )
-    expect(body).toBeDefined()
-    expect(body).toMatch(/opacity\s*:\s*1/)
-    expect(body).toMatch(/(^|;|\s)color\s*:/)
+    for (const etat of ['', ':disabled']) {
+      const body = ruleBody(`.router-account-chip.is-active${etat}`)
+      expect(body, etat).toBeDefined()
+      expect(body, etat).toMatch(/opacity\s*:\s*1/)
+      expect(body, etat).toMatch(/(^|;|\s)color\s*:/)
+    }
   })
 
   it('n’utilise que des variables de thème réellement définies dans le dépôt', () => {

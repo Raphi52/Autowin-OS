@@ -3,7 +3,6 @@
  * Vue « Bureaux cachés ». Cas limites du cadrage : aucun bureau, liste illisible, bureau
  * sans fiche, fermeture répétée, saisie invalide refusée sans lancement, identifiant occupé.
  */
-import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -14,6 +13,7 @@ import {
   type ResultatCreationBureau,
   type ResultatFermetureGeree
 } from '../../../shared/hdesk-gestion'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -407,7 +407,7 @@ describe('HdeskGestionView — l’écran', () => {
  */
 describe('HdeskGestionView — la feuille de style (conv-1025)', () => {
   // Chemin depuis la racine du dépôt : sous happy-dom, import.meta.url n'est pas un `file:`.
-  const css = readFileSync('src/renderer/src/components/HdeskGestionView.css', 'utf8')
+  const css = lireFeuille('components/HdeskGestionView.css').texte
   // Les commentaires citent ce qui a été retiré : on ne lit que les règles.
   const regles = css.replace(/\/\*[\s\S]*?\*\//g, '')
 
@@ -511,7 +511,12 @@ describe('HdeskGestionView — Regarder / Piloter', () => {
     await cliquerImage(h, 110, 70)
     act$.mockClear()
     const champ = $(h, 'hdesk-texte') as HTMLInputElement
-    const coller = new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true, cancelable: true })
+    const coller = new KeyboardEvent('keydown', {
+      key: 'v',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true
+    })
     await act(async () => {
       champ.dispatchEvent(coller)
     })

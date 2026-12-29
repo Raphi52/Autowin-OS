@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * L'ANNEAU TOURNE — et son arc d'ETAT ne s'allume QUE micro ouvert.
@@ -13,10 +13,7 @@ import { describe, expect, it } from 'vitest'
  * decor (l'anneau serait fige et `ui-capture --motion` ne pourrait plus rien prouver).
  */
 describe('HomeView.css — l’anneau Jarvis tourne, son arc d’état ne s’allume qu’à l’écoute', () => {
-  const css = readFileSync(new URL('./HomeView.css', import.meta.url), 'utf8').replace(
-    /\/\*[\s\S]*?\*\//g,
-    ''
-  )
+  const css = lireFeuille('components/HomeView.css').texte
 
   it('déclare les rotations de l’anneau', () => {
     expect(css).toMatch(/@keyframes\s+jarvis-anneau-horaire\s*\{/)

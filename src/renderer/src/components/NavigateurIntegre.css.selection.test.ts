@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * DEUX ADRESSES SUPERPOSÉES dans la capsule (capture de l'utilisateur, 12/12/2026) : un clic dans la
@@ -11,10 +11,7 @@ import { describe, expect, it } from 'vitest'
  * ENTRÉE QUI DOIT FAIRE ÉCHOUER CE TEST : retirer la règle `::selection` de l'état au repos, ou n'y
  * rendre transparent que le texte (le fond rose resterait, sans texte, sur la lecture).
  */
-const css = readFileSync(new URL('./NavigateurIntegre.css', import.meta.url), 'utf8').replace(
-  /\/\*[\s\S]*?\*\//g,
-  ''
-)
+const css = lireFeuille('components/NavigateurIntegre.css').texte
 
 function declarations(selecteur: string): Record<string, string> {
   const echappe = selecteur.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

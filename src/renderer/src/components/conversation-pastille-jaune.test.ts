@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
 
 import { deriveConversationState } from './chat-view-model'
 import { estNonVue, marquerVue } from './conversation-seen'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * DEMANDE : la pastille doit etre JAUNE dans DEUX cas — le tour pose une question,
@@ -82,8 +82,8 @@ describe('pastille jaune : question posee, ou travail fini non visite', () => {
   })
 
   it('`is-unread` porte un jaune propre, distinct du vert de `is-completed`', () => {
-    const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
-    const theme = readFileSync(new URL('../assets/theme.css', import.meta.url), 'utf8')
+    const css = lireFeuille('components/ChatView.css').texte
+    const theme = lireFeuille('assets/theme.css').texte
     /*
      * LA TEINTE VIENT D'UN JETON MAINTENANT. ChatView.css appelle `var(--chat-etat-non-lu)` et la
      * valeur vit dans theme.css : c'est ce qui permet aux themes clairs de reteinter la pastille.

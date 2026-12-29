@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { lireFeuille } from '../feuille-resolue.harness'
 
-const css = readFileSync(join(__dirname, 'theme-modes.css'), 'utf8')
+const feuille = lireFeuille('assets/theme-modes.css')
 
 /**
  * PANNEAUX FLOTTANTS EN MODE CLAIR (signalé avec capture le 2026-09-18).
@@ -12,16 +11,7 @@ const css = readFileSync(join(__dirname, 'theme-modes.css'), 'utf8')
  *    prennent les jetons de texte du mode clair — donc du sombre sur du sombre, illisible.
  * La surcharge se pose ICI, jamais au point d'usage.
  */
-const regle = (selecteur: string): string => {
-  const debut = css.indexOf(selecteur)
-  if (debut < 0) return ''
-  const ouvrante = css.indexOf('{', debut)
-  const fermante = css.indexOf('}', ouvrante)
-  if (ouvrante < 0 || fermante < 0) return ''
-  // Le selecteur doit etre suivi de son bloc, pas d'un autre selecteur (pas de virgule avant).
-  if (css.slice(debut + selecteur.length, ouvrante).includes(',')) return ''
-  return css.slice(debut, fermante + 1)
-}
+const regle = (selecteur: string): string => feuille.regle(selecteur)
 
 describe('mode clair : panneaux flottants repeints', () => {
   it('le panneau des quotas a un fond clair', () => {
@@ -31,13 +21,12 @@ describe('mode clair : panneaux flottants repeints', () => {
   })
 
   it('les libellés secondaires du panneau des quotas sont assombris', () => {
-    // Ces libelles sont repeints dans une regle GROUPEE : on verifie la presence du selecteur
-    // dans la partie claire du fichier, pas un bloc a lui seul.
-    const partieClaire = css.slice(css.indexOf('PANNEAUX FLOTTANTS'))
-    expect(partieClaire, 'bloc des panneaux flottants absent').not.toBe('')
-    expect(partieClaire).toContain(".model-quota-popover small")
-    expect(partieClaire).toContain(".model-quota-values small")
-    expect(regle(":root[data-base='clair'] .model-quota-window > strong")).not.toBe('')
+    for (const libelle of [
+      '.model-quota-popover small',
+      '.model-quota-values small',
+      '.model-quota-window > strong'
+    ])
+      expect(regle(`:root[data-base='clair'] ${libelle}`), libelle).toMatch(/(^|\n) *color: /)
   })
 
   it('le menu Orchestrateur a un fond clair', () => {

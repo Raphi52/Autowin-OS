@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * Defaut vecu le 2026-08-13, signale par l'utilisateur sur une capture : la fin de tour NON NOMINALE
@@ -13,7 +14,7 @@ import { describe, expect, it } from 'vitest'
  */
 describe('ChatMessageRow — fin de tour non nominale', () => {
   const jsx = readFileSync(new URL('./ChatMessageRow.tsx', import.meta.url), 'utf8')
-  const css = readFileSync(new URL('./ChatView.css', import.meta.url), 'utf8')
+  const css = lireFeuille('components/ChatView.css').texte
 
   const CLASSES = [
     'msg-terminal',

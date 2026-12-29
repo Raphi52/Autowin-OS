@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * LISIBILITÉ DE LA FRISE, calculée sur les couleurs réelles des thèmes (lot 3/3).
@@ -16,11 +16,7 @@ import { describe, expect, it } from 'vitest'
  * chaîne (`base`) comme la page. Et l'opacité de 85 % sur tout le jalon prochain retirait du contraste
  * au verbe (NieR 4,47, run12) : la réinjection qui la remet doit rougir (reinjection.txt:8).
  */
-const css = readFileSync(new URL('./FriseGestesNavigateur.css', import.meta.url), 'utf8').replace(
-  /\/\*[\s\S]*?\*\//g,
-  ''
-)
-const dossier = new URL('../assets/', import.meta.url)
+const css = lireFeuille('components/FriseGestesNavigateur.css').texte
 
 /**
  * Le bloc d'un thème, pour lire ses jetons et non ceux d'un autre. `base` : ce qu'il hérite sans le
@@ -31,7 +27,7 @@ function jetons(
   debut: RegExp,
   base?: (nom: string) => string
 ): (nom: string) => string {
-  const texte = readFileSync(new URL(fichier, dossier), 'utf8')
+  const texte = lireFeuille(`assets/${fichier}`).texte
   const trouve = debut.exec(texte)
   if (!trouve) throw new Error(`bloc du thème introuvable dans ${fichier}`)
   const bloc = texte.slice(trouve.index)

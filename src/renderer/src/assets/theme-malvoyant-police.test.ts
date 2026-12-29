@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * Thèmes malvoyants : la police FORCÉE sur l'interface et le jeton `--font` doivent être la même.
@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
  * leur fin de mot coupée. ENTRÉE QUI DOIT FAIRE ÉCHOUER : une police écrite en dur dans la règle
  * forcée, ou un `--font` malvoyant absent.
  */
-const css = readFileSync('src/renderer/src/assets/theme-modes.css', 'utf8')
+const css = lireFeuille('assets/theme-modes.css').texte
 
 /** Les déclarations de TOUTES les règles qui portent exactement ce sélecteur, mises bout à bout. */
 function declarations(selecteur: string): string {

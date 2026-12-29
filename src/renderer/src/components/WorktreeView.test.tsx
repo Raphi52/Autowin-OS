@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -7,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WorktreeAgentActivity } from '../../../shared/worktree-activity-model'
 import { WorktreeView } from './WorktreeView'
 import { couleurDeBranche } from './git-graph-couleurs'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 ;(
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -450,7 +449,7 @@ describe('WorktreeView — l’état du DÉPÔT, pas d’une conversation', () =
   })
 
   it('le conteneur de la topologie a une hauteur BORNÉE pour défiler sans étirer la page', () => {
-    const css = readFileSync(join(__dirname, 'WorktreeView.css'), 'utf8')
+    const css = lireFeuille('components/WorktreeView.css').texte
     const bloc = css.slice(css.indexOf('.wt-topologie-defilement'))
     const regle = bloc.slice(0, bloc.indexOf('}'))
     expect(regle).toMatch(/overflow:\s*auto/)

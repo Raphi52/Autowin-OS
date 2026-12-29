@@ -1,12 +1,11 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CandidatVeille } from '../../../main/veille/candidats'
 import type { StockVeille } from '../../../main/veille/candidats-store'
 import { VeilleCandidatsSection } from './VeilleCandidatsSection'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 /**
  * La section de veille, et les trois zéros qu'elle refuse d'afficher comme s'ils voulaient dire « rien
@@ -279,7 +278,7 @@ describe('pertinence — la note du scout, affichee et triable', () => {
   it('le corps de la vue defile : min-height 0 + overflow, sinon la liste deborde', () => {
     // happy-dom ne calcule pas le layout ; on verifie la REGLE, pas le rendu — c'est la propriete qui
     // rendait la liste inatteignable en bas quand `.tickets-view` est `overflow: hidden`.
-    const css = readFileSync(join(__dirname, 'VeilleCandidatsSection.css'), 'utf8')
+    const css = lireFeuille('components/VeilleCandidatsSection.css').texte
     const regle = css.match(/\.veille-corps\s*{[^}]*}/s)?.[0] ?? ''
     expect(regle).toMatch(/overflow-y:\s*auto/)
     expect(regle).toMatch(/min-height:\s*0/)

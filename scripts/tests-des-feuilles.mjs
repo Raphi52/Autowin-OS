@@ -80,15 +80,33 @@ function fichiersModifies(racine) {
     )
 }
 
-/** Les scripts de `scripts/` qui parcourent un dossier ET lisent des feuilles `.css`. */
+/**
+ * Les scripts qui parcourent un dossier ET lisent des feuilles `.css`, et ceux qui les importent :
+ * `feuilles-generees.mjs` ne parcourt rien lui-même, il appelle les générateurs qui le font.
+ * @param {{ nom: string, contenu: string }[]} scripts
+ * @returns {string[]}
+ */
+export function balayeursParmi(scripts) {
+  const trouves = new Set(
+    scripts
+      .filter((s) => s.contenu.includes('readdirSync') && s.contenu.includes('.css'))
+      .map((s) => s.nom)
+  )
+  for (let avant = -1; avant !== trouves.size;) {
+    avant = trouves.size
+    for (const { nom, contenu } of scripts)
+      if ([...trouves].some((t) => contenu.includes(`from './${t}'`))) trouves.add(nom)
+  }
+  return scripts.map((s) => s.nom).filter((nom) => trouves.has(nom))
+}
+
 function scriptsBalayeurs(racine) {
   const dossier = join(racine, 'scripts')
-  return readdirSync(dossier)
-    .filter((nom) => /\.(?:mjs|js)$/.test(nom) && !EST_UN_TEST.test(nom))
-    .filter((nom) => {
-      const contenu = readFileSync(join(dossier, nom), 'utf8')
-      return contenu.includes('readdirSync') && contenu.includes('.css')
-    })
+  return balayeursParmi(
+    readdirSync(dossier)
+      .filter((nom) => /\.(?:mjs|js)$/.test(nom) && !EST_UN_TEST.test(nom))
+      .map((nom) => ({ nom, contenu: readFileSync(join(dossier, nom), 'utf8') }))
+  )
 }
 
 function testsDuRendu(racine) {

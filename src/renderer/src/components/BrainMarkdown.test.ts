@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { splitFrontmatter } from './brain-markdown-model'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 describe('BrainMarkdown', () => {
   it('sépare le frontmatter du contenu Markdown', () => {
@@ -34,7 +34,7 @@ describe('BrainMarkdown', () => {
   })
 
   it('empêche les libellés de métadonnées de se replier lettre par lettre', () => {
-    const styles = readFileSync(new URL('./BrainMarkdown.css', import.meta.url), 'utf8')
+    const styles = lireFeuille('components/BrainMarkdown.css').texte
 
     expect(styles).toMatch(/\.brain-markdown__meta dt\s*{[^}]*flex:\s*0 0 auto;/s)
     expect(styles).toMatch(/\.brain-markdown__meta dt\s*{[^}]*white-space:\s*nowrap;/s)

@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { TEXTES_FR } from '../textes-ecrans/chat-panneaux'
+import { lireFeuille } from '../feuille-resolue.harness'
 
 const component = readFileSync(new URL('./ModelQuotaIndicator.tsx', import.meta.url), 'utf8')
-const styles = readFileSync(new URL('./ModelQuotaIndicator.css', import.meta.url), 'utf8')
+const feuille = lireFeuille('components/ModelQuotaIndicator.css')
+const styles = feuille.texte
 
 describe('barre de quota cliquable', () => {
   it('rend une barre pilotée par le pourcentage restant, et plus aucune roue', () => {
@@ -33,9 +35,11 @@ describe('barre de quota cliquable', () => {
     expect(styles).toMatch(
       /\.model-quota-bar-fill\s*{[^}]*linear-gradient\(\s*90deg,\s*var\(--quota-rouge\) 0%,\s*var\(--quota-rouge\) 12%,\s*var\(--quota-orange\) 30%,\s*var\(--quota-orange\) 42%,\s*var\(--quota-jaune\) 56%,\s*var\(--quota-jaune\) 68%,\s*var\(--quota-vert\) 86%,\s*var\(--quota-vert\) 100%\s*\);/s
     )
-    expect(styles).toMatch(
-      /\.model-quota-trigger\s*{[^}]*--quota-rouge: #b8201a;\s*--quota-orange: #e0641e;\s*--quota-jaune: #efc023;\s*--quota-vert: #35d07f;/s
-    )
+    expect(
+      ['rouge', 'orange', 'jaune', 'vert'].map((teinte) =>
+        feuille.valeur('.model-quota-trigger', `--quota-${teinte}`)
+      )
+    ).toEqual(['#b8201a', '#e0641e', '#efc023', '#35d07f'])
     // Le vert n'arrive qu'a 86 % : le defaut nomme etait un basculement au vert des
     // 62 %, qui faisait passer un quota entame pour sain.
     expect(styles).not.toMatch(/var\(--quota-vert\) (?:[0-7]\d|8[0-5])%/)

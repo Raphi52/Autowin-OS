@@ -1,99 +1,134 @@
-import { readFileSync } from 'node:fs'
-// Le composant est découpé en fichiers voisins : la source lue les réunit.
-import { lireSourceDuChatView } from './ChatView.source-complete'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import {
+  chatApi,
+  conversation,
+  installRafShim,
+  mountChat,
+  type ChatHarness
+} from './ChatView.harness'
 
-const source = lireSourceDuChatView()
-// Le composer est un composant a part : l invariant de Stop se lit sur les deux.
-const composerSource = readFileSync(new URL('./ChatComposer.tsx', import.meta.url), 'utf8')
+type Emettre = (evenement: Record<string, unknown>) => Promise<void>
 
-describe('navigation pendant une reponse', () => {
-  it('ne propose plus le selecteur de permissions defectueux', () => {
-    expect(source).not.toContain('Permissions de la conversation')
-    expect(source).not.toContain('conversationsSetAuthorityMode')
+/** Capture l'abonné d'un canal du pont, pour jouer les évènements que le moteur enverrait. */
+function canal(): { brancher: ReturnType<typeof vi.fn>; emettre: Emettre } {
+  const abonnes: ((evenement: Record<string, unknown>) => void)[] = []
+  return {
+    brancher: vi.fn((abonne: (evenement: Record<string, unknown>) => void) => {
+      abonnes.push(abonne)
+      return vi.fn()
+    }),
+    emettre: (evenement) =>
+      act(async () => {
+        for (const abonne of abonnes) abonne(evenement)
+        await new Promise((fin) => setTimeout(fin, 20))
+      })
+  }
+}
+
+/** Un tour qui ne finit pas : la réponse reste en cours pendant tout le test. */
+const sansFin = (): Promise<never> => new Promise(() => undefined)
+
+describe('navigation pendant une réponse', () => {
+  beforeAll(installRafShim)
+  let h: ChatHarness | null = null
+
+  afterEach(async () => {
+    await h?.unmount()
+    h = null
+    document.body.innerHTML = ''
+    localStorage.clear()
+    vi.restoreAllMocks()
   })
 
-  it('laisse Nouveau accessible pendant la reflexion', () => {
-    const newConversation = source.match(
-      // Le className et le onClick portent desormais la variante mosaique : on ancre sur la classe
-      // du bouton, pas sur sa forme exacte — l invariant teste est l absence de disabled={busy}.
-      /<button\s+className=\{`conv-new-row[\s\S]*?<\/button>/
-    )?.[0]
+  const nouveau = (): HTMLButtonElement =>
+    h!.container.querySelector('.conv-new-row') as HTMLButtonElement
+  const fil = (): string => h!.container.querySelector('.chat-scroll')?.textContent ?? ''
 
-    expect(newConversation).toBeDefined()
-    expect(newConversation).not.toContain('disabled={busy}')
-    expect(newConversation).toContain('newConv()')
-    expect(source.match(/function newConv\(\): void \{[\s\S]*?\n\s{2}\}/)?.[0]).not.toContain(
-      'if (busy) return'
+  it('laisse Nouveau ouvrir un fil vierge pendant une réponse, sans y verser la suite', async () => {
+    const pilote = canal()
+    h = await mountChat(chatApi({ pilotChat: vi.fn(sansFin), onPilotEvent: pilote.brancher }))
+    await h.click('.conv-pick')
+    await h.type('question du fil A')
+    await h.click('.composer-send')
+    // Témoin : tant que le fil A est affiché, sa réponse s'y écrit bien.
+    await pilote.emettre({
+      conversationId: 'A',
+      kind: 'delta',
+      text: 'début du fil A',
+      streamId: 's'
+    })
+    expect(fil()).toContain('début du fil A')
+
+    expect(nouveau().disabled).toBe(false)
+    await h.click('.conv-new-row')
+    expect(fil()).not.toContain('question du fil A')
+
+    // La réponse du fil quitté continue d'arriver : elle va dans SON fil, jamais dans le neuf.
+    await pilote.emettre({
+      conversationId: 'A',
+      kind: 'delta',
+      text: 'suite du fil A',
+      streamId: 's'
+    })
+    expect(fil()).not.toContain('suite du fil A')
+  })
+
+  it('étiquette un fil neuf avec le fournisseur réel, relu quand les rôles changent', async () => {
+    const app = canal()
+    const roles = vi.fn().mockResolvedValue({ orchestrator: { provider: 'kimi', model: 'k2' } })
+    const conversationsCreate = vi
+      .fn()
+      .mockResolvedValueOnce(conversation('B'))
+      .mockResolvedValueOnce(conversation('C'))
+    h = await mountChat(
+      chatApi({
+        roles,
+        models: vi.fn().mockResolvedValue([
+          { id: 'k2', provider: 'kimi', model: 'k2' },
+          { id: 'gpt', provider: 'codex', model: 'gpt' }
+        ]),
+        conversationsCreate,
+        onAppEvent: app.brancher
+      })
+    )
+    await h.click('.conv-new-row')
+    await h.type('premier fil')
+    await h.click('.composer-send')
+    expect(conversationsCreate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ category: 'kimi', provider: 'kimi' })
+    )
+
+    for (const scope of ['roles', 'claudeAccounts']) {
+      const lectures = roles.mock.calls.length
+      await app.emettre({ type: 'refresh', scope })
+      expect(roles.mock.calls.length, scope).toBeGreaterThan(lectures)
+    }
+
+    roles.mockResolvedValue({ orchestrator: { provider: 'codex', model: 'gpt' } })
+    await h.click('.conv-new-row')
+    await h.type('second fil')
+    await h.click('.composer-send')
+    expect(conversationsCreate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ category: 'codex', provider: 'codex' })
     )
   })
 
-  it('etiquette une nouvelle conversation avec le provider orchestrateur reel', () => {
-    const creation = source.match(
-      /const identity = await refreshRuntimeIdentity\(\)[\s\S]*?conversationsCreate\(\{[\s\S]*?\}\)/
-    )?.[0]
+  it('garde un Stop dédié, même avec un texte dans la saisie', async () => {
+    // Un bouton unique ne redevenait Stop que saisie VIDE : arrêter exigeait d'effacer son texte.
+    const cancelPilotChat = vi.fn().mockResolvedValue({ ok: true })
+    h = await mountChat(chatApi({ pilotChat: vi.fn(sansFin), cancelPilotChat }))
+    await h.click('.conv-pick')
+    expect(h.container.querySelector('[data-testid="composer-stop"]')).toBeNull()
+    await h.type('tour en cours')
+    await h.click('.composer-send')
+    await h.type('texte écrit pendant le tour')
 
-    expect(creation).toBeDefined()
-    expect(creation).toContain('category: identity.provider')
-    expect(creation).toContain('provider: identity.provider')
-    expect(creation).not.toMatch(/provider:\s*['"]claude['"]/)
-    expect(source).toMatch(
-      /if \(e\.scope === 'roles' \|\| e\.scope === 'claudeAccounts'\)\s+relireIdentite\(\)/
-    )
-    expect(source).toMatch(
-      /const relireIdentite = \(\): void => \{\s*void refreshRuntimeIdentity\(\)/
-    )
-    expect(source).toContain('window.api.roles()')
-    // Depuis le 2026-10-11, le sélecteur pose le modèle de LA conversation
-    // (2026-11-04), il pose AUSSI l'orchestrateur d'Agents Studio, en un seul endroit.
-    expect(source.match(/window\.api\.setRole\(\s*'orchestrator'/g)).toHaveLength(1)
-    expect(source).toContain('window.api.conversationSetModel(')
-  })
-
-  it('synchronise le routage live avant de publier une nouvelle selection', () => {
-    // Les deux corps vivent dans des modules voisins (chat-view-fil.ts, chat-view-gestes-mosaique.ts),
-    // ChatView n'en garde que les relais : la fin du corps est l'accolade de la colonne 0.
-    const load = source.match(
-      /async function loadConv\(ctx: FilCtx, c: Conv[^)]*\): Promise<void> \{[\s\S]*?\n\}/
-    )?.[0]
-    const fresh = source.match(
-      /function newConv\(ctx: GestesMosaiqueCtx\): void \{[\s\S]*?\n\}/
-    )?.[0]
-
-    expect(load).toBeDefined()
-    expect(fresh).toBeDefined()
-    expect(load!.indexOf('activeRef.current = c.id')).toBeGreaterThanOrEqual(0)
-    expect(load!.indexOf('activeRef.current = c.id')).toBeLessThan(
-      load!.indexOf('setActiveId(c.id)')
-    )
-    expect(fresh!.indexOf('activeRef.current = null')).toBeGreaterThanOrEqual(0)
-    expect(fresh!.indexOf('activeRef.current = null')).toBeLessThan(
-      fresh!.indexOf('setActiveId(null)')
-    )
-    expect(fresh).toContain('void refreshRuntimeIdentity(true)')
-    expect(fresh!.indexOf('setActiveId(null)')).toBeLessThan(
-      fresh!.indexOf('refreshRuntimeIdentity(true)')
-    )
-  })
-
-  it('donne a Stop un bouton DEDIE, distinct du controle Envoyer/Reprendre/File', () => {
-    // Ancien design : un bouton unique basculait en Stop quand le composer etait VIDE. C etait le
-    // defaut — arreter exigeait d aller vider la barre de prompt, donc l action la plus urgente
-    // dependait de ce qui etait tape. Nouvel invariant : l arret est un bouton DEDIE, conditionne au
-    // seul `busy`, et le bouton principal ne fait plus qu une chose a la fois (Reprendre/File/Envoyer).
-    // Depuis l extraction du composer, le bouton d envoi vit dans `ChatComposer` et
-    // Stop reste rendu par `ChatView` (il ne depend que de `busy`). L invariant, lui, ne bouge pas.
-    expect(source).toContain('data-testid="composer-stop"')
-    expect(composerSource.match(/data-testid="composer-send"/g)).toHaveLength(1)
-    expect(source.match(/data-testid="composer-send"/g)).toBeNull()
-    expect(source).toContain('stopPilotTurn()')
-    expect(source).toContain('resumePilotTurn()')
-    // L'invariant : la File du composer appelle bien queueCurrentMessage() — celui du DERNIER rendu de
-    // ChatView, lu dans `dernieres` : la saisie ne se redessine plus à chaque morceau de réponse.
-    expect(source).toMatch(/onQueue=\{\(\) => dernieres\.current\.queueCurrentMessage\(\)\}/)
-    // Le bouton principal ne fait qu une chose a la fois : Reprendre, File, ou Envoyer.
-    expect(composerSource).toContain('props.onResume()')
-    expect(composerSource).toContain('props.onQueue()')
-    expect(composerSource).toContain('props.onSend()')
+    expect(h.container.querySelectorAll('[data-testid="composer-send"]')).toHaveLength(1)
+    expect(h.container.querySelectorAll('[data-testid="composer-stop"]')).toHaveLength(1)
+    expect(cancelPilotChat).not.toHaveBeenCalled()
+    await h.click('[data-testid="composer-stop"]')
+    expect(cancelPilotChat).toHaveBeenCalledWith('A')
   })
 })
