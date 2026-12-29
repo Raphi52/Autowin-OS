@@ -782,6 +782,30 @@ describe('récupération des worktrees après redémarrage', () => {
     expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toContain('travail agent')
   })
 
+  it('publie un travail malgré les traductions que Godot compile depuis leur .csv, et retient les autres', () => {
+    // conv-565, 2026-12-29 : un lot fini bloqué par `traductions/interface.fr.translation`, refait par
+    // Godot à chaque import de `interface.csv`. Sans son .csv, rien ne prouve qu'il se refabrique.
+    const repo = tempRepo()
+    writeFileSync(join(repo, '.gitignore'), '*.translation\n')
+    writeFileSync(join(repo, 'interface.csv'), 'cle,fr\nA,avant\n')
+    git(repo, 'add', '.gitignore', 'interface.csv')
+    git(repo, 'commit', '-q', '-m', 'traductions')
+    const current = manager(repo)
+    const path = current.manager.acquire('run-godot')
+    writeFileSync(join(path, 'interface.csv'), 'cle,fr\nA,après\n')
+    writeFileSync(join(path, 'interface.fr.translation'), 'compilé\n')
+    expect(current.manager.finalize('run-godot')).toMatchObject({ outcome: 'merged' })
+
+    const seul = current.manager.acquire('run-godot-sans-source')
+    writeFileSync(join(seul, 'a.txt'), 'travail agent\n')
+    writeFileSync(join(seul, 'perdu.fr.translation'), 'unique\n')
+    expect(current.manager.finalize('run-godot-sans-source')).toMatchObject({
+      outcome: 'blocked',
+      reason: 'ignored-deliverables',
+      files: ['perdu.fr.translation']
+    })
+  })
+
   it('publie un travail malgré le projet temporaire laissé par une compilation WPF coupée', () => {
     // Mesuré le 2026-12-03 : un lot validé 88/100 a fini « rouge », bloqué
     // `ignored-deliverables` par `<Projet>_3n5rnrv0_wpftmp.csproj`. La compilation WPF écrit ce
