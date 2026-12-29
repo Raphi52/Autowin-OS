@@ -6,6 +6,8 @@ import {
 } from '../../shared/plan-de-lots'
 
 const TACHE_MAX = 32_000
+/** En dessous, garder entière la liste des fichiers sans test rendrait les lots eux-mêmes illisibles. */
+const EXTRAIT_MIN_LISTE_ENTIERE = 300
 const CONSIGNE = [
   '/judge Examine en lecture seule le travail réuni de tous les lots. Rends un seul avis sur le plan, sans modification ni relance.',
   'Compare le résultat au but, aux contraintes et aux décisions. Contrôle les interactions entre les lots, leurs dépendances et le parcours de bout en bout.',
@@ -29,7 +31,12 @@ function liste<T>(valeurs: T[], max: number): (T | '…')[] {
   return valeurs.length > max ? [...valeurs.slice(0, max), '…'] : valeurs
 }
 
-function demandeSiComplete(plan: PlanDeLots, limite: number): string | undefined {
+function demandeSiComplete(
+  plan: PlanDeLots,
+  limite: number,
+  /** Nommer tous les fichiers sans test : le juge est le seul à regarder ce qu'aucun test ne couvre. */
+  tousLesSansTest: boolean
+): string | undefined {
   const extrait = (texte?: string): string | null => {
     if (!texte) return null
     return texte.length <= limite ? texte : texte.slice(0, limite) + '…'
@@ -45,9 +52,13 @@ function demandeSiComplete(plan: PlanDeLots, limite: number): string | undefined
     nombreDeLots: plan.lots.length,
     suiteComplete: plan.suiteFinale && {
       ...plan.suiteFinale,
-      detail: extrait(plan.suiteFinale.detail)
+      detail: tousLesSansTest ? plan.suiteFinale.detail : extrait(plan.suiteFinale.detail)
     },
-    fichiersSansTestCible: sansTest.length ? liste(sansTest, FICHIERS_MAX).map(extrait) : undefined
+    fichiersSansTestCible: !sansTest.length
+      ? undefined
+      : tousLesSansTest
+        ? sansTest
+        : liste(sansTest, FICHIERS_MAX).map(extrait)
   })
   let tache = CONSIGNE + '\n' + commun
   if (tache.length > TACHE_MAX) return
@@ -72,9 +83,12 @@ function demandeSiComplete(plan: PlanDeLots, limite: number): string | undefined
 export function tacheDeJugementDuPlan(plan: PlanDeLots): string {
   // Les lots ajoutés peuvent dépasser le plafond des lots ouverts. Réduire les extraits de
   // tous les lots ensemble évite que les premiers masquent les derniers après échappement.
-  for (let limite = CONTEXTE_MAX; limite >= 16; limite = Math.floor(limite / 2)) {
-    const tache = demandeSiComplete(plan, limite)
-    if (tache) return tache
+  for (const tousLesSansTest of [true, false]) {
+    const min = tousLesSansTest ? EXTRAIT_MIN_LISTE_ENTIERE : 16
+    for (let limite = CONTEXTE_MAX; limite >= min; limite = Math.floor(limite / 2)) {
+      const tache = demandeSiComplete(plan, limite, tousLesSansTest)
+      if (tache) return tache
+    }
   }
   return '/judge En lecture seule, signale le contrôle incomplet. Les données du plan dépassent la limite même abrégées. Ne valide pas le travail réuni.'
 }

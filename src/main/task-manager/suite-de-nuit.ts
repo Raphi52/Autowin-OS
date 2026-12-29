@@ -50,6 +50,21 @@ export function seedSuiteDeNuit(store: TaskStore, envoiAllege: boolean): string 
   }
 }
 
+/**
+ * Peut-on laisser à la nuit ce qu'aucun test n'a regardé ? Seulement si son dernier passage est vert :
+ * une tâche allumée mais manquée, interrompue ou encore en cours n'a rien jugé.
+ *
+ * `completed` ne suffit pas : une suite rouge ou coupée ouvre un fil, et c'est alors la réussite de ce
+ * fil que le passage enregistre. Seule une nuit verte finit sans fil (`dispatcherAvecSuiteDeNuit`).
+ */
+export function laNuitTient(store: TaskStore): boolean {
+  return store.listTasks().some((tache) => {
+    if (!tache.enabled || tache.action !== 'suite-complete') return false
+    const dernier = store.dernierPassage(tache.id)
+    return dernier?.status === 'completed' && !dernier.conversationId
+  })
+}
+
 export interface SuiteDeNuitDeps {
   /** Reçoit toute autre tâche telle quelle, et l'échec de la nuit pour ouvrir son fil. */
   suivant: TaskDispatcher

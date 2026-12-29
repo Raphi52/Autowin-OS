@@ -388,10 +388,8 @@ export class TaskScheduler {
   private echeancesARattraper(): { task: ScheduledTask; manquee: TaskOccurrence }[] {
     return this.store.listTasks().flatMap((task) => {
       if (!task.enabled || task.action !== 'suite-complete') return []
-      const passages = this.store.listOccurrences(task.id)
-      if (passages.length === 0) return []
-      const dernier = passages.reduce((a, b) => (b.claimedAt > a.claimedAt ? b : a))
-      return dernier.status === 'missed' ? [{ task, manquee: dernier }] : []
+      const dernier = this.store.dernierPassage(task.id)
+      return dernier?.status === 'missed' ? [{ task, manquee: dernier }] : []
     })
   }
 

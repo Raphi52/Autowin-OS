@@ -151,6 +151,14 @@ export class TaskStore {
       .map((occurrence) => structuredClone(occurrence))
   }
 
+  /** Le plus récemment parti, pas la plus grande échéance : un rattrapage porte celle qu'il rattrape. */
+  dernierPassage(taskId: string): TaskOccurrence | undefined {
+    const passages = this.listOccurrences(taskId)
+    return passages.length
+      ? passages.reduce((a, b) => (b.claimedAt > a.claimedAt ? b : a))
+      : undefined
+  }
+
   getOccurrence(id: string): TaskOccurrence | undefined {
     const occurrence = this.occurrences.get(id)
     return occurrence ? structuredClone(occurrence) : undefined

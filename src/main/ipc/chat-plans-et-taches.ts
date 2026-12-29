@@ -13,6 +13,7 @@ import { homedir } from 'node:os'
 import { canonicalProjectPath } from '../../shared/project-path'
 import { CoordinateurDesPlans, type DepsPlans } from '../orchestration/plans-de-lots-app'
 import { fournisseurDuFil, modeleEffectifSousAgents } from '../chat/modele-de-conversation'
+import { laNuitTient } from '../task-manager/suite-de-nuit'
 import { tacheDeJugementDuPlan } from '../orchestration/jugement-du-plan'
 import { jugerPlan } from '../commands/jugement-plan'
 import { jouerLaSuiteComplete } from '../orchestration/suite-complete-du-plan'
@@ -269,11 +270,11 @@ export function demarrerLesPlansEtLesTaches(
       (erreur) =>
         console.warn(`[chat_send] tour de ${conversationId} en echec apres son envoi :`, erreur)
     )
-  // Relu à chaque fin de plan : la tâche de nuit s'éteint et se supprime dans le Task Manager.
+  // Relu à chaque fin de plan : la tâche de nuit s'éteint, se supprime, se manque ou s'interrompt.
   const laNuitRattrape = (dossier: string | undefined): boolean =>
     dossier !== undefined &&
     cleDuProjet(dossier) === cleDuProjet(os.executionWorkspace) &&
-    scheduledTasks.listTasks().some((t) => t.enabled && t.action === 'suite-complete')
+    laNuitTient(scheduledTasks)
   /*
    * SUPER CONVERSATION : le coordinateur des plans de lots. Un fil par lot, ouvert dans
    * le dossier du chef ; lancé par la MÊME capacité que `chat_send` (hors du devis du tour appelant) ;

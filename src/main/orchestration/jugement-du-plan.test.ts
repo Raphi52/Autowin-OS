@@ -137,6 +137,37 @@ describe('demande de jugement du plan réuni', () => {
     }
   })
 
+  it('nomme au juge chaque fichier sans test, même nombreux, sans écraser les lots', () => {
+    const plan = planReuni(LOTS_MAX)
+    const fichiers = Array.from(
+      { length: 90 },
+      (_, i) => `src/renderer/src/assets/themes/tableaux/image-${i}.png`
+    )
+    plan.contexte = 'But : tout tenir. '.repeat(160)
+    plan.lots[0].controle = { suiteEntiere: false, nonCouverts: fichiers }
+    const detail = `Sans test lié : ${fichiers.join(', ')}.`
+    plan.suiteFinale = { etat: 'verte', detail }
+    const tache = tacheDeJugementDuPlan(plan)
+    expect(tache.length).toBeLessThanOrEqual(32_000)
+    expect(donnees(tache)[0]).toMatchObject({
+      suiteComplete: { detail },
+      fichiersSansTestCible: fichiers
+    })
+    for (const l of plan.lots) expect(tache).toContain(l.critere)
+  })
+
+  it('jumeau : une liste démesurée est coupée en le disant, et chaque lot reste jugeable', () => {
+    const plan = planReuni()
+    const fichiers = Array.from({ length: 2_000 }, (_, i) => `art/image-${i}.png`)
+    plan.lots[0].controle = { suiteEntiere: false, nonCouverts: fichiers }
+    plan.suiteFinale = { etat: 'verte', detail: fichiers.join(', ') }
+    const tache = tacheDeJugementDuPlan(plan)
+    expect(tache.length).toBeLessThanOrEqual(32_000)
+    const { fichiersSansTestCible } = donnees(tache)[0] as { fichiersSansTestCible: string[] }
+    expect(fichiersSansTestCible.at(-1)).toBe('…')
+    for (const l of plan.lots) expect(tache).toContain(l.critere)
+  })
+
   it('rappelle au juge suivant les refus rendus avant les lots ajoutés, sans dépasser trois', () => {
     let plan = planReuni()
     const refus = ['un', 'deux', 'trois', 'quatre'].map((n) => `DEFAUT: « vendu » écran ${n}`)

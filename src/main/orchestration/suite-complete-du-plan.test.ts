@@ -476,6 +476,16 @@ writeFileSync(versLeRapport, JSON.stringify({ couvertures: Object.fromEntries(fi
       })
       expect(suiteEntiereJouee).toBe(false)
     })
+
+    it.each([
+      ['aucun couvert', {}],
+      ['un seul couvert', JEU]
+    ])('nomme chaque fichier sans test ciblé, même nombreux : %s', async (_cas, couverts) => {
+      const images = Array.from({ length: 30 }, (_, i) => `art/image-${i}.png`)
+      const fichiers = { ...couverts, ...Object.fromEntries(images.map((f) => [f, 'x'])) }
+      const { issue } = await finDePlan(fichiers, 'verte', true)
+      expect(images.filter((f) => !issue.detail.includes(f))).toEqual([])
+    })
   })
 
   it('vitest : un fichier sans test lié fait jouer la suite entière, sauf si la nuit le rattrape', async () => {
@@ -497,6 +507,23 @@ writeFileSync(versLeRapport, JSON.stringify({ couvertures: Object.fromEntries(fi
     const laissee = await avecNuit.jouer(['conv-1'])
     expect(avecNuit.passages).toEqual([{ cible: ['src/a.test.ts'], plafond: SELECTION }])
     expect(laissee.detail).toMatch(/art\/logo\.png.*suite de nuit/)
+  })
+
+  /* Une liste coupée (« et 4 autres ») laissait des fichiers que ni test, ni juge, ni personne ne regardait. */
+  it.each([
+    ['laissés à la nuit', true],
+    ['qui font jouer la suite entière', false]
+  ])('nomme chaque fichier sans test, même nombreux : %s', async (_cas, laNuitRattrape) => {
+    const images = Array.from({ length: 30 }, (_, i) => `art/image-${i}.png`)
+    const seulesImages = Object.fromEntries(images.map((f) => [f, 'x']))
+    for (const fichiers of [
+      seulesImages,
+      { ...seulesImages, 'src/a.ts': 'export const a = 8\n' }
+    ]) {
+      const m = planVitest([{ message: 'fix: le lot (conv-1)', fichiers }])
+      const { detail } = await m.jouer(['conv-1'], undefined, { laNuitRattrape })
+      expect(images.filter((f) => !detail.includes(f))).toEqual([])
+    }
   })
 
   /* Le chef commite aussi du travail du plan, parfois un lot entier : son fil n'est celui d'aucun lot. */

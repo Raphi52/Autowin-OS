@@ -9,6 +9,8 @@ import { supprimerArbre } from '../fichiers/fs-supprimer'
 import type { DepsPlans } from '../orchestration/plans-de-lots-app'
 import { entreesParProjet } from '../git/file-par-projet'
 import { ConversationStore } from '../store/conversations'
+import { suiteDeNuitSeed } from '../task-manager/suite-de-nuit'
+import { TaskStore } from '../task-manager/task-store'
 import { demarrerLesPlansEtLesTaches } from './chat-plans-et-taches'
 
 /**
@@ -59,10 +61,30 @@ afterEach(() => {
   supprimerArbre(racine)
 })
 
-/** La tâche qui joue la suite entière chaque nuit, telle que le Task Manager la rend. */
-const NUIT = { action: 'suite-complete', enabled: true }
+/** Les passages de la suite de nuit, dans l'ordre : chacun est écrit comme le fait le planificateur. */
+type Passage = 'verte' | 'signalée dans un fil' | 'manquée' | 'interrompue' | 'annulée' | 'en cours'
 
-function monter(taches: unknown[] = []) {
+function tachesAvecNuit(...passages: Passage[]): { taches: TaskStore; nuit: string } {
+  let instant = Date.parse('2026-12-26T15:00:00Z')
+  const taches = new TaskStore({ now: () => (instant += 60_000) })
+  const nuit = taches.create(suiteDeNuitSeed()).id
+  // Une même échéance pour tous : un rattrapage porte l'heure de la nuit qu'il rattrape.
+  const echeance = Date.parse('2026-12-27T02:00:00Z')
+  passages.forEach((passage, i) => {
+    const id = `${nuit}@${i}`
+    if (passage === 'manquée') return void taches.markMissed(nuit, id, echeance, 'app fermée')
+    taches.claim(nuit, id, echeance)
+    taches.markRunning(id)
+    if (passage === 'verte') taches.finish(id, 'completed')
+    if (passage === 'signalée dans un fil')
+      taches.finish(id, 'completed', { conversationId: 'conv-nuit', turnId: 'tour' })
+    if (passage === 'interrompue') taches.recoverInterrupted('app fermée avant la fin')
+    if (passage === 'annulée') taches.finish(id, 'cancelled')
+  })
+  return { taches, nuit }
+}
+
+function monter(scheduledTasks = new TaskStore()) {
   let horsDuDevis = false
   /** Pour chaque tour parti : ses arguments, et s'il était sorti du devis de l'appelant. */
   const tours: { args: unknown[]; horsDuDevis: boolean }[] = []
@@ -85,7 +107,7 @@ function monter(taches: unknown[] = []) {
       broadcast: vi.fn(),
       bus,
       dossierDuTour: () => racine,
-      scheduledTasks: { listTasks: () => taches },
+      scheduledTasks,
       os: {
         executionWorkspace: racine,
         conversations,
@@ -213,20 +235,43 @@ describe('le coordinateur des plans', () => {
     expect((filDuRun as (run: string) => unknown)('run-1')).toBe('conv-lot')
   })
 
-  it.each<[string, unknown[], (depot: string) => string, boolean]>([
-    ['le dépôt de l’app, suite de nuit allumée', [NUIT], (depot) => depot, true],
-    ['un autre projet', [NUIT], (depot) => join(depot, 'ailleurs'), false],
-    ['suite de nuit éteinte', [{ ...NUIT, enabled: false }], (depot) => depot, false],
-    ['suite de nuit supprimée', [{ action: 'chat', enabled: true }], (depot) => depot, false]
-  ])('la nuit rattrape-t-elle ce projet ? %s', async (_cas, taches, dossier, attendu) => {
-    // Son propre dépôt, où que soit le dossier temporaire du poste.
-    mkdirSync(join(racine, 'ailleurs', '.git'), { recursive: true })
+  const nuitRattrape = async (taches: TaskStore, dossier = racine): Promise<unknown> => {
     const { plans } = monter(taches)
-    await plans.jouerSuiteComplete!(
-      { chef: 'conv-chef', creeLe: 7, lots: [] } as never,
-      dossier(racine)
-    )
-    expect(d.suite.mock.calls[0]![6]).toMatchObject({ laNuitRattrape: attendu })
+    await plans.jouerSuiteComplete!({ chef: 'conv-chef', creeLe: 7, lots: [] } as never, dossier)
+    return (d.suite.mock.calls[0]![6] as { laNuitRattrape: unknown }).laNuitRattrape
+  }
+
+  it.each<[string, Passage[], boolean]>([
+    ['verte', ['verte'], true],
+    ['manquée puis rattrapée verte', ['manquée', 'verte'], true],
+    ['jamais passée', [], false],
+    ['manquée', ['manquée'], false],
+    ['manquée, son rattrapage interrompu', ['manquée', 'interrompue'], false],
+    ['verte la veille, manquée ensuite', ['verte', 'manquée'], false],
+    ['verte la veille, interrompue ensuite', ['verte', 'interrompue'], false],
+    ['annulée', ['annulée'], false],
+    ['encore en cours', ['verte', 'en cours'], false],
+    // Le tour du fil a réussi, pas la suite : rouge ou jamais jouée jusqu'au bout.
+    ['terminée par un fil de réparation', ['signalée dans un fil'], false]
+  ])('la nuit ne rattrape que si son dernier passage est vert : %s', async (_cas, vus, attendu) => {
+    expect(await nuitRattrape(tachesAvecNuit(...vus).taches)).toBe(attendu)
+  })
+
+  it('une nuit verte ne rattrape ni un autre projet, ni une fois éteinte ou supprimée', async () => {
+    // Son propre dépôt, où que soit le dossier temporaire du poste.
+    const ailleurs = join(racine, 'ailleurs')
+    mkdirSync(join(ailleurs, '.git'), { recursive: true })
+    expect(await nuitRattrape(tachesAvecNuit('verte').taches, ailleurs)).toBe(false)
+
+    const eteinte = tachesAvecNuit('verte')
+    eteinte.taches.setEnabled(eteinte.nuit, false)
+    const supprimee = tachesAvecNuit('verte')
+    supprimee.taches.remove(supprimee.nuit)
+    for (const { taches } of [eteinte, supprimee]) {
+      d.suite.mockClear()
+      d.coordinateurs = []
+      expect(await nuitRattrape(taches)).toBe(false)
+    }
   })
 })
 

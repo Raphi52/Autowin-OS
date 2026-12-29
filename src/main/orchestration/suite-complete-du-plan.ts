@@ -35,7 +35,8 @@ import type { SuiteFinale } from '../../shared/plan-de-lots-contrats'
  * ne réduit jamais la couverture.
  *
  * UN FICHIER QU'AUCUN TEST NE VISE REND AUSSI LA SUITE ENTIÈRE. Il est entré avec son lot sur la promesse
- * que la fin du plan le jugerait. Seule exception : le projet dont la suite de nuit joue tout de toute façon.
+ * que la fin du plan le jugerait. Seule exception : le projet dont la suite de nuit joue tout, si son dernier
+ * passage est vert. Une nuit manquée ou interrompue n'a rien jugé : la suite entière se joue ici.
  */
 
 /**
@@ -58,7 +59,7 @@ export const PLAFOND_SUITE_COMPLETE_MS = 4 * 60 * 60_000
 export interface ContexteDuPlan {
   /** Le fil chef : ses commits sont du travail du plan, mais ne prouvent rien de celui des lots. */
   chef?: string
-  /** Ce projet est celui que la suite de nuit joue en entier (`task-manager/suite-de-nuit.ts`). */
+  /** La suite de nuit joue ce projet en entier, et son dernier passage est vert (`laNuitTient`). */
   laNuitRattrape?: boolean
 }
 
@@ -113,10 +114,8 @@ const commitDAvantLePlan = (copie: string, creeLe: number, commit: string): Prom
     commit
   )
 
-const nommer = (fichiers: readonly string[], max = 12): string =>
-  fichiers.length > max
-    ? `${fichiers.slice(0, max).join(', ')} et ${fichiers.length - max} autres`
-    : fichiers.join(', ')
+/** Tous, jamais « et 4 autres » : un fichier sans test que rien ne nomme, personne ne le regarde. */
+const nommer = (fichiers: readonly string[]): string => fichiers.join(', ')
 const minutes = (ms: number): number => Math.max(1, Math.round(ms / 60_000))
 
 /** Une suite vitest à la racine joue déjà les sous-projets ; toute autre ne connaît que le sien. */
@@ -245,7 +244,7 @@ async function porteeDuPlan(
   }
   if (!commits || !fichiers.size)
     return {
-      suiteEntiere: `aucun commit des lots (${nommer([...fils])}) retrouvé depuis le départ du plan`
+      suiteEntiere: `aucun commit des lots (${nommer(fils)}) retrouvé depuis le départ du plan`
     }
   const absents = fils.filter((fil) => !retrouves.has(fil))
   return {
