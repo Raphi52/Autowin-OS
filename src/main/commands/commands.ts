@@ -710,7 +710,8 @@ export class AppCommandBus {
       estActif: (fil) => actifs.has(fil),
       filsActifs: () => [...actifs.keys()],
       dossierDe: (fil) => (actifs.has(fil) ? this.dossierRangeSur(fil) : undefined),
-      lienDePlan: (x, y) => chefDuLot(y) === x || chefDuLot(x) === y
+      lienDePlan: (x, y) => chefDuLot(y) === x || chefDuLot(x) === y,
+      estLeChefDe: (chef, lot) => chefDuLot(lot) === chef
     }
   }
 

@@ -5,11 +5,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   blocMessagesPourTour,
   ecrireAUnFil,
+  ioJournalNode,
   lireMesMessages,
   messagesAAfficher,
   type ContexteFils
 } from './messages-entre-fils-app'
-import { lignesDuJournal } from '../../shared/messages-entre-fils'
+import { lignesDuJournal, livrerMessagesEnAttente } from '../../shared/messages-entre-fils'
 
 // Cas limites du cadrage « forum d'agents » (RUN.md de forum-agents-mvm3ohda).
 let dir: string
@@ -145,6 +146,39 @@ describe('ecrire_a_un_fil', () => {
       'conv-A>conv-X',
       'conv-X>conv-A'
     ])
+  })
+
+  // plan-b5c66240, msg-2669e43d (29/12/2026) : « arrête ces simulations », lu avec « ne l'exécute pas ici ».
+  it('dans une étape de run, seul l’ordre du chef de son plan s’applique tout de suite', () => {
+    const ctxPlan: ContexteFils = {
+      ...ctx,
+      estLeChefDe: (c, l) => c === 'conv-A' && l === 'conv-B'
+    }
+    const lu = (de: string, a: string, nature: string): string => {
+      ecrireAUnFil({ destinataire: a, texte: `${de} ${nature}`, nature }, { fil: de }, ctxPlan, {
+        journal
+      })
+      return (
+        livrerMessagesEnAttente(
+          ioJournalNode,
+          { fil: a, journal },
+          Date.now(),
+          'controle',
+          lignesDuJournal,
+          1,
+          []
+        )?.texte ?? ''
+      )
+    }
+    expect(lu('conv-A', 'conv-B', 'ordre')).toMatch(
+      /applique-le tout de suite[\s\S]*de conv-A · ordre DU CHEF DE TON PLAN ·/
+    )
+    for (const [de, a, nature] of [
+      ['conv-C', 'conv-B', 'ordre'],
+      ['conv-A', 'conv-B', 'info'],
+      ['conv-B', 'conv-A', 'ordre']
+    ])
+      expect(lu(de, a, nature)).toContain(`de ${de} · ${nature} ·`)
   })
 
   it('« répond à » un message adressé à un autre fil est refusé ; adressé à soi, accepté', () => {

@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { configureAutowinAppDataBase } from '../app/app-data'
 import { outilsDuChat } from '../chat/chat-mcp'
 import { AppCommandBus, CATALOG } from './commands'
-import { cheminJournalMessagesFils, messagesAAfficher } from '../conversations/messages-entre-fils-app'
+import {
+  cheminJournalMessagesFils,
+  messagesAAfficher
+} from '../conversations/messages-entre-fils-app'
 import { lignesDuJournal } from '../../shared/messages-entre-fils'
 
 /*
@@ -174,6 +177,7 @@ describe('ecrire_a_un_fil / lire_mes_messages par le bus', () => {
       )
       expect(ordre.error).toBeUndefined()
       expect(ordre.ok).toBe(true)
+      expect(b.messagesDesFilsPourTour('conv-lot')).toContain('ordre DU CHEF DE TON PLAN')
       const retour = await b.exec(
         'ecrire_a_un_fil',
         { destinataire: 'conv-chef', texte: 'question au chef', nature: 'question' },
