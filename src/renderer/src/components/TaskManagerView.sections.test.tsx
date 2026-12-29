@@ -206,6 +206,8 @@ describe('TaskManagerView — deux onglets, deux métiers', () => {
     expect(onSectionChange).not.toHaveBeenCalled()
     const detail = container.querySelector('[data-testid="task-manager-watchdog-detail"]')
     expect(detail?.textContent).toContain('Assistant mails')
+    // Une seule colonne : le détail prend toute la largeur (`TaskManagerView.css`).
+    expect([...detail!.classList]).toEqual(['task-manager-layout', 'is-single'])
     const supprimer = [...(detail?.querySelectorAll('button') ?? [])].some((b) =>
       b.textContent?.includes('Supprimer')
     )
@@ -216,7 +218,9 @@ describe('TaskManagerView — deux onglets, deux métiers', () => {
     const onSectionChange = vi.fn()
     const { container } = await monterAvecRegle({ section: 'watchdog', onSectionChange })
     const bouton = [
-      ...container.querySelectorAll<HTMLButtonElement>('[data-testid="watchdog-agents-section"] button')
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-testid="watchdog-agents-section"] button'
+      )
     ].find((b) => b.textContent?.includes('Paramétrer'))
     expect(bouton).toBeDefined()
     await act(async () => bouton!.click())
@@ -230,11 +234,15 @@ describe('TaskManagerView — deux onglets, deux métiers', () => {
   it('« + Règle de réveil » ouvre un brouillon déjà réglé sur « Sur événement »', async () => {
     const { container } = await monterAvecRegle({ section: 'watchdog' })
     const bouton = [
-      ...container.querySelectorAll<HTMLButtonElement>('[data-testid="watchdog-agents-section"] button')
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-testid="watchdog-agents-section"] button'
+      )
     ].find((b) => b.textContent?.includes('Règle de réveil'))
     expect(bouton).toBeDefined()
     await act(async () => bouton!.click())
-    const editeur = container.querySelector('[data-testid="task-manager-watchdog-detail"] .task-manager-editor')
+    const editeur = container.querySelector(
+      '[data-testid="task-manager-watchdog-detail"] .task-manager-editor'
+    )
     expect(editeur).not.toBeNull()
     const declencheur = [...editeur!.querySelectorAll('select')].find((s) =>
       [...s.options].some((o) => o.value === 'watchdog')
@@ -246,7 +254,9 @@ describe('TaskManagerView — deux onglets, deux métiers', () => {
     const { container } = await monterAvecRegle()
     await act(async () => boutonSection(container, 'Watchdog')!.click())
     const bouton = [
-      ...container.querySelectorAll<HTMLButtonElement>('[data-testid="watchdog-agents-section"] button')
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-testid="watchdog-agents-section"] button'
+      )
     ].find((b) => b.textContent?.includes('Paramétrer'))
     await act(async () => bouton!.click())
     expect(container.querySelector('.task-manager-editor')).not.toBeNull()

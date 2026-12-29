@@ -1,5 +1,13 @@
 import { spawn } from 'node:child_process'
-import { appendFileSync, closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  closeSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -73,6 +81,23 @@ describe.runIf(process.platform === 'win32')('attendre-fin', () => {
     const [r, arret] = await Promise.all([attendre('-Id', String(enfant.pid)), fini])
     expect(r.code, r.sortie).toBe(0)
     expect(r.fin).toBeGreaterThanOrEqual(arret)
+  }, 90_000)
+
+  it("refuse tout de suite d'attendre le journal de la commande qui l'appelle", async () => {
+    const fd = openSync(journal, 'w')
+    const enfant = spawn(
+      'cmd',
+      [
+        '/d',
+        '/c',
+        `powershell -NoProfile -ExecutionPolicy Bypass -File ${SCRIPT} ${journal} -MaxMinutes 0.5 | more`
+      ],
+      { stdio: ['ignore', fd, fd], windowsHide: true, windowsVerbatimArguments: true }
+    )
+    closeSync(fd)
+    ouverts.push(enfant)
+    await new Promise((r) => enfant.on('close', r))
+    expect(readFileSync(journal, 'utf8')).toContain('ta propre commande')
   }, 90_000)
 
   it('ne fait pas passer un journal absent pour un travail fini', async () => {

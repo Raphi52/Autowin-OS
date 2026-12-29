@@ -2,7 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { WorktreeManager } from './worktree-manager'
@@ -104,6 +112,27 @@ function quarantaineSansRef(
   git(repo, 'update-ref', '-d', 'refs/heads/' + branche)
   return range
 }
+
+describe('une copie mise de cote qui ne peut pas revenir a sa place', () => {
+  it('est signalee avec son chemin, et son travail reste sur le disque', () => {
+    const repo = depot()
+    const { manager, racine } = gestionnaire(repo)
+    const actif = manager.acquire('command-edit-coince')
+    writeFileSync(join(actif, 'trouvaille.txt'), 'travail en cours' + SAUT)
+    const range = join(racine, '.quarantine', 'command-edit-coince__0000')
+    mkdirSync(join(racine, '.quarantine'), { recursive: true })
+    renameSync(actif, range)
+    // Un lien vers un dossier disparu tient la place : rien n'y existe, et le renommage echoue.
+    symlinkSync(join(racine, 'dossier-disparu'), actif, 'junction')
+
+    const bilan = manager.reconcileResidues({ balayer: false })
+
+    expect(bilan.recovered).toEqual([])
+    // La cause dite est le deplacement refuse, pas une panne git qui n'en serait que la suite.
+    expect(bilan.blocked).toEqual([{ path: range, detail: expect.stringMatching(/rename/) }])
+    expect(existsSync(join(range, 'trouvaille.txt'))).toBe(true)
+  })
+})
 
 describe('un bureau PUBLIE ne redevient pas un bureau en attente', () => {
   it('n est PLUS restaure en actif quand sa branche a disparu', () => {

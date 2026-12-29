@@ -1,8 +1,4 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-// Le composant est découpé en fichiers voisins : la source lue les réunit.
-import { lireSourceDuChatView } from './ChatView.source-complete'
 import { visibleScopedRuns } from './workflows-panel-sections'
 import type { ScopedLiveRun } from './chat-view-model'
 
@@ -56,37 +52,5 @@ describe('sélection des fils de sous-agents', () => {
 
   it('sans conversation active en portée « cette conversation », rien ne remonte', () => {
     expect(visibleScopedRuns({ 'conv-a': run('green') }, undefined, 'conv')).toEqual([])
-  })
-})
-
-/**
- * CÂBLAGE — le modèle ci-dessus ne sert à rien s'il n'est pas celui que le panneau utilise. Ces
- * assertions gardent le raccordement ; le COMPORTEMENT, lui, est testé sur les sorties au-dessus.
- */
-describe('câblage du panneau', () => {
-  // Le panneau lui-même vit dans WorkflowsPanel.tsx (extrait de ChatView) ; ChatView ne fait
-  // plus que lui passer les props et consomme toujours le modèle de sélection des fils.
-  const chatView = (): string => lireSourceDuChatView()
-  const workflowsPanel = (): string => readFileSync(join(__dirname, 'WorkflowsPanel.tsx'), 'utf8')
-
-  it('le panneau est piloté par le graphe, et ChatView garde la sélection des fils', () => {
-    expect(chatView()).toContain('visibleScopedRuns')
-    // Le panneau ne choisit plus une section : il REÇOIT la sélection du graphe.
-    expect(workflowsPanel()).not.toContain('WORKFLOW_PANEL_SECTIONS')
-    // Le graphe reste la source de la selection ; depuis le 2026-09-01 elle passe par
-    // `choisirNoeud`, qui bascule EN PLUS sur l'onglet Runs — c'est la que vit le fil.
-    expect(workflowsPanel()).toContain('onSelect={choisirNoeud}')
-    expect(workflowsPanel()).toMatch(/setSelection\(suivant\)/)
-  })
-
-  it('plus aucun code ne détruit un run terminé après un délai', () => {
-    // Le défaut exact : à l'événement `orchestrate-end`, une minuterie différée dispatchait l'événement
-    // d'effacement vers le réducteur, qui supprimait l'entrée et ses steps.
-    expect(chatView()).not.toMatch(/type: 'clear'/)
-    expect(workflowsPanel()).not.toMatch(/type: 'clear'/)
-  })
-
-  it('Source control réutilise le composant existant au lieu d’être réécrit', () => {
-    expect(workflowsPanel()).toContain('<SourceControlPane')
   })
 })

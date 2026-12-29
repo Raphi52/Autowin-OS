@@ -3,8 +3,6 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ContextGaugeIndicator } from './ContextGaugeIndicator'
-import { lireSourceDuChatView } from './ChatView.source-complete'
-import { COMPACT_REQUEST } from '../../../shared/context-gauge'
 import type { ContextGauge } from '../../../shared/context-gauge'
 
 /**
@@ -45,6 +43,7 @@ async function ouvrir(props: {
   return container
 }
 
+// Le clic dans un vrai fil : `ChatView.barre-fil.test.tsx`.
 describe('bouton Compacter dans le panneau de contexte', () => {
   beforeAll(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -86,12 +85,5 @@ describe('bouton Compacter dans le panneau de contexte', () => {
     expect(bouton.disabled).toBe(true)
     await act(async () => bouton.click())
     expect(onCompact).not.toHaveBeenCalled()
-  })
-
-  it('est CABLE dans ChatView sur la demande de compaction partagee', () => {
-    const source = lireSourceDuChatView().replace(/\s+/g, ' ')
-    expect(source).toContain('onCompact={')
-    expect(source).toContain('COMPACT_REQUEST')
-    expect(COMPACT_REQUEST.length).toBeGreaterThan(40)
   })
 })

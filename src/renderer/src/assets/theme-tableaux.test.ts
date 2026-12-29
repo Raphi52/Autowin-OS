@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs'
 import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
 import { exigerAJour } from '../../../../scripts/feuilles-generees.mjs'
+import { ordreDeChargement } from '../feuilles-chargees.harness'
 import { APP_DESTINATIONS } from '../../../shared/navigation'
 import { JEUX_DESSINES, OBJETS, OBJETS_DE_LA_BARRE, TRACES } from '../apparence/dessins-icones'
 import { HOME_WIDGET_IDS } from '../components/home-layout'
@@ -41,15 +42,13 @@ describe('thème Tableaux vivants : confiné à lui-même', () => {
   })
 
   it('les feuilles sont chargées dans l ordre : couleurs, couches, puis la main', () => {
-    const app = lire('../App.tsx')
-    const rangs = [
+    const ordre = [
       'theme-tableaux.palettes.css',
       'theme-tableaux-clair.genere.css',
       'theme-tableaux-sombre.genere.css',
       'theme-tableaux.css'
-    ].map((nom) => app.indexOf(`import './assets/${nom}'`))
-    expect(rangs.every((r) => r > -1)).toBe(true)
-    expect([...rangs].sort((a, b) => a - b)).toEqual(rangs)
+    ]
+    expect(ordreDeChargement(...ordre)).toEqual(ordre)
   })
 
   it.each([...COUCHES])('la couche %s sur disque est celle du générateur', (id) => {

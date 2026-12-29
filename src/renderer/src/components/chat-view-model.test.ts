@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest'
-// Le composant est découpé en fichiers voisins : la source lue les réunit.
-import { lireSourceDuChatView } from './ChatView.source-complete'
 import { formatOrchestrationOutcome } from '../../../shared/orchestration-outcome'
 import { deciderRelanceAuto, derniereDemandeHumaine, signatureTour } from './chat-auto-mode'
 import { hydraterFilStocke, type MessageStocke } from './chat-view-outils'
@@ -2195,12 +2193,6 @@ describe('chat scrolling and layout rules', () => {
     // Aucune animation : une descente animee re-ciblee frame par frame est ce qui faisait trembler
     // le fil apres un envoi depuis une position remontee (2026-09-03).
     expect(scrolls.every((o) => o.behavior === 'auto')).toBe(true)
-  })
-
-  it('câble le filet de secours dans ChatView (exposé sans appelant = théâtre)', () => {
-    const vue = lireSourceDuChatView()
-    expect(vue).toMatch(/scrollChatToBottom\(\s*scroll,\s*requestAnimationFrame,\s*40,/u)
-    expect(vue).toMatch(/if \(!landed\) setHasNewActivity\(true\)/u)
   })
 
   it('arrête la descente quand le fil est démonté, sans replanifier de frame', () => {

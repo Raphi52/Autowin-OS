@@ -29,6 +29,19 @@ describe('CostAggregator', () => {
     expect(status.alert).toBe(false)
   })
 
+  it('un réglage de plafond illisible laisse le relevé lisible, sans plafond ni alerte', () => {
+    const agg = new CostAggregator(() => {
+      throw new Error('réglages illisibles')
+    })
+    agg.add({ provider: 'claude', inputTokens: 1, outputTokens: 1, costUsd: 100 })
+    expect(agg.budgetStatus()).toMatchObject({
+      pricedSpendUsd: 100,
+      budgetUsd: null,
+      ratio: null,
+      alert: false
+    })
+  })
+
   it('sous 80% du budget => alert false', () => {
     const agg = new CostAggregator(10)
     agg.add({ provider: 'claude', inputTokens: 1, outputTokens: 1, costUsd: 7 })

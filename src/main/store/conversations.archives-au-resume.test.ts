@@ -127,6 +127,23 @@ describe('get : un fil archivé se relit entier, dans une borne', () => {
     expect(store.get(corpus[0].id)).toEqual(corpus[0])
   })
 
+  it('le fil que l’on vient de rouvrir reste en mémoire : c’est le plus anciennement lu qui sort', () => {
+    const corpus = fils(LIMITE_FILS_ARCHIVES_RELUS + 1)
+    const { store, lectures } = storeAvecDisque(new Map(corpus.map((fil) => [fil.id, fil])))
+    store.integrerArchives(corpus.map((fil) => structuredClone(fil)))
+    const [rouvert, delaisse, ...suite] = corpus
+    const dernier = suite.pop()!
+    for (const fil of [rouvert, delaisse, ...suite]) store.get(fil.id)
+    store.get(rouvert.id)
+    store.get(dernier.id)
+
+    lectures.length = 0
+    store.get(rouvert.id)
+    expect(lectures).toEqual([])
+    store.get(delaisse.id)
+    expect(lectures).toEqual([delaisse.id])
+  })
+
   it('un fil relu puis MODIFIÉ n’est jamais évincé : sa modification reste en mémoire', () => {
     const corpus = fils(LIMITE_FILS_ARCHIVES_RELUS + 4)
     const { store } = storeAvecDisque(new Map(corpus.map((fil) => [fil.id, fil])))

@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { lireFeuille } from '../feuille-resolue.harness'
 
@@ -25,6 +24,7 @@ import { lireFeuille } from '../feuille-resolue.harness'
 const regle = (feuille: string, selecteur: string): string =>
   lireFeuille(`assets/${feuille}`).regle(selecteur)
 
+// Où et quand le décor et la peinture se dessinent : `App.decor-accueil.test.tsx`.
 describe('empilement du decor de fond', () => {
   it('le decor passe DERRIERE la coque, jamais devant (menu de gauche visible)', () => {
     const corps = regle('theme.css', '.decor-de-fond')
@@ -45,23 +45,5 @@ describe('empilement du decor de fond', () => {
     expect(corps).toContain('autowin-galaxy-bg-hq.png')
     // Un aplat de repli DOIT subsister sous l'image (chargement, image absente).
     expect(corps).toMatch(/#05060c/)
-  })
-
-  it('le decor 3D n’est DESSINE que sur l’Accueil, et n’est monte qu’apres l’avoir ouvert', () => {
-    // Hors de l'Accueil, le decor reste en VEILLE quelques minutes (cache, boucle
-    // arretee) au lieu d'etre detruit. Il n'est jamais actif ailleurs que sur l'Accueil, et
-    // `useDecorEnVeille` ne le monte pas avant la premiere visite (decor-veille.test.tsx).
-    const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
-    expect(app).toMatch(/const decorMonte = useDecorEnVeille\(tab === 'accueil'\)/)
-    // Aucun thème ni fond choisi ne le remplace : l'Accueil garde ses tanukis. Seul le mode Ville,
-    // choisi par l'utilisateur, le met au repos : deux scènes 3D ne se dessinent jamais ensemble.
-    expect(app).toMatch(
-      /\{decorMonte && \(\s*<BarriereErreur zone="decor">\s*<DecorDeFond actif=\{tab === 'accueil' && modeAccueil === 'village'\} \/>/
-    )
-  })
-
-  it('la peinture choisie ne s’affiche que HORS de l’Accueil', () => {
-    const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
-    expect(app).toMatch(/<FondTableau code=\{peinture\} visible=\{tab !== 'accueil'\} \/>/)
   })
 })

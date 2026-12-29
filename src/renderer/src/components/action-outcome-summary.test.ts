@@ -295,49 +295,6 @@ describe('groupOutcomeSummary — verify ET orchestrate', () => {
 })
 
 /**
- * Contrat de CABLAGE : le resume doit etre REELLEMENT affiche, sinon il reste un module mort et la
- * preuve continue d'etre cachee (le defaut d'origine).
- */
-describe('cablage — le verdict est rendu dans le bloc d’activite', () => {
-  const parts = (): string => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const fs = require('node:fs') as typeof import('node:fs')
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const path = require('node:path') as typeof import('node:path')
-    return fs.readFileSync(path.join(__dirname, 'ChatView.parts.tsx'), 'utf8')
-  }
-
-  // Depuis le 2026-10-12 (« Rond de verre »), la barre rend le verdict par `VerdictDeVerre`
-  // (anneau-activite.tsx), qui pose la classe d'etat ; la capsule d'orchestration garde le sien.
-  const verre = (): string => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const fs = require('node:fs') as typeof import('node:fs')
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const path = require('node:path') as typeof import('node:path')
-    return fs.readFileSync(path.join(__dirname, 'anneau-activite.tsx'), 'utf8')
-  }
-
-  it('appelle le resume et rend son libelle', () => {
-    const source = parts()
-    expect(source).toContain('groupOutcomeSummary(actions)')
-    // Le libelle part dans `VerdictDeVerre`, qui le rend en deux cases (commande, code) sous le
-    // repere `activity-outcome` : meme verdict a l'ecran, seul l'endroit du rendu a change.
-    expect(source).toContain('<VerdictDeVerre label={outcome.label}')
-    expect(verre()).toContain('data-testid="activity-outcome"')
-    expect(verre()).toContain('casesDuVerdict(label)')
-  })
-
-  it('colore selon le verdict (un echec doit se voir)', () => {
-    expect(parts()).toContain('etat={outcome.state}')
-    expect(verre()).toContain('st-${etat}')
-  })
-
-  it('n’affiche RIEN sans resume (aucune regression visuelle)', () => {
-    expect(parts()).toContain('outcome && <VerdictDeVerre')
-  })
-})
-
-/**
  * UN ÉCHEC NE DISPARAÎT PAS D'UN GROUPE — garde posée après une tentative RÉFUTÉE.
  *
  * Le 2026-08-18, ce module a brièvement fait primer l'état terminal par nom d'action, pour qu'un

@@ -16,8 +16,8 @@ import { Spinner } from './Spinner'
  * L'AVEUGLE. Ce panneau MONTRE d'abord — c'est le préalable à toute décision — puis offre le seul
  * geste qui ne détruit rien : réintégrer, c'est-à-dire retenter la publication.
  *
- * La frontière est tenue par un test qui lit ce fichier : supprimer, écraser ou trancher un conflit
- * restent interdits ici. Un travail qu'on ne peut pas lire ne se jette pas.
+ * La frontière est tenue par un test qui clique chacun de ses boutons : supprimer, écraser ou trancher
+ * un conflit restent interdits ici. Un travail qu'on ne peut pas lire ne se jette pas.
  */
 
 /**

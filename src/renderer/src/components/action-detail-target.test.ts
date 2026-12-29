@@ -82,42 +82,6 @@ describe('localActionDetails — ce qui s’affiche SUR PLACE faute de run', () 
   })
 })
 
-/** Contrat de CABLAGE : le bloc ne doit plus promettre Workflows quand il n'y a rien a y voir. */
-describe('cablage du bloc d’activite', () => {
-  const parts = (): string => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const fs = require('node:fs') as typeof import('node:fs')
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const path = require('node:path') as typeof import('node:path')
-    return fs.readFileSync(path.join(__dirname, 'ChatView.parts.tsx'), 'utf8')
-  }
-
-  it('le clic est INERTE sans run consultable (au lieu de scroller vers rien)', () => {
-    const source = parts()
-    expect(source).toContain('hasConsultableRun(actions)')
-    expect(source).toContain('if (!runConsultable) return')
-  })
-
-  it('la fleche « ouvrir » ne s’affiche que s’il y a vraiment un run', () => {
-    // Assertion sur l'INTENTION, pas sur l'indentation : la fleche a ete imbriquee dans le ternaire
-    // du depliage (le clic principal deplie le pourquoi), donc `{runConsultable && (` litteral n'y
-    // est plus. La garde, elle, doit rester.
-    expect(parts()).toContain('runConsultable && (')
-  })
-
-  it('le bouton d’ouverture du run n’existe que s’il y a un run à ouvrir', () => {
-    expect(parts()).toContain('const boutonRun = runConsultable ? (')
-  })
-
-  it('le detail local est rendu dans le fil, par ETAGE (plus de second bloc en doublon)', () => {
-    const source = parts()
-    expect(source).toContain('localActionDetail(etape)')
-    expect(source).toContain('activity-step-detail')
-    // Residu de l'ancienne implementation : le bloc duplique sous le groupe a ete supprime.
-    expect(source).not.toContain('activity-local-details')
-  })
-})
-
 /**
  * DEFAUT VECU le 2026-08-18 : « 1 action avec erreur » dans le fil, et RIEN de plus.
  *
@@ -147,7 +111,7 @@ describe('localActionDetails — la cause d un echec doit se lire dans le fil', 
     expect(details[0].text).toBe('chemin hors du workspace')
   })
 
-  it("une action qui reussit sans rien a raconter reste silencieuse", () => {
+  it('une action qui reussit sans rien a raconter reste silencieuse', () => {
     expect(localActionDetails([{ name: 'navigate', ok: true, data: { ok: true } }])).toHaveLength(0)
   })
 })

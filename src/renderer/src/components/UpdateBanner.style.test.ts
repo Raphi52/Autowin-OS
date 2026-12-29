@@ -1,9 +1,7 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { lireFeuille } from '../feuille-resolue.harness'
 
 const css = lireFeuille('components/UpdateBanner.css').texte
-const component = readFileSync(new URL('./UpdateBanner.tsx', import.meta.url), 'utf8')
 
 const chatCss = lireFeuille('components/ChatView.css').texte
 
@@ -28,20 +26,10 @@ const regle = (feuille: string, selecteur: string): string | null => {
   return null
 }
 
+// Le balisage de la capsule se vérifie monté : `UpdateBanner.test.tsx`.
 describe('boutons de mise à jour — même gueule que Détails (conv-181)', () => {
   // Demande du 2026-10-10 : « fais en sorte que ces boutons aient la même gueule que le bouton
   // Détails ». L'ancien cadre « Or royal » (bord doré droit, 37 px) est remplacé par la capsule.
-  it('« Fusionner » et « Faire réparer » portent le balisage de la capsule de Détails', () => {
-    expect(component).toContain('rail-update-btn capsule-bouton')
-    expect(component).toContain('rail-update-repair capsule-bouton')
-    expect(component.match(/className="thinking-capsule"/g)).toHaveLength(2)
-    expect(component).toContain('thinking-capsule-icone rail-update-icon')
-    // Le nombre de commits va dans la pastille sombre, comme les compteurs de Détails.
-    expect(component).toContain('thinking-duree rail-update-count')
-    // L'emoji en couleur jurait dans le rond dégradé : la clé est dessinée.
-    expect(component).not.toContain('🔧')
-  })
-
   it('les règles de la capsule de Détails dessinent aussi `.capsule-bouton`', () => {
     for (const s of [
       '.capsule-bouton .thinking-capsule',
@@ -196,17 +184,5 @@ describe('boutons de mise à jour — même gueule que Détails (conv-181)', () 
     // en dessous des menus et modales plein écran de la vue (60 et plus).
     expect(z).toBeGreaterThan(25)
     expect(z).toBeLessThan(60)
-  })
-
-  it('utilise une icône vectorielle fine plutôt qu’un glyphe texte', () => {
-    expect(component).toContain('<svg')
-    expect(component).not.toContain('⟳')
-  })
-
-  it('dessine deux flèches épaisses avec des arcs nettement séparés', () => {
-    expect(component).toContain('strokeWidth="2.4"')
-    expect(component).toContain('M4.5 9A8 8 0 0 1 18 5.5')
-    expect(component).toContain('M19.5 15A8 8 0 0 1 6 18.5')
-    expect(component).not.toContain('M20 7v5h-5')
   })
 })

@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { lireFeuille } from '../feuille-resolue.harness'
 
@@ -9,11 +8,10 @@ import { lireFeuille } from '../feuille-resolue.harness'
  * AUCUNE n'avait de regle CSS. Rien ne pouvait le detecter : le composant se rendait, ses tests de
  * comportement passaient, et un bouton sans regle retombe silencieusement sur le style du navigateur.
  *
- * Ce test ferme cette classe de defaut pour le bloc concerne : toute classe que le JSX ecrit ici doit
- * exister dans la feuille de la vue. Il ne juge pas le GOUT — il refuse l'absence.
+ * Ce test ferme cette classe de defaut pour le bloc concerne : toute classe du bloc doit exister dans
+ * la feuille de la vue ; `ChatView.failed-turn.test.tsx` verifie que le composant les pose. Il ne juge pas le GOUT — il refuse l'absence.
  */
 describe('ChatMessageRow — fin de tour non nominale', () => {
-  const jsx = readFileSync(new URL('./ChatMessageRow.tsx', import.meta.url), 'utf8')
   const css = lireFeuille('components/ChatView.css').texte
 
   const CLASSES = [
@@ -23,17 +21,15 @@ describe('ChatMessageRow — fin de tour non nominale', () => {
     'msg-terminal-refine'
   ]
 
-  it.each(CLASSES)('la classe %s est écrite par le JSX ET stylée par la feuille', (classe) => {
-    expect(jsx).toContain(classe)
+  it.each(CLASSES)('la classe %s est stylée par la feuille', (classe) => {
     // `.classe` suivi d'un separateur de selecteur : evite qu'un prefixe (`.msg-terminal`) soit
     // credite par une regle qui ne concerne qu'un autre nom (`.msg-terminal-text`).
     expect(css).toMatch(new RegExp(`\\.${classe}(?=[\\s,:{[])`))
   })
 
   it('distingue visuellement un échec d’une annulation, au bord et non par un fond criard', () => {
-    // Le statut est porte par `data-status` dans le JSX ; la feuille doit s'en servir, sinon les deux
+    // Le statut est porte par `data-status` ; la feuille doit s'en servir, sinon les deux
     // fins de tour se ressemblent alors qu'elles n'appellent pas la meme action.
-    expect(jsx).toContain('data-status={message.status}')
     expect(css).toMatch(/\.msg-terminal\[data-status='failed'\]/)
     const regle = css.match(/\.msg-terminal\s*\{[^}]*\}/s)?.[0]
     expect(regle).toMatch(/border-left-color/)

@@ -10,7 +10,7 @@ ATTENDRE LA FIN d'un travail lancé ailleurs et rendre la main AUSSITÔT, au lie
   journal à chaque étape. Si plus personne ne tient le journal depuis 60 s, l'attente s'arrête (code 4).
 - -Id : fini quand ce processus Windows s'arrête.
 
-Codes : 0 fini · 2 journal ou processus introuvable · 3 délai atteint, le travail tourne encore ·
+Codes : 0 fini · 2 journal ou processus introuvable, ou journal de la commande qui appelle ce script · 3 délai atteint, le travail tourne encore ·
 4 plus personne n'écrit et le motif n'est jamais venu.
 
 « Qui tient ce fichier » vient du gestionnaire de redémarrage de Windows : il n'ouvre pas le fichier,
@@ -61,26 +61,56 @@ public static class QuiTient {
   [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmStartSession(out uint session, int options, StringBuilder cle);
   [DllImport("rstrtmgr.dll")] static extern int RmEndSession(uint session);
   [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmRegisterResources(uint session, uint n, string[] fichiers, uint a, IntPtr b, uint c, IntPtr d);
-  [DllImport("rstrtmgr.dll")] static extern int RmGetList(uint session, out uint besoin, ref uint n, IntPtr infos, ref uint raison);
+  [DllImport("rstrtmgr.dll")] static extern int RmGetList(uint session, out uint besoin, ref uint n, [In, Out] Infos[] infos, ref uint raison);
   static void Verifier(int code, string geste) { if (code != 0) throw new Exception(geste + " : erreur " + code); }
-  public static bool Quelquun(string fichier) {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct Infos {
+    public int Pid; public uint DepartBas, DepartHaut;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Nom;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string Service;
+    public int Type; public uint Etat, Session; public int Relancable;
+  }
+  public static int[] Lesquels(string fichier) {
     uint session;
     Verifier(RmStartSession(out session, 0, new StringBuilder(64)), "RmStartSession");
     try {
       Verifier(RmRegisterResources(session, 1, new[] { fichier }, 0, IntPtr.Zero, 0, IntPtr.Zero), "RmRegisterResources");
       uint besoin, n = 0, raison = 0;
-      int code = RmGetList(session, out besoin, ref n, IntPtr.Zero, ref raison);
-      if (code != PLUS_DE_DONNEES) Verifier(code, "RmGetList");
-      return besoin > 0;
+      Infos[] infos = null;
+      int code;
+      // La liste peut grandir entre deux lectures : on agrandit jusqu'à ce qu'elle tienne.
+      while ((code = RmGetList(session, out besoin, ref n, infos, ref raison)) == PLUS_DE_DONNEES) {
+        n = besoin + 4;
+        infos = new Infos[n];
+      }
+      Verifier(code, "RmGetList");
+      int[] pids = new int[n];
+      for (int i = 0; i < n; i++) pids[i] = infos[i].Pid;
+      return pids;
     } finally { RmEndSession(session); }
   }
 }
 '@
 
+# Un terminal parent qui tient ce journal attend lui-même la fin de ce script : l'attente ne finirait jamais.
+# On s'arrête au premier parent qui n'est pas un terminal : l'agent peut tenir le journal d'un autre travail.
+$terminaux = 'bash.exe', 'sh.exe', 'cmd.exe', 'powershell.exe', 'pwsh.exe'
+$lignee = @($PID)
+$parent = (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId
+while ($parent -and $lignee -notcontains $parent) {
+  $processus = Get-CimInstance Win32_Process -Filter "ProcessId=$parent"
+  if (-not $processus -or $terminaux -notcontains $processus.Name) { break }
+  $lignee += $parent
+  $parent = $processus.ParentProcessId
+}
+if ([QuiTient]::Lesquels($Journal) | Where-Object { $lignee -contains $_ }) {
+  Rendre 2 'ce journal est celui de ta propre commande : donne le fichier annoncé au lancement du travail attendu'
+}
+
 $libreDepuis = $null
 while ($true) {
   # Lu AVANT le motif : ce qui s'écrit entre les deux est revu au tour suivant.
-  if ([QuiTient]::Quelquun($Journal)) { $libreDepuis = $null } elseif (-not $libreDepuis) { $libreDepuis = Get-Date }
+  if ([QuiTient]::Lesquels($Journal).Count) { $libreDepuis = $null } elseif (-not $libreDepuis) { $libreDepuis = Get-Date }
   if ($Motif -and (Select-String -LiteralPath $Journal -Pattern $Motif -Quiet -Encoding UTF8)) { Rendre 0 'motif trouvé' }
   if ($libreDepuis) {
     $libre = ((Get-Date) - $libreDepuis).TotalSeconds

@@ -1,4 +1,6 @@
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { appelUnique, chercher, lireLeCode } from '../main/app/structure-du-code.test-helpers'
 import { appelantApplicatif } from './gel-detector'
 
 /**
@@ -42,13 +44,15 @@ describe('appelantApplicatif — un chemin ouvrable dans le depot', () => {
  * compilees et le contrat ci-dessus ne peut jamais s'appliquer en production.
  */
 describe('le build du process principal emet des cartes de sources', () => {
-  it('active sourcemap pour la cible main, et Node les applique au demarrage', async () => {
-    const { readFileSync } = await import('node:fs')
-    const config = readFileSync('electron.vite.config.ts', 'utf8')
-    const cibleMain = config.slice(config.indexOf('main:'), config.indexOf('preload:'))
-    expect(cibleMain).toContain('sourcemap: true')
+  it('active sourcemap pour la cible main, et Node les applique au demarrage', () => {
+    const config = lireLeCode('electron.vite.config.ts')
+    const cibles = chercher(config, ts.isPropertyAssignment)
+    const cible = (racine: ts.Node | undefined, nom: string): ts.Expression | undefined =>
+      cibles.find((p) => p.parent === racine && p.name.getText() === nom)?.initializer
+    const main = cibles.find((p) => p.name.getText() === 'main')?.initializer
+    expect(cible(cible(main, 'build'), 'sourcemap')?.kind).toBe(ts.SyntaxKind.TrueKeyword)
 
-    const gelMain = readFileSync('src/main/gel/gel-main.ts', 'utf8')
-    expect(gelMain).toContain('setSourceMapsEnabled')
+    const pose = appelUnique(lireLeCode('src/main/gel/gel-main.ts'), 'process.setSourceMapsEnabled')
+    expect(pose.arguments?.[0]?.kind).toBe(ts.SyntaxKind.TrueKeyword)
   })
 })
