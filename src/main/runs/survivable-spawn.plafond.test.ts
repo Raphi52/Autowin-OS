@@ -1,9 +1,10 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
-import { spawnSurvivable } from './survivable-spawn'
+import { NOM_DU_PROGRAMME, sousPlafond, spawnSurvivable } from './survivable-spawn'
 
 /**
  * LE POSTE GARDE TOUJOURS DES CŒURS LIBRES (29/12/2026). Deux agents ont lancé 8 puis 16 processus de
@@ -65,5 +66,49 @@ it.runIf(process.platform === 'win32')(
   async () => {
     // Un seul cœur en tout pour quatre calculs : le test ne charge pas le poste qu'il protège.
     expect(await coeursObtenus(Math.floor(100 / availableParallelism()))).toBeLessThan(1.6)
+  }
+)
+
+/** Joue une commande comme l'app lance ses contrôles, et rend sa sortie et son code. */
+async function jouer(
+  bin: string,
+  args: string[]
+): Promise<{ sortie: string; code: number | null }> {
+  const lance = sousPlafond(bin, args)
+  return await new Promise((ok, ko) => {
+    const p = spawn(lance.bin, lance.args, { windowsHide: true })
+    let sortie = ''
+    p.stdout.on('data', (d) => (sortie += d))
+    p.stderr.on('data', (d) => (sortie += d))
+    p.once('error', ko)
+    p.once('close', (code) => ok({ sortie, code }))
+  })
+}
+
+it.runIf(process.platform === 'win32')(
+  'une commande lancée par l’app elle-même passe aussi sous le plafond, sortie et code intacts',
+  async () => {
+    const racine = mkdtempSync(join(tmpdir(), 'autowin-plafond-'))
+    dossiers.push(racine)
+    const pourcent = Math.floor(100 / availableParallelism())
+    vi.stubEnv('AUTOWIN_RUN_JOURNAL_ROOT', racine)
+    vi.stubEnv('AUTOWIN_RELAIS_PROGRAMMES', racine)
+    vi.stubEnv('AUTOWIN_PLAFOND_PROCESSEUR', `${pourcent}:test-${process.pid}-app`)
+
+    // Programme absent : la commande part quand même, et le programme se fabrique pour la suite.
+    expect(sousPlafond('cmd.exe', ['/c', 'ver']).bin).toBe('cmd.exe')
+    await vi.waitFor(() => expect(existsSync(join(racine, NOM_DU_PROGRAMME))).toBe(true), 60_000)
+
+    const script = join(racine, 'agent.cjs')
+    writeFileSync(script, AGENT)
+    const { sortie } = await jouer('cmd.exe', ['/c', process.execPath, script])
+    expect((JSON.parse(sortie) as { ms: number }).ms / DUREE_MS).toBeLessThan(1.6)
+
+    const dire =
+      'process.stdout.write(process.argv[1]);process.stderr.write("|err");process.exit(7)'
+    expect(await jouer(process.execPath, ['-e', dire, 'deux mots "cités"'])).toEqual({
+      sortie: 'deux mots "cités"|err',
+      code: 7
+    })
   }
 )

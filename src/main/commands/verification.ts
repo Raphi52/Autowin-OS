@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs'
 import { constants, setPriority } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { spawn } from 'node:child_process'
+import { sousPlafond } from '../runs/survivable-spawn'
 import { suivreArbre, tuerArbreSansAttendre } from '../verify/verify-extinction'
 import { decoderSortieConsole, pageDeCodeConsole } from '../app/console-encoding'
 import {
@@ -460,9 +461,10 @@ export async function spawnVerify(
     // choisit jamais » mais `decisionDeCommande` : refus par defaut, autorisation par binaire
     // ecrite par l'UTILISATEUR, et aucun enchainement shell. Le commentaire d'avant est conserve
     // ici sous sa forme corrigee plutot que supprime : il disait vrai, et ce n'est plus le cas.
+    const sousWindows = sousPlafond('cmd.exe', ['/c', file, ...rest])
     const child =
       process.platform === 'win32'
-        ? spawn('cmd.exe', ['/c', file, ...rest], {
+        ? spawn(sousWindows.bin, sousWindows.args, {
             shell: false,
             windowsHide: true,
             cwd,
