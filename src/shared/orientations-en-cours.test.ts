@@ -365,6 +365,9 @@ describe('orientation qui demande la coupe de l’appel en cours', () => {
       const avant = readFileSync(messages, 'utf8')
       expect(JSON.parse(appeler({ tool_name: 'Read', tool_input: {} }).stdout).continue).toBe(false)
       expect(readFileSync(messages, 'utf8')).toBe(avant)
+      const retour = { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: {} }
+      expect(appeler(retour).stdout).toBe('')
+      expect(readFileSync(messages, 'utf8')).toBe(avant)
     })
 
     // Pendant un run, c'est l'agent du CHAT qui doit repartir plus haut : couper l'agent d'une
