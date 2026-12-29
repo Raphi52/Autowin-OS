@@ -221,6 +221,23 @@ describe('conversation persistence recovery', () => {
     expect(store.get('conv-old-fork')?.messages[1].parentMessageId).toBe('fork-message-1')
   })
 
+  it('le fil ouvert par la surveillance pour un premier incident revient avec son lien', () => {
+    const path = join(root, 'premier-incident.json')
+    // Un incident que rien n'a précédé est à la profondeur 0 (`IncidentLineage`) : c'est le cas courant.
+    const lien = {
+      incidentId: 'incident-1',
+      sourceConversationId: 'conv-source',
+      role: 'analysis' as const,
+      rootIncidentId: 'incident-1',
+      depth: 0
+    }
+    const store = new ConversationStore()
+    const fil = store.create({ title: 'Incident', provider: 'claude', autoKaizen: lien })
+    saveConversations(store.list(), path)
+
+    expect(loadConversations(path)).toMatchObject([{ id: fil.id, autoKaizen: lien }])
+  })
+
   it.each([
     ['autoKaizen', { autoKaizen: 42 }],
     ['forkedFrom', { forkedFrom: 42 }]

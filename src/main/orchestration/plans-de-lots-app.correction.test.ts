@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { IssueDuTour, PlanDeLots } from '../../shared/plan-de-lots'
-import { CORRECTIONS_MAX } from '../../shared/plan-de-lots-correction'
+import { CORRECTIONS_MAX, correctionDuJuge } from '../../shared/plan-de-lots-correction'
 import { ciblesNommees } from '../gardes/root-execution-contract'
 import { CoordinateurDesPlans, type DepsPlans } from './plans-de-lots-app'
 
@@ -148,6 +148,27 @@ describe('refus du juge final : la correction part toute seule', () => {
     expect(b.plan().lots).toHaveLength(3)
     for (let i = 1; i <= 9; i++) expect(b.plan().lots[2].demande).toContain(`Défaut n° ${i} `)
   })
+})
+
+it('dans le fil du chef, « … » annonce un défaut coupé, jamais un défaut entier', async () => {
+  const b = banc()
+  await b.lancer()
+  const vus = { entiers: 0, coupes: 0 }
+  // Toutes les longueurs, pour passer par la limite sans la nommer.
+  for (let longueur = 1; longueur <= 1000; longueur++) {
+    const defaut = 'X'.repeat(longueur)
+    const annonce = correctionDuJuge({
+      ...b.plan(),
+      statut: 'bloque',
+      jugementFinal: { etat: 'refuse', detail: defaut, objections: [defaut] }
+    })?.annonce
+    const affiche = annonce?.split('\n').at(-1)?.replace('1. ', '') ?? ''
+    const entier = affiche.replace('…', '') === defaut
+    vus[entier ? 'entiers' : 'coupes']++
+    expect(affiche.endsWith('…'), `défaut de ${longueur} caractères`).toBe(!entier)
+  }
+  expect(vus.entiers).toBeGreaterThan(0)
+  expect(vus.coupes).toBeGreaterThan(0)
 })
 
 describe('refus du juge final : les corrections ont une fin', () => {

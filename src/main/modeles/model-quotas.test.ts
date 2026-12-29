@@ -614,6 +614,22 @@ describe('usage Claude mesuré localement (repli quand /usage est refusé)', () 
     expect(windows[0].usedTokens).toBe(7)
   })
 
+  it('un transcript verrouillé ou supprimé pendant la lecture ne fait pas perdre les autres', async () => {
+    const entries = [
+      {
+        mtimeMs: now,
+        read: async () => {
+          throw new Error('EBUSY')
+        }
+      },
+      { mtimeMs: now, read: async () => line('2026-07-28T11:00:00.000Z', 7) }
+    ]
+    const { windows } = await aggregateClaudeLocalUsage(entries, now, [
+      { id: 'local-5h', label: '5 h', ms: 5 * 3_600_000 }
+    ])
+    expect(windows[0].usedTokens).toBe(7)
+  })
+
   it('exclut une fenêtre sans plafond du résumé global (pas de faux « 100 % restant »)', async () => {
     const snapshot = buildModelQuotaSnapshot(
       [{ id: 'm1', model: 'claude-opus-5', label: 'Opus', provider: 'claude' } as never],
