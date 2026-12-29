@@ -39,6 +39,8 @@ import { lanceurDuLot } from '../orchestration/outils-du-lot'
 import type { SuiviDesPlans, RelanceTachesDeFond, ReparationDuRefus } from './chat-boites'
 import type { ContexteIpcChat } from '../index'
 
+const PASSE_DES_LOTS_QUI_TRAINENT_MS = 5 * 60_000
+
 /**
  * LES TOURS QUE L’APP LANCE TOUTE SEULE : runtime des tâches planifiées, coordinateur des plans
  * de lots, outils du lot, relance des tâches de fond.
@@ -359,6 +361,10 @@ export function demarrerLesPlansEtLesTaches(
   })
   bus.plansDeLots = coordinateurDesPlans
   suiviDesPlans.coordinateur = coordinateurDesPlans
+  setInterval(
+    () => void coordinateurDesPlans.signalerLesLotsQuiTrainent(),
+    PASSE_DES_LOTS_QUI_TRAINENT_MS
+  ).unref()
   // Les étapes d'un run lancé par un fil de lot écrivent au chef, signées de ce fil, et lisent à qui
   // est un fichier depuis la copie de leur run (`dossier`).
   os.setOutilsDuLot((conversationId, dossier) =>

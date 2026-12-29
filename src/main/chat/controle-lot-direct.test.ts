@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { controlerRetourDuLot } from './controle-lot-direct'
 import type { AutoCloseReport } from '../runs/run-autoclose'
+import { promesseOuverte } from '../../shared/promesse-ouverte'
 
 const retour = { ok: true, turnId: 'tour', cancelled: false }
 const rapport: AutoCloseReport = {
@@ -14,7 +15,7 @@ const vert = { statut: 'vert' as const, testsJoues: 3, commande: 'vitest run' }
 describe('fin du lot modifié directement dans le chat', () => {
   it('attend que les vrais fichiers soient réunis et testés avant de rendre la main', async () => {
     const verifier = vi.fn(async () => vert)
-    const attente = Promise.withResolvers<AutoCloseReport>()
+    const attente = promesseOuverte<AutoCloseReport>()
     const controle = controlerRetourDuLot(retour, attente.promise, verifier)
     expect(verifier).not.toHaveBeenCalled()
     attente.resolve(rapport)

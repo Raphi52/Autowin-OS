@@ -194,6 +194,41 @@ describe('vrais processus : ce qui autorise et ce qui interdit', () => {
     )
   })
 
+  it('« inconnu » attendu : admis si la sonde a vu le programme, jamais coupé', async () => {
+    const pause = { famille: 'réseau', nom: 'pause opaque', inconnuAttendu: true }
+    const jugee = (reste) => ({ ...pause, mesures: 3, etats: { inconnu: 5 }, ...reste })
+    const suivis = await jouer([...familles(actif), temoin(immobile)])
+    expect(raisonsDInterdire(bilan, [...suivis, jugee()])).toEqual([])
+    expect(raisonsDInterdire(bilan, [...suivis, jugee({ inconnuAttendu: false })])).toHaveLength(1)
+    expect(raisonsDInterdire(bilan, [...suivis, jugee({ mesures: 0 })])).toHaveLength(1)
+    const coupee = jugee({ coupure: { apresS: 107, motif: 'x' } })
+    expect(raisonsDInterdire(bilan, [...suivis, coupee])).toEqual([
+      'coupure à tort (vrai processus) : réseau, pause opaque, à 107 s (x)'
+    ])
+  })
+
+  it('les cas qui ont trompé un feu vert restent joués, et aucun témoin n’est une pause', () => {
+    const noms = REPRESENTANTS.filter((r) => !r.temoin).map((r) => r.nom)
+    expect(noms).toEqual(
+      expect.arrayContaining([
+        'pause Perl',
+        'setTimeout simple',
+        'silencieux 75 s, en file derrière une autre',
+        'recherche faite par un service Windows',
+        'objet COM d’un autre programme',
+        'fichier guetté (fs.watch)',
+        'réponse attendue sur un tuyau Windows'
+      ])
+    )
+    const temoins = REPRESENTANTS.filter((r) => r.temoin)
+    expect(temoins.some((r) => r.message?.({ d: 'd' }).fond)).toBe(true)
+    const terrain = { d: 'd', port: 1 }
+    for (const { nom, script, message } of temoins) {
+      const jouee = script ? script(terrain) : message(terrain).commandes.at(-1)
+      expect(jouee, nom).not.toMatch(/setTimeout|sleep|pipe|listen|watch/iu)
+    }
+  })
+
   it('un vivant coupé est nommé', async () => {
     const suivis = await jouer([
       ...familles(actif),

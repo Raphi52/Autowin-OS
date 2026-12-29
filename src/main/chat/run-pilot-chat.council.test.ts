@@ -14,6 +14,7 @@ import {
 import { ActiveChatTurns } from './active-chat-turns'
 import { viseCouncil } from './council-tour'
 import { createRunPilotChat, type RunPilotChatDeps } from './run-pilot-chat'
+import { promesseOuverte } from '../../shared/promesse-ouverte'
 
 vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] },
@@ -142,8 +143,8 @@ describe('Conseil dans le tour du chat', () => {
   })
 
   it('ne marque que la tentative validée, lisible sur disque même après une question identique', async () => {
-    const debut = Promise.withResolvers<void>()
-    const controle = Promise.withResolvers<typeof trio>()
+    const debut = promesseOuverte<void>()
+    const controle = promesseOuverte<typeof trio>()
     const b = banc(() => {
       debut.resolve()
       return controle.promise
@@ -219,7 +220,7 @@ describe('Conseil dans le tour du chat', () => {
 
   it('arrête les trois appels depuis le fil et ne commence aucune réaction', async () => {
     const b = banc()
-    const debut = Promise.withResolvers<void>()
+    const debut = promesseOuverte<void>()
     b.send.mockImplementation(async (_p, _m, opts) => {
       debut.resolve()
       return new Promise((_res, rejeter) =>
@@ -267,8 +268,8 @@ describe('Conseil dans le tour du chat', () => {
   })
 
   it('distingue un arrêt durant le contrôle du catalogue d’un arrêt après acceptation', async () => {
-    const controle = Promise.withResolvers<typeof trio>()
-    const debut = Promise.withResolvers<void>()
+    const controle = promesseOuverte<typeof trio>()
+    const debut = promesseOuverte<void>()
     const b = banc(() => {
       debut.resolve()
       return controle.promise

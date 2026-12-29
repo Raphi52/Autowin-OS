@@ -1,6 +1,6 @@
 """Embarque de VRAIES polices dans un /draft : téléchargées, réduites aux lettres montrées, posées en `data:` dans le CSS du JSON.
 
-Pourquoi il existe : une page du fil n'a pas de réseau, et elle est plafonnée à 300 000 caractères
+Pourquoi il existe : une page du fil n'a pas de réseau, et elle est plafonnée à 2 000 000 de caractères
 (`MAX_PAGE_INTERACTIVE_CHARS`, src/shared/scene-3d.ts), vignettes comprises. Six directions de
 polices entières en pèsent le triple. Réduites aux seuls caractères des maquettes et aux seuls axes
 qui bougent, elles tiennent. Sans lui, une maquette de typographie montrait la police de repli du

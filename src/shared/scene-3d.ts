@@ -27,8 +27,11 @@ export const MAX_SCENE_3D_CHARS = 300_000
  */
 export const FORME_PAGE_INTERACTIVE = 'html-interactif'
 
-/** Borne d'une page interactive rendue ; au-dela, le bloc reste du code lisible. */
-export const MAX_PAGE_INTERACTIVE_CHARS = 300_000
+/**
+ * Borne d'une page interactive rendue ; au-dela, le bloc reste du code lisible. 2 millions : un tri
+ * /swipe de 100 images nettes tient en une page ; a 300 000, il partait en 5 pages (conv-529).
+ */
+export const MAX_PAGE_INTERACTIVE_CHARS = 2_000_000
 
 /**
  * Fichier de la page isolee SANS moteur 3D (2026-10-30), servie a cote de `index.html` :

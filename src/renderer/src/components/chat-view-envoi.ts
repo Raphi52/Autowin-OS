@@ -461,7 +461,8 @@ export function useToursEtEnvoi(ctx: ToursEtEnvoiCtx) {
         options?.council,
         conseil &&
           (options?.automatique || options?.redemarrage === 'auto' || !!options?.suiteDuModeAuto),
-        sauvegarde?.turnId
+        sauvegarde?.turnId,
+        options?.suiteDuModeAuto
       )
       // Dès le départ de cette tentative, aucune saisie ne doit entrer dans le
       // canal des interventions. Le verrou retient la file jusqu'à la décision.

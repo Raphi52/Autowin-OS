@@ -20,6 +20,7 @@ import {
   reponseVisible
 } from './plan-de-lots-preuves'
 import { consigneDesVoisins } from './plan-de-lots-enchainement'
+import { lotsSurLesMemesFichiers, travailDuLot } from './plan-de-lots-transitions'
 import { texteCoutDuPlan, type CoutDuPlan } from './plan-de-lots-couts'
 import { consigneDuTravailGarde, type TravailGarde } from './plan-de-lots-travail-garde'
 
@@ -332,6 +333,40 @@ function enteteDuReveil(
         ]
       : [])
   ]
+}
+
+/** Le tour lancé par l'app dans le fil chef quand un lot travaille depuis longtemps sans finir. */
+export function promptDeLenteur(
+  plan: PlanDeLots,
+  lots: readonly LotDuPlan[],
+  maintenant: number,
+  plans: readonly PlanDeLots[]
+): string {
+  const doublons = lots.flatMap((l) =>
+    lotsSurLesMemesFichiers(plans, plan, l).map(
+      (v) =>
+        `lot ${v.lot.rang} « ${v.lot.titre} » du plan « ${v.plan.titre} » (fil ${v.lot.fil ?? '?'}, chef ${v.plan.chef}) travaille en même temps que le lot ${l.rang} sur ${v.communs.join(', ')}`
+    )
+  )
+  const trainent = lots.map((l) => {
+    const minutes = Math.floor(travailDuLot(l, maintenant) / 60_000)
+    const retenus = plan.lots.filter((x) => x.etat === 'a-faire' && x.apres?.includes(l.rang))
+    return `lot ${l.rang} « ${l.titre} », fil ${l.fil ?? '?'}, au travail depuis ${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}, retient ${listeDeLots(retenus.map((x) => x.rang))}`
+  })
+  return [
+    `RÉVEIL DU PLAN DE LOTS « ${plan.titre} » (${plan.id}) — message de l’app, pas de l’utilisateur.`,
+    `Un lot traîne et bloque la suite : ${trainent.join(' ; ')}. Rien n’a été coupé.`,
+    'Ce que tu fais maintenant :',
+    '- regarde à quoi son temps est passé (conversation_read sur son fil, commandes et processus en cours) : travail utile, mesure rejouée, attente d’une commande, blocage ;',
+    ...(doublons.length
+      ? [
+          `- travail peut-être fait deux fois : ${doublons.join(' ; ')}. Vérifie-le ; si les deux règlent ou mesurent la même chose, un seul garde ce travail, préviens les deux fils et fais livrer l’autre sans lui ;`
+        ]
+      : []),
+    '- son critère est déjà atteint, ou il recommence une mesure déjà faite : ordonne-lui de livrer (ecrire_a_un_fil, nature « ordre »), en disant ce qui passe à un lot suivant ;',
+    '- il est bloqué : arreter_un_fil puis plan_de_lots « relancer », avec la cause ; il avance vraiment : laisse-le ;',
+    '- dis à l’utilisateur, en deux phrases simples, ce qui prend du temps et ce que tu as décidé.'
+  ].join('\n')
 }
 
 /** Le tour lancé par l'app dans le fil chef quand des lots ont fini. */

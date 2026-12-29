@@ -9,6 +9,7 @@ import {
   lireSuitesCouncil
 } from './brouillons-persistes'
 import * as pieces from './chat-attachments'
+import { promesseOuverte } from '../../../shared/promesse-ouverte'
 import {
   chatApi,
   conversation,
@@ -132,7 +133,7 @@ const historique = [
 ]
 
 async function conseilEnAttente(mosaique: boolean, neuf = false, inscrit = false) {
-  const attente = Promise.withResolvers<unknown>()
+  const attente = promesseOuverte<unknown>()
   const pilotChat = vi.fn().mockReturnValueOnce(attente.promise).mockResolvedValue({ ok: true })
   const resumePilotChat = vi.fn().mockResolvedValue({ ok: true })
   const modelesCouncil = vi.fn().mockResolvedValue(compatibles)
@@ -223,7 +224,7 @@ describe('Conseil dans le véritable champ du chat', () => {
         const premier = await conseilEnAttente(mosaique)
         const tentative = premier.pilotChat.mock.calls[0][0].at(-1).tentativeCouncil
         await chat.unmount()
-        const controle = Promise.withResolvers<{ active: boolean; enregistre: boolean }>()
+        const controle = promesseOuverte<{ active: boolean; enregistre: boolean }>()
         let actif = true
         const sonde = vi.fn((fil: string, id?: string) =>
           id ? controle.promise : Promise.resolve({ active: actif && fil === 'A' })
@@ -258,7 +259,7 @@ describe('Conseil dans le véritable champ du chat', () => {
         expect(chat.textarea().placeholder).toBe('Envoyer après le conseil')
         expect(chat.textarea().value).toBe('')
         // L'envoi ordinaire a sa propre clôture, distincte de celle du conseil.
-        const ordinaire = Promise.withResolvers<{ ok: boolean }>()
+        const ordinaire = promesseOuverte<{ ok: boolean }>()
         apres.pilotChat.mockReturnValueOnce(ordinaire.promise)
         const terminer = async () => {
           actif = false
@@ -574,7 +575,7 @@ describe('Conseil dans le véritable champ du chat', () => {
     it('deux saisies identiques restent deux messages indépendants après confirmation directe', async () => {
       const { api, pilotChat, terminer } = await conseilEnAttente(true, false, true)
       const texte = 'À envoyer deux fois'
-      const premiere = Promise.withResolvers<{ ok: boolean }>()
+      const premiere = promesseOuverte<{ ok: boolean }>()
       pilotChat.mockReturnValueOnce(premiere.promise)
       for (const piece of [true, false]) {
         await chat.type(texte)
@@ -769,7 +770,7 @@ describe('Conseil dans le véritable champ du chat', () => {
   it.each([true, false])(
     'création refusée dans Nouveau fil, saisie plus récente : %s',
     async (occupe) => {
-      const creation = Promise.withResolvers<ReturnType<typeof conversation>>()
+      const creation = promesseOuverte<ReturnType<typeof conversation>>()
       const { api, pilotChat } = await ouvrir({
         conversationsCreate: vi.fn(() => creation.promise)
       })
@@ -812,7 +813,7 @@ describe('Conseil dans le véritable champ du chat', () => {
   )
 
   it('rend le conseil au nouveau fil quitté pendant sa création et laisse B intact', async () => {
-    const creation = Promise.withResolvers<ReturnType<typeof conversation>>()
+    const creation = promesseOuverte<ReturnType<typeof conversation>>()
     const { pilotChat } = await ouvrir({ conversationsCreate: vi.fn(() => creation.promise) })
     await chat.click('.conv-new-row')
     await chat.type(saisie)
@@ -845,8 +846,8 @@ describe('Conseil dans le véritable champ du chat', () => {
       })
 
       it.each([false, true])('avant confirmation, pièce %s', async (piece) => {
-        const controle = Promise.withResolvers<{ active: boolean; enregistre: boolean }>()
-        const tour = Promise.withResolvers<unknown>()
+        const controle = promesseOuverte<{ active: boolean; enregistre: boolean }>()
+        const tour = promesseOuverte<unknown>()
         const pilote = vi.fn().mockReturnValueOnce(tour.promise).mockResolvedValue({ ok: true })
         const interventions = vi.fn().mockResolvedValue({ ok: true, messageId: 'note-1' })
         let notifier!: (evenement: Record<string, unknown>) => void
@@ -938,7 +939,7 @@ describe('Conseil dans le véritable champ du chat', () => {
           await joindreTexte()
           await entree()
           await chat.unmount()
-          const verification = Promise.withResolvers<unknown>()
+          const verification = promesseOuverte<unknown>()
           const sonde = vi.fn(async (_id: string, t?: string) =>
             t ? verification.promise : { active: false }
           )
@@ -1164,7 +1165,7 @@ describe('Conseil dans le véritable champ du chat', () => {
         const dernier = pilotChat.mock.calls[0][0].at(-1)
         expect(dernier.tentativeCouncil).toEqual(expect.any(String))
         await chat.unmount()
-        const controle = Promise.withResolvers<{
+        const controle = promesseOuverte<{
           active: boolean
           enregistre: boolean
           motif?: string
@@ -1224,8 +1225,8 @@ describe('Conseil dans le véritable champ du chat', () => {
     it('deux collages simultanés, une erreur ne libère ni la lecture restante ni sa pièce', async () => {
       const { pilotChat } = await ouvrir({}, mosaique)
       await chat.type(saisie)
-      const a = Promise.withResolvers<pieces.EncodedChatAttachment>()
-      const b = Promise.withResolvers<pieces.EncodedChatAttachment>()
+      const a = promesseOuverte<pieces.EncodedChatAttachment>()
+      const b = promesseOuverte<pieces.EncodedChatAttachment>()
       vi.spyOn(pieces, 'encodeAttachment')
         .mockReturnValueOnce(a.promise)
         .mockReturnValueOnce(b.promise)
@@ -1254,7 +1255,7 @@ describe('Conseil dans le véritable champ du chat', () => {
       await chat.type(saisie)
       await choisir(0, 'Claude Sonnet 4.5')
       await choisir(1, 'Grok 4.7')
-      const lecture = Promise.withResolvers<pieces.EncodedChatAttachment>()
+      const lecture = promesseOuverte<pieces.EncodedChatAttachment>()
       const encoder = vi.spyOn(pieces, 'encodeAttachment').mockReturnValueOnce(lecture.promise)
       await collerTexte()
       expect(encoder).toHaveBeenCalledTimes(1)
@@ -1781,7 +1782,7 @@ describe('Conseil dans le véritable champ du chat', () => {
   })
 
   it('rechargement avant la création du fil, la tentative ne part plus de la vue démontée', async () => {
-    const creation = Promise.withResolvers<ReturnType<typeof conversation>>()
+    const creation = promesseOuverte<ReturnType<typeof conversation>>()
     const avant = await ouvrir({ conversationsCreate: () => creation.promise })
     await chat.click('.conv-new-row')
     await chat.type(saisie)
@@ -1845,7 +1846,7 @@ describe('Conseil dans le véritable champ du chat', () => {
   })
 
   it('sépare le conseil du brouillon commencé pendant la création du fil', async () => {
-    const creation = Promise.withResolvers<ReturnType<typeof conversation>>()
+    const creation = promesseOuverte<ReturnType<typeof conversation>>()
     const pilotChat = vi.fn().mockResolvedValue({
       ok: false,
       cancelled: false,
@@ -2163,8 +2164,8 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
   ) {
     localStorage.setItem('autowin.chat.conversationsViewMode', 'mosaic')
     localStorage.setItem('autowin.chat.mosaicOpenIds', '["A","B"]')
-    let controle = Promise.withResolvers<unknown>()
-    const envoi = vi.fn().mockReturnValue(Promise.withResolvers<unknown>().promise)
+    let controle = promesseOuverte<unknown>()
+    const envoi = vi.fn().mockReturnValue(promesseOuverte<unknown>().promise)
     const avant = avecHistorique ? historique : []
     let messages: unknown[] = avant
     let actifB = false
@@ -2284,7 +2285,7 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
     }
     async function rouvrir() {
       await chat.unmount()
-      controle = Promise.withResolvers<unknown>()
+      controle = promesseOuverte<unknown>()
       options.pilotChatActive.mockClear()
       await monter()
       return controle
@@ -2345,7 +2346,7 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
     'protection dès la réouverture de B, %s',
     async (issue) => {
       const b = await ouvrirPendantLesAvis()
-      const histo = Promise.withResolvers<ReturnType<typeof b.fil>>()
+      const histo = promesseOuverte<ReturnType<typeof b.fil>>()
       if (issue === 'historique retardé') {
         b.lire.mockImplementation(async (id) => (id === 'B' ? histo.promise : b.fil(id)))
       }
@@ -2396,7 +2397,7 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
   it.each(['synthèse', 'Stop'])('historique revenu après %s, sans réarmer B', async (issue) => {
     const b = await ouvrirPendantLesAvis()
     const ancien = b.fil('B')
-    const lecture = Promise.withResolvers<typeof ancien>()
+    const lecture = promesseOuverte<typeof ancien>()
     b.lire.mockImplementation(async (id) => (id === 'B' ? lecture.promise : b.fil(id)))
     const verification = await b.rouvrir()
     expect(textes('B')).not.toContain('Avis en cours')
@@ -2445,7 +2446,7 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
       await retenirSuite(b)
       const sondes = () => b.sonde.mock.calls.filter(([id, t]) => id === 'B' && t === b.tentative)
       expect(sondes()).toHaveLength(1)
-      const reprise = Promise.withResolvers<unknown>()
+      const reprise = promesseOuverte<unknown>()
       b.sonde.mockReturnValueOnce(reprise.promise)
       await act(async () => {
         b.actualiser()
@@ -2623,7 +2624,7 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
 
   it('une lecture en retard ne remplace ni la synthèse ni la réponse précédente', async () => {
     const { inscrire, conclure, lire, fil, precedent } = await recharger('A', true)
-    const lecture = Promise.withResolvers<Record<string, unknown>>()
+    const lecture = promesseOuverte<Record<string, unknown>>()
     lire.mockReturnValueOnce(lecture.promise)
     await inscrire()
     const ancien = fil('B')
@@ -2638,7 +2639,7 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
 
   it('rattache la question au texte reçu pendant la lecture sans le remplacer', async () => {
     const { inscrire, lire, fil, publier } = await recharger('A', false)
-    const lecture = Promise.withResolvers<Record<string, unknown>>()
+    const lecture = promesseOuverte<Record<string, unknown>>()
     lire.mockReturnValueOnce(lecture.promise)
     await inscrire()
     await act(async () => {
@@ -2662,7 +2663,7 @@ describe('Conseil rechargé avec deux fenêtres en mosaïque', () => {
   })
 
   it('le retour tardif de la fenêtre vide ne masque pas le conseil inscrit', async () => {
-    const ouverture = Promise.withResolvers<Record<string, unknown>>()
+    const ouverture = promesseOuverte<Record<string, unknown>>()
     const { inscrire, conclure } = await recharger('A', false, ouverture.promise)
     await inscrire()
     await act(async () => {

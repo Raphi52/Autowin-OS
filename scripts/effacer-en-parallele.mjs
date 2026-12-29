@@ -22,8 +22,17 @@ import { once } from 'node:events'
 import { lstatSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Worker, parentPort, workerData } from 'node:worker_threads'
-import { motifDeRefus, supprimerArbre } from '../src/main/fichiers/fs-supprimer.ts'
-import { enParallele } from '../src/main/fichiers/parallele-borne.ts'
+import { require as exiger } from 'tsx/cjs/api'
+
+/*
+ * Par le `require` de tsx et non par `import` : le Node 20 du poste ne lit pas le TypeScript, et un fil
+ * n'y hérite pas de `tsx`, même lancé avec `--import tsx` (« Unknown file extension ".ts" »).
+ */
+const { motifDeRefus, supprimerArbre } = exiger(
+  '../src/main/fichiers/fs-supprimer.ts',
+  import.meta.url
+)
+const { enParallele } = exiger('../src/main/fichiers/parallele-borne.ts', import.meta.url)
 
 const FILS = 32
 /** Éléments confiés à un fil en une fois. Un seul lot se fait sur place, sans démarrer de fil. */

@@ -61,13 +61,17 @@ describe('un tour ouvert au nom d’une personne', () => {
     expect(avecFenetre).toEqual(['chat.ts'])
   })
 
-  it('« Reprendre » retenu par un redémarrage repart au nom de la personne', () => {
+  it('« Continuer » part tout de suite : un redémarrage en file ne le retient jamais', () => {
     const chat = lireLeCode('src/main/ipc/chat.ts')
     const canal = appels(chat, 'ipcMain.handle').find(
       (a) => a.arguments![0]!.getText().slice(1, -1) === 'os:pilotChat:resume'
     )!
-    const depart = appelUnique(canal, 'activeChatTurns.departs.passer')
+    expect(appels(canal, 'activeChatTurns.departs.passer')).toHaveLength(0)
+    expect(appelUnique(canal, 'runPilotChat').arguments![0]!.getText()).toBe('event.sender')
+  })
+
+  it('une suite retenue par un redémarrage repart au nom de la personne', () => {
+    const depart = appelUnique(lireLeCode('src/main/ipc/chat.ts'), 'departs.passer')
     expect(option(depart, 'depuisLEcran')?.getText()).toBe('true')
-    expect(option(depart, 'continuation')?.getText()).toBe('true')
   })
 })

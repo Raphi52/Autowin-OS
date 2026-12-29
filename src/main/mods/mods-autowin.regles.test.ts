@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   MARQUE_ECRAN_UTILISATEUR,
   REGLE_BUREAU_CACHE,
+  REGLE_COMMANDE_LONGUE,
   decoderCommande,
   descriptionAvecRegle,
   rappelRetire,
@@ -138,15 +139,20 @@ describe('mod 2 — rappels automatiques qui contredisent la constitution', () =
   })
 })
 
-describe('mod 3 — règle du bureau caché dans la description du shell', () => {
-  it('ajoutée une fois, et identique au passage suivant (cache stable)', () => {
+describe('mod 3 — règles d’Autowin dans la description du shell', () => {
+  it('ajoutées une fois, et identique au passage suivant (cache stable)', () => {
     const une = descriptionAvecRegle('Runs a shell command.')
-    expect(une).toBe('Runs a shell command.' + REGLE_BUREAU_CACHE)
+    expect(une).toBe('Runs a shell command.' + REGLE_COMMANDE_LONGUE + REGLE_BUREAU_CACHE)
     expect(descriptionAvecRegle(une)).toBe(une)
   })
 
-  it('description absente ou mal typée : la règle seule, sans planter', () => {
-    expect(descriptionAvecRegle(undefined)).toBe(REGLE_BUREAU_CACHE)
-    expect(descriptionAvecRegle(12)).toBe(REGLE_BUREAU_CACHE)
+  it('description absente ou mal typée : les règles seules, sans planter', () => {
+    expect(descriptionAvecRegle(undefined)).toBe(REGLE_COMMANDE_LONGUE + REGLE_BUREAU_CACHE)
+    expect(descriptionAvecRegle(12)).toBe(REGLE_COMMANDE_LONGUE + REGLE_BUREAU_CACHE)
+  })
+
+  it('dit de demander `timeout` avant une commande longue, et de ne pas la relancer', () => {
+    expect(REGLE_COMMANDE_LONGUE).toContain('`timeout`')
+    expect(REGLE_COMMANDE_LONGUE).toContain('ne la relance pas')
   })
 })

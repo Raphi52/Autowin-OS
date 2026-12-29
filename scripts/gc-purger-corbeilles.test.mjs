@@ -13,9 +13,10 @@ import {
   unlinkSync,
   writeFileSync
 } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { supprimerArbre } from '../src/main/fichiers/fs-supprimer.ts'
 import { estCibleDestructrice } from '../src/shared/scout-cible-lecture.ts'
@@ -28,6 +29,8 @@ import { purgerLesCorbeilles } from './gc-purger-corbeilles.mjs'
  * en millisecondes donne 14,04 jours du 16/10 au 30/10 à cause du changement d'heure du 25/10.
  */
 const SCRIPT = fileURLToPath(new URL('./gc-purger-corbeilles.mjs', import.meta.url))
+/** Comme la commande documentée (`npx tsx`) ; en adresse complète, un cas part d'un autre dossier. */
+const TSX = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
 const MAINTENANT = new Date(2026, 9, 30, 8, 0, 0)
 const VIEILLE = '2026-10-15'
 
@@ -67,7 +70,9 @@ const lignesDuJournal = () =>
     : []
 
 function lancer(...args) {
-  const r = spawnSync(process.execPath, ['--no-warnings', SCRIPT, ...args], { encoding: 'utf8' })
+  const r = spawnSync(process.execPath, ['--no-warnings', '--import', TSX, SCRIPT, ...args], {
+    encoding: 'utf8'
+  })
   return { code: r.status, sortie: r.stdout, erreur: r.stderr }
 }
 
@@ -425,10 +430,14 @@ describe('gc-purger-corbeilles — suppression', () => {
   it('la suppression passe par supprimerArbre : lancé depuis la corbeille, il n’y touche pas', () => {
     const dossier = corbeille(VIEILLE)
     accepter()
-    const r = spawnSync(process.execPath, ['--no-warnings', SCRIPT, '--racine', racine], {
-      encoding: 'utf8',
-      cwd: dossier
-    })
+    const r = spawnSync(
+      process.execPath,
+      ['--no-warnings', '--import', TSX, SCRIPT, '--racine', racine],
+      {
+        encoding: 'utf8',
+        cwd: dossier
+      }
+    )
     expect(r.status).toBe(1)
     expect(JSON.parse(r.stdout).echecs[0].erreur).toMatch(/dossier courant/u)
     expect(existsSync(join(dossier, 'MANIFEST.txt'))).toBe(true)

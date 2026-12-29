@@ -169,6 +169,12 @@ export interface LotDuPlan {
   raison?: string
   debut?: number
   fin?: number
+  /** Départ du passage en cours ; `debut` garde, lui, celui du premier. */
+  passage?: number
+  /** Durée des passages déjà finis, sans l'attente entre deux : une relance ne l'efface pas. */
+  travailAvant?: number
+  /** Paliers de 2 h de travail, tous passages réunis, déjà signalés au chef (`lotsQuiTrainent`). */
+  alertesDeLenteur?: number
   /**
    * Lot qui attend sa publication : les runs de son fil vus BLOQUÉS après la note. La
    * publication de l'un d'eux le fait passer « fait », comme celle du dernier run de SON tour — un

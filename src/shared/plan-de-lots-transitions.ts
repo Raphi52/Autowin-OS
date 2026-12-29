@@ -25,6 +25,7 @@ import {
   raisonDAttenteDePublication,
   verifierPreuveEtEcart
 } from './plan-de-lots-preuves'
+import { fichiersCommuns } from './plan-de-lots-enchainement'
 
 /**
  * Les lots qui peuvent partir MAINTENANT, dans l'ordre du plan : places libres (parallélisme),
@@ -140,7 +141,10 @@ export function marquerLance(
 ): PlanDeLots {
   // Une relance garde l'heure du PREMIER départ (plan-59c9ac57, lot 3 portait 12:19
   // au lieu de 09:15). La durée compte donc l'attente entre deux passages.
-  const premierDebut = plan.lots.find((l) => l.rang === rang)?.debut
+  const lot = plan.lots.find((l) => l.rang === rang)
+  const premierDebut = lot?.debut
+  const dernierPassage =
+    lot?.passage !== undefined && lot.fin !== undefined ? Math.max(0, lot.fin - lot.passage) : 0
   const p = avecLot(plan, rang, {
     etat: 'en-cours',
     fil,
@@ -148,9 +152,66 @@ export function marquerLance(
     agentAdopte: undefined,
     raison: undefined,
     debut: premierDebut ?? maintenant,
-    fin: undefined
+    fin: undefined,
+    passage: maintenant,
+    travailAvant: (lot?.travailAvant ?? 0) + dernierPassage || undefined
   })
   return { ...p, toursLances: plan.toursLances + 1 }
+}
+
+/** Un lot qui retient d'autres lots est signalé au chef à 2 h de travail, puis toutes les 2 h. */
+export const LOT_QUI_TRAINE_MS = 2 * 60 * 60_000
+
+/** Le temps de travail d'un lot en cours, passages précédents compris, sans l'attente entre deux. */
+export const travailDuLot = (lot: LotDuPlan, maintenant: number): number =>
+  (lot.travailAvant ?? 0) + (lot.passage === undefined ? 0 : maintenant - lot.passage)
+
+/**
+ * LES LOTS QUI AVANCENT SANS FINIR. Le chef n'était réveillé qu'à la FIN d'un lot : le lot 23 de
+ * plan-39b038a7 (28/12/2026) a passé 5 h 15 sur 6 h 18 à attendre ses propres simulations, onze lots
+ * derrière lui, et c'est l'utilisateur qui l'a vu. Rien n'est coupé ici : le chef tranche.
+ * Un lot que personne n'attend, ou dont la reprise est en file (rien ne tourne), ne compte pas.
+ */
+export function lotsQuiTrainent(plan: PlanDeLots, maintenant: number): LotDuPlan[] {
+  if (plan.statut !== 'en-cours') return []
+  return plan.lots.filter(
+    (lot) =>
+      lot.etat === 'en-cours' &&
+      !lot.repriseEnFile &&
+      lot.passage !== undefined &&
+      travailDuLot(lot, maintenant) >= LOT_QUI_TRAINE_MS * ((lot.alertesDeLenteur ?? 0) + 1) &&
+      plan.lots.some((l) => l.etat === 'a-faire' && prerequisDe(l).includes(lot.rang))
+  )
+}
+
+/**
+ * LE MÊME TRAVAIL FAIT DEUX FOIS : les lots en cours, de tous les plans du même projet, qui annoncent
+ * les fichiers de `lot`. Le 28/12/2026, deux plans réglaient la même difficulté en même temps, chacun
+ * avec ses heures de simulation, et aucun chef ne voyait le plan de l'autre.
+ */
+export function lotsSurLesMemesFichiers(
+  plans: readonly PlanDeLots[],
+  plan: PlanDeLots,
+  lot: LotDuPlan
+): Array<{ plan: PlanDeLots; lot: LotDuPlan; communs: string[] }> {
+  const dossier = (p: PlanDeLots): string => normaliserChemin(p.dossier ?? '')
+  return plans
+    .filter((p) => p.statut === 'en-cours' && dossier(p) === dossier(plan))
+    .flatMap((p) =>
+      p.lots
+        .filter((l) => l.etat === 'en-cours' && (p.id !== plan.id || l.rang !== lot.rang))
+        .map((l) => ({ plan: p, lot: l, communs: fichiersCommuns(lot, l) }))
+    )
+    .filter((v) => v.communs.length > 0)
+}
+
+/** Les paliers de 2 h déjà franchis sont comptés d'un coup : un chef longtemps occupé n'a qu'un réveil. */
+export function noterLenteur(plan: PlanDeLots, rang: number, maintenant: number): PlanDeLots {
+  const lot = plan.lots.find((l) => l.rang === rang)
+  if (lot?.passage === undefined) return plan
+  return avecLot(plan, rang, {
+    alertesDeLenteur: Math.floor(travailDuLot(lot, maintenant) / LOT_QUI_TRAINE_MS)
+  })
 }
 
 /** Le tour du lot est connu (le lancement rend la main au DÉMARRAGE du tour). */

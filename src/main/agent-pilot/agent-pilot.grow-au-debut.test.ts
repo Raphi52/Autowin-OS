@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentPilot } from './agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
 import { attendreFichier } from '../gel/ecriture-hors-fil'
+import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import { ENTETE_GROW_AU_DEBUT, RAPPEL_GROW_AU_DEBUT } from '../chat/grow-au-debut'
 import { setNativeEnablement } from '../app/native-registry'
 import type { Message, SendResult } from '../providers/types'
@@ -76,7 +77,8 @@ afterEach(async () => {
   // Les dépôts du tour partent en arrière-plan : le dossier se retire une fois qu’ils sont posés.
   await attendreFichier()
   configureAutowinAppDataBase(undefined)
-  if (racine) rmSync(racine, { recursive: true, force: true })
+  // Une relecture peut encore tenir un fichier : la suppression attend sa fermeture sans tenir la boucle.
+  if (racine) await supprimerArbreAsync(racine)
 })
 
 describe('début du tour : grow part avec chaque demande d’action', () => {

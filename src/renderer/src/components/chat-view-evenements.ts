@@ -360,7 +360,8 @@ function reduireEvenementDuPilote(
   if (event.kind === 'provider-status' && event.text) {
     return {
       ...message,
-      turnId,
+      // L'attente d'avant le tour n'a pas d'identifiant : un faux ferait ignorer toute la réponse.
+      turnId: message.turnId ?? event.turnId,
       providerStatus: event.text,
       providerStatusLog: journalDuPilote(message, event.text, event.data)
     }

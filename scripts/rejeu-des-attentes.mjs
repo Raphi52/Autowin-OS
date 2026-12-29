@@ -13,7 +13,8 @@
  *   A. les flux, rejoués à leurs heures : modèle muet, processus fini, fin de tour, et la liste des commandes
  *      restées plus de 60 s sans sortie, par famille ;
  *   B. pour chaque famille, de vrais processus observés par la vraie sonde au-delà du seuil, en temps réel
- *      (environ 4 min), à côté de témoins figés qui, eux, doivent être vus.
+ *      (environ 4 min), à côté de témoins vraiment bloqués qui, eux, doivent être vus. Les messages à plusieurs
+ *      commandes passent par le vrai suivi, derrière un faux CLI qui les lance l'une après l'autre comme Claude.
  *
  * Code 0 = activation permise : zéro coupure à tort, témoins vus, aucune famille oubliée. Code 1 = interdite, les
  * raisons sont nommées. Code 2 = mauvais appel.
@@ -50,7 +51,10 @@ export async function chargerMoteur() {
     import('../src/main/attentes/verdict-attente.ts'),
     import('../src/main/attentes/sonde-processus.ts'),
     import('../src/main/attentes/reglages-attentes.ts'),
-    import('../src/shared/attente-fichier-reserve.ts')
+    import('../src/shared/attente-fichier-reserve.ts'),
+    import('../src/shared/attente-du-tour.ts'),
+    import('../src/main/attentes/suivi-des-attentes.ts'),
+    import('../src/main/attentes/interrupteur-attentes.ts')
   ])
   // Selon la version de Node, tsx range les noms sous `default`.
   return Object.assign({}, ...modules.map((m) => ({ ...m.default, ...m })))
@@ -376,6 +380,56 @@ s.send('question', Number(process.argv[2]), '127.0.0.1')
 setTimeout(() => process.exit(), ${LIMITE_S}e3)
 `
 
+/** Le travail se fait dans le service WMI ; ce PowerShell ne fait plus rien. En boucle : le disque peut être petit. */
+const PS1_SERVICE = `1..99 | ForEach-Object { @(Get-CimInstance CIM_DataFile -Filter "FileSize > 999999999999 and Version = 'zz'").Count }\n`
+/** La même recherche, écrite là où une commande passe inaperçue. */
+const PS1_SERVICE_EN_BOUCLE = `1..99 | ForEach-Object { foreach ($f in Get-CimInstance CIM_DataFile -Filter "FileSize > 999999999999 and Version = 'zz'") { $f.Name } }\n`
+/** Piloté comme Excel, par COM : l'objet répondra quand un autre programme aura agi. */
+const PS1_COM = `$wmi = (New-Object -ComObject WbemScripting.SWbemLocator).ConnectServer()
+$wmi.ExecNotificationQuery("SELECT * FROM __InstanceCreationEvent WITHIN 9 WHERE TargetInstance ISA 'Win32_Process' AND TargetInstance.Name = 'rejeu-zz.exe'").NextEvent()
+`
+const GUET = `
+import { watch } from 'node:fs'
+watch(process.argv[2], () => process.exit())
+`
+const attendreLeTuyau = (tuyau) => `
+import { connect } from 'node:net'
+connect(${JSON.stringify(tuyau)}).on('data', () => process.exit())
+`
+
+/** Bloqué pour de bon, sans rien attendre du dehors : un verrou qu'il tient déjà. */
+const BLOQUE = `import threading
+verrou = threading.Lock()
+verrou.acquire()
+verrou.acquire()
+`
+/**
+ * Une tâche de fond d'abord, s'il y en a une ; puis toutes les commandes annoncées d'un coup et lancées l'une après
+ * l'autre. Leur texte n'est pas dans la ligne du shell, comme chez Claude quand il le dicte. `repondApresS` : la
+ * dernière reçoit alors une ligne.
+ */
+const FAUX_CLI = `
+import { spawn } from 'node:child_process'
+const { commandes, repondApresS, fond } = JSON.parse(process.argv[2])
+const dire = (type, contenu) => console.log(JSON.stringify({ type, message: { content: [contenu] } }))
+const lancer = (commande) =>
+  spawn(${JSON.stringify(GIT_BASH)}, ['-c', 'eval "$REJEU_COMMANDE"'], {
+    env: { ...process.env, REJEU_COMMANDE: commande }, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true
+  })
+if (fond) {
+  lancer(fond)
+  console.log(JSON.stringify({ type: 'system', subtype: 'task_started', task_id: 'f', is_backgrounded: true, description: 'fond' }))
+}
+commandes.forEach((command, i) => dire('assistant', { type: 'tool_use', id: 'c' + i, name: 'Bash', input: { command } }))
+for (const [i, commande] of commandes.entries()) {
+  const shell = lancer(commande)
+  if (repondApresS && i === commandes.length - 1) setTimeout(() => shell.stdin.end('suite\\n'), repondApresS * 1000)
+  await new Promise((fini) => shell.on('exit', fini))
+  dire('user', { type: 'tool_result', tool_use_id: 'c' + i })
+}
+setTimeout(() => {}, ${LIMITE_S}e3)
+`
+
 /** Comme le CLI Claude : le shell reste derrière la commande, et l'entrée est fermée. */
 const envelopper = (commande) =>
   `eval '${commande.replaceAll("'", "'\\''")}' < /dev/null && pwd -P > /dev/null`
@@ -383,6 +437,8 @@ const envelopper = (commande) =>
 /**
  * Les représentants : { famille, nom, script }. `script` passe par Git Bash, comme les commandes des agents ; `d` est
  * le dossier de travail, `port` un serveur local qui accepte et ne répond jamais. `seul` : sans l'enveloppe du CLI.
+ * `message` : plusieurs commandes demandées ensemble. `inconnuAttendu` : rien ne permet de le juger, il ne doit
+ * surtout pas être dit figé.
  */
 export const REPRESENTANTS = [
   {
@@ -457,11 +513,90 @@ export const REPRESENTANTS = [
     seul: true,
     script: ({ d }) => `npx vitest run --root ${d}`
   },
-  // `env` détache l'enfant de son parent Windows, comme le font tubes et scripts sous Git Bash.
+  // LES PAUSES VOLONTAIRES, trait pour trait un blocage vu de Windows.
+  {
+    famille: 'sleep et until',
+    nom: 'pause Perl',
+    script: () => `perl -e "sleep ${LIMITE_S}"; date`
+  },
+  {
+    famille: 'programme Node',
+    nom: 'setTimeout simple',
+    script: () => `node -e "setTimeout(()=>console.log(1),${LIMITE_S}000)"; date`
+  },
+  {
+    famille: 'programme Node',
+    nom: 'setTimeout de durée calculée',
+    inconnuAttendu: true,
+    script: () => `node -e "setTimeout(()=>console.log(1),${LIMITE_S}*1000)"; date`
+  },
+  {
+    famille: 'réseau',
+    nom: 'programme compilé qui patiente (ping)',
+    inconnuAttendu: true,
+    script: () => `ping -n 2 -w ${LIMITE_S}000 192.0.2.1; date`
+  },
+  // LE TRAVAIL SE FAIT AILLEURS, chez un service ou un programme que la commande ne fait qu'attendre.
+  {
+    famille: 'PowerShell',
+    nom: 'recherche faite par un service Windows',
+    inconnuAttendu: true,
+    script: ({ d }) => `powershell -NoProfile -ExecutionPolicy Bypass -File ${d}/service.ps1`
+  },
+  {
+    famille: 'PowerShell',
+    nom: 'recherche d’un service, parcourue par foreach',
+    inconnuAttendu: true,
+    script: ({ d }) =>
+      `powershell -NoProfile -ExecutionPolicy Bypass -File ${d}/service-en-boucle.ps1`
+  },
+  {
+    famille: 'PowerShell',
+    nom: 'objet COM d’un autre programme',
+    inconnuAttendu: true,
+    script: ({ d }) => `powershell -NoProfile -ExecutionPolicy Bypass -File ${d}/com.ps1`
+  },
+  {
+    famille: 'programme Node',
+    nom: 'fichier guetté (fs.watch)',
+    inconnuAttendu: true,
+    script: ({ d }) => `node ${d}/guet.mjs ${d}/guette`
+  },
+  {
+    famille: 'programme Node',
+    nom: 'réponse attendue sur un tuyau Windows',
+    inconnuAttendu: true,
+    script: ({ d }) => `node ${d}/tuyau.mjs`
+  },
+  // Il ne se tait que 75 s, mais sa demande en a alors 170 : seul son vrai départ compte.
+  {
+    famille: 'script Python',
+    nom: 'silencieux 75 s, en file derrière une autre',
+    message: ({ d }) => ({
+      commandes: ['sleep 95', `python ${d}/saisie.py; date`],
+      repondApresS: 75
+    })
+  },
   {
     temoin: true,
-    nom: 'programme figé',
-    script: () => `env node -e 'setTimeout(() => {}, ${LIMITE_S}e3)'; date`
+    nom: 'programme bloqué, en file derrière une autre',
+    message: ({ d }) => ({ commandes: ['sleep 30', `python ${d}/bloque.py; date`] })
+  },
+  {
+    temoin: true,
+    nom: 'programme bloqué, pendant qu’une tâche de fond tourne',
+    message: ({ d }) => ({
+      fond: `until [ $SECONDS -ge ${LIMITE_S} ]; do sleep 10; done`,
+      commandes: [`python ${d}/bloque.py; date`]
+    })
+  },
+  // `env` détache l'enfant de son parent Windows, comme le font tubes et scripts sous Git Bash.
+  { temoin: true, nom: 'programme bloqué', script: ({ d }) => `env python ${d}/bloque.py; date` },
+  {
+    temoin: true,
+    nom: 'verrou pris deux fois',
+    script: () =>
+      `python -c 'import threading; l = threading.Lock(); l.acquire(); l.acquire()'; date`
   },
   { temoin: true, nom: 'attend une saisie', script: () => `python -c 'input()'; date`, seul: true }
 ]
@@ -479,6 +614,14 @@ async function preparerTerrain(moteur) {
   poser('pause.ps1', PS1_PAUSE)
   poser('parcours.mjs', NODE_PARCOURS)
   poser('udp.mjs', UDP)
+  poser('bloque.py', BLOQUE)
+  poser('service.ps1', PS1_SERVICE)
+  poser('service-en-boucle.ps1', PS1_SERVICE_EN_BOUCLE)
+  poser('com.ps1', PS1_COM)
+  poser('guet.mjs', GUET)
+  mkdirSync(join(d, 'guette'), { recursive: true })
+  poser('saisie.py', 'input()\n')
+  poser('faux-cli.mjs', FAUX_CLI)
 
   // La vraie file, mais à nous : la place du poste reste libre pour les autres fils.
   const file = {
@@ -499,13 +642,19 @@ await prendreUnePlace({ ...${JSON.stringify(file)}, env: {}, attenteMaxMs: ${LIM
   poser('reservations.json.en-cours', JSON.stringify({ [tenu]: { fil: 'conv-b', at: Date.now() } }))
 
   // Le client arrêté au ménage coupe sa connexion : attendu.
-  const serveur = createServer((client) => client.on('error', () => {})).unref()
+  const muet = () => createServer((client) => client.on('error', () => {})).unref()
+  const serveur = muet()
   await new Promise((pret) => serveur.listen(0, '127.0.0.1', pret))
+  const tuyau = `\\\\.\\pipe\\rejeu-muet-${process.pid}`
+  const serveurDuTuyau = muet()
+  await new Promise((pret) => serveurDuTuyau.listen(tuyau, pret))
+  poser('tuyau.mjs', attendreLeTuyau(tuyau))
   return {
     d,
     port: serveur.address().port,
     ranger: async () => {
       serveur.close()
+      serveurDuTuyau.close()
       await place.liberer()
       // Un dossier encore tenu par un processus qui finit de mourir survit au premier passage, parfois sans erreur.
       for (let passe = 0; passe < 10 && existsSync(d); passe++) {
@@ -574,6 +723,61 @@ export async function observer(
   return suivis
 }
 
+/** Un message de plusieurs commandes, suivi par le vrai suivi de l'app ; il ne lui manque que le droit d'arrêter. */
+async function suivreUnMessage({ message, ...reste }, terrain, moteur, rang, dureeMs) {
+  const dossier = `${terrain.d}/donnees-${rang}`
+  // Allumé ici quoi que dise le défaut de l'app : c'est la coupure qu'on juge.
+  await moteur.reglerAgir(true, dossier)
+  const cli = spawn(
+    process.execPath,
+    [`${terrain.d}/faux-cli.mjs`, JSON.stringify(message(terrain))],
+    { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }
+  )
+  const depart = Date.now()
+  const passeS = () => Math.round((Date.now() - depart) / 1000)
+  const suivi = {
+    ...reste,
+    attente: moteur.nouvelleAttente(
+      { id: reste.nom, qui: 'commande', nom: reste.nom, pid: cli.pid },
+      depart
+    ),
+    mesures: 0,
+    etats: {},
+    motifs: new Set()
+  }
+  const sorti = () => (suivi.sortiTropTot ??= passeS())
+  cli.on('error', sorti).on('exit', sorti)
+  const vrai = moteur.suivreLesAttentes({
+    provider: 'claude',
+    cle: `rejeu-${rang}`,
+    pidCli: cli.pid,
+    dossier,
+    sonde: {
+      ...moteur.sonde,
+      sonderSiMuette: async (...recu) => {
+        const mesure = await moteur.sonde.sonderSiMuette(...recu)
+        if (mesure && 'processus' in mesure) suivi.mesures++
+        return mesure
+      }
+    },
+    couper: async ({ attente }) => {
+      suivi.coupure ??= { apresS: passeS(), motif: `suivi réel, ${attente.nom}` }
+      return { faite: false, refus: 'rejeu' }
+    },
+    emettre: (ligne) => {
+      const lue = moteur.lireLigneDAttente(ligne)
+      if (!lue || Date.now() - depart < moteur.REGLAGES_ATTENTES.commandeFigeeMs) return
+      suivi.etats[lue.etat] = (suivi.etats[lue.etat] ?? 0) + 1
+      suivi.motifs.add(lue.etat)
+    }
+  })
+  cli.stdout.setEncoding('utf8').on('data', (texte) => vrai.lire(texte))
+  await dormir(dureeMs)
+  vrai.arreter()
+  cli.off('exit', sorti)
+  return suivi
+}
+
 /** Ceux que la sonde a perdus de vue portent encore notre dossier, unique, dans leur ligne de commande. */
 const ARRET_PAR_DOSSIER = `
 $tous = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CommandLine
@@ -616,7 +820,10 @@ async function jouerLesRepresentants(moteur) {
   try {
     // Au-delà du seuil, plus de quoi lire plusieurs mesures après lui.
     const dureeMs = moteur.REGLAGES_ATTENTES.commandeFigeeMs + 90_000
-    const lances = REPRESENTANTS.map(({ script, seul, ...reste }) => {
+    const messages = REPRESENTANTS.filter((r) => r.message).map((r, rang) =>
+      suivreUnMessage(r, terrain, moteur, rang, dureeMs)
+    )
+    const lances = REPRESENTANTS.filter((r) => r.script).map(({ script, seul, ...reste }) => {
       const enfant = spawn(GIT_BASH, ['-c', seul ? script(terrain) : envelopper(script(terrain))], {
         cwd: RACINE,
         stdio: ['pipe', 'ignore', 'ignore'],
@@ -627,7 +834,7 @@ async function jouerLesRepresentants(moteur) {
       enfant.on('exit', () => (sorti = true))
       return { ...reste, pid: enfant.pid, sorti: () => sorti }
     })
-    suivis = await observer(lances, moteur, { dureeMs })
+    suivis = [...(await observer(lances, moteur, { dureeMs })), ...(await Promise.all(messages))]
     return suivis
   } finally {
     await arreter(suivis, moteur, `rejeu-attentes-${process.pid}`)
@@ -669,7 +876,10 @@ export function raisonsDInterdire(bilan, suivis) {
     if (siens.length === 0) raisons.push(`famille oubliée : ${famille}`)
     // « inconnu » partout ne couperait rien et ne prouverait rien.
     for (const s of siens.filter(
-      (s) => !s.coupure && (!s.mesures || !(s.etats.avance || s.etats['attente-legitime']))
+      (s) =>
+        !s.coupure &&
+        (!s.mesures ||
+          !(s.etats.avance || s.etats['attente-legitime'] || (s.inconnuAttendu && s.etats.inconnu)))
     )) {
       raisons.push(
         `famille non prouvée : ${famille}, ${s.nom} (aucun verdict utile au-delà du seuil)`

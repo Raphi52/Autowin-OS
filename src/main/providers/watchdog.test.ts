@@ -165,21 +165,35 @@ describe('assertArgvWithinLimit (anti spawn ENAMETOOLONG)', () => {
 
 describe('withIdleDeadline', () => {
   it('ne coupe PAS tant que des battements arrivent, coupe dès le silence', async () => {
-    let fini: (v: string) => void = () => undefined
-    const travail = new Promise<string>((resolve) => {
-      fini = resolve
-    })
-    const { promise, beat } = withIdleDeadline(travail, 40, 'silence coordination')
-    for (let i = 0; i < 5; i++) {
-      await wait(20)
-      beat()
-    }
-    fini('livré')
-    await expect(promise).resolves.toBe('livré')
+    // fix-ok: cause mesurée — 20 ms réelles en durent plus de 40 sur un poste chargé, et le délai coupait.
+    vi.useFakeTimers()
+    try {
+      let fini: (v: string) => void = () => undefined
+      const travail = new Promise<string>((resolve) => {
+        fini = resolve
+      })
+      const { promise, beat } = withIdleDeadline(travail, 40, 'silence coordination')
+      const livre = expect(promise).resolves.toBe('livré')
+      // 5 × 39 ms : bien au-delà du délai en tout, jamais 40 ms sans battement.
+      for (let i = 0; i < 5; i++) {
+        await vi.advanceTimersByTimeAsync(39)
+        beat()
+      }
+      fini('livré')
+      await livre
 
-    const jamais = new Promise<string>(() => undefined)
-    const mort = withIdleDeadline(jamais, 20, 'silence coordination')
-    await expect(mort.promise).rejects.toThrow('silence coordination')
+      const coupe = vi.fn()
+      const jamais = new Promise<string>(() => undefined)
+      const mort = withIdleDeadline(jamais, 20, 'silence coordination', coupe)
+      const refus = expect(mort.promise).rejects.toThrow('silence coordination')
+      await vi.advanceTimersByTimeAsync(19)
+      expect(coupe).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(coupe).toHaveBeenCalledOnce()
+      await refus
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

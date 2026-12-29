@@ -1,6 +1,12 @@
 import { execFileHorsFil } from '../gel/execution-hors-fil'
 import { withHardDeadline } from '../providers/watchdog'
-import { lireLesProgrammes, pausesDuProgramme, type Programmes } from './programme-interprete'
+import {
+  attendDehors,
+  langageDe,
+  lireLesProgrammes,
+  pausesDuProgramme,
+  type Programmes
+} from './programme-interprete'
 import { REGLAGES_ATTENTES, type ReglagesAttentes } from './reglages-attentes'
 import {
   fautIlSonder,
@@ -213,6 +219,33 @@ function decouperArbre(
 const PASSIF =
   /^(?:bash|sh|dash|zsh|cmd|conhost|openconsole|env|xargs|cat|tee|head|tail|grep|sed|awk|gawk|sort|uniq|wc|tr|cut|winpty|winpty-agent)\.exe$/u
 
+/**
+ * Programmes compilés qui n'ont jamais de pause à eux : immobiles, ils sont bloqués. La liste est
+ * courte exprès. `git-lfs` et `git-remote-https` réessaient le réseau ; `ping`, `gh`, un jeu d'essai compilé peuvent dormir exprès, et rien ne le montre.
+ */
+const SANS_PAUSE =
+  /^(?:git|find|xargs|rg|jq|tar|gzip|unzip|zip|cp|mv|rm|ls|du|diff|cksum|md5sum|sha\d+sum|timeout|time|esbuild|vim?|nano|less|more)\.exe$/u
+
+/** Pourquoi l'immobilité de cet arbre ne prouve rien ; `undefined` : elle prouve un blocage. */
+function pourquoiAveugle(vivants: ProcessusLu[], programmes: Programmes): string | undefined {
+  if (vivants.length === 0) return undefined
+  if (vivants.every((p) => PASSIF.test(p.nom) || programmes.get(p.pid)?.lanceur)) {
+    return 'le programme attendu est invisible'
+  }
+  // Un interpréteur se juge sur son code, déjà lu ; les autres, sur leur ligne.
+  if (
+    vivants.some(({ pid, nom, commande }) =>
+      langageDe(nom) ? programmes.get(pid)?.illisible : attendDehors(commande)
+    )
+  ) {
+    return 'un programme en cours fait peut-être une pause, ou attend un autre programme'
+  }
+  const inconnu = vivants.find(
+    ({ nom }) => !PASSIF.test(nom) && !SANS_PAUSE.test(nom) && !langageDe(nom)
+  )
+  return inconnu && `${inconnu.nom} fait peut-être une pause`
+}
+
 /** Mesure l'arbre d'une attente. `null` : le numéro désigne désormais un autre programme. */
 export function mesurerArbre(
   photo: Photo,
@@ -227,12 +260,7 @@ export function mesurerArbre(
     const texte = programmes.get(pid)?.texte
     return reconnaitreAttente({ nom, commande: texte ? `${commande}\n${texte}` : commande }) ?? []
   })
-  const aveugle =
-    vivants.length > 0 && vivants.every((p) => PASSIF.test(p.nom))
-      ? 'le programme attendu est invisible'
-      : vivants.some((p) => programmes.get(p.pid)?.illisible)
-        ? 'un script en cours ne se lit pas'
-        : undefined
+  const aveugle = pourquoiAveugle(vivants, programmes)
   return {
     a,
     processus: vivants.map(({ pid, creeA, nom, processeurMs, octetsLus, octetsEcrits }) => ({
@@ -260,20 +288,33 @@ const RELAIS_DE_L_APP = /windows-survivable-runner/u
 const essentiel = (commande: string): string => commande.replace(/["'`\\\s]/gu, '')
 const LONGUEUR_COMPARABLE = 8
 
+/** Ce qu'un programme a reçu, sans son propre chemin. */
+const parametres = (commande: string): string =>
+  essentiel(commande.replace(/^\s*(?:"[^"]*"|\S+)\s*/u, ''))
+
+export interface CommandeCherchee {
+  commande: string
+  /** Quand elle a été demandée : ses programmes sont nés après. */
+  depuis: number
+  /** La seule commande de premier plan possible. */
+  seule: boolean
+  /** Tâches de fond en cours sous le même CLI : elles ont aussi leur shell. */
+  fonds: number
+}
+
 /**
  * Le shell d'une commande, parmi les descendants du CLI. Aucun CLI n'annonce son numéro.
  *
- * Par le texte de la commande d'abord. Claude ne l'écrit pas dans la ligne de son shell (il la lui
- * dicte par l'entrée) : si c'est la `seule` commande possible, on accepte alors le SEUL shell ouvert, ou
- * le seul qui ait lancé un programme : Claude garde un shell d'avance, vide, pour la commande suivante.
- * Au moindre doute, `null` : suivre le shell d'une autre commande ferait passer un travail vivant
- * pour figé.
+ * Par le texte de la commande d'abord, dans la ligne du shell ou de ses programmes. Claude ne l'écrit pas
+ * toujours dans celle de son shell (il la lui dicte par l'entrée) : si c'est la `seule` commande possible,
+ * on accepte alors le SEUL shell dont tous les programmes sont nés après la demande, une fois les tâches de
+ * fond comptées ; Claude garde aussi un shell d'avance, vide, pour la commande suivante. Au moindre
+ * doute, `null` : suivre le shell d'une autre commande ferait passer un travail vivant pour figé.
  */
 export function trouverLeShell(
   photo: Photo,
   pidCli: number,
-  commande: string,
-  seule: boolean
+  { commande, depuis, seule, fonds }: CommandeCherchee
 ): number | null {
   const { processus } = photo
   const shells: ProcessusLu[] = []
@@ -290,17 +331,32 @@ export function trouverLeShell(
   if (!cli) return null
   descendre(cli, new Set([pidCli]))
   const cherchee = essentiel(commande)
-  const parTexte =
-    cherchee.length < LONGUEUR_COMPARABLE
-      ? []
-      : shells.filter((p) => essentiel(p.commande).includes(cherchee))
-  const occupes = (): ProcessusLu[] =>
-    shells.filter(({ pid, creeA }) =>
-      decouperArbre(photo, { processus: { pid, noteA: creeA } })?.some((p) => !PASSIF.test(p.nom))
-    )
-  const candidats =
-    parTexte.length > 0 ? parTexte : !seule ? [] : shells.length > 1 ? occupes() : shells
-  return candidats.length === 1 ? candidats[0].pid : null
+  const unSeul = (candidats: Array<{ pid: number }>): number | null =>
+    candidats.length === 1 ? candidats[0].pid : null
+  if (cherchee.length >= LONGUEUR_COMPARABLE) {
+    const parTexte = shells.filter((p) => essentiel(p.commande).includes(cherchee))
+    if (parTexte.length > 0) return unSeul(parTexte)
+  }
+
+  const occupes = shells.flatMap(({ pid, creeA }) => {
+    const arbre = decouperArbre(photo, { processus: { pid, noteA: creeA } }) ?? []
+    const programmes = arbre.filter((p) => !PASSIF.test(p.nom))
+    return programmes.length > 0 ? [{ pid, programmes }] : []
+  })
+  const nesApres = occupes.filter(({ programmes }) =>
+    programmes.every((p) => p.creeA >= depuis - MARGE_CREATION_MS)
+  )
+  const reconnus = nesApres.filter(({ programmes }) =>
+    programmes.some((p) => {
+      const recus = parametres(p.commande)
+      return recus.length >= LONGUEUR_COMPARABLE && cherchee.includes(recus)
+    })
+  )
+  if (reconnus.length > 0) return unSeul(reconnus)
+  if (!seule) return null
+  if (fonds === 0 && shells.length === 1) return shells[0].pid
+  // Une tâche de fond en boucle a aussi des programmes récents : il faut voir son shell ET le nôtre.
+  return occupes.length > fonds ? unSeul(nesApres) : null
 }
 
 async function photographier(delaiMs: number): Promise<Photo> {
@@ -333,8 +389,7 @@ export interface Sonde {
   /** Le shell de cette commande sous ce CLI, ou `null` si rien ne le désigne sûrement. */
   localiser: (
     pidCli: number,
-    commande: string,
-    seule: boolean,
+    cherchee: CommandeCherchee,
     reglages?: ReglagesAttentes
   ) => Promise<number | null>
   /** `undefined` : on ne sait pas, et on ne conclut rien. */
@@ -389,11 +444,11 @@ export function creerSondeComplete(prendre: typeof photographier = photographier
 
   return {
     sonderSiMuette,
-    localiser: async (pidCli, commande, seule, reglages = REGLAGES_ATTENTES) => {
+    localiser: async (pidCli, cherchee, reglages = REGLAGES_ATTENTES) => {
       try {
         const { photo } = photoPartagee(reglages.delaiSondeMs)
         const lue = await withHardDeadline(photo, reglages.delaiSondeMs, 'délai dépassé')
-        return trouverLeShell(lue, pidCli, commande, seule)
+        return trouverLeShell(lue, pidCli, cherchee)
       } catch {
         return null
       }

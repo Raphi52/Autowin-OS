@@ -290,6 +290,8 @@ describe('observabilite orchestration', () => {
     expect(message?.payloads.find((charge) => charge.kind === 'user-message')?.content).toBe(
       'MISSION DU SOUS-AGENT'
     )
+    // Le journal reste ouvert entre deux écritures : sous Node 20, son dossier ne partirait pas.
+    trace.fermer()
     supprimerArbre(root)
   })
 

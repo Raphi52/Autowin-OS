@@ -26,6 +26,7 @@
  * 100 000 opérations disque par seconde jusqu'au redémarrage (fenêtre figée 701 s dans la journée).
  * La poignée restée ouverte empêchait aussi d'effacer le dossier parent (ENOTEMPTY).
  */
+import { errorMonitor, type EventEmitter } from 'node:events'
 import { realpathSync, watch, type FSWatcher, type WatchListener } from 'node:fs'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 
@@ -50,7 +51,8 @@ export function realCanonique(chemin: string): string {
 
 /**
  * `fs.watch` sur la forme canonique de `chemin` ; mêmes options, même veilleur rendu. Le dossier
- * disparaît : le veilleur se FERME et lève `error` (ENOENT) — l'appelant y range déjà sa panne.
+ * disparaît : le veilleur se FERME, l'annonce par `close` et lève `error` (ENOENT, ou EPERM quand Windows
+ * le signale lui-même, avant Node 22) — l'appelant y range déjà sa panne.
  */
 export function surveillerDossier(
   chemin: string,
@@ -58,6 +60,7 @@ export function surveillerDossier(
   ecouteur: WatchListener<string>
 ): FSWatcher {
   const dossier = realCanonique(chemin)
+  let fermetureAnnoncee = false
   const veilleur = watch(dossier, options, (evenement, nom) => {
     // Un changement ordinaire porte toujours un nom RELATIF au dossier : un chemin complet est la
     // seule marque de sa disparition.
@@ -65,6 +68,7 @@ export function surveillerDossier(
       ecouteur(evenement, nom)
       return
     }
+    fermetureAnnoncee = true
     veilleur.close()
     // Sans écouteur, `error` tuerait le processus : la fermeture suffit alors.
     if (veilleur.listenerCount('error') > 0) {
@@ -73,6 +77,11 @@ export function surveillerDossier(
         Object.assign(new Error(`dossier surveillé disparu : ${dossier}`), { code: 'ENOENT' })
       )
     }
+  })
+  // Sur une erreur de Windows, Node ferme sa poignée sans émettre `close`. `errorMonitor` écoute sans
+  // compter comme un écouteur d'`error` : une erreur que personne ne traite reste visible.
+  ;(veilleur as EventEmitter).on(errorMonitor, () => {
+    if (!fermetureAnnoncee) veilleur.emit('close')
   })
   return veilleur
 }

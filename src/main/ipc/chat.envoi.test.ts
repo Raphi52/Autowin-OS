@@ -20,6 +20,8 @@ vi.mock('electron', () => ({
 }))
 
 const MESSAGES = [{ role: 'user', content: 'bonjour' }]
+/** Seule une suite du mode auto est retenue par un redémarrage. */
+const SUITE_AUTO = [{ role: 'user', content: 'bonjour', suiteDuModeAuto: true }]
 let dossier = ''
 beforeEach(() => {
   dossier = mkdtempSync(join(tmpdir(), 'envoi-chat-'))
@@ -42,7 +44,8 @@ function monter() {
   const sonde = vi
     .mocked(ipcMain.handle)
     .mock.calls.findLast(([nom]) => nom === 'os:pilotChat:active')![1]
-  const envoyer = async (fil: string): Promise<unknown> => canal(event, MESSAGES, fil)
+  const envoyer = async (fil: string, messages = MESSAGES): Promise<unknown> =>
+    canal(event, messages, fil)
   return { tours, pilote, fenetre, envoyer, actif: (fil: string): unknown => sonde(event, fil) }
 }
 
@@ -61,7 +64,7 @@ describe('l’envoi d’un message', () => {
     if (retenu) tours.departs.retenir()
     const passer = vi.spyOn(tours.departs, 'passer')
     tours.setRecovered('A', new AbortController(), new Promise<void>(() => undefined))
-    await expect(envoyer('A')).rejects.toThrow('tour repris')
+    await expect(envoyer('A', retenu ? SUITE_AUTO : MESSAGES)).rejects.toThrow('tour repris')
     expect(passer).not.toHaveBeenCalled()
     expect(pilote).not.toHaveBeenCalled()
   })

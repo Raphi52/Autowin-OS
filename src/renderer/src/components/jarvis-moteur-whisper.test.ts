@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { codeErreurMicro, fabriqueWhisper, type MoteurVocal } from './jarvis-moteur-whisper'
 import { TAUX_WHISPER } from './whisper-audio'
+import { promesseOuverte } from '../../../shared/promesse-ouverte'
 
 const TAILLE_BLOC = 1_600 // 100 ms à 16 kHz
 
@@ -160,7 +161,7 @@ describe('moteur Whisper local', () => {
   })
 
   it('un aperçu tardif de la première phrase ne peut pas éveiller la suivante', async () => {
-    const apercu = Promise.withResolvers<string>()
+    const apercu = promesseOuverte<string>()
     const h = monter(vi.fn(async () => 'première phrase').mockReturnValueOnce(apercu.promise))
     h.moteur.interimResults = true
     h.moteur.start()
@@ -341,7 +342,7 @@ describe('fin de commande vocale', () => {
   })
 
   it('attend un résultat encore en calcul au lieu de lancer Whisper deux fois', async () => {
-    const enCours = Promise.withResolvers<string>()
+    const enCours = promesseOuverte<string>()
     const transcrire = vi.fn(() => enCours.promise)
     const h = await ecouter(transcrire)
     await dire(8, 3)
@@ -418,7 +419,7 @@ describe('fin de commande vocale', () => {
   })
 
   it('un arrêt suivi d’une reprise invalide même un résultat final en vol', async () => {
-    const enCours = Promise.withResolvers<string>()
+    const enCours = promesseOuverte<string>()
     const h = await ecouter(() => enCours.promise)
     await dire(8, 7)
     h.moteur.stop()

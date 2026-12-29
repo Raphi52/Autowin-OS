@@ -31,6 +31,8 @@ const SIGNES_DE_VERROU = [
   // Les références : ORIG_HEAD, HEAD, une branche — même cause, autre verrou.
   /cannot lock ref/i,
   /update_ref failed for ref/i,
+  // Deux `git fetch` simultanés : le second trouve la référence déjà avancée par le premier.
+  /incorrect old value provided/i,
   /*
    * LE CROCHET DE TRANSACTION DE REFERENCES — troisieme visage du meme probleme, rencontre au
    * troisieme passage de la sonde. Git refuse une mise a jour de reference pendant qu'une autre

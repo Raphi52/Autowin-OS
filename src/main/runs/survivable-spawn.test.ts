@@ -5,18 +5,21 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
-  rmSync,
   writeFileSync
 } from 'node:fs'
 import { constants, getPriority, setPriority, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { build } from 'esbuild'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import { stdoutJournalPath, survivableExitCode } from './stdout-journal'
 import { NOM_DU_PROGRAMME, spawnSurvivable, usesWindowsSurvivalRelay } from './survivable-spawn'
 
 /** Vrais processus : c'est la SURVIE qu'on veut prouver, pas notre idée de la survie. */
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
+
+/** Le relais ferme ses journaux après la fin de l'agent : son dossier part dès qu'il les a lâchés. */
+const ranger = (dossier: string): Promise<void> => supprimerArbreAsync(dossier, { tentatives: 50 })
 
 // Le tout premier lancement fabrique le programme du relais : une fois par poste, hors des délais que
 // ces tests mesurent, comme dans l'app où un seul agent le paie.
@@ -27,12 +30,12 @@ beforeAll(async () => {
   await waitForClose(run.child)
   run.release()
   await run.journalRange
-  rmSync(racine, { recursive: true, force: true })
+  await ranger(racine)
 }, 120_000)
 
 const dirs: string[] = []
-afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
+afterEach(async () => {
+  for (const d of dirs.splice(0)) await ranger(d)
 })
 
 function tempRoot(): string {

@@ -293,6 +293,79 @@ describe('ce qui ne prouve pas un avancement, et ce qui n’est pas un blocage',
   })
 })
 
+describe('ce que Claude fait quand rien de visible n’arrive', () => {
+  const morceau = (event: object): string =>
+    JSON.stringify({ type: 'stream_event', event, session_id: 's', parent_tool_use_id: null })
+  const delta = (d: object): string => morceau({ type: 'content_block_delta', index: 2, delta: d })
+  const debutDOutil = (name: string): string =>
+    morceau({ type: 'content_block_start', index: 2, content_block: { type: 'tool_use', name } })
+  const ecrire = (caracteres: number): string =>
+    delta({ type: 'input_json_delta', partial_json: 'x'.repeat(caracteres) })
+
+  // conv-529, 28/12/2026 : 64 s de bloc vide pendant l'écriture d'une commande de 16 861 caractères.
+  it('dit la commande qu’il écrit, et sa taille qui monte', async () => {
+    const { suivi, derniere } = suivre('claude', travaille)
+    suivi.lireLigne(delta({ type: 'text_delta', text: 'J’écris 100 idées.' }))
+    suivi.lireLigne(debutDOutil('Bash'))
+    const lues: Array<string | undefined> = []
+    for (let i = 0; i < 12; i += 1) {
+      suivi.lireLigne(ecrire(1_400))
+      await attendre(5 * S)
+      lues.push(derniere()?.phrase)
+    }
+    expect(lues[1]).toBe('Claude écrit sa prochaine action (Bash), 2 800 caractères')
+    expect(lues[11]).toBe('Claude écrit sa prochaine action (Bash), 16 800 caractères')
+    expect(derniere()?.etat).toBe('avance')
+
+    suivi.lireLigne(JSON.stringify(outilClaude('t', 'Bash', { command: 'node cent.mjs' })))
+    await attendre(5 * S)
+    expect(derniere()?.etat).toBe('finie')
+    suivi.arreter()
+  })
+
+  it('dit qu’il réfléchit quand sa pensée arrive vide', async () => {
+    const { suivi, derniere } = suivre('claude', travaille)
+    for (let i = 0; i < 3; i += 1) {
+      suivi.lireLigne(delta({ type: 'thinking_delta', thinking: '', estimated_tokens: 50 }))
+      await attendre(5 * S)
+    }
+    expect(derniere()).toEqual({ etat: 'avance', phrase: 'Claude réfléchit' })
+    suivi.arreter()
+  })
+
+  it('dit qu’on attend sa réponse avant le premier signe', async () => {
+    const { suivi, derniere } = suivre('claude', travaille)
+    await attendre(10 * S)
+    expect(derniere()).toEqual({ etat: 'avance', phrase: 'Claude prépare sa réponse' })
+    suivi.arreter()
+  })
+
+  it('laisse parler la ligne d’une nouvelle tentative annoncée', async () => {
+    const { suivi, lignes } = suivre('claude', travaille)
+    const reessaie = { type: 'system', subtype: 'api_retry', retry_delay_ms: 20 * S }
+    suivi.lireLigne(JSON.stringify(reessaie))
+    await attendre(20 * S)
+    expect(lignes).toEqual([])
+    suivi.arreter()
+  })
+
+  it('se tait tant que du texte ou une pensée lisible s’affiche', async () => {
+    const { suivi, lignes } = suivre('claude', travaille)
+    for (let i = 0; i < 10; i += 1) {
+      suivi.lireLigne(
+        delta(
+          i % 2
+            ? { type: 'text_delta', text: 'mot ' }
+            : { type: 'thinking_delta', thinking: 'je compare' }
+        )
+      )
+      await attendre(5 * S)
+    }
+    expect(lignes).toEqual([])
+    suivi.arreter()
+  })
+})
+
 describe('le filet sait si le suivi le couvre', () => {
   const agir = vi.fn()
   const EN_FOND = {
@@ -398,8 +471,65 @@ describe('rendre la main à l’agent', () => {
     suivi.lireLigne(JSON.stringify(outilClaude('a', 'Bash', { command: 'un' })))
     suivi.lireLigne(JSON.stringify(outilClaude('b', 'Bash', { command: 'deux' })))
     await attendre(70 * S)
-    const recu = localiser.mock.calls.map(([, commande, seule]) => `${commande} ${seule}`)
+    const recu = localiser.mock.calls.map(([, { commande, seule }]) => `${commande} ${seule}`)
     expect([...new Set(recu)]).toEqual(['un true', 'deux false'])
+    suivi.arreter()
+  })
+
+  it('une commande bloquée se repère et se coupe même si une tâche de fond, plus ancienne, tourne', async () => {
+    const couper = coupe()
+    const localiser = vi.fn(async (...[, { seule }]: Parameters<Sonde['localiser']>) =>
+      seule ? 42 : null
+    )
+    const { suivi } = suivre('claude', { ...dort, localiser }, { couper })
+    suivi.lireLigne(
+      JSON.stringify({
+        type: 'system',
+        subtype: 'task_started',
+        task_id: 'f',
+        is_backgrounded: true,
+        description: 'recherche'
+      })
+    )
+    await attendre(10 * S)
+    suivi.lireLigne(JSON.stringify(outilClaude('b', 'Bash', { command: 'bloquee' })))
+    await attendre(130 * S)
+    expect(localiser.mock.calls[0]![1]).toEqual({
+      commande: 'bloquee',
+      depuis: T0 + 10 * S,
+      seule: true,
+      fonds: 1
+    })
+    expect(couper).toHaveBeenCalledTimes(1)
+    expect(couper.mock.calls[0]![0].attente.nom).toBe('bloquee')
+    suivi.arreter()
+  })
+
+  it('une commande en file : le silence part de son vrai départ, pas de la demande', async () => {
+    const couper = coupe()
+    const vraiDepart = T0 + 130 * S
+    const sonde: Sonde = {
+      localiser: async (_cli, { commande, seule }) => (commande === 'deux' && seule ? 42 : null),
+      sonderSiMuette: async (...recu) => {
+        const mesure = (await dort.sonderSiMuette(...recu)) as MesureReussie
+        return { ...mesure, processus: [{ ...mesure.processus[0]!, creeA: vraiDepart }] }
+      }
+    }
+    const { suivi, derniere } = suivre('claude', sonde, { couper })
+    for (const nom of ['un', 'deux'])
+      suivi.lireLigne(JSON.stringify(outilClaude(nom, 'Bash', { command: nom })))
+    await attendre(130 * S)
+    // C'est la première qu'on attend, pas celle qui fait la queue.
+    expect(derniere()?.phrase).toContain('(un)')
+    const resultat = { content: [{ type: 'tool_result', tool_use_id: 'un' }] }
+    suivi.lireLigne(JSON.stringify({ type: 'user', message: resultat }))
+    await attendre(100 * S)
+    expect(couper).not.toHaveBeenCalled()
+    expect(derniere()?.phrase).toContain('(deux)')
+    // Son jumeau : le même silence, passé le délai, est bien rendu à l'agent.
+    await attendre(15 * S)
+    expect(couper).toHaveBeenCalledTimes(1)
+    expect(couper.mock.calls[0]![0].attente.dernierAvancement.a).toBe(vraiDepart)
     suivi.arreter()
   })
 

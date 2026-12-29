@@ -23,9 +23,9 @@
  */
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { createRequire, registerHooks, stripTypeScriptTypes } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { require as exiger } from 'tsx/cjs/api'
 import { depassements, plancherBaisse, total } from './cliquet-par-fichier.mjs'
 
 const ICI = dirname(fileURLToPath(import.meta.url))
@@ -49,36 +49,10 @@ const MOTS_PARLANTS_AU_MOINS = 4
 const octets = (texte) => Buffer.byteLength(texte, 'utf8')
 
 /**
- * Charge des sources TypeScript sans compilation préalable. `transform` et non le simple retrait des
- * types : le catalogue importe des classes à propriétés déclarées dans le constructeur.
+ * Charge des sources TypeScript sans compilation préalable, par `tsx` : les outils équivalents de Node
+ * (`registerHooks`, `stripTypeScriptTypes`) manquent au Node 20 du poste.
  */
-function chargerSources(chemins) {
-  const hooks = registerHooks({
-    resolve(nom, contexte, suivant) {
-      try {
-        return suivant(nom, contexte)
-      } catch (erreur) {
-        if (!/^\.\.?\//u.test(nom)) throw erreur
-        return suivant(`${nom}.ts`, contexte)
-      }
-    },
-    load(url, contexte, suivant) {
-      if (!url.startsWith('file:') || !url.endsWith('.ts')) return suivant(url, contexte)
-      const source = readFileSync(fileURLToPath(url), 'utf8')
-      return {
-        format: 'module',
-        shortCircuit: true,
-        source: stripTypeScriptTypes(source, { mode: 'transform' })
-      }
-    }
-  })
-  try {
-    const charger = createRequire(import.meta.url)
-    return chemins.map((chemin) => charger(chemin))
-  } finally {
-    hooks.deregister()
-  }
-}
+const chargerSources = (chemins) => chemins.map((chemin) => exiger(chemin, import.meta.url))
 
 let composee
 

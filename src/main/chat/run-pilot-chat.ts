@@ -137,6 +137,8 @@ export type RunPilotChat = (
     council?: MembreCouncil[]
     tentativeCouncil?: string
     automatique?: boolean
+    /** Suite renvoyée par le mode auto : la seule qu'un redémarrage en file retient. */
+    suiteDuModeAuto?: boolean
   }>,
   conversationId?: string,
   modele?: RoleBinding | { modeleDuFil: RoleBinding },

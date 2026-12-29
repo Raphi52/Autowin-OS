@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { register } from '../../../mods/autowin/hooks/register.js'
-import { REGLE_BUREAU_CACHE } from '../../../mods/autowin/hooks/regles.js'
+import { REGLE_BUREAU_CACHE, REGLE_COMMANDE_LONGUE } from '../../../mods/autowin/hooks/regles.js'
 import {
   CHEMIN_REGLAGES_ADMIN,
   ID_MOD_AUTOWIN,
@@ -67,7 +67,9 @@ describe('mod Autowin — rien ne change hors d’une session lancée par Autowi
       description: string
     }
     const dehors = (await h(contexte({}), { tool: 'PowerShell' }, suite)) as { description: string }
-    expect(dedans.description).toBe('Runs a shell command.' + REGLE_BUREAU_CACHE)
+    expect(dedans.description).toBe(
+      'Runs a shell command.' + REGLE_COMMANDE_LONGUE + REGLE_BUREAU_CACHE
+    )
     expect(dehors.description).toBe('Runs a shell command.')
   })
 

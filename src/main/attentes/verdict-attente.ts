@@ -201,11 +201,18 @@ export function noterMesure(
   }
   const { reference } = attente
   const nature = reference && avancementEntre(reference, mesure, reglages)
+  // Une commande peut attendre son tour derrière une autre : son silence part de son vrai départ, la
+  // naissance de son dernier programme, pas de la demande.
+  const depart = Math.min(mesure.a, Math.max(...mesure.processus.map((p) => p.creeA)))
   return {
     ...attente,
     derniereMesure: mesure,
     reference: reference && !nature ? reference : mesure,
-    ...(nature ? { dernierAvancement: { a: mesure.a, nature } } : {})
+    ...(nature
+      ? { dernierAvancement: { a: mesure.a, nature } }
+      : depart > attente.dernierAvancement.a
+        ? { dernierAvancement: { a: depart, nature: 'debut' } }
+        : {})
   }
 }
 

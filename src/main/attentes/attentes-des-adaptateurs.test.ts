@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { lireLigneDAttente } from '../../shared/attente-du-tour'
 import { compteCodexDeTest } from '../providers/fixtures/compte-codex'
 import type { ProviderAdapter, SendOptions } from '../providers/types'
@@ -140,6 +140,12 @@ const CAS: Array<{
     ]
   }
 ]
+
+// Le premier chargement des adaptateurs peut prendre plus de 20 s sur un poste occupé : il ne doit
+// pas entamer le délai du premier test, qui mesure l'attente et non ce chargement.
+beforeAll(async () => {
+  await Promise.all(CAS.map(({ adaptateur }) => adaptateur()))
+}, 120_000)
 
 const ancienCodex = process.env.CODEX_BIN
 beforeEach(() => {

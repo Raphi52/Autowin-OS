@@ -7,7 +7,7 @@ import { signalerInterfaceVisible } from '../app/startup-gate'
 import type { AutowinOS } from '../app/os'
 import type { RunWorktreeCoordinator } from '../store/run-worktree-coordinator'
 import type { ProviderAdapter } from '../providers/types'
-import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import { attendreFichier } from '../gel/ecriture-hors-fil'
 
 /**
@@ -158,5 +158,5 @@ export async function demonterOs(
   if (appDataPrecedent === undefined) delete process.env.APPDATA
   else process.env.APPDATA = appDataPrecedent
   appDataPrecedent = undefined
-  if (jetable) supprimerArbre(jetable.racine)
+  if (jetable) await supprimerArbreAsync(jetable.racine)
 }

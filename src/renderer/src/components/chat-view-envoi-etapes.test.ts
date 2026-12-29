@@ -159,6 +159,14 @@ describe('chargeDuTour', () => {
     expect(charge[2].attachments).toBe(courante)
   })
 
+  it('seule la suite du mode auto porte sa marque : un message tapé n’attend jamais', () => {
+    const fil = [humain('Suite'), agent('')]
+    const transmis = (auto?: boolean): object =>
+      chargeDuTour(fil, [], SANS_MENTION, undefined, undefined, undefined, auto)[0]
+    expect(transmis(true)).toMatchObject({ suiteDuModeAuto: true })
+    expect(transmis()).not.toHaveProperty('suiteDuModeAuto')
+  })
+
   it('une réponse passée dit ses actions, ses fichiers et ses erreurs', () => {
     const reponse = agent('', {
       parts: [

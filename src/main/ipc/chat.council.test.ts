@@ -6,6 +6,7 @@ import { ActiveChatTurns } from '../chat/active-chat-turns'
 import { creerLeTourDuChat } from './chat-tour'
 import { enregistrerEnvoiChat } from './chat'
 import { registerTourEnCoursIpc } from './chat-tour-en-cours'
+import { promesseOuverte } from '../../shared/promesse-ouverte'
 
 vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false } }))
 vi.mock('electron', () => ({
@@ -23,8 +24,8 @@ it.each([true, false])(
     const messages = [
       { role: 'assistant', status: 'completed', runtime: { tentativeCouncil: ancien } }
     ]
-    const controle = Promise.withResolvers<void>()
-    const consultation = Promise.withResolvers<void>()
+    const controle = promesseOuverte<void>()
+    const consultation = promesseOuverte<void>()
     const suivi = enregistrerEnvoiChat(activeChatTurns, async () => {
       await controle.promise
       if (accepte) {
@@ -84,7 +85,7 @@ it.each([true, false])(
 it('os:pilotChat refuse le message ordinaire et le conseil sans interrompre le tour repris', async () => {
   const activeChatTurns = new ActiveChatTurns()
   const controller = new AbortController()
-  const reprise = Promise.withResolvers<void>()
+  const reprise = promesseOuverte<void>()
   activeChatTurns.setRecovered('fil', controller, reprise.promise)
   const reponse = { ok: true, cancelled: false, turnId: 'suivant' }
   const runPilotChat = vi.fn().mockResolvedValue(reponse)

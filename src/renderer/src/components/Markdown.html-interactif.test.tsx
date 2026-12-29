@@ -24,6 +24,7 @@ import { decouperMarkdownSansReprise } from './markdown-blocs'
 import {
   DELAI_RESSOURCES_MS,
   HAUTEUR_MAX_PAGE,
+  MAX_TEXTE_SAISIE,
   PERIODE_SIGNE_DE_VIE_MS,
   SANDBOX_PAGE_INTERACTIVE,
   SEUIL_PAGE_FIGEE_MS,
@@ -517,7 +518,7 @@ describe('Markdown — pages interactives', () => {
 
     // Vide ou trop long : jamais lu.
     message(faux, { ...choix, texte: '   ' })
-    message(faux, { ...choix, texte: 'x'.repeat(4001) })
+    message(faux, { ...choix, texte: 'x'.repeat(MAX_TEXTE_SAISIE + 1) })
     expect(saisie).toHaveLength(1)
   })
 

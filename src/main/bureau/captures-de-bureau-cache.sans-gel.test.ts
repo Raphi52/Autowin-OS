@@ -4,7 +4,7 @@ import * as fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import { FluxClaude } from '../providers/claude-evenements'
 import { JOURNAL_CAPTURES } from './captures-de-bureau-cache'
 
@@ -55,7 +55,8 @@ const dossiers: string[] = []
 afterEach(async () => {
   vi.unstubAllEnvs()
   vi.mocked(fsp.readFile).mockClear()
-  for (const d of dossiers.splice(0)) await supprimerArbre(d)
+  // La relecture du journal peut le tenir encore : la suppression attend sans tenir la boucle.
+  for (const d of dossiers.splice(0)) await supprimerArbreAsync(d)
 })
 
 async function ouvrir(chemin: string, notees: string[]): Promise<number> {

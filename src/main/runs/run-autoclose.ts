@@ -1,4 +1,5 @@
 import { controleDeSeparation, texteReserve } from '../git/controle-de-separation'
+import { rejouerFetchConcurrent } from '../git/fetch-concurrent'
 import { distantDuPush, envDeLaCleDEnvoi } from '../git/cle-d-envoi'
 import { titreDeCommitAuto } from '../git/titre-de-commit'
 import type { TypageAvantPublication } from '../verify/typage-avant-publication'
@@ -386,7 +387,9 @@ async function rejouerSurLeDistant(input: {
   let distantAvant: string
   try {
     const suivi = `refs/remotes/origin/${branche}`
-    await runGit(['fetch', '--quiet', 'origin', `+refs/heads/${branche}:${suivi}`], repo)
+    await rejouerFetchConcurrent(() =>
+      runGit(['fetch', '--quiet', 'origin', `+refs/heads/${branche}:${suivi}`], repo)
+    )
     distantAvant = (await runGit(['rev-parse', suivi], repo)).trim()
   } catch (erreur) {
     return { refus: `branche distante illisible : ${texte(erreur)}` }
@@ -818,9 +821,9 @@ export async function plageDesCommitsLocaux(
   const suivi = `refs/remotes/origin/${branche}`
   // Hors ligne, le suivi déjà connu sert : s'il est en retard, le push direct est refusé
   // (`publierLesCommitsLocaux` ne tente rien d'autre), et rien n'est perdu.
-  await runGit(['fetch', '--quiet', 'origin', `+refs/heads/${branche}:${suivi}`], repo).catch(
-    () => ''
-  )
+  await rejouerFetchConcurrent(() =>
+    runGit(['fetch', '--quiet', 'origin', `+refs/heads/${branche}:${suivi}`], repo)
+  ).catch(() => '')
   let amont: string
   try {
     amont = (await runGit(['rev-parse', '--verify', suivi], repo)).trim()
