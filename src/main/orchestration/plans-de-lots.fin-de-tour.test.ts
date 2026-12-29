@@ -565,7 +565,7 @@ describe('plans de lots — branchement de la fin de tour dans index.ts', () => 
     expect(suivi).toContain('annoncerLaFinDuTour(observateurDesPlans,')
     // Le démarrage et l'enregistrement des canaux n'ont pas la même portée : le suivi passe par ici.
     // l’enregistrement reçoit désormais l’état du démarrage : registerChatIpc(contexteIpcChat()).
-    expect(index).toContain('const suiviDuPlan = registerChatIpc(')
+    expect(index).toMatch(/const \{ suiviDuPlan, [^}]*\} = registerChatIpc\(/)
   })
 
   it('la fabrique du tour ne reçoit plus l’observateur de fin (il annoncerait trop tôt)', () => {
@@ -573,5 +573,21 @@ describe('plans de lots — branchement de la fin de tour dans index.ts', () => 
     const fabrique = appel.slice(0, appel.indexOf('\n  })\n'))
     expect(fabrique.length).toBeGreaterThan(0)
     expect(fabrique).not.toMatch(/surFinDeTour/)
+  })
+
+  it('les plans coupés repartent après les runs repris et l’inventaire des appels de chat', () => {
+    const boucle = index.indexOf('for (const resumableRun of resumableRuns) {')
+    const reprise = index.search(
+      /void appelsSurvivantsReconnus\s*\.then\(\(\) => bus\.plansDeLots\?\.reprendreApresRedemarrage\?\.\(\)\)/
+    )
+    expect(boucle).toBeGreaterThan(0)
+    expect(reprise).toBeGreaterThan(index.indexOf('\n  }\n', boucle))
+  })
+
+  it('un run retenu par le quota garde son lot : le réveil le relancera', () => {
+    const debut = index.indexOf('if (repriseAutoRetenueParQuota(')
+    expect(debut).toBeGreaterThan(0)
+    const garde = index.slice(debut, index.indexOf('return false', debut))
+    expect(garde).toContain('suiviDuPlan.repriseEnFile(')
   })
 })

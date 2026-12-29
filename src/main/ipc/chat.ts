@@ -229,7 +229,7 @@ export function registerChatIpc(
   ctx: ContexteIpcChat,
   /** `HKCU\Environment`, lu par index.ts : `reg` lancé d'ici figeait la fenêtre au démarrage. */
   envUtilisateur: ReadonlyMap<string, string>
-): SuiviDuPlan {
+): { suiviDuPlan: SuiviDuPlan; appelsSurvivantsReconnus: Promise<void> } {
   const {
     activeChatTurns,
     appDataRoot,
@@ -409,7 +409,7 @@ export function registerChatIpc(
       deposerCompteRendu: (fil, texte) => pilot.deposerCompteRendu(fil, texte)
     })
   // La reprise des appels de chat survivants : src/main/ipc/chat-reprise-des-appels.ts.
-  void reprendreLesAppelsDuChat(ctx, {
+  const appelsSurvivantsReconnus = reprendreLesAppelsDuChat(ctx, {
     suiviDesPlans,
     tourCompteDesReception,
     observateurDesPlans,
@@ -617,5 +617,5 @@ export function registerChatIpc(
   // Les canaux de l'activite (sessions consultees et leurs captures) vivent dans
   // src/main/ipc/activity.ts : ils ne prenaient rien ici.
   registerActivityIpc()
-  return suiviDuPlan
+  return { suiviDuPlan, appelsSurvivantsReconnus }
 }

@@ -626,7 +626,7 @@ describe('CoordinateurDesPlans — outil du chat et redémarrage', () => {
     await expect(b.coord.outil('', { plan: plan4 })).rejects.toThrow(/fil/)
   })
 
-  it('redémarrage : le plan relu du disque a ses lots en cours interrompus, et rien ne repart seul', async () => {
+  it('redémarrage : le plan relu du disque a ses lots en cours interrompus, et sa lecture ne lance rien', async () => {
     const b = banc()
     const a = b.coord.deposer('conv-1', plan4)
     if (!a.ok) throw new Error(a.erreur)
@@ -866,7 +866,7 @@ describe('CoordinateurDesPlans — un redémarrage n’arrête plus les plans', 
     expect(b.coord.plans()[0].lots.every((lot) => lot.etat === 'a-faire')).toBe(true)
   })
 
-  it('enregistré pendant une ancienne pause, le plan repart au démarrage sans la montrer ; un plan interrompu attend « Reprendre »', async () => {
+  it('enregistré pendant une ancienne pause, le plan repart au démarrage sans la montrer ; un plan interrompu ne part pas avec lui', async () => {
     const ferme = { oui: false }
     const b = banc({ extra: { fermetureEngagee: () => ferme.oui } })
     await b.coord.outil('conv-1', { plan: plan4 })
@@ -883,7 +883,8 @@ describe('CoordinateurDesPlans — un redémarrage n’arrête plus les plans', 
     expect(relu.lancements).toEqual([])
     await relu.coord.lancerApresDemarrage()
     expect(relu.lancements.map((l) => l.fil)).toEqual(['conv-102', 'conv-103'])
-    // Jumeau : des lots tournaient au redémarrage — rien ne repart sans « Reprendre ».
+    // Jumeau : des lots tournaient au redémarrage. Ils attendent que les agents survivants soient
+    // connus (`reprendreApresRedemarrage`), ce passage-ci ne les lance pas.
     const coupe = banc()
     await coupe.coord.outil('conv-1', { plan: plan4 })
     const reluCoupe = banc({ contenu: coupe.stockage.contenu, premierFil: 102 })

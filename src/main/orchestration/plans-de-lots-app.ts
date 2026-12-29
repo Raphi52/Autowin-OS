@@ -51,6 +51,7 @@ import {
   relireAuDemarrage,
   refaireLaRelecture,
   renoncerALaRelecture,
+  reprendreApresRedemarrage,
   reprendrePlan,
   repriseAbandonnee as repriseAbandonneeDuPlan,
   repriseParOrdre,
@@ -661,7 +662,7 @@ export class CoordinateurDesPlans {
     return this.#plans.some((plan) => repriseAbandonneeDuPlan(plan, fil, tour))
   }
 
-  /** Reprise par l'utilisateur (quota, redémarrage, arrêt) : jamais automatique. */
+  /** Le bouton « Reprendre » : le seul chemin d'un plan arrêté par l'utilisateur. */
   async reprendre(chef: string, planId: string): Promise<ResultatPlan> {
     const plan = this.#planDuChef(chef, planId)
     if ('erreur' in plan) return { ok: false, erreur: plan.erreur }
@@ -1272,8 +1273,8 @@ export class CoordinateurDesPlans {
 
   /**
    * Au démarrage, une fois les reprises de l'app en file : un plan resté en cours, où rien ne
-   * tournait (lot fini pendant la fermeture), lance ce qui peut partir. Un plan interrompu
-   * attend toujours « Reprendre ».
+   * tournait (lot fini pendant la fermeture), lance ce qui peut partir. Un plan interrompu passe par
+   * `reprendreApresRedemarrage`.
    */
   async lancerApresDemarrage(): Promise<void> {
     // Ensemble : la suite complète d'un plan fini dure des minutes, les lots des autres ne l'attendent pas.
@@ -1281,6 +1282,20 @@ export class CoordinateurDesPlans {
       this.#plans.map(async (plan) => {
         if (plan.statut === 'en-cours') await this.#lancerLesSuivants(plan.id)
         else if (jugementAAnnoncer(plan)) await this.#suivreLeRefus(plan)
+      })
+    )
+  }
+
+  /**
+   * Les plans coupés par le redémarrage repartent seuls. À n'appeler qu'une fois TOUS les agents
+   * survivants reconnus (`agentRepris`, `repriseEnFile`) : un lot encore « interrompu » reçoit un
+   * nouvel agent. Un plan arrêté, suspendu ou importé ne bouge pas.
+   */
+  async reprendreApresRedemarrage(): Promise<void> {
+    await Promise.all(
+      this.#plans.map(async (plan) => {
+        const repris = reprendreApresRedemarrage(plan)
+        if (repris !== plan) await this.#appliquer(repris)
       })
     )
   }
