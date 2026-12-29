@@ -59,7 +59,21 @@ const RECADRAGES = [
   /\b(?:trop\s+long|arr[êe]te)\b/i,
   /\b(?:encore|re)\s*(?:rat[ée]|cass[ée]|bloqu[ée])\b/i,
   /^\s*non\b/i,
-  /\bbug(?:ue|gé|ge)?\b/i
+  /\bbug(?:ue|gé|ge)?\b/i,
+  // Sa façon d'écrire : « tjrs », « t'as », « plu », « c pas ». Sans elles, le relevé ne voyait que
+  // 55 de ses corrections du 25/09 au 29/12, et une passe concluait à tort que presque tout allait bien.
+  /\b(?:tjrs?|encore)\s+pas\b/i,
+  /\bmarche(?:nt)?\s+(?:plus?|mal|pas)\b/i,
+  /\b(?:t['’]?|tu\s+(?:me?\s+(?:l['’]?|les\s+)?|m['’]\s*)?)(?:as|a)\s+(?:rien|pas|oubli|invers)/i,
+  /\bvois\s+(?:m[êe]me\s+|toujours\s+)?(?:pas|rien)\b/i,
+  /\b(?:c|ca|ça)\s+pas\s+(?:en\s+ligne|ouvert|propre|beau)\b/i,
+  /\b(?:a|as|ont)\s+(?:rien\s+chang|disparu|bugg?[ée]|r[ée]gress)/i,
+  /(?<!pas de )\br[ée]gression\b/i,
+  /(?:[ée]tai(?:t|ent)|\brendait)\s+mieux\b/i,
+  /\bj['’]?ai\s+perdu\s+tou/i,
+  /\b(?:horribles?|immondes?|d[ée]gu[eo]u?l+asses?|moches?|de\s+la\s+merde)\b/i,
+  /\bpas\s+(?:assez|ouf)\b/i,
+  /^\s*(?:nan|nn|nope|bof|mouai)\b(?!\s+(?:c['’]?(?:est)?\s+)?(?:bon|parfait|ok|bah|attend|ils?)\b)/i
 ]
 
 export function estRecadrage(texte) {
