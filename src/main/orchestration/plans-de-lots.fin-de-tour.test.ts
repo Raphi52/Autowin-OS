@@ -527,6 +527,23 @@ describe('un run repris au démarrage prévient son plan (index.ts)', () => {
   it('la relance d’un run reçoit le suivi que rend l’enregistrement des canaux', () => {
     const recu = option(appelUnique(code, 'creerRelanceDeRunReprenable'), 'plansDeLots')!.getText()
     const suivi = appelUnique(code, 'registerChatIpc').parent
-    expect(ts.isVariableDeclaration(suivi) && suivi.name.getText()).toBe(recu)
+    const rendus =
+      ts.isVariableDeclaration(suivi) && ts.isObjectBindingPattern(suivi.name)
+        ? suivi.name.elements.map((element) => element.name.getText())
+        : []
+    expect(rendus).toContain(recu)
+  })
+
+  it('les plans coupés repartent après les runs repris et l’inventaire des appels de chat', () => {
+    const reprise = appelUnique(code, 'bus.plansDeLots.reprendreApresRedemarrage')
+    expect(reprise.pos).toBeGreaterThan(boucle.end)
+    let chaine: ts.Node = reprise
+    while (!ts.isExpressionStatement(chaine)) chaine = chaine.parent
+    expect(chaine.getText()).toMatch(/^void appelsSurvivantsReconnus\s*\.then\(/)
+  })
+
+  it('un run retenu par le quota garde son lot : le réveil le relancera', () => {
+    const garde = appelUnique(code, 'repriseAutoRetenueParQuota').parent
+    expect(appels(garde, 'suiviDuPlan.repriseEnFile')).toHaveLength(1)
   })
 })

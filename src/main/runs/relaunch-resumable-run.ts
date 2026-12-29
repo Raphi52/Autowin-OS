@@ -60,7 +60,7 @@ export function issueDuRunRepris(resultat: {
   }
 }
 
-/** Un run clos sans résultat. Un lot adopté passe en échec, un lot interrompu attend « Reprendre ». */
+/** Un run clos sans résultat. Un lot adopté passe en échec, un lot interrompu attend la reprise de son plan. */
 export function issueDuRunPerdu(erreur: string): IssueDuTour {
   return { ok: false, perdu: true, erreur }
 }

@@ -2527,7 +2527,10 @@ app.whenReady().then(async () => {
   const envUtilisateur = await envUtilisateurAuDemarrage
   // Avant tout canal qui sert les fils, et avant la reprise des runs : rien plus haut ne les lit.
   await chargerLesConversations()
-  const suiviDuPlan = registerChatIpc(contexteIpcChat(), envUtilisateur)
+  const { suiviDuPlan, appelsSurvivantsReconnus } = registerChatIpc(
+    contexteIpcChat(),
+    envUtilisateur
+  )
   registerTicketsIpc({
     ipc: ipcMain,
     service: tickets,
@@ -2648,6 +2651,8 @@ app.whenReady().then(async () => {
           state.quotaWall?.resumeAfter ?? Date.now()
         ).toLocaleString('fr-FR')}`
       )
+      // Le réveil après quota le relancera : son lot l'attend, sans recevoir un second agent.
+      if (state.conversationId) suiviDuPlan.repriseEnFile(state.conversationId, state.turnId)
       return false
     }
     const publication = publishedWorktreeProofForResume(state.runId, worktreeActivityAtStartup)
@@ -2919,7 +2924,7 @@ app.whenReady().then(async () => {
     // parce que la file de démarrage peut retarder la relance jusqu'à la fin d'un autre run : pendant
     // ce temps, « Reprendre » y aurait lancé un second agent. Une relance, elle, attend dans la file
     // sans que rien ne tourne (des heures, derrière d'autres runs) : son lot est marqué, et reste
-    // relançable. `bloquer` n'est pas adopté : plus rien ne tourne, et son lot attend le clic.
+    // relançable. `bloquer` n'est pas adopté : plus rien ne tourne, son lot repart avec son plan.
     if (reprise === 'rattacher' && resumableRun.conversationId)
       suiviDuPlan.agentRepris(resumableRun.conversationId, resumableRun.turnId)
     if (reprise === 'relancer' && resumableRun.conversationId)
@@ -3149,6 +3154,11 @@ app.whenReady().then(async () => {
       console.warn('[plans de lots] lancement après démarrage', e)
     }
   })()
+  // Les plans coupés repartent seuls, après la boucle ci-dessus ET l'inventaire des appels de chat :
+  // avant, un agent encore vivant ne serait pas reconnu, et son lot en recevrait un second.
+  void appelsSurvivantsReconnus
+    .then(() => bus.plansDeLots?.reprendreApresRedemarrage?.())
+    .catch((e) => console.warn('[plans de lots] reprise après redémarrage', e))
 
   const preflightStartedAt = Date.now()
   let brainLaunch: BrainLaunchOutcome | undefined

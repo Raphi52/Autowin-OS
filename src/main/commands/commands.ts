@@ -405,7 +405,11 @@ export class AppCommandBus {
     Partial<
       Pick<
         CoordinateurDesPlans,
-        'planDuFil' | 'lancerApresDemarrage' | 'noterControleDesLots' | 'filsEnControleFinal'
+        | 'planDuFil'
+        | 'lancerApresDemarrage'
+        | 'reprendreApresRedemarrage'
+        | 'noterControleDesLots'
+        | 'filsEnControleFinal'
       >
     >
 

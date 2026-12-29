@@ -119,6 +119,7 @@ export {
   noterRepriseEnFile,
   repriseAbandonnee,
   lotRelancable,
+  reprendreApresRedemarrage,
   reprendrePlan,
   reprendreLotEnAttente,
   relancerLot,

@@ -444,7 +444,7 @@ const suspensionPar = (
  * Exception : la fin du tour REPRIS d'un lot interrompu (son agent a survécu au redémarrage) est
  * notée — sinon son résultat et son compte rendu étaient perdus (objection du juge).
  * Le plan reste interrompu tant que des lots attendent encore. Un
- * agent PERDU (mort avec l'app) n'apporte rien : le lot reste interrompu, « Reprendre » le relance.
+ * agent PERDU (mort avec l'app) n'apporte rien : le lot reste interrompu, la reprise le relance.
  *
  * Un tour fini sans erreur dont la réponse se déclare bloquée (« ⛔ Bloqué », « ⚠️ Non résolu »)
  * est un ÉCHEC, avec sa ligne de blocage pour raison : noté « fait », le chef ne le relançait pas.
@@ -669,8 +669,9 @@ export function relireAuDemarrage(lu: PlanDeLots, tourActif: (fil: string) => bo
 }
 
 /**
- * Redémarrage de l'app : un lot en cours a perdu son SUIVI, pas forcément son agent. Ce qui tournait
- * ne repart pas seul ; un agent reconnu vivant ensuite remet son lot en cours (`adopterLotRepris`).
+ * Redémarrage de l'app : un lot en cours a perdu son SUIVI, pas forcément son agent. Un agent reconnu
+ * vivant ensuite remet son lot en cours (`adopterLotRepris`) ; les autres repartent une fois ces
+ * survivants connus (`reprendreApresRedemarrage`).
  */
 export function interrompreAuDemarrage(plan: PlanDeLots): PlanDeLots {
   const avis = plan.jugementFinal
@@ -705,10 +706,7 @@ export function interrompreAuDemarrage(plan: PlanDeLots): PlanDeLots {
   return {
     ...plan,
     statut: plan.statut === 'en-cours' ? 'interrompu' : plan.statut,
-    raison:
-      plan.statut === 'en-cours'
-        ? 'l’app a redémarré pendant le plan : reprends-le avec le bouton « Reprendre ».'
-        : plan.raison,
+    raison: plan.statut === 'en-cours' ? RAISON_REDEMARRAGE : plan.raison,
     // La file des reprises meurt avec l'app : une reprise qui y attendait est à refaire.
     lots: plan.lots.map((l) =>
       l.etat === 'en-cours'
@@ -721,6 +719,28 @@ export function interrompreAuDemarrage(plan: PlanDeLots): PlanDeLots {
         : l
     )
   }
+}
+
+const RAISON_REDEMARRAGE = 'l’app a redémarré pendant le plan : ses lots coupés repartent seuls.'
+
+/** La seconde phrase est sur les plans enregistrés quand il fallait encore cliquer « Reprendre ». */
+const RAISONS_DE_REDEMARRAGE: ReadonlySet<string | undefined> = new Set([
+  RAISON_REDEMARRAGE,
+  'l’app a redémarré pendant le plan : reprends-le avec le bouton « Reprendre ».'
+])
+
+/**
+ * LE PLAN COUPÉ PAR UN REDÉMARRAGE REPART SANS CLIC (demande de l'utilisateur) : fermée le soir,
+ * rouverte le matin, l'app laissait ses plans à l'arrêt. La raison fait le tri, car un plan importé
+ * d'un autre poste est « interrompu » lui aussi et attend que son dossier soit vérifié.
+ *
+ * Un fil occupé n'est pas adopté, contrairement au bouton : les agents survivants le sont déjà, il
+ * reste donc un tour étranger au lot, dont la fin ne le conclurait jamais. Le lot part après lui.
+ */
+export function reprendreApresRedemarrage(plan: PlanDeLots): PlanDeLots {
+  if (plan.statut !== 'interrompu' || !RAISONS_DE_REDEMARRAGE.has(plan.raison)) return plan
+  const repris = reprendrePlan(plan)
+  return repris.ok ? repris.plan : plan
 }
 
 /**
@@ -749,7 +769,7 @@ const RAISON_REPRISE_EN_FILE =
  * plan-b4358910 : l'app redémarre, l'agent du lot 1 continue, et le chef affiche « interrompu » à côté
  * d'un fil qui tourne. Dès qu'un travail est reconnu dans le fil d'un lot (tour de chat repris, run
  * rattaché ou relancé), ce lot redevient en cours, sans nouveau tour. Le plan repart avec lui SAUF
- * s'il reste un lot interrompu : celui-là a perdu son agent, et seul « Reprendre » le relance.
+ * s'il reste un lot interrompu : celui-là a perdu son agent, `reprendreApresRedemarrage` le relance.
  *
  * `tour` : le travail d'un AUTRE tour du même fil (ancien point de reprise) n'adopte pas le lot.
  *
@@ -821,8 +841,9 @@ export function lotRelancable(lot: LotDuPlan): boolean {
 }
 
 /**
- * Reprise d'un plan suspendu (quota), interrompu (redémarrage) ou arrêté — GESTE DE L'UTILISATEUR
- * (bouton du tableau), jamais automatique. Les lots interrompus repartent dans LEUR fil.
+ * Reprise d'un plan suspendu (quota), interrompu (redémarrage) ou arrêté : le bouton du tableau, et
+ * l'app après un redémarrage (`reprendreApresRedemarrage`). Un plan arrêté ne repart que par le
+ * bouton. Les lots interrompus repartent dans LEUR fil.
  *
  * `filOccupe` : un lot interrompu dont le fil tourne encore (agent repris après le redémarrage) est
  * ADOPTÉ — remis en cours sans nouveau tour, sa fin le notera. Le relancer aurait mis un second
