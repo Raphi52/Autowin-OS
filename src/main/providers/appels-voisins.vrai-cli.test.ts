@@ -142,6 +142,9 @@ async function jouer(appels: Appel[], avecMod: boolean): Promise<Essai> {
     AUTOWIN_APP_DATA_ROOT: dir,
     CLAUDE_CODE_GIT_BASH_PATH: resoudreBash().split('\\').join('/')
   }
+  // Un réglage administrateur du poste peut charger le mod même sans `--plugin-dir` : seule l'absence
+  // de cette variable, héritée d'Autowin comprise, le laisse inactif.
+  if (!avecMod) delete env.AUTOWIN_APP_DATA_ROOT
   delete env.CLAUDE_CODE_OAUTH_TOKEN
   delete env.ANTHROPIC_AUTH_TOKEN
   try {
