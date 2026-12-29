@@ -1086,7 +1086,8 @@ export type VerificationAvantPublication =
       testsJoues: number
       /**
        * Suites rouges dans la portée complète, vertes rejouées SEULES (demande utilisateur du
-       * 2026-10-01) : on publie, et le panneau les NOMME — un vert obtenu ainsi ne se tait pas.
+       * 2026-10-01), même si une autre est restée rouge : on publie, et le panneau les NOMME — un vert
+       * obtenu ainsi ne se tait pas.
        */
       instablesSousCharge?: string[]
       /**
@@ -1105,7 +1106,14 @@ export type VerificationAvantPublication =
       /** Voir le verdict « sans objet ». */
       aLaSuiteComplete?: string[]
     }
-  | { statut: 'echec'; commande: string; detail: string; testsEnEchec: string[] }
+  | {
+      statut: 'echec'
+      commande: string
+      detail: string
+      testsEnEchec: string[]
+      /** Rouges au premier passage, vertes rejouées SEULES : elles ne sont pour rien dans ce refus. */
+      instablesSousCharge?: string[]
+    }
   | { statut: 'non-verifie'; raison: string; copieIndisponible?: true }
 
 /**

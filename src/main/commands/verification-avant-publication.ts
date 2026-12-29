@@ -276,16 +276,19 @@ async function verifierLaPortee(
       }
       const encoreRouges = lectureBruteDuRapport(seules.rapport)?.suitesEnEchec.map(versRelatif)
       if (encoreRouges?.length) {
+        const vertes = new Set(suitesVertesDuRapport(seules.rapport).map(versRelatif))
+        const redevenuesVertes = suites.filter((suite) => vertes.has(suite))
+        const instables = redevenuesVertes.length ? { instablesSousCharge: redevenuesVertes } : {}
         /*
          * UN ROUGE DÉJÀ PRÉSENT NE BLOQUE PLUS (2026-10-11, choix de l'utilisateur) : les
          * suites restées rouges sont rejouées sur le dernier commit, puis avec les fichiers du
          * tour, dans une copie propre. Seul un échec NOUVEAU bloque (voir `comparaison-a-la-base.ts`).
          */
-        const suites = [...new Set(encoreRouges)]
+        const restees = [...new Set(encoreRouges)]
         const comparaison = await comparerALaBase({
           repo,
           fichiers,
-          suites,
+          suites: restees,
           mesurer: async (racine, cible) => {
             const m = await chronometrer('comparaison à la base', () =>
               mesurerParProjet(bus, racine, cible, repo)
@@ -304,6 +307,7 @@ async function verifierLaPortee(
             statut: 'vert',
             commande: mesure.command,
             testsJoues: brut?.testsJoues ?? 0,
+            ...instables,
             ...(comparaison.dejaRouges.length ? { dejaRouges: comparaison.dejaRouges } : {}),
             ...(comparaison.rougesDAilleurs.length
               ? { rougesDAilleurs: comparaison.rougesDAilleurs }
@@ -315,16 +319,18 @@ async function verifierLaPortee(
             statut: 'echec',
             commande: mesure.command,
             detail: comparaison.detail,
-            testsEnEchec: comparaison.suites
+            testsEnEchec: comparaison.suites,
+            ...instables
           }
         }
         return {
           statut: 'echec',
           commande: mesure.command,
           detail:
-            `${suites.length} suite(s) rouge(s), même rejouée(s) seule(s) — ` +
+            `${restees.length} suite(s) rouge(s), même rejouée(s) seule(s) — ` +
             `impossible de dire si le tour en est la cause : ${comparaison.raison}`,
-          testsEnEchec: suites
+          testsEnEchec: restees,
+          ...instables
         }
       }
     }
@@ -342,6 +348,20 @@ async function verifierLaPortee(
       : `code de sortie ${mesure.exitCode}${rapport.raison ? ` — ${rapport.raison.slice(0, 200)}` : ''}`,
     testsEnEchec
   }
+}
+
+/**
+ * Les suites dont au moins un test a réussi, sans échec. Le statut de la suite ne suffit pas : vitest dit
+ * « passed » d'une suite dont tous les tests sont sautés, et rien n'y a été joué.
+ * À n'appeler que sur un rapport déjà lu par `lectureBruteDuRapport`.
+ */
+function suitesVertesDuRapport(rapport: string | undefined): string[] {
+  const { testResults } = JSON.parse(rapport ?? '{"testResults":[]}') as {
+    testResults: { name: string; status?: string; assertionResults?: { status?: string }[] }[]
+  }
+  return testResults
+    .filter((s) => s.status === 'passed' && s.assertionResults?.some((a) => a.status === 'passed'))
+    .map((s) => s.name)
 }
 
 /** La borne totale d'un contrôle qui avance, en silences : 90 min pour 10, contre une suite qui bavarde sans fin. */
