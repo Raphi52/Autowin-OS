@@ -280,7 +280,7 @@ export class CostAggregator {
     }
   }
 
-  /** Ce que le fil a coûté et l'ordre de grandeur d'une exécution, pour l'état du tour. */
+  /** Ce que le fil a coûté, pour l'état du tour. */
   reperesDeCout(conversationId?: string): ReperesDeCout {
     return this.reperes.reperes(conversationId)
   }

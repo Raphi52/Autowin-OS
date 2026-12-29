@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CostAggregator } from './cost'
-import { MESURES_MIN, ReperesDeCoutEnCours } from './reperes-de-cout'
+import { ReperesDeCoutEnCours } from './reperes-de-cout'
 
 const ligne = (
   conversationId: string,
@@ -33,35 +33,13 @@ describe('repères de coût servis à chaque tour', () => {
     expect(r.reperes('conv-3').ceFil).toBeUndefined()
   })
 
-  it('rend la médiane, le 9 sur 10 et le pire d’une exécution, par tour qui l’a lancée', () => {
+  it('ne donne aucun prix prévu, même avec beaucoup de mesures', () => {
     const r = new ReperesDeCoutEnCours()
-    // Dix exécutions de 1 à 10 $, la dixième en deux lignes (construction + contrôle).
-    for (let i = 1; i <= 9; i++) r.ajouter(ligne(`conv-${i}`, 't', 'subagent', i))
-    r.ajouter(ligne('conv-10', 't', 'subagent', 6))
-    r.ajouter(ligne('conv-10', 't', 'judge', 4))
-    expect(r.reperes().uneExecution).toEqual({
-      medianeUsd: 5,
-      neufSurDixSousUsd: 9,
-      maxUsd: 10,
-      mesurees: 10
-    })
-  })
-
-  it('un tour qui a lancé une exécution ne compte pas comme un tour de chat', () => {
-    const r = new ReperesDeCoutEnCours()
-    for (let i = 1; i <= MESURES_MIN; i++) r.ajouter(ligne(`c${i}`, 't', 'supervisor', 0.4))
-    r.ajouter(ligne('lourd', 't', 'supervisor', 0.01))
-    r.ajouter(ligne('lourd', 't', 'subagent', 50))
-    expect(r.reperes().unTourDeChat).toEqual({ medianeUsd: 0.4, mesures: MESURES_MIN })
-  })
-
-  it('sous le minimum de mesures, aucun ordre de grandeur inventé', () => {
-    const r = new ReperesDeCoutEnCours()
-    r.ajouter(ligne('conv-1', 't', 'subagent', 3))
-    const reperes = r.reperes('conv-1')
-    expect(reperes.uneExecution).toBeUndefined()
-    expect(reperes.unTourDeChat).toBeUndefined()
-    expect(reperes.legende).toContain('orchestrate')
+    for (let i = 1; i <= 10; i++) {
+      r.ajouter(ligne(`conv-${i}`, 't', 'subagent', i))
+      r.ajouter(ligne(`conv-${i}`, 't2', 'supervisor', 0.4))
+    }
+    expect(Object.keys(r.reperes('conv-1')).sort()).toEqual(['ceFil', 'legende'])
   })
 
   it('le registre des coûts les tient à jour à chaque ligne, sans relire le fichier', () => {

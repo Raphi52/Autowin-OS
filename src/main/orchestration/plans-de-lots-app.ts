@@ -24,12 +24,7 @@ import {
   type StatutDuPlan,
   type VuePlanDeLots
 } from '../../shared/plan-de-lots-contrats'
-import {
-  coutDuPlan,
-  estimationDuPlan,
-  repereDUnLot,
-  texteCoutAttendu
-} from '../../shared/plan-de-lots-couts'
+import { coutDuPlan } from '../../shared/plan-de-lots-couts'
 import { annonceDAccord, correctionDuJuge } from '../../shared/plan-de-lots-correction'
 import { refusDAttenteSansMotif } from '../../shared/plan-de-lots-enchainement'
 import {
@@ -211,7 +206,7 @@ export interface DepsPlans {
   nouvelId?: () => string
   /**
    * Dépense d'un fil telle que le registre des coûts la tient (`CostAggregator.depenseDuFil`). Sert
-   * le coût attendu au dépôt et la dépense réelle à chaque réveil du chef. Absent : rien n'est chiffré.
+   * la dépense réelle à chaque réveil du chef. Absent : rien n'est chiffré.
    */
   depenseDuFil?: (fil: string) => number | undefined
   journaliser?: (message: string, detail?: unknown) => void
@@ -768,17 +763,12 @@ export class CoordinateurDesPlans {
       exigerMotifs(lecture.plan.lots.map((l, i) => ({ ...l, rang: i + 1 })))
     const r = this.deposer(chef, brut)
     exigerSucces(r)
-    // Un dépôt identique ne relance rien et ne recalcule pas l’estimation d’origine.
+    // Un dépôt identique ne relance rien.
     if (r.plan.statut !== 'attente-accord') return reponseOutil(r.plan, r.detail)
-    const depense = this.#deps.depenseDuFil
-    const repere = depense ? repereDUnLot(this.#plans, depense) : undefined
-    if (repere)
-      this.#poser({ ...r.plan, estimationUsd: estimationDuPlan(r.plan.lots.length, repere) })
-    const coutAttendu = depense ? ` ${texteCoutAttendu(r.plan.lots.length, repere)}` : ''
     const lance = await this.accepter(chef, r.plan.id)
     if (!lance.ok)
       throw new Error(`plan_de_lots : plan ${r.plan.id} déposé mais non lancé — ${lance.erreur}`)
-    return reponseOutil(lance.plan, detailDuLancement(r.detail, lance.detail, coutAttendu))
+    return reponseOutil(lance.plan, detailDuLancement(r.detail, lance.detail))
   }
 
   #noter(fil: string, args: ArgumentsOutil): ReponseOutil {

@@ -2,11 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { CoordinateurDesPlans, type DepsPlans } from './plans-de-lots-app'
 
 /*
- * LE COÛT D'UN PLAN, MESURÉ (kaizen de conv-2153, 2026-11-28). Rejoue plan-676a4b19 : au dépôt de 18
- * lots, le chef a annoncé « entre 100 et 400 $ », faute d'autre repère que le coût d'une exécution
- * (médiane 5 $) ; chaque fil de lot a coûté de 30 à 220 $, le plan environ 2 000 $, et aucun réveil
- * ne montrait la dépense. Ici, le dépôt rend le coût mesuré d'un lot, et chaque réveil la dépense
- * réelle face à l'estimation. Rien n'est bloqué (« ni budget ni blocage », 2026-10-28).
+ * Le dépôt n'annonce aucun montant, même avec des lots déjà mesurés sur le poste ; chaque réveil du
+ * chef dit la dépense réelle, sans la comparer à rien.
  */
 
 /** Cinq lots déjà faits sur le poste, dans des fils qui ont coûté 40 à 200 $ (médiane 90 $). */
@@ -83,56 +80,28 @@ function banc(opts: { avecAncien: boolean; avecRegistre: boolean }) {
   return { coord, lancements, plan, couts }
 }
 
-describe('plan de lots — le coût se mesure au dépôt et se montre à chaque réveil', () => {
-  it('le dépôt rend le coût mesuré d’un lot et le garde comme estimation du plan', async () => {
+describe('plan de lots — la dépense se constate, elle ne s’estime pas', () => {
+  it('le dépôt n’annonce aucun montant et n’en garde aucun sur le plan', async () => {
     const b = banc({ avecAncien: true, avecRegistre: true })
     const r = (await b.coord.outil('conv-1', { plan: planDeTrois() })) as { detail: string }
-    expect(r.detail).toContain(
-      'COÛT ATTENDU, mesuré sur ce poste : un lot de plan coûte 90 $ en médiane'
-    )
-    expect(r.detail).toContain('9 sur 10 sous 120 $, sur 5 lots faits')
-    expect(r.detail).toContain(
-      'ces 3 lots ≈ 270 $, jusqu’à 360 $ si chacun reste dans les 9 sur 10'
-    )
-    expect(r.detail).toMatch(/pas le coût d’une exécution/)
-    expect(r.detail).toMatch(/Dis-le-lui en une phrase, coût compris/)
-    expect(b.plan()?.estimationUsd).toBe(360)
+    expect(r.detail).not.toMatch(/COÛT|coût|\$/)
+    expect(r.detail).toMatch(/Dis-le-lui en une phrase, puis termine ton tour/)
+    expect(b.plan()).toBeDefined()
+    expect(b.plan()).not.toHaveProperty('estimationUsd')
   })
 
-  it('chaque réveil du chef porte la dépense réelle et signale le dépassement', async () => {
+  it('le réveil dit la dépense réelle, sans la comparer à rien', async () => {
     const b = banc({ avecAncien: true, avecRegistre: true })
     await b.coord.outil('conv-1', { plan: planDeTrois() })
-    // Les lots 1 et 2 partent dans conv-100 et conv-101 ; le lot 1 coûte déjà 350 $.
     b.couts['conv-100'] = 350
     b.couts['conv-101'] = 30
     b.couts['conv-1'] = 12
     await b.coord.surFinDeTour('conv-100', { ok: true, tour: 'tour-1', texte: 'Fait.' })
     const reveil = b.lancements.find((l) => l.fil === 'conv-1')?.prompt ?? ''
     expect(reveil).toContain(
-      'Dépensé jusqu’ici : 380 $ dans les fils des lots, plus 12 $ dans ton fil — estimé au dépôt : jusqu’à 360 $ — DÉPASSÉ'
+      'Dépensé jusqu’ici : 380 $ dans les fils des lots, plus 12 $ dans ton fil.'
     )
-  })
-
-  it('contrôle négatif : sous l’estimation, la dépense se dit sans alerte — même avec un fil chef chargé', async () => {
-    const b = banc({ avecAncien: true, avecRegistre: true })
-    await b.coord.outil('conv-1', { plan: planDeTrois() })
-    b.couts['conv-100'] = 50
-    // Un fil chef qui portait 900 $ de tours avant le plan : l’estimation ne compte que les lots.
-    b.couts['conv-1'] = 900
-    await b.coord.surFinDeTour('conv-100', { ok: true, tour: 'tour-1', texte: 'Fait.' })
-    const reveil = b.lancements.find((l) => l.fil === 'conv-1')?.prompt ?? ''
-    expect(reveil).toContain(
-      'Dépensé jusqu’ici : 50 $ dans les fils des lots, plus 900 $ dans ton fil — estimé au dépôt : jusqu’à 360 $.'
-    )
-    expect(reveil).not.toContain('DÉPASSÉ')
-  })
-
-  it('moins de 5 lots mesurés : aucun chiffre avancé, et surtout pas celui d’une exécution', async () => {
-    const b = banc({ avecAncien: false, avecRegistre: true })
-    const r = (await b.coord.outil('conv-1', { plan: planDeTrois() })) as { detail: string }
-    expect(r.detail).toContain('aucun ordre de grandeur fiable')
-    expect(r.detail).toContain('N’annonce pas un chiffre tiré du coût d’une exécution')
-    expect(b.plan()?.estimationUsd).toBeUndefined()
+    expect(reveil).not.toMatch(/estimé|DÉPASSÉ/)
   })
 
   it('sans registre des coûts câblé : le dépôt et le réveil restent ceux d’avant', async () => {

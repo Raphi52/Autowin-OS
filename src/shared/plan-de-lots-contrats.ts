@@ -270,14 +270,9 @@ export interface PlanDeLots {
   /** Décisions notées en route par le chef ou un lot ; les lots lancés ensuite les reçoivent. */
   decisions?: DecisionDuPlan[]
   /**
-   * Coût attendu au dépôt (USD), tiré des lots déjà mesurés sur ce poste (`repereDUnLot`) : le
-   * réveil du chef met la dépense réelle en face (`CoutDuPlan`). Absent : pas assez de mesures.
-   */
-  estimationUsd?: number
-  /**
    * Dépense faite sur un AUTRE poste avant que le plan n'arrive ici par un paquet d'export de fil
    * (`src/main/conversations/paquet-de-fil.ts`) : le registre des coûts d'ici ne la connaît pas, et
-   * sans elle le chef lirait « 0 $ dépensé » face à son estimation. Absent : le plan est né ici.
+   * sans elle le chef lirait « 0 $ dépensé ». Absent : le plan est né ici.
    */
   depenseAvantImport?: { lotsUsd: number; chefUsd: number }
 }

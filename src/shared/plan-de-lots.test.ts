@@ -36,7 +36,6 @@ import {
   plansPourLaListe,
   promptDeReveil,
   promptDuLot,
-  repereDUnLot,
   relancerLot,
   reprendreLotEnAttente,
   reprendrePlan,
@@ -108,7 +107,7 @@ describe('un même plan au fil des transitions', () => {
     expect(plan.toursLances).toBe(0)
   })
 
-  it('compte chaque fil une fois et garde les dépenses importées hors de la référence locale', () => {
+  it('compte chaque fil une fois et ajoute les dépenses importées', () => {
     const base = planAccepte({ lots: [1, 2, 3, 4, 5, 6].map((n) => lot(n)) })
     const plan = {
       ...base,
@@ -122,11 +121,6 @@ describe('un même plan au fil des transitions', () => {
     const depense = (fil: string): number | undefined =>
       fil === plan.chef ? undefined : Number(fil)
     expect(coutDuPlan(plan, depense)).toEqual({ lotsUsd: 45, chefUsd: 8 })
-    expect(repereDUnLot([plan, plan], depense)).toEqual({
-      medianeUsd: 3,
-      neufSurDixSousUsd: 4,
-      mesures: 5
-    })
   })
 })
 
