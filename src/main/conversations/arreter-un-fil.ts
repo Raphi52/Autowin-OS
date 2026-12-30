@@ -24,6 +24,10 @@ export type DependancesArret = {
   tours?: Pick<ActiveChatTurns, 'abort'>
   /** Coupe le run du fil : `AppCommandBus.abortOrchestration`. */
   couperLeRun: (conversationId: string, motif: string) => boolean
+  /** Un run repris après un redémarrage y travaille : l'arrêt ne sait pas l'atteindre. */
+  travailRepris?: (conversationId: string) => boolean
+  /** L'app contrôle ou envoie le travail du fil : l'arrêt ne le coupe pas. */
+  publicationEnVol?: (conversationId: string) => boolean
 }
 
 export type ResultatArret = {
@@ -68,11 +72,21 @@ export function arreterUnFil(
   const tourCoupe = deps.tours?.abort(fil, motif) ?? false
   const runCoupe = deps.couperLeRun(fil, motif)
 
+  // Dire « il était déjà arrêté » de ce que l'arrêt ne coupe pas faisait croire le fil libre.
+  const restants = [
+    deps.travailRepris?.(fil) ? 'un run repris après un redémarrage' : '',
+    deps.publicationEnVol?.(fil) ? 'le contrôle et l’envoi de son travail par l’app' : ''
+  ].filter(Boolean)
+  const suite = restants.length
+    ? ` Continue dans ${fil}, que cet outil ne sait pas couper : ${restants.join(' et ')}. Attends sa fin ; n’y lance rien.`
+    : ''
   const coupes = [tourCoupe ? 'son tour' : '', runCoupe ? 'son run' : ''].filter(Boolean)
-  const detail = coupes.length
+  const etat = coupes.length
     ? `${fil} arrêté : ${coupes.join(' et ')} coupé${coupes.length > 1 ? 's' : ''}. Le travail déjà fait reste dans sa copie de travail.`
     : deps.tours
-      ? `Rien ne tournait dans ${fil} : aucun tour ni run en cours. Il était déjà arrêté.`
+      ? suite
+        ? `Rien n’a été coupé dans ${fil}.`
+        : `Rien ne tournait dans ${fil} : aucun tour ni run en cours. Il était déjà arrêté.`
       : `Aucun run en cours dans ${fil}. Son tour de chat n'a pas pu être vérifié : les tours ne sont pas câblés dans ce processus.`
-  return { fil, tourCoupe, runCoupe, motif, detail }
+  return { fil, tourCoupe, runCoupe, motif, detail: etat + suite }
 }

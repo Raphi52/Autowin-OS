@@ -29,7 +29,8 @@ export async function executerFils(
         return envoi
       }
       const lancer = bus.lancerDansConversation
-      const tourActif = bus.tourDeChatActif
+      // Sans la sonde des tours, l'activité reste dite invérifiable : aucun réveil au hasard.
+      const tourActif = bus.tourDeChatActif && ((fil: string) => bus.filAuTravail(fil))
       const plans = bus.plansDeLots
       // L'ordre d'un chef vers le fil d'un de ses lots en échec relance ce lot ; le
       // coordinateur le compte et le suit. Tout autre ordre part tel quel.
@@ -50,7 +51,7 @@ export async function executerFils(
       const reveil = await reveillerSurOrdre(
         { id: envoi.id, de: expediteur, a: envoi.a, texte: String(a.texte) },
         {
-          ...(tourActif ? { tourActif: (fil: string) => tourActif(fil) } : {}),
+          ...(tourActif ? { tourActif } : {}),
           ...(lancerLOrdre ? { lancer: lancerLOrdre } : {})
         }
       )
@@ -76,7 +77,9 @@ export async function executerFils(
             ? bus.conversationExiste(fil)
             : Boolean(bus.os.conversations?.get?.(fil)),
         ...(bus.toursDeChat ? { tours: bus.toursDeChat } : {}),
-        couperLeRun: (fil, motif) => bus.abortOrchestration(fil, motif)
+        couperLeRun: (fil, motif) => bus.abortOrchestration(fil, motif),
+        travailRepris: (fil) => bus.travailReprisSurLeFil(fil),
+        ...(bus.publicationEnVol ? { publicationEnVol: bus.publicationEnVol } : {})
       })
       if (arret.tourCoupe || arret.runCoupe) bus.broadcast({ type: 'refresh', scope: 'chat' })
       return arret

@@ -360,7 +360,7 @@ export async function executerConversations(
         messageCount: tous.length,
         // Un script qui attend la fin de SON tour n'avait que `get_state` (tous les
         // fils). Même autorité et même forme que là-bas : présent seulement quand ça tourne.
-        ...(bus.tourDeChatActif?.(conversation.id) ? { tourEnCours: true } : {}),
+        ...(bus.filAuTravail(conversation.id) ? { tourEnCours: true } : {}),
         messages,
         restentAvant: debut,
         restentApres: tous.length - fin,

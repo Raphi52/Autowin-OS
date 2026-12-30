@@ -3037,6 +3037,21 @@ describe('runJournalProgressMark — le témoin de production suivi pendant le r
 })
 
 describe('câblage : les deux attentes de rattachement suivent le journal', () => {
+  it('un agent rattaché occupe son fil pendant toute l’attente et la suite, puis le rend', () => {
+    const source = readFileSync(join(__dirname, '../index.ts'), 'utf8')
+    const rattacher = source.slice(
+      source.lastIndexOf("if (reprise === 'rattacher')"),
+      source.lastIndexOf("if (reprise === 'relancer')")
+    )
+    const ordre = [
+      'bus.suivreTravailRepris(filDuRun)',
+      'const suiteDuRun = waitUntilRunCanResume(',
+      'suiteDuRun.finally(() => libererLeFil?.())'
+    ].map((geste) => rattacher.indexOf(geste))
+    expect(ordre.every((position) => position >= 0)).toBe(true)
+    expect(ordre).toEqual([...ordre].sort((x, y) => x - y))
+  })
+
   it('chaque appel de waitUntilRunCanResume dans index.ts passe runJournalProgressMark', () => {
     const source = sourceProcessPrincipal()
     const appels = source.split('waitUntilRunCanResume(').slice(1)

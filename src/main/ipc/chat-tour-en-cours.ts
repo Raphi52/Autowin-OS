@@ -47,8 +47,8 @@ export function registerTourEnCoursIpc(
    * messages EN FILE au lieu de les envoyer, et rien pour en sortir puisque l'annulation n'a aucun
    * tour a couper. Vecu par l'utilisateur le 20/08.
    *
-   * Limite assumee : la sonde regarde le tour PILOTE. Une orchestration ne vit jamais hors d'un tour
-   * pilote, mais si cela changeait, cette reponse deviendrait incomplete.
+   * Limite : la sonde regarde le tour PILOTE seul. Un run repris apres un redemarrage travaille sans
+   * tour pilote : « ce fil est-il au travail ? » se demande a `bus.filAuTravail`.
    */
   ipcMain.handle('os:pilotChat:active', (event, rawConversationId: string, tentative?: unknown) => {
     assertTrustedRendererSender(event, 'Pilot chat active probe')

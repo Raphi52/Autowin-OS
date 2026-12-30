@@ -168,7 +168,7 @@ export async function snapshot(bus: AppCommandBus, jalon?: (nom: string) => void
         category: c.provider,
         updatedAt: c.updatedAt,
         ...(c.lastUserMessageAt !== undefined ? { lastUserMessageAt: c.lastUserMessageAt } : {}),
-        ...(bus.tourDeChatActif?.(c.id) ? { tourEnCours: true } : {})
+        ...(bus.filAuTravail(c.id) ? { tourEnCours: true } : {})
       }))
   }
 }

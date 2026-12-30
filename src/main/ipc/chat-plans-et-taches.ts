@@ -235,6 +235,7 @@ export function demarrerLesPlansEtLesTaches(
   // MEME autorite que la sonde `os:pilotChat:active` du renderer : l'agent du chat doit pouvoir
   // repondre « est-ce que ca tourne encore ? » sans deviner en lisant des journaux de fin de tour.
   bus.tourDeChatActif = (conversationId) => activeChatTurns.isInFlight(conversationId)
+  bus.publicationEnVol = (conversationId) => ctx.publicationsEnVol.enCours(conversationId)
   // Rend la main des que le tour DEMARRE dans le fil cible, pas a sa fin : sinon un agent qui ouvre
   // N fils les lance un par un (2026-10-02). Voir chat/lancer-sans-attendre.ts.
   bus.lancerDansConversation = (conversationId, prompt, binding, images) =>

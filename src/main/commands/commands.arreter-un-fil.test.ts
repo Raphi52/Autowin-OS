@@ -66,6 +66,22 @@ describe('arreter_un_fil par le bus', () => {
     expect(evenements).not.toContainEqual({ type: 'refresh', scope: 'chat' })
   })
 
+  it('ce qu’il ne sait pas couper est nommé, jamais dit « déjà arrêté »', async () => {
+    const { b } = bus()
+    const arreter = async () =>
+      (
+        (await b.exec('arreter_un_fil', { conversationId: 'conv-B', motif: 'x' }, 'conv-A'))
+          .data as { detail: string }
+      ).detail
+    const liberer = b.suivreTravailRepris('conv-B')
+    expect(await arreter()).toMatch(/Rien n’a été coupé.*run repris après un redémarrage/)
+    liberer()
+    b.publicationEnVol = (fil) => fil === 'conv-B'
+    expect(await arreter()).toMatch(/Rien n’a été coupé.*l’envoi de son travail/)
+    b.publicationEnVol = () => false
+    expect(await arreter()).toMatch(/Rien ne tournait dans conv-B/)
+  })
+
   it('tours non câblés : le run est coupé, le tour est dit non vérifié', async () => {
     const { b } = bus({ tours: false })
     const r = await b.exec('arreter_un_fil', { conversationId: 'conv-B', motif: 'x' }, 'conv-A')

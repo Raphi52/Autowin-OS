@@ -77,6 +77,33 @@ afterEach(() => {
   rmSync(base, { recursive: true, force: true })
 })
 
+describe('un run repris après un redémarrage occupe son fil', () => {
+  const ordre = (b: AppCommandBus, texte: string) =>
+    b.exec('ecrire_a_un_fil', { destinataire: 'conv-B', texte, nature: 'ordre' }, 'conv-A')
+
+  it('un ordre n’y réveille pas un second agent, puis le réveille une fois le run fini', async () => {
+    const { bus: b, lances } = bus()
+    const premier = b.suivreTravailRepris('conv-B')
+    const second = b.suivreTravailRepris('conv-B')
+    expect((await ordre(b, 'livre')).data).toMatchObject({ reveil: 'occupe' })
+    // Le même geste rappelé ne retire pas l'autre run.
+    premier()
+    premier()
+    expect((await ordre(b, 'livre maintenant')).data).toMatchObject({ reveil: 'occupe' })
+    expect(lances).toEqual([])
+    second()
+    expect((await ordre(b, 'reprends')).data).toMatchObject({ reveil: 'lance' })
+    expect(lances).toEqual(['conv-B'])
+  })
+
+  it('un run lancé sans tour de chat l’occupe aussi, et un autre fil reste libre', async () => {
+    const { bus: b } = bus()
+    b.registerOrchestration('conv-B')
+    expect(b.filAuTravail('conv-B')).toBe(true)
+    expect(b.filAuTravail('conv-A')).toBe(false)
+  })
+})
+
 describe('ecrire_a_un_fil / lire_mes_messages par le bus', () => {
   it('l’expéditeur est le fil et le tour de l’appel ; aucun tour lancé chez le destinataire', async () => {
     const { bus: b, lances, evenements } = bus()
