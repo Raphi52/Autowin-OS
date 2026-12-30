@@ -105,6 +105,8 @@ using System.Text;
 public static class AutowinHiddenRunner {
   const uint CREATE_SUSPENDED = 0x00000004;
   const uint CREATE_NO_WINDOW = 0x08000000;
+  const uint CREATE_BREAKAWAY_FROM_JOB = 0x01000000;
+  const int ERROR_ACCESS_DENIED = 5;
   // Tests et builds d'agents saturent le poste : a priorite egale, la fenetre de l'app attendait son
   // tour derriere eux. Windows transmet cette classe reduite a tout ce que l'agent lance.
   const uint BELOW_NORMAL_PRIORITY_CLASS = 0x00004000;
@@ -220,6 +222,28 @@ public static class AutowinHiddenRunner {
     return groupe;
   }
 
+  // Windows refuse (erreur 5) un processus tenu par un autre job que ceux des membres presents. Or il ouvre
+  // un job par lancement de l'app, et Node range ses enfants dans un job a lui, qui meurt avec lui : le
+  // premier entre y attachait tout le groupe. Le processus nait donc hors de ces jobs, puis entre dans le
+  // groupe avant d'avoir rien execute. Un job qui interdit d'en sortir (celui d'un agent) refuse la
+  // creation : il y reste, et avec lui dans le groupe si l'agent y est.
+  static IntPtr CreerDansLeGroupe(string executable, string command, uint flags, string cwd,
+    ref STARTUPINFO startup, out PROCESS_INFORMATION child) {
+    flags |= CREATE_SUSPENDED | BELOW_NORMAL_PRIORITY_CLASS;
+    bool cree = CreateProcessW(executable, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, true,
+      flags | CREATE_BREAKAWAY_FROM_JOB, IntPtr.Zero, cwd, ref startup, out child);
+    int erreur = Marshal.GetLastWin32Error();
+    if (!cree && erreur == ERROR_ACCESS_DENIED) {
+      cree = CreateProcessW(executable, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, true,
+        flags, IntPtr.Zero, cwd, ref startup, out child);
+      erreur = Marshal.GetLastWin32Error();
+    }
+    CloseHandle(startup.hStdInput); CloseHandle(startup.hStdOutput); CloseHandle(startup.hStdError);
+    if (!cree) throw new Win32Exception(erreur);
+    // Avant le job propre a la commande : Windows n'emboite que du plus large au plus etroit.
+    return RejoindreLeGroupeCommun(child.hProcess);
+  }
+
   public static int Run(string executable, string[] args, string cwd, string inputPath, string journalPath, string diagnosticPath, uint relayPid) {
     var command = new StringBuilder(Quote(executable));
     foreach (string arg in args) command.Append(' ').Append(Quote(arg ?? ""));
@@ -244,14 +268,9 @@ public static class AutowinHiddenRunner {
       startup.hStdOutput = InheritableHandle(output.SafeFileHandle.DangerousGetHandle());
       startup.hStdError = InheritableHandle(diagnostic.SafeFileHandle.DangerousGetHandle());
       PROCESS_INFORMATION child;
-      if (!CreateProcessW(executable, command, IntPtr.Zero, IntPtr.Zero, true,
-        CREATE_NO_WINDOW | CREATE_SUSPENDED | BELOW_NORMAL_PRIORITY_CLASS, IntPtr.Zero, cwd, ref startup, out child)) {
-        CloseHandle(startup.hStdInput); CloseHandle(startup.hStdOutput); CloseHandle(startup.hStdError);
-        CloseHandle(job); throw new Win32Exception(Marshal.GetLastWin32Error());
-    }
-      CloseHandle(startup.hStdInput); CloseHandle(startup.hStdOutput); CloseHandle(startup.hStdError);
-      // Avant le groupe de l'agent : Windows n'emboite que du plus large au plus etroit.
-      IntPtr groupe = RejoindreLeGroupeCommun(child.hProcess);
+      IntPtr groupe;
+      try { groupe = CreerDansLeGroupe(executable, command.ToString(), CREATE_NO_WINDOW, cwd, ref startup, out child); }
+      catch { CloseHandle(job); throw; }
       try {
         if (!AssignProcessToJobObject(job, child.hProcess)) {
           TerminateProcess(child.hProcess, 1); throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -288,10 +307,9 @@ public static class AutowinHiddenRunner {
   }
 
   // Une commande lancee par l'app elle-meme (controles, tests) : memes entrees et sorties, meme code. Le
-  // lanceur entre dans le groupe AVANT de la creer : rien de ce qu'elle lance ne peut y echapper. Tue, il
-  // l'emporte ; finie d'elle-meme, elle laisse vivre ce qu'elle a mis en fond, comme sans lanceur.
+  // lanceur reste dehors, tenu par le job de Node, et ne fait qu'attendre. Tue, il l'emporte ;
+  // finie d'elle-meme, elle laisse vivre ce qu'elle a mis en fond, comme sans lanceur.
   static int LancerSousPlafond(string ligne) {
-    IntPtr groupe = RejoindreLeGroupeCommun(GetCurrentProcess());
     IntPtr job = CreateJobObject(IntPtr.Zero, null);
     if (job == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
     CouperAvecLeLanceur(job, true);
@@ -301,18 +319,14 @@ public static class AutowinHiddenRunner {
     startup.hStdOutput = InheritableHandle(GetStdHandle(-11));
     startup.hStdError = InheritableHandle(GetStdHandle(-12));
     PROCESS_INFORMATION child;
-    bool cree = CreateProcessW(null, new StringBuilder(ligne), IntPtr.Zero, IntPtr.Zero, true,
-      CREATE_SUSPENDED | BELOW_NORMAL_PRIORITY_CLASS, IntPtr.Zero, null, ref startup, out child);
-    int erreur = Marshal.GetLastWin32Error();
-    CloseHandle(startup.hStdInput); CloseHandle(startup.hStdOutput); CloseHandle(startup.hStdError);
-    if (!cree) throw new Win32Exception(erreur);
+    IntPtr groupe = CreerDansLeGroupe(null, ligne, 0, null, ref startup, out child);
     if (!AssignProcessToJobObject(job, child.hProcess) || ResumeThread(child.hThread) == 0xFFFFFFFF) {
-      erreur = Marshal.GetLastWin32Error(); TerminateProcess(child.hProcess, 1); throw new Win32Exception(erreur);
+      int erreur = Marshal.GetLastWin32Error(); TerminateProcess(child.hProcess, 1); throw new Win32Exception(erreur);
     }
     WaitForMultipleObjects(1, new IntPtr[] { child.hProcess }, false, INFINITE);
     uint code; if (!GetExitCodeProcess(child.hProcess, out code)) throw new Win32Exception(Marshal.GetLastWin32Error());
     CouperAvecLeLanceur(job, false);
-    CloseHandle(child.hThread); CloseHandle(child.hProcess); CloseHandle(job); CloseHandle(groupe);
+    CloseHandle(child.hThread); CloseHandle(child.hProcess); CloseHandle(job); if (groupe != IntPtr.Zero) CloseHandle(groupe);
     return unchecked((int)code);
   }
 
@@ -513,7 +527,7 @@ function windowsSurvivalRelayPaths(root: string): {
 } {
   const runtime = join(root, '.runtime')
   mkdirSync(runtime, { recursive: true })
-  const powershell = join(runtime, 'windows-survivable-runner-v15.ps1')
+  const powershell = join(runtime, 'windows-survivable-runner-v16.ps1')
   const node = join(runtime, 'windows-survivable-relay-v5.cjs')
   ecrireScriptRelaisSiAbsent(powershell, WINDOWS_SURVIVAL_RELAY)
   ecrireScriptRelaisSiAbsent(node, WINDOWS_SURVIVAL_NODE_RELAY)
