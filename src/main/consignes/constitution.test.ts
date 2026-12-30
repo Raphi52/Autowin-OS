@@ -17,6 +17,18 @@ describe('CONSTITUTION (source unique du soul)', () => {
     expect(PIPELINE_DISCIPLINE_INSTRUCTION).toMatch(/n'invente jamais un outil/iu)
   })
 
+  // Ici et pas seulement dans `scripts/consigne-servie.test.mjs` : avant un envoi, seuls les tests voisins
+  // du fichier modifié se jouent, et une règle de trop rendait main rouge sans alerte.
+  it('tient sous son plafond enregistré : une règle ajoutée remplace une redite', () => {
+    const plafonds = JSON.parse(
+      readFileSync(
+        new URL('../../../scripts/consigne-servie.plancher.json', import.meta.url),
+        'utf8'
+      )
+    ) as { constitution: number }
+    expect(Buffer.byteLength(CONSTITUTION, 'utf8')).toBeLessThanOrEqual(plafonds.constitution)
+  })
+
   it('looks beyond the immediate request instead of stopping at minimum compliance', () => {
     expect(CONSTITUTION).toContain("inférer la destination probable de l'utilisateur")
     expect(CONSTITUTION).toContain('regarder un à deux coups plus loin')
