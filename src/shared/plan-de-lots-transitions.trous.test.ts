@@ -373,14 +373,14 @@ describe('après un redémarrage', () => {
     expect(p.avertissements).toEqual([])
   })
 
-  it('une relecture finale coupée devient indisponible ; un avis écrit reste', () => {
+  it('une relecture finale coupée se refait ; un avis écrit reste', () => {
     const avis = (jugementFinal: unknown, statut: PlanDeLots['statut'] = 'en-cours'): PlanDeLots =>
       interrompreAuDemarrage(
         lots([{ etat: 'fait' }], { jugementFinal: jugementFinal as never, statut })
       )
     expect(avis({ etat: 'en-cours', detail: '' })).toMatchObject({
-      statut: 'bloque',
-      jugementFinal: { etat: 'indisponible', detail: expect.stringMatching(/^Redémarrage pendant/) }
+      statut: 'en-cours',
+      jugementFinal: undefined
     })
     expect(avis({ etat: 'accepte', detail: ' ' }, 'termine')).toMatchObject({
       statut: 'bloque',

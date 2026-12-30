@@ -491,7 +491,7 @@ describe('noterFinDeTour — fin d’un fil enfant', () => {
    * Le réveil d'un plan suspendu par le quota disait « relance-le » alors que `relancerLot` refuse
    * ce cas : le chef attendait la fin de la limite pour une relance qui ne pouvait pas partir.
    */
-  it('limite de quota : le réveil ne demande aucune relance, il renvoie au bouton « Reprendre »', () => {
+  it('limite de quota : le réveil ne demande aucune relance, l’app reprend seule', () => {
     const r = noterFinDeTour(
       deuxEnCours(),
       'conv-110',
@@ -501,7 +501,7 @@ describe('noterFinDeTour — fin d’un fil enfant', () => {
     expect(relancerLot(r.plan, 1).ok).toBe(false)
     const reveil = promptDeReveil(r.plan, [1])
     expect(reveil).not.toContain('relance-le avec plan_de_lots')
-    expect(reveil).toMatch(/seul l’utilisateur le reprend/)
+    expect(reveil).toMatch(/l’app le reprend seule/)
     expect(reveil).toMatch(/« Reprendre »/)
     expect(reveil).toMatch(/n’attends pas la fin de la limite/)
   })

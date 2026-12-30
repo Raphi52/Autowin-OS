@@ -3177,7 +3177,9 @@ app.whenReady().then(async () => {
   })()
   // Les plans coupés repartent seuls, après la boucle ci-dessus ET l'inventaire des appels de chat :
   // avant, un agent encore vivant ne serait pas reconnu, et son lot en recevrait un second.
+  // Un inventaire en panne ne retient pas les plans : un fil occupé garde son agent (`tourActif`).
   void appelsSurvivantsReconnus
+    .then(undefined, (e) => console.warn('[plans de lots] agents survivants non recensés', e))
     .then(() => bus.plansDeLots?.reprendreApresRedemarrage?.())
     .catch((e) => console.warn('[plans de lots] reprise après redémarrage', e))
 

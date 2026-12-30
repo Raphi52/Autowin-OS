@@ -22,7 +22,7 @@ import {
 import { consigneDesVoisins } from './plan-de-lots-enchainement'
 import { lotsSurLesMemesFichiers, travailDuLot } from './plan-de-lots-transitions'
 import {
-  consigneDuRougeALaFusion,
+  consigneDeLEssaiPrecedent,
   consigneDuTravailGarde,
   type TravailGarde
 } from './plan-de-lots-travail-garde'
@@ -133,7 +133,7 @@ export function promptDuLot(
   const voisins = plan.copiesSeparees ? consigneDesVoisins(lot, plan.lots) : undefined
   if (voisins) lignes.push(voisins)
   if (travailGarde) lignes.push('', consigneDuTravailGarde(travailGarde), '')
-  if (lot.reparation) lignes.push(consigneDuRougeALaFusion(lot.reparation.raison), '')
+  if (lot.reparation) lignes.push(consigneDeLEssaiPrecedent(lot.reparation.raison), '')
   // Le critère reste utile à la vérification manuelle et à la relecture de l’ensemble.
   if (lot.critere)
     lignes.push(
@@ -420,7 +420,7 @@ export function promptDeReveil(plan: PlanDeLots, rangs: readonly number[]): stri
   if (avis?.etat === 'indisponible')
     return [
       ...entete,
-      'Les lots sont faits, mais le plan reste bloqué. Explique à l’utilisateur ce qui empêche la clôture. Vérifie le problème signalé. Ajoute un lot ciblé seulement si la correction est réalisable dans les limites du plan. Si le délai est passé ou si les essais sont épuisés, rends le résultat vérifié avec ses limites. Aucun second jugement ne part automatiquement sur le même travail : dans le tableau des lots, l’utilisateur peut « Refaire la relecture » ou « Terminer sans relecture ».'
+      'Les lots sont faits, mais le plan reste bloqué. Explique à l’utilisateur ce qui empêche la clôture. Vérifie le problème signalé. Ajoute un lot ciblé seulement si la correction est réalisable dans les limites du plan. Si le délai est passé ou si les essais sont épuisés, rends le résultat vérifié avec ses limites. L’app a déjà refait ce contrôle, ou le refait seule si elle le peut encore ; dans le tableau des lots, l’utilisateur peut « Refaire la relecture » ou « Terminer sans relecture ».'
     ].join('\n')
   const aRecevoir = lotsARecevoir(plan)
   return [
@@ -457,8 +457,8 @@ function consignesDeReprise(plan: PlanDeLots, bilan: BilanDuPlan, aRecevoir: num
   const connexion = plan.suspension === 'connexion'
   if (plan.statut === 'suspendu-quota')
     return [
-      `- ${planSuspendu(plan)} : seul l’utilisateur le reprend (bouton « Reprendre » du tableau) ; « relancer », « refuser » et « ajouter » sont refusés jusque-là (« valider » reste permis), et n’attends pas ${connexion ? 'qu’il se reconnecte' : 'la fin de la limite'} : aucune action de ta part ne lève la suspension ;`,
-      `- rends-lui le bilan tout de suite : ce qui est fait, avec quelle preuve, ce qui reste, ${connexion ? 'le compte à reconnecter si le compte rendu le nomme' : 'l’heure de fin de la limite si le compte rendu la donne'}, et le geste « Reprendre ».`
+      `- ${planSuspendu(plan)} : ${connexion ? 'seul l’utilisateur le reprend (bouton « Reprendre » du tableau)' : 'l’app le reprend seule dès qu’un compte répond (« Reprendre » du tableau le fait tout de suite)'} ; « relancer », « refuser » et « ajouter » sont refusés jusque-là (« valider » reste permis), et n’attends pas ${connexion ? 'qu’il se reconnecte' : 'la fin de la limite'} : aucune action de ta part ne lève la suspension ;`,
+      `- rends-lui le bilan tout de suite : ce qui est fait, avec quelle preuve, ce qui reste, ${connexion ? 'le compte à reconnecter si le compte rendu le nomme' : 'l’heure de fin de la limite si le compte rendu la donne'}, et ${connexion ? 'le geste « Reprendre »' : 'la reprise automatique'}.`
     ]
   return [
     '- un lot qui attend ta réponse (état « attend le chef ») reste en pause. Uniquement si la réponse permet de reprendre, réponds-lui avec ecrire_a_un_fil, nature « ordre ». Cet envoi lance un tour, ne le relance pas en plus. Si une information manque encore, signale le blocage sans réveiller le lot.',

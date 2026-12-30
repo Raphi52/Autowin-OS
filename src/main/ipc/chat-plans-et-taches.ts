@@ -41,7 +41,7 @@ import { lanceurDuLot } from '../orchestration/outils-du-lot'
 import type { SuiviDesPlans, RelanceTachesDeFond, ReparationDuRefus } from './chat-boites'
 import type { ContexteIpcChat } from '../index'
 
-const PASSE_DES_LOTS_QUI_TRAINENT_MS = 5 * 60_000
+const PASSE_DE_VEILLE_MS = 5 * 60_000
 
 /**
  * LES TOURS QUE L’APP LANCE TOUTE SEULE : runtime des tâches planifiées, coordinateur des plans
@@ -356,6 +356,8 @@ export function demarrerLesPlansEtLesTaches(
     // Un lot retenu serait relu « interrompu » au démarrage : pendant l'attente d'un redémarrage, il
     // reste à faire, et `lancerApresDemarrage` le lance.
     fermetureEngagee: () => (bus.fermetureEngagee?.() ?? false) || activeChatTurns.departs.active,
+    appSeFerme: () => bus.fermetureEngagee?.() ?? false,
+    travailRepris: (fil) => bus.travailReprisSurLeFil(fil),
     // Même voie qu'un agent qui envoie un ordre : un fil inactif reçoit un tour.
     ordonner: async (de, a, texte) => {
       const r = await bus.exec('ecrire_a_un_fil', { destinataire: a, texte, nature: 'ordre' }, de)
@@ -370,8 +372,11 @@ export function demarrerLesPlansEtLesTaches(
   bus.plansDeLots = coordinateurDesPlans
   suiviDesPlans.coordinateur = coordinateurDesPlans
   setInterval(
-    () => void coordinateurDesPlans.signalerLesLotsQuiTrainent(),
-    PASSE_DES_LOTS_QUI_TRAINENT_MS
+    () =>
+      void coordinateurDesPlans
+        .veiller()
+        .then(() => coordinateurDesPlans.signalerLesLotsQuiTrainent()),
+    PASSE_DE_VEILLE_MS
   ).unref()
   // Les étapes d'un run lancé par un fil de lot écrivent au chef, signées de ce fil, et lisent à qui
   // est un fichier depuis la copie de leur run (`dossier`).

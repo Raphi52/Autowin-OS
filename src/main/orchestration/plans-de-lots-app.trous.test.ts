@@ -263,7 +263,7 @@ describe('un service qui échoue ne casse ni le plan ni les lots voisins', () =>
     const b = ouvert(plan([enCours(1, 'conv-10')]), { activiteDesRuns: casse })
     b.coord.surActiviteDesRuns(null as never)
     await b.coord.surFinDeTour('conv-10', { ...bloque, echecOrchestration: 'test rouge' })
-    expect(b.coord.plans()[0].lots[0].etat).toBe('echec')
+    expect(b.coord.plans()[0].lots[0].reparation?.raison).toContain('test rouge')
     const attend = ouvert(plan([lot(1, { etat: 'attend-publication', fil: 'conv-10' })]))
     attend.coord.surActiviteDesRuns(null as never)
     expect(attend.notes).toEqual(['activité des runs non suivie'])
