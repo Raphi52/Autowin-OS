@@ -416,6 +416,12 @@ import { TaskStore } from './task-manager/task-store'
 import { persistTaskStore } from './task-manager/task-store-disk'
 import { viderFichiersEnAttente } from './gel/ecriture-hors-fil'
 import { viderLesAjoutsEnAttente } from './gel/ajout-hors-fil'
+import { execFileHorsFil } from './gel/execution-hors-fil'
+import {
+  demarrerLeNettoyageDocker,
+  JOURNAL_DU_NETTOYAGE_DOCKER,
+  passeDeNettoyageDocker
+} from '../../scripts/nettoyage-docker.mjs'
 import { TaskScheduler } from './task-manager/task-scheduler'
 import { WatchdogEngine } from './task-manager/watchdog-engine'
 import type { WatchdogAppEvent } from './task-manager/types'
@@ -2589,6 +2595,15 @@ app.whenReady().then(async () => {
   // Import des clés du poste dans le coffre APRÈS l'affichage : deux lectures du registre et un
   // déchiffrement n'ont rien à faire dans le démarrage. Le journal donne des nombres, jamais une valeur.
   void interfaceVisible.then(() => importerLeCoffreAuDemarrage((ligne) => console.log(ligne)))
+  // La place des bases de test effacées dans Docker : une passe par heure, sans arrêter Docker. Une
+  // instance de test n'agit pas sur le Docker du poste.
+  if (!isolatedTestInstance && !headlessTestInstance)
+    demarrerLeNettoyageDocker(() =>
+      passeDeNettoyageDocker({
+        executer: execFileHorsFil,
+        journal: join(ensureAutowinAppData(appDataRoot), JOURNAL_DU_NETTOYAGE_DOCKER)
+      })
+    )
   setImmediate(() => {
     // COPIES ISOLÉES ORPHELINES. Un run tué avec l'app laisse son bureau isolé sur le disque ;
     // il est déjà marqué `interrupted` par le coordinateur, mais restait introuvable. On les NOMME
