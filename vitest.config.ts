@@ -154,6 +154,7 @@ const GIT_LOURDS = [
   'src/main/store/travail-detache-*.test.ts',
   'src/main/store/balayage-*.test.ts',
   'src/main/commands/edit-file-portee.test.ts',
+  'src/main/commands/commands.edit-file-git.test.ts',
   'src/main/runs/run-autoclose.test.ts',
   'src/main/git/githooks-pre-push.test.ts',
   // 45 vrais dépôts et leurs commits à travers les crochets : des cas dépassaient 20 s parmi les tests unitaires.

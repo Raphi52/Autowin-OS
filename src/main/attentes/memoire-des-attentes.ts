@@ -1,5 +1,6 @@
 import { appendFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { attendreFichier, deposerFichier, depotEnCours } from '../gel/ecriture-hors-fil'
 import type { Attente, EtatAttente } from './verdict-attente'
 
 /**
@@ -8,6 +9,10 @@ import type { Attente, EtatAttente } from './verdict-attente'
  * - `observations.jsonl` : les attentes jugées figées, mortes ou inconnues, et les coupures faites.
  *
  * Tout est asynchrone et sans échec visible : une mémoire illisible ne gêne jamais un tour.
+ *
+ * Une fiche passe par `ecriture-hors-fil` : refusée par Windows (EPERM, fichier tenu par un autre
+ * programme), elle reste en attente et la fermeture de l'app la pose. Sans elle, la reprise ne connaît
+ * plus le programme du modèle : une commande figée n'est plus arrêtée, et l'attente repart de zéro.
  */
 
 export interface AppelSuivi {
@@ -47,7 +52,7 @@ export interface Observation extends AppelSuivi {
 const PLAFOND_OCTETS = 1024 * 1024
 const GARDE_MS = 7 * 24 * 60 * 60_000
 
-/** Écritures l'une après l'autre : deux appels écrivent dans le même journal. */
+/** Écritures du journal l'une après l'autre : deux appels écrivent dans le même. */
 let file: Promise<unknown> = Promise.resolve()
 function ensuite(travail: () => Promise<unknown>): Promise<void> {
   const suite = file.then(travail).then(
@@ -66,29 +71,30 @@ export function dossierDesAttentes(env: NodeJS.ProcessEnv = process.env): string
 
 const ficheDe = (dossier: string, cle: string): string => join(dossier, 'en-cours', `${cle}.json`)
 
-export function enregistrerLesAttentes(
+/** Rend la main une fois l'écriture tentée : posée, ou gardée en attente si le disque la refuse. */
+async function deposer(fiche: string, contenu: string | null): Promise<void> {
+  deposerFichier(fiche, contenu)
+  await attendreFichier(fiche)
+}
+
+export const enregistrerLesAttentes = (
   dossier: string,
   cle: string,
   attentes: AttentesEnregistrees
-): Promise<void> {
-  const contenu = JSON.stringify(attentes)
-  return ensuite(async () => {
-    const fiche = ficheDe(dossier, cle)
-    await mkdir(dirname(fiche), { recursive: true })
-    await writeFile(`${fiche}.tmp`, contenu, 'utf8')
-    await rename(`${fiche}.tmp`, fiche)
-  })
-}
+): Promise<void> => deposer(ficheDe(dossier, cle), JSON.stringify(attentes))
 
 export const oublierLesAttentes = (dossier: string, cle: string): Promise<void> =>
-  ensuite(() => rm(ficheDe(dossier, cle), { force: true }))
+  deposer(ficheDe(dossier, cle), null)
 
 export async function relireLesAttentes(
   dossier: string,
   cle: string
 ): Promise<AttentesEnregistrees | undefined> {
+  const fiche = ficheDe(dossier, cle)
+  const enAttente = depotEnCours(fiche)
+  if (enAttente === null) return undefined
   try {
-    const lues = JSON.parse(await readFile(ficheDe(dossier, cle), 'utf8')) as AttentesEnregistrees
+    const lues = JSON.parse(enAttente ?? (await readFile(fiche, 'utf8'))) as AttentesEnregistrees
     return Array.isArray(lues.attentes) ? lues : undefined
   } catch {
     return undefined // jamais écrite, ou coupée par l'arrêt : l'attente repart du flux
