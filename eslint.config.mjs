@@ -160,8 +160,8 @@ export default defineConfig(
     }
   },
   {
-    // Mocks IPC dynamiques : leurs signatures imitent l'API Electron sans propager `any` au produit.
-    files: ['src/main/commands/commands.test.ts'],
+    // Double du bus dynamique : chaque test y remplace ce qu'il observe sans propager `any` au produit.
+    files: ['src/main/commands/commands.test-helpers.ts'],
     rules: { '@typescript-eslint/no-explicit-any': 'off' }
   },
   {

@@ -30,6 +30,12 @@
  * portent (`scripts/gc-copie-sans-git.mjs`). Mesuré le 08/12/2026 : 99 restes, dont 95 prouvés (39 Go),
  * laissés par des retraits coupés par un fichier verrouillé avant que l'app ne les finisse elle-même (27/11).
  *
+ * UNE ZONE TROP LONGUE SE FAIT EN PLUSIEURS PASSES. Chacune a son temps (`DUREE_MAX_PAR_ZONE_MS`) ; la passe
+ * suivante reprend à l'élément où il s'est écoulé (`reprise`, dans `gc-inventaire.json`), puis revient au
+ * début. Mesuré le 30/12 : repartie du début chaque jour, elle n'atteignait jamais 10 000 éléments des
+ * deux temporaires. Seul `--balayer` fait avancer la reprise : l'inventaire qui le précède montre
+ * ainsi ce que le balayage prendra.
+ *
  * `--balayer` DÉPLACE les candidats dans la corbeille de LEUR disque, `gc-corbeille/AAAA-MM-JJ/`, avec
  * une ligne de `MANIFEST.txt` écrite AVANT le déplacement. Rien n'est supprimé : la purge reste à
  * `scripts/gc-purger-corbeilles.mjs`, sur accord. Un disque sans corbeille connue : le reste y reste.
@@ -739,6 +745,8 @@ function priseParDisque(zonesAvant, zonesApres, cheminMemoire) {
     const avant = zonesAvant?.[id]?.enfants ?? {}
     for (const chemin of new Set([...Object.keys(avant), ...Object.keys(apres.enfants)])) {
       if (normaliser(chemin) === normaliser(cheminMemoire)) continue
+      // Poids jamais connu en entier (`null`) : aucun écart à en tirer.
+      if (avant[chemin] === null || apres.enfants[chemin] === null) continue
       const disque = parse(resolve(chemin)).root.toUpperCase()
       const ecart = (apres.enfants[chemin] ?? 0) - (avant[chemin] ?? 0)
       prise.set(disque, (prise.get(disque) ?? 0) + ecart)
@@ -762,13 +770,61 @@ function espaceDesDisques(chemins) {
   return [...vus.values()]
 }
 
+/**
+ * Les éléments d'une zone (enfants directs de ses racines), chacun avec ses restes à juger, dans un ordre
+ * stable : c'est lui qui permet de reprendre d'une passe à l'autre.
+ */
+function elementsDe(zone, ctx, toutesLesRacines, sondesEnEchec) {
+  const elements = []
+  for (const racine of zone.racines) {
+    if (!existsSync(racine)) continue
+    // Toute autre racine, y compris de la même zone, se pèse et se juge chez elle, une seule fois.
+    const autres = toutesLesRacines.filter((r) => r !== racine)
+    const racinesExclues = new Set(autres.map(normaliser))
+    let unites = []
+    if (zone.unites && zone.reprises === null)
+      sondesEnEchec.push({
+        zone: zone.id,
+        chemin: racine,
+        motif: 'chat-sessions.json illisible : aucune session jugée'
+      })
+    else if (zone.unites) {
+      unites = unitesDe(zone, racine, ctx, autres)
+      if (unites === null)
+        sondesEnEchec.push({
+          zone: zone.id,
+          chemin: racine,
+          motif: 'git illisible : aucun reste jugé'
+        })
+    }
+    const parElement = new Map()
+    for (const unite of unites ?? []) {
+      const cle = normaliser(join(racine, relative(racine, unite).split(sep)[0]))
+      if (!parElement.has(cle)) parElement.set(cle, [])
+      parElement.get(cle).push(unite)
+    }
+    for (const chemin of lister(racine)) {
+      const cle = normaliser(chemin)
+      if (!racinesExclues.has(cle))
+        elements.push({ chemin, cle, autres, unites: parElement.get(cle) ?? [] })
+    }
+  }
+  return elements.sort((a, b) => (a.cle < b.cle ? -1 : a.cle > b.cle ? 1 : 0))
+}
+
+/** Les éléments à partir de `reprise` (ou du suivant, s'il a disparu), puis ceux d'avant. */
+function aPartirDe(elements, reprise) {
+  const rang = reprise ? elements.findIndex((e) => e.cle >= normaliser(reprise)) : 0
+  return rang > 0 ? [...elements.slice(rang), ...elements.slice(0, rang)] : elements
+}
+
 /** Quand un fichier a été créé à cet endroit : une copie garde le mtime de l'original, pas cette date. */
 const dateDeCreation = (infos) => infos.birthtimeMs
 
 /**
  * L'inventaire complet du poste. `ctx` : `{ depot, donnees, temp, home, maintenant, ignoresGit }`,
  * et en option `tempAgents` (voir `tempDesAgents`), `seuilCroissance`, `seuilLourd`, `seuilAVerifier`, `seuilPerteHorsZones`,
- * `dureeMaxParZoneMs`, `memoire`, et, pour les tests, `disques` (place libre imposée) et `dateDArrivee`
+ * `dureeMaxParZoneMs`, `memoire`, `avancer` (la prochaine passe reprendra où celle-ci s'arrête), et, pour les tests, `disques` (place libre imposée) et `dateDArrivee`
  * (date d'arrivée d'un fichier : aucun test ne peut vieillir la vraie).
  * Ne touche à rien, sauf la mémoire de l'inventaire (`autowin-os/gc-inventaire.json`) si `memoire`
  * n'est pas `false`.
@@ -804,6 +860,11 @@ export function inventorier(ctx) {
   }
 
   for (const zone of zones) {
+    const precedent = avant?.zones?.[zone.id]
+    const elements = aPartirDe(
+      elementsDe(zone, ctx, toutesLesRacines, bilan.sondesEnEchec),
+      precedent?.reprise
+    )
     const echeance = Date.now() + (ctx.dureeMaxParZoneMs ?? DUREE_MAX_PAR_ZONE_MS)
     const resume = {
       id: zone.id,
@@ -814,77 +875,86 @@ export function inventorier(ctx) {
       familles: {}
     }
     const enfants = {}
+    // Ce que la passe suivante comparera : `null` = jamais pesé en entier, donc rien à comparer.
+    const poidsRetenus = {}
     const jugesAilleurs = new Set((zone.jugesAilleurs ?? []).map(normaliser))
-    for (const racine of zone.racines) {
-      if (!existsSync(racine)) continue
-      // Toute autre racine, y compris de la même zone, se pèse et se juge chez elle, une seule fois.
-      const autres = toutesLesRacines.filter((r) => r !== racine)
-      const pesees = new Map()
-      for (const enfant of lister(racine)) {
-        if (autres.some((r) => normaliser(r) === normaliser(enfant))) continue
-        const pesee = (ctx.peser ?? peser)(enfant, { exclure: autres, echeance, dateDArrivee })
-        // Sans autre zone logée dedans, cette pesée vaut celle du jugement : `juger` la reprend.
-        if (!autres.some((r) => estSous(r, enfant))) pesees.set(normaliser(enfant), pesee)
-        if (pesee.coupee)
-          bilan.sondesEnEchec.push({
-            zone: zone.id,
-            chemin: enfant,
-            motif: 'pesée coupée : trop longue'
-          })
-        resume.taille += pesee.taille
-        resume.fichiers += pesee.fichiers
-        resume.illisibles += pesee.illisibles
-        for (const [f, t] of Object.entries(pesee.familles))
-          resume.familles[f] = (resume.familles[f] ?? 0) + t
-        enfants[enfant] = pesee.taille
-        // Une zone seulement pesée : ce qui y est lourd se montre, faute de règle pour le juger.
-        const sansRegle = !zone.unites || (zone.signalerLourds && !zone.filtre?.(enfant))
-        if (sansRegle && pesee.taille >= seuilLourd && !jugesAilleurs.has(normaliser(enfant)))
-          bilan.aVerifier.push({
-            chemin: enfant,
-            zone: zone.id,
-            taille: pesee.taille,
-            familles: pesee.familles,
-            motif: 'lourd, et aucune règle de restes ne juge cette zone'
-          })
-      }
-      if (!zone.unites) continue
-      if (zone.reprises === null) {
-        bilan.sondesEnEchec.push({
-          zone: zone.id,
-          chemin: racine,
-          motif: 'chat-sessions.json illisible : aucune session jugée'
-        })
+    let arret = -1
+    for (const [rang, { chemin: enfant, cle, autres, unites }] of elements.entries()) {
+      const connu = precedent?.enfants?.[enfant]
+      if (arret >= 0) {
+        enfants[enfant] = connu ?? 0
+        poidsRetenus[enfant] = connu ?? null
+        resume.taille += enfants[enfant]
         continue
       }
-      const unites = unitesDe(zone, racine, ctx, autres)
-      if (unites === null) {
-        bilan.sondesEnEchec.push({
+      const pesee = (ctx.peser ?? peser)(enfant, { exclure: autres, echeance, dateDArrivee })
+      // Sans autre zone logée dedans, cette pesée vaut celle du jugement : `juger` la reprend.
+      const pesees = new Map(autres.some((r) => estSous(r, enfant)) ? [] : [[cle, pesee]])
+      // Une pesée coupée ne fait pas fondre un poids déjà connu.
+      const taille = pesee.coupee ? Math.max(pesee.taille, connu ?? 0) : pesee.taille
+      resume.taille += taille
+      resume.fichiers += pesee.fichiers
+      resume.illisibles += pesee.illisibles
+      for (const [f, t] of Object.entries(pesee.familles))
+        resume.familles[f] = (resume.familles[f] ?? 0) + t
+      enfants[enfant] = taille
+      poidsRetenus[enfant] = pesee.coupee && typeof connu !== 'number' ? null : taille
+      // Une zone seulement pesée : ce qui y est lourd se montre, faute de règle pour le juger.
+      const sansRegle = !zone.unites || (zone.signalerLourds && !zone.filtre?.(enfant))
+      if (sansRegle && taille >= seuilLourd && !jugesAilleurs.has(cle))
+        bilan.aVerifier.push({
+          chemin: enfant,
           zone: zone.id,
-          chemin: racine,
-          motif: 'git illisible : aucun reste jugé'
+          taille,
+          familles: pesee.familles,
+          motif: 'lourd, et aucune règle de restes ne juge cette zone'
         })
-        continue
-      }
+      // Jugé aussitôt pesé : remis après toute la pesée, un dossier actif n'aurait plus de temps pour
+      // être jugé enfant par enfant, à aucune passe.
       for (const unite of unites) {
         const verdict = juger(unite, zone, ctx, echeance, pesees)
         if (zone.descendre && verdict.rang === 'vivant' && verdict.dossier)
-          for (const enfant of lister(unite)) retenir(juger(enfant, zone, ctx, echeance, pesees))
+          for (const petit of lister(unite)) retenir(juger(petit, zone, ctx, echeance, pesees))
         else retenir(verdict)
       }
+      if (Date.now() <= echeance) continue
+      arret = rang
+      bilan.sondesEnEchec.push({
+        zone: zone.id,
+        chemin: enfant,
+        motif:
+          rang === 0
+            ? 'examen coupé : trop long, même avec tout le temps de la zone'
+            : 'examen coupé : la prochaine passe reprend ici'
+      })
+      const remis = elements.length - rang - 1
+      if (remis > 0)
+        bilan.sondesEnEchec.push({
+          zone: zone.id,
+          chemin: elements[rang + 1].chemin,
+          remis,
+          motif: `${remis} élément(s) remis à une prochaine passe, à partir de celui-ci : temps écoulé`
+        })
     }
+    // Un élément coupé alors qu'il avait tout le temps de la zone le serait encore : on reprend après lui.
+    const suite = arret < 0 ? undefined : elements[arret === 0 ? 1 : arret]?.chemin
+    const reprise = ctx.avancer ? suite : precedent?.reprise
     resume.plusGros = Object.entries(enfants)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 5)
       .map(([chemin, taille]) => ({ chemin, taille }))
-    memoire.zones[zone.id] = { taille: resume.taille, enfants }
+    memoire.zones[zone.id] = {
+      taille: resume.taille,
+      enfants: poidsRetenus,
+      ...(reprise ? { reprise } : {})
+    }
     bilan.zones.push(resume)
 
     // Un tas qui grossit se voit, même si aucune règle ne le connaît.
-    const precedent = avant?.zones?.[zone.id]
     if (precedent) {
       for (const [chemin, taille] of Object.entries(enfants)) {
         if (normaliser(chemin) === normaliser(cheminMemoire)) continue
+        if (precedent.enfants?.[chemin] === null) continue
         const ancien = precedent.enfants?.[chemin] ?? 0
         if (taille - ancien >= seuilCroissance)
           bilan.croissance.push({
@@ -1086,7 +1156,8 @@ function main() {
     localAppData: process.env.LOCALAPPDATA,
     maintenant: Date.now(),
     ignoresGit: ignoresParGit,
-    memoire: !options['sans-memoire']
+    memoire: !options['sans-memoire'],
+    avancer: options.balayer
   }
   if (!existsSync(join(ctx.donnees, 'autowin-os'))) {
     console.error(`commande refusée : dossier de données introuvable : ${ctx.donnees}`)

@@ -55,22 +55,22 @@ async function banc(lots = [lot('difficulte'), lot('version', [1])]) {
 }
 
 describe('lot qui travaille longtemps et retient la suite', () => {
-  it('le chef est réveillé à 2 h, avec le fil, la durée et les lots retenus', async () => {
+  it('le chef est réveillé à 1 h, avec le fil, la durée et les lots retenus', async () => {
     const b = await banc()
-    await b.apres(1.9)
+    await b.apres(0.9)
     expect(b.reveils()).toEqual([])
     await b.apres(0.2)
     expect(b.reveils()).toHaveLength(1)
-    expect(b.reveils()[0]).toContain('conv-100, au travail depuis 2 h 06, retient le lot 2')
+    expect(b.reveils()[0]).toContain('conv-100, au travail depuis 1 h 06, retient le lot 2')
   })
 
-  it('un seul réveil par tranche de 2 h', async () => {
+  it('un seul réveil par heure de travail', async () => {
     const b = await banc()
-    await b.apres(2.1)
+    await b.apres(1.1)
     await b.finDuTourDuChef()
     await b.apres(0.5)
     expect(b.reveils()).toHaveLength(1)
-    await b.apres(1.5)
+    await b.apres(0.5)
     expect(b.reveils()).toHaveLength(2)
   })
 
@@ -110,7 +110,7 @@ describe('lot qui travaille longtemps et retient la suite', () => {
    */
   it('une relance ne remet pas le compteur à zéro ; l’attente entre deux passages ne compte pas', async () => {
     const b = await banc()
-    b.attendre(1.5)
+    b.attendre(0.5)
     await b.coord.surFinDeTour('conv-100', { ok: false, error: 'tests rouges' } as never)
     await b.finDuTourDuChef()
     const avant = b.reveils().length
@@ -120,7 +120,7 @@ describe('lot qui travaille longtemps et retient la suite', () => {
     expect(b.reveils()).toHaveLength(avant)
     await b.apres(0.2)
     expect(b.reveils()).toHaveLength(avant + 1)
-    expect(b.reveils().at(-1)).toContain('au travail depuis 2 h 06')
+    expect(b.reveils().at(-1)).toContain('au travail depuis 1 h 06')
   })
 
   it('le réveil nomme le lot d’un autre plan qui travaille sur les mêmes fichiers', async () => {

@@ -683,6 +683,88 @@ describe('inventorier — ce qui grossit et ce qui pèse', () => {
   })
 })
 
+describe('inventorier — reprise d’une passe à l’autre quand le temps d’une zone est écoulé', () => {
+  // 30/12 : 8 041 éléments du temporaire de Windows et 2 041 de celui des agents, toujours les
+  // derniers de la liste, n'étaient examinés par aucune passe.
+  const dansTemp = (...noms) => noms.map((nom) => join(ctx.temp, nom))
+
+  /** Une passe dont le temps s'écoule pendant la pesée d'un élément choisi du temporaire. */
+  function passe(estTropLong, options = {}) {
+    let rang = 0
+    return inventorier({
+      ...ctx,
+      avancer: true,
+      dureeMaxParZoneMs: 300,
+      peser: (chemin, reglages) => {
+        if (dirname(chemin) === ctx.temp && estTropLong(parse(chemin).base, ++rang))
+          while (Date.now() <= reglages.echeance);
+        return peser(chemin, reglages)
+      },
+      ...options
+    })
+  }
+  const auTroisieme = (_nom, rang) => rang === 3
+  const candidats = (bilan) => chemins(bilan.candidats).sort()
+
+  beforeEach(() => {
+    for (const nom of ['a.txt', 'b.txt', 'c.txt', 'd.txt'])
+      fichier(join(ctx.temp, nom), 20, 'xxxxxx')
+  })
+
+  it('reprend là où la passe d’avant s’est arrêtée, puis revient au début', () => {
+    const premiere = passe(auTroisieme)
+
+    expect(candidats(premiere)).toEqual(dansTemp('a.txt', 'b.txt'))
+    expect(premiere.sondesEnEchec).toEqual([
+      expect.objectContaining({ zone: 'temp-windows', chemin: join(ctx.temp, 'c.txt') }),
+      expect.objectContaining({ zone: 'temp-windows', chemin: join(ctx.temp, 'd.txt'), remis: 1 })
+    ])
+    expect(candidats(passe(auTroisieme))).toEqual(dansTemp('c.txt', 'd.txt'))
+    expect(candidats(passe(auTroisieme))).toEqual(dansTemp('a.txt', 'b.txt'))
+  })
+
+  it('reprend au suivant quand l’élément où elle s’était arrêtée a disparu', () => {
+    passe(auTroisieme)
+    rmSync(join(ctx.temp, 'c.txt'))
+
+    expect(candidats(passe(auTroisieme))).toEqual(dansTemp('a.txt', 'd.txt'))
+  })
+
+  it('un élément trop long pour une passe entière ne bloque pas les suivants', () => {
+    const b = (nom) => nom === 'b.txt'
+
+    expect(candidats(passe(b))).toEqual(dansTemp('a.txt'))
+    expect(candidats(passe(b))).toEqual([])
+    expect(candidats(passe(b))).toEqual(dansTemp('a.txt', 'c.txt', 'd.txt'))
+  })
+
+  it('juge un dossier actif enfant par enfant avant de passer au suivant', () => {
+    // Jugé après toute la pesée, il n'aurait plus de temps tant qu'une zone dépasse le sien.
+    fichier(join(ctx.temp, 'a-actif', 'vieux.log'), 40)
+    fichier(join(ctx.temp, 'a-actif', 'neuf.log'), 0)
+
+    expect(candidats(passe((nom) => nom === 'b.txt'))).toContain(
+      join(ctx.temp, 'a-actif', 'vieux.log')
+    )
+  })
+
+  it('l’inventaire seul ne fait pas avancer la reprise : le balayage couvre ce qu’il a montré', () => {
+    const inventaire = passe(auTroisieme, { avancer: false })
+
+    expect(candidats(passe(auTroisieme))).toEqual(candidats(inventaire))
+  })
+
+  it('un élément remis garde son poids connu, et sa première pesée n’est pas une croissance', () => {
+    const poids = (bilan) => bilan.zones.find((z) => z.id === 'temp-windows').taille
+    passe(auTroisieme)
+    const deuxieme = passe(auTroisieme)
+
+    expect(deuxieme.croissance).toEqual([])
+    expect(poids(deuxieme)).toBe(24)
+    expect(passe(auTroisieme).croissance).toEqual([])
+  })
+})
+
 describe('balayer', () => {
   it('déplace dans la corbeille du disque avec sa ligne de manifeste, et ne supprime rien', () => {
     const brouillon = join(ctx.depot, '.autowin-tmp', 'conv-1')

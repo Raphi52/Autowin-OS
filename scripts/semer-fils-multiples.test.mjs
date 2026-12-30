@@ -21,18 +21,35 @@ const poser = () => {
   return semerFilsMultiples(dossier)
 }
 
+/**
+ * Redemande tant qu'il reste des fils, comme l'écran : une page s'arrête au bout de son budget de temps,
+ * donc la première seule n'en rend qu'une partie sur un poste lent. Budget nul : un fil par page, partout.
+ */
+function toutLire(traces) {
+  const lecteur = new LecteurDeTraces(traces, { budgetMs: 0 })
+  const fils = []
+  const erreurs = []
+  let reste
+  do {
+    const page = lecteur.page({ debut: 0, fin: Infinity, connus: {}, reste })
+    fils.push(...page.fils)
+    erreurs.push(...page.erreurs)
+    reste = page.reste
+  } while (reste.length)
+  return { fils, erreurs }
+}
+
 describe('les fils d’essai de la capture', () => {
   it('sont relus par le vrai lecteur : quatorze fils, un ouvert, un en échec, un refusé', () => {
     expect(poser()).toMatchObject({ ok: true, fils: 14 })
-    const lecteur = new LecteurDeTraces(join(dossier, 'causal-trace'))
-    const page = lecteur.page({ debut: 0, fin: Infinity, connus: {} })
-    expect(page.erreurs).toEqual([])
-    expect(page.fils).toHaveLength(14)
-    const actions = (id) => page.fils.find((f) => f.id === id).actions
+    const { fils, erreurs } = toutLire(join(dossier, 'causal-trace'))
+    expect(erreurs).toEqual([])
+    expect(fils).toHaveLength(14)
+    const actions = (id) => fils.find((f) => f.id === id).actions
     expect(actions(FIL_EN_COURS).filter((a) => a.ouverte)).toHaveLength(1)
     expect(actions(FIL_EN_ECHEC).filter((a) => a.etat === 'echec')).toHaveLength(3)
     expect(actions(FIL_REFUSE).filter((a) => a.etat === 'refus')).toHaveLength(1)
-    expect(page.fils.reduce((n, f) => n + f.illisibles, 0)).toBe(0)
+    expect(fils.reduce((n, f) => n + f.illisibles, 0)).toBe(0)
   })
 
   it('sont acceptés par l’app, et le fil en cours y est reconnu comme encore vivant', () => {

@@ -322,7 +322,7 @@ describe('après un outil, et aux deux bouts du tour', () => {
     writeFileSync(join(dossier, SCRIPT_TESTS_NON_COMPTES), scriptHookTestsNonComptes())
     avant(4, 'run_command', { CommandLine: 'npx vitest run a.test.ts' })
     resultat(4, { status: 'RUNNING', content: 'Tool is running as a background task' })
-    expect(texteDe(rappel())).toContain('lancé en fond')
+    expect(texteDe(rappel())).toContain('ce test tourne en fond')
     avant(6, 'run_command', { CommandLine: 'npx vitest run a.test.ts' })
     resultat(6, { status: 'DONE', exit_code: 1, content: 'Command exited with code 1.' })
     expect(rappel()).toBeUndefined()

@@ -1,10 +1,14 @@
+import '../fichiers/disque-en-memoire.test-helpers'
 import { EventEmitter } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
 import { PassThrough } from 'node:stream'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { attendreQue } from '../fichiers/attendre-que.test-helpers'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { AgyAdapter } from '../providers/agy'
+import { ClaudeCliAdapter } from '../providers/claude'
+import { CodexAdapter } from '../providers/codex'
 import { compteCodexDeTest } from '../providers/fixtures/compte-codex'
 import { evidenceDeLErreur } from '../providers/evidence-portee-par-erreur'
+import { GrokAdapter } from '../providers/grok'
 import { ProviderRegistry } from '../providers/registry'
 import type { ProviderAdapter, SendOptions, SendResult, StreamChunk } from '../providers/types'
 import { ModeleMuet } from './relancer-modele'
@@ -30,7 +34,7 @@ class CliFactice extends EventEmitter {
   recu = ''
   kill = vi.fn(() => {
     if (!monde.immortel) monde.vivant = false
-    setTimeout(() => this.emit('close', null), 5)
+    setImmediate(() => this.emit('close', null))
     return true
   })
   unref = (): void => undefined
@@ -103,7 +107,7 @@ const SESSION = '01999999-1111-7111-8111-111111111111'
 
 interface Cas {
   id: string
-  adaptateur: () => Promise<ProviderAdapter>
+  adaptateur: () => ProviderAdapter
   options?: () => SendOptions
   /** Le début du flux, avec le numéro de session s'il y est. */
   debut: object[]
@@ -121,8 +125,7 @@ interface Cas {
 const CAS: Cas[] = [
   {
     id: 'claude',
-    adaptateur: async () =>
-      new (await import('../providers/claude')).ClaudeCliAdapter({ bin: 'claude' }),
+    adaptateur: () => new ClaudeCliAdapter({ bin: 'claude' }),
     debut: [{ type: 'system', subtype: 'init', session_id: SESSION, model: 'claude-x' }],
     texte: (text) => [
       { type: 'assistant', message: { id: `m-${text}`, content: [{ type: 'text', text }] } }
@@ -157,7 +160,7 @@ const CAS: Cas[] = [
   },
   {
     id: 'codex',
-    adaptateur: async () => new (await import('../providers/codex')).CodexAdapter(),
+    adaptateur: () => new CodexAdapter(),
     options: () => ({
       execution: {
         cwd: process.cwd(),
@@ -185,8 +188,8 @@ const CAS: Cas[] = [
   },
   {
     id: 'agy',
-    adaptateur: async () =>
-      new (await import('../providers/agy')).AgyAdapter({
+    adaptateur: () =>
+      new AgyAdapter({
         bin: () => 'agy.exe',
         acpRelais: () => undefined,
         spawnFn: lancer as never
@@ -241,8 +244,8 @@ const CAS: Cas[] = [
   },
   {
     id: 'grok',
-    adaptateur: async () =>
-      new (await import('../providers/grok')).GrokAdapter({
+    adaptateur: () =>
+      new GrokAdapter({
         bin: () => 'grok.exe',
         spawnFn: lancer as never
       }),
@@ -274,6 +277,8 @@ const S = 1_000
 const MIN = 60 * S
 const DEMANDE = 'Range le garage'
 const ancienCodex = process.env.CODEX_BIN
+/** Sans `setTimeout` : c'est l'horloge du filet des adaptateurs, qui couperait à la place du suivi. */
+const HORLOGE_DU_SUIVI = ['Date', 'setInterval', 'clearInterval'] as const
 
 beforeEach(() => {
   process.env.CODEX_BIN = 'codex-test'
@@ -281,7 +286,7 @@ beforeEach(() => {
   lances.length = 0
   monde.vivant = true
   monde.immortel = false
-  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  vi.useFakeTimers({ toFake: [...HORLOGE_DU_SUIVI] })
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -289,11 +294,24 @@ afterEach(() => {
   else process.env.CODEX_BIN = ancienCodex
 })
 
-const souffler = (ms = 15): Promise<void> => new Promise((fini) => setTimeout(fini, ms))
+/**
+ * Laisse le code surveillé aller au bout de ce qu'il a commencé, sans que l'heure bouge. Le CLI est factice et
+ * le disque en mémoire : tout avance par tours de boucle, dont le compte ne dépend pas de la vitesse du poste.
+ * Une vraie pause de 10 ms à chaque tranche de 5 s simulées coûtait 70 s à ce fichier.
+ */
+async function souffler(tours = 50): Promise<void> {
+  for (let i = 0; i < tours; i += 1) await new Promise((suite) => setImmediate(suite))
+}
+
+async function attendreQue(condition: () => unknown): Promise<void> {
+  let fini = false
+  onTestFinished(() => void (fini = true))
+  while (!fini && !condition()) await souffler(1)
+}
 
 async function demarrer(cas: Cas, suite: SendOptions = {}) {
   const registre = new ProviderRegistry()
-  registre.register(await cas.adaptateur())
+  registre.register(cas.adaptateur())
   const morceaux: StreamChunk[] = []
   let issue: { ok?: SendResult; erreur?: ModeleMuet } | undefined
   void registre
@@ -311,7 +329,7 @@ async function demarrer(cas: Cas, suite: SendOptions = {}) {
     // Une borne à soi abandonnait, poste chargé, un lancement en retard : il tombait dans le test suivant.
     await attendreQue(() => lances.length >= n || issue)
     if (lances.length < n) throw issue?.erreur ?? new Error(`tour fini avant le lancement ${n}`)
-    await souffler(40)
+    await souffler()
     return lances[n - 1]
   }
   const dire = async (cli: CliFactice, evenements: object[]): Promise<void> => {
@@ -325,7 +343,7 @@ async function demarrer(cas: Cas, suite: SendOptions = {}) {
       await souffler(10)
       if (issue) return
     }
-    await souffler(60)
+    await souffler()
   }
   /**
    * L'horloge s'arrête à `ms` : la clôture, qui passe par de vraies écritures, finit ensuite à son rythme.
@@ -486,6 +504,8 @@ describe.each(CAS)('$id', (cas) => {
     expect(lances).toHaveLength(1)
     await tour.dire(cli, cas.fin('ok'))
     cli.finir()
+    // Sa clôture arrête encore le programme : en retard, elle le dirait mort au test suivant.
+    await attendreQue(() => tour.issue())
   }, 30_000)
 
   it('éteinte, la règle ne change rien : ni coupure, ni argument de plus', async () => {
@@ -500,6 +520,8 @@ describe.each(CAS)('$id', (cas) => {
     if (cas.id === 'codex') expect(cli.args).toContain('--ephemeral')
     await tour.dire(cli, cas.fin('ok'))
     cli.finir()
+    // Sa clôture arrête encore le programme : en retard, elle le dirait mort au test suivant.
+    await attendreQue(() => tour.issue())
   }, 30_000)
 
   it('Stop pendant le silence : le tour s’arrête, rien ne repart', async () => {
@@ -568,13 +590,21 @@ describe('les cas propres à un modèle', () => {
   }, 30_000)
 
   it('l’ancien programme refuse de mourir : pas deux programmes dans la même session', async () => {
+    // L'attente de l'arrêt se compte ici en temps simulé, comme le silence.
+    vi.useFakeTimers({
+      toFake: [...HORLOGE_DU_SUIVI, 'setTimeout', 'clearTimeout', 'performance']
+    })
     const tour = await demarrer(CAS[3])
     await tour.dire(await tour.lancement(1), CAS[3].texte('Début.'))
     monde.immortel = true
-    await tour.seTaire(4 * MIN + 10 * S)
-    await souffler(300)
+    await tour.seTaire(4 * MIN)
+    expect(lances[0].kill).toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(300)
+    await souffler()
     expect(lances).toHaveLength(1)
     monde.vivant = false
+    // Il regarde toutes les 100 ms si l'ancien est parti.
+    await vi.advanceTimersByTimeAsync(100)
     expect(await tour.lancement(2)).toBeDefined()
   }, 30_000)
 

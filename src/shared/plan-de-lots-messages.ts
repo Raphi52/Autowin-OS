@@ -380,6 +380,7 @@ export function promptDeLenteur(
           `- travail peut-être fait deux fois : ${doublons.join(' ; ')}. Vérifie-le ; si les deux règlent ou mesurent la même chose, un seul garde ce travail, préviens les deux fils et fais livrer l’autre sans lui ;`
         ]
       : []),
+    '- il attend son tour sur une ressource partagée (base, serveur, port, verrou, file d’un script) : cherche dans le code ce qui impose « un seul à la fois ». Si rien ne l’exige (bases ou ports déjà séparés), lève la limite maintenant et fais repartir les fils qui attendent ; raccourcir ou réordonner la file ne suffit pas ;',
     '- son critère est déjà atteint, il recommence une mesure déjà faite, ou il règle encore un chiffre après deux essais mesurés : ordonne-lui de livrer (ecrire_a_un_fil, nature « ordre »), en disant ce qui passe à un lot suivant ;',
     '- il est bloqué : arreter_un_fil puis plan_de_lots « relancer », avec la cause ; il avance vraiment : laisse-le ;',
     '- dis à l’utilisateur, en deux phrases simples, ce qui prend du temps et ce que tu as décidé.'

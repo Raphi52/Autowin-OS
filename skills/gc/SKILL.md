@@ -80,7 +80,8 @@ collègues. Chaque commande ci-dessous se lance donc avec le dépôt comme dossi
    `node --no-warnings scripts/gc-restaurer.mjs <chemin d'origine>` (`--liste` : ce qui se restaure
    encore ; refuse si la place est occupée ; note `# restauré` dans le manifeste). Code 1 : lire
    `balayage.echecs` (fichier tenu ouvert par un programme) et `sondesEnEchec` — ces restes sont
-   restés en place, le dire au bilan. Code 2 : commande refusée, rien n'a bougé.
+   restés en place, le dire au bilan. Une ligne avec `remis` n'est pas un défaut : la zone a pris tout son temps,
+   et la passe suivante reprend là. Code 2 : commande refusée, rien n'a bougé.
 2b. **Caches des outils et ce qui dort**, depuis le dépôt :
    `node --no-warnings scripts/gc-caches-outils.mjs --nettoyer` (quelques minutes la première fois).
    Un cache d'outil se re-télécharge : ce qui n'y a pas servi depuis 30 jours part DIRECTEMENT, sans
