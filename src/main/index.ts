@@ -3066,6 +3066,9 @@ app.whenReady().then(async () => {
       // Pendant toute l'attente, le fil voit ce que fait l'agent : sans ce relais il restait muet
       // jusqu'à sa fin, une nuit entière le 2026-12-25 (voir `relais-run-repris.ts`).
       const filDuRun = resumableRun.conversationId
+      // Occupé jusqu'à la fin de la suite, file d'attente comprise : un ordre reçu entre-temps
+      // réveillerait un second agent à côté de celui qui a survécu.
+      const libererLeFil = filDuRun ? bus.suivreTravailRepris(filDuRun) : undefined
       const relais = filDuRun
         ? relayerRunRepris({
             agents: resumableRun.agents ?? [],
@@ -3080,7 +3083,7 @@ app.whenReady().then(async () => {
               })
           })
         : undefined
-      void waitUntilRunCanResume(
+      const suiteDuRun = waitUntilRunCanResume(
         // Sondée CHAQUE SECONDE : le disque est relevé sans bloquer. Les `statSync` du journal et
         // `readFileSync` du reçu `.exit.json` faits ici ont figé la fenêtre jusqu'à 6,6 s
         // (gels.jsonl 2026-10-11 15:23-15:24). Voir `sonderJournauxDuRun`.
@@ -3155,6 +3158,7 @@ app.whenReady().then(async () => {
         }
         await mettreEnFile(() => relaunchResumableRun(latest), latest)
       })
+      void suiteDuRun.finally(() => libererLeFil?.())
     }
     if (reprise === 'relancer') {
       void mettreEnFile(() => relaunchResumableRun(resumableRun), resumableRun)

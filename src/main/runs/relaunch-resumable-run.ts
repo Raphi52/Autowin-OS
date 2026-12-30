@@ -102,7 +102,7 @@ export type DependancesDeRelance = {
     | 'rememberAgentOffsets'
     | 'executionWorkspace'
   >
-  bus: Pick<AppCommandBus, 'observeOutcomeLearning'>
+  bus: Pick<AppCommandBus, 'observeOutcomeLearning' | 'suivreTravailRepris'>
   broadcast: (event: AppEvent) => void
   causalTrace: TraceStore
   turnJournalRoot: string
@@ -748,9 +748,14 @@ export function creerRelanceDeRunReprenable(
       run: candidate,
       issue: issueDuRunPerdu('reprise du run arrêtée sans résultat.')
     }
+    // Le fil est occupé tant que ce run travaille : aucun autre agent n'y est réveillé.
+    const libererLeFil = candidate.conversationId
+      ? bus.suivreTravailRepris(candidate.conversationId)
+      : undefined
     try {
       await relaunchResumableRun(candidate, fin)
     } finally {
+      libererLeFil?.()
       annoncerFinDuRun(deps, fin.run, fin.issue)
     }
   }

@@ -195,6 +195,40 @@ export class AppCommandBus {
     return this.activeOrchestrations.size
   }
 
+  /** Fils où un run repris après un redémarrage travaille, avec leur nombre de runs. */
+  private readonly travauxRepris = new Map<string, number>()
+
+  /**
+   * Un run repris après un redémarrage travaille dans ce fil SANS tour de chat ni orchestration
+   * enregistrée. Non déclaré ici, il passait pour inactif : un ordre d'un autre agent y lançait un
+   * second agent sur le même travail. Rend le geste qui le retire, à appeler une fois le run fini.
+   */
+  suivreTravailRepris(convId: string): () => void {
+    this.travauxRepris.set(convId, (this.travauxRepris.get(convId) ?? 0) + 1)
+    let retire = false
+    return () => {
+      if (retire) return
+      retire = true
+      const reste = (this.travauxRepris.get(convId) ?? 1) - 1
+      if (reste > 0) this.travauxRepris.set(convId, reste)
+      else this.travauxRepris.delete(convId)
+    }
+  }
+
+  /** Un run repris après un redémarrage travaille-t-il dans ce fil ? */
+  travailReprisSurLeFil(convId: string): boolean {
+    return this.travauxRepris.has(convId)
+  }
+
+  /** Un agent travaille-t-il dans ce fil, par un tour de chat, un run ou un run repris ? */
+  filAuTravail(convId: string): boolean {
+    return (
+      this.tourDeChatActif?.(convId) === true ||
+      this.orchestrationEnVolSurLeFil(convId) ||
+      this.travailReprisSurLeFil(convId)
+    )
+  }
+
   /** Une orchestration tourne-t-elle sur ce fil ? L'état servi aux agents dit alors « en cours », pas « bloqué ». */
   orchestrationEnVolSurLeFil(convId: string): boolean {
     return this.activeOrchestrations.has(convId)
@@ -398,6 +432,9 @@ export class AppCommandBus {
    * verifier).
    */
   tourDeChatActif?: (conversationId: string) => boolean
+
+  /** L'app contrôle-t-elle ou envoie-t-elle le travail de ce fil, son tour fini ? Câblé tardivement. */
+  publicationEnVol?: (conversationId: string) => boolean
 
   /**
    * Coordinateur des plans de lots, câblé tardivement depuis index.ts. Absent -> refus.

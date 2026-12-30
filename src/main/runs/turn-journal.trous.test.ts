@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 /** Le vrai disque, avec des pannes posées sur UN geste et UN chemin, et le relevé des fichiers ouverts. */
 const disque = vi.hoisted(() => ({
   pannes: new Map<string, (chemin: string) => boolean>(),
-  descripteurs: [] as number[],
+  descripteurs: [] as Array<{ fd: number }>,
   poignees: [] as Array<{ fd: number }>
 }))
 const panne = (geste: string, motif: string, fois = Infinity): void => {
@@ -31,8 +31,13 @@ vi.mock('node:fs', async (original) => {
     openSync: (...args: Parameters<typeof reel.openSync>) => {
       verifier('openSync', args[0])
       const fd = reel.openSync(...args)
-      disque.descripteurs.push(fd)
+      disque.descripteurs.push({ fd })
       return fd
+    },
+    closeSync: (fd: number) => {
+      reel.closeSync(fd)
+      const ouvert = disque.descripteurs.find((d) => d.fd === fd)
+      if (ouvert) ouvert.fd = -1
     }
   }
   return { ...reel, ...remplace, default: { ...reel, ...remplace } }
@@ -61,7 +66,6 @@ vi.mock('node:fs/promises', async (original) => {
 })
 
 const {
-  fstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -126,10 +130,10 @@ describe.each(INVENTAIRES)('inventaire %s des tours inachevés', (nom, inventair
     ecrire('conv-a', 'fini', [ligne('delta'), ligne('done')])
     ecrire('conv-a', 'en-vol', [ligne('delta')])
     expect(noms(await inventaire(racine))).toEqual(['conv-a/en-vol:1'])
-    const ouverts = synchrone ? disque.descripteurs : disque.poignees.map((p) => p.fd)
-    expect(ouverts).toHaveLength(2)
-    // Un descripteur rendu ne se lit pas ; à -1, la poignée se sait déjà fermée.
-    for (const fd of ouverts) if (fd !== -1) expect(() => fstatSync(fd)).toThrow()
+    // La fermeture se relève au geste (-1, comme une vraie poignée) : interroger le numéro après
+    // coup lirait un autre fichier, le système le réattribuant aussitôt.
+    const ouverts = synchrone ? disque.descripteurs : disque.poignees
+    expect(ouverts.map((o) => o.fd)).toEqual([-1, -1])
   })
 
   it('un dossier illisible ou un fichier perdu à la racine n’emporte pas les autres tours', async () => {

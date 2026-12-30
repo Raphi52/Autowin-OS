@@ -171,7 +171,10 @@ function banc(reglages: Reglages = {}): {
 
   const deps = {
     os,
-    bus: { observeOutcomeLearning: async () => undefined },
+    bus: {
+      observeOutcomeLearning: async () => undefined,
+      suivreTravailRepris: () => () => undefined
+    },
     broadcast: (evenement: Record<string, unknown>) => observe.diffusions.push(evenement),
     causalTrace: {},
     turnJournalRoot: 'C:/journaux',
@@ -1038,6 +1041,38 @@ describe('relance — le plan de lots du fil suit le run repris', () => {
     await b.relance()
     expect(s.adoptions).toEqual([])
     expect(s.fins).toEqual([])
+  })
+
+  it.each([
+    ['réussie', async () => RESULTAT_VERT],
+    [
+      'en échec',
+      async () => {
+        throw new Error('panne')
+      }
+    ]
+  ])('le fil est occupé pendant la reprise, et rendu une fois %s', async (_nom, issue) => {
+    const occupes: string[] = []
+    let pendant: string[] = []
+    const b = banc({
+      resultat: async () => {
+        pendant = [...occupes]
+        return issue()
+      },
+      sabotage: (d) => ({
+        ...d,
+        bus: {
+          ...d.bus,
+          suivreTravailRepris: (fil) => {
+            occupes.push(fil)
+            return () => void occupes.splice(occupes.indexOf(fil), 1)
+          }
+        }
+      })
+    })
+    await b.relance({ runId: 'run-repris', conversationId: 'conv-1' })
+    expect(pendant).toEqual(['conv-1'])
+    expect(occupes).toEqual([])
   })
 
   /** La chaîne entière, vrai coordinateur : le scénario de plan-b4358910. */
