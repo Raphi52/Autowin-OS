@@ -80,13 +80,11 @@ describe('supprimer un fil', () => {
     expect(ctx.setDeleteCandidate).toHaveBeenCalledWith(fil('a'))
   })
 
-  it('propose « Annuler » avec le brouillon, puis ouvre un fil neuf et relit la liste', async () => {
+  it('met le brouillon de côté, puis ouvre un fil neuf et relit la liste', async () => {
     pont({ conversationsRemove: vi.fn(async () => true) })
     const ctx = banc()
     await confirmRemoveConv(ctx)
-    expect(ctx.annoncerSuppression).toHaveBeenCalledWith([
-      { id: 'a', titre: 'Fil a', brouillon, etaitOuvert: true }
-    ])
+    expect(ctx.garderBrouillons).toHaveBeenCalledWith([{ id: 'a', brouillon }])
     expect(ctx.setBulkDeleteError).toHaveBeenCalledWith(null)
     expect(ctx.setDeleteCandidate).toHaveBeenCalledWith(null)
     expect(ctx.composerDraftsRef.current.has('a')).toBe(false)
@@ -95,7 +93,7 @@ describe('supprimer un fil', () => {
     expect(ctx.refreshConvs).toHaveBeenCalledOnce()
   })
 
-  it('un fil sans brouillon ni ouvert ne promet ni l’un ni l’autre, et le fil ouvert reste', async () => {
+  it('un fil sans brouillon ne met rien de côté, et le fil ouvert reste', async () => {
     pont({ conversationsRemove: vi.fn(async () => true) })
     const ctx = fauxCtx<GestesListeCtx>({
       activeId: 'b',
@@ -103,15 +101,15 @@ describe('supprimer un fil', () => {
       composerDraftsRef: { current: new Map() }
     })
     await confirmRemoveConv(ctx)
-    expect(ctx.annoncerSuppression).toHaveBeenCalledWith([{ id: 'a', titre: 'Fil a' }])
+    expect(ctx.garderBrouillons).toHaveBeenCalledWith([])
     expect(ctx.newConv).not.toHaveBeenCalled()
   })
 
-  it('un fil déjà parti n’offre pas d’annulation', async () => {
+  it('un fil déjà parti ne met rien de côté', async () => {
     pont({ conversationsRemove: vi.fn(async () => false) })
     const ctx = banc()
     await confirmRemoveConv(ctx)
-    expect(ctx.annoncerSuppression).not.toHaveBeenCalled()
+    expect(ctx.garderBrouillons).not.toHaveBeenCalled()
     expect(ctx.refreshConvs).toHaveBeenCalledOnce()
   })
 
@@ -166,15 +164,15 @@ describe('supprimer un lot', () => {
       }
     })
 
-  it('tout parti : la carte se ferme, « Annuler » couvre le lot, un fil neuf s’ouvre', async () => {
+  it('tout parti : la carte se ferme, les brouillons du lot sont mis de côté, un fil neuf s’ouvre', async () => {
     const conversationsRemoveMany = vi.fn(async () => ({ removed: ['a', 'b'], echecs: [] }))
     pont({ conversationsRemoveMany })
     const ctx = banc()
     await confirmBulkDelete(ctx)
     expect(conversationsRemoveMany).toHaveBeenCalledWith(['a', 'b'])
-    expect(ctx.annoncerSuppression).toHaveBeenCalledWith([
-      { id: 'a', titre: 'Fil a', brouillon, etaitOuvert: true },
-      { id: 'b', titre: 'Fil b', brouillon }
+    expect(ctx.garderBrouillons).toHaveBeenCalledWith([
+      { id: 'a', brouillon },
+      { id: 'b', brouillon }
     ])
     expect(ctx.composerDraftsRef.current.size).toBe(0)
     expect(ctx.oublierBrouillons).toHaveBeenCalledWith(['a', 'b'])
@@ -203,7 +201,7 @@ describe('supprimer un lot', () => {
     expect(dit).toContain('z (introuvable)')
     expect(ctx.setBulkDeleteAsking).not.toHaveBeenCalled()
     expect(ctx.quitterModeSelection).not.toHaveBeenCalled()
-    expect(ctx.annoncerSuppression).toHaveBeenCalledWith([{ id: 'a', titre: 'Fil a', brouillon }])
+    expect(ctx.garderBrouillons).toHaveBeenCalledWith([{ id: 'a', brouillon }])
     expect(ctx.newConv).not.toHaveBeenCalled()
     expect(ctx.refreshConvs).toHaveBeenCalledOnce()
   })

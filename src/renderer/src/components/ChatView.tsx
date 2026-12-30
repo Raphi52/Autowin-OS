@@ -1285,20 +1285,13 @@ export function ChatView({
   function fermerToutesFenetresMosaique(): void {
     return gestesMosaique.fermerToutesFenetresMosaique(ctxGestesMosaique())
   }
-  const corbeille = useCorbeilleDuChat(async (fils) => {
-    for (const { id, brouillon } of fils) {
-      // Un texte tapé depuis dans ce fil gagne sur celui d'avant la suppression.
-      if (!brouillon || getComposerDraft(id).input) continue
+  const corbeille = useCorbeilleDuChat(async (id, brouillon) => {
+    // Un texte tapé depuis dans ce fil gagne sur celui d'avant la suppression.
+    if (brouillon && !getComposerDraft(id).input) {
       composerDraftsRef.current.set(id, brouillon)
       memoriserBrouillon(id, brouillon)
     }
     await refreshConvs()
-    const ouvert = fils.find((fil) => fil.etaitOuvert)
-    // Rouvert seulement si rien d'autre n'a été ouvert entre-temps.
-    if (ouvert && activeRef.current === null) {
-      const fil = (await window.api.conversation(ouvert.id)) as Conv | undefined
-      if (fil) await loadConv(fil)
-    }
   })
   function newConv(): void {
     return gestesMosaique.newConv(ctxGestesMosaique())
@@ -1335,7 +1328,7 @@ export function ChatView({
   function ctxGestesListe(): gestesListe.GestesListeCtx {
     return {
       activeId,
-      annoncerSuppression: corbeille.annoncer,
+      garderBrouillons: corbeille.garderBrouillons,
       composerDraftsRef,
       convs,
       oublierBrouillons: conseilsEnAttente.oublier,
@@ -2222,7 +2215,7 @@ export function ChatView({
           />,
           document.body
         )}
-        <CorbeilleConversations corbeille={corbeille} onRestaure={refreshConvs} />
+        <CorbeilleConversations corbeille={corbeille} />
       </div>
     </CatalogueModelesContext.Provider>
   )

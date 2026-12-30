@@ -1,77 +1,32 @@
 /**
- * La corbeille des conversations à l'écran : l'avis « Annuler » juste après une suppression, et la
- * carte des fils supprimés depuis moins de 30 jours (restaurer, ou effacer pour de bon).
+ * La corbeille des conversations à l'écran : la carte des fils supprimés depuis moins de 30 jours
+ * (restaurer, ou effacer pour de bon). Une suppression, elle, n'affiche aucun avis.
  *
- * Rendues dans `body`, comme la carte de suppression : dans le panneau du chat, la poignée de largeur
- * de la liste passerait au-dessus. Elles reprennent son habillage (`.delete-confirm-card--fils`).
+ * Rendue dans `body`, comme la carte de suppression : dans le panneau du chat, la poignée de largeur
+ * de la liste passerait au-dessus. Elle reprend son habillage (`.delete-confirm-card--fils`).
  */
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTextesChatFil } from '../textes-ecrans/chat-fil'
 import type { ContenuDeLaCorbeille, FilEnCorbeille } from '../../../shared/corbeille-conversations'
-import { restaurerUnFil, type CorbeilleDuChat, type RaisonDEchec } from './corbeille-du-chat'
-
-/** Le temps de lire l'avis et de se raviser. Ensuite, la corbeille garde le fil. */
-const DUREE_DE_LAVIS_MS = 15_000
+import type { CorbeilleDuChat, RaisonDEchec } from './corbeille-du-chat'
 
 export function CorbeilleConversations({
-  corbeille,
-  onRestaure
+  corbeille
 }: {
   corbeille: CorbeilleDuChat
-  onRestaure: () => Promise<void>
-}): React.JSX.Element {
-  return (
-    <>
-      {corbeille.avis && <AvisAnnuler key={corbeille.avis.numero} corbeille={corbeille} />}
-      {corbeille.ouverte && <CarteCorbeille onFermer={corbeille.fermer} onRestaure={onRestaure} />}
-    </>
-  )
-}
-
-function AvisAnnuler({ corbeille }: { corbeille: CorbeilleDuChat }): React.JSX.Element {
-  const { t } = useTextesChatFil()
-  const { avis, fermerAvis } = corbeille
-  const echec = avis?.echec
-  useEffect(() => {
-    // Un échec reste jusqu'à ce qu'on le ferme : il dit qu'un geste n'a pas abouti.
-    if (echec) return
-    const id = window.setTimeout(fermerAvis, DUREE_DE_LAVIS_MS)
-    return () => window.clearTimeout(id)
-  }, [echec, fermerAvis])
-  const fils = avis?.fils ?? []
-  const un = fils.length === 1
-  return createPortal(
-    <div className="corbeille-avis" role="status" data-testid="corbeille-avis">
-      <span className="corbeille-avis-texte">
-        {echec
-          ? t(`corbeille.echec.${echec}`)
-          : un
-            ? t('corbeille.avis.un', { titre: fils[0].titre })
-            : t('corbeille.avis.plusieurs', { n: fils.length })}
-      </span>
-      <button type="button" className="btn" onClick={() => void corbeille.annuler()}>
-        {echec ? t('corbeille.reessayer') : t('corbeille.annuler')}
-      </button>
-      <button
-        type="button"
-        className="corbeille-avis-fermer"
-        aria-label={t('corbeille.avis.fermer')}
-        onClick={fermerAvis}
-      >
-        ×
-      </button>
-    </div>,
-    document.body
-  )
+}): React.JSX.Element | null {
+  return corbeille.ouverte ? (
+    <CarteCorbeille onFermer={corbeille.fermer} onRestaurer={corbeille.restaurer} />
+  ) : null
 }
 
 function CarteCorbeille({
   onFermer,
-  onRestaure
+  onRestaurer
 }: {
   onFermer: () => void
-  onRestaure: () => Promise<void>
+  onRestaurer: CorbeilleDuChat['restaurer']
 }): React.JSX.Element {
   const { t } = useTextesChatFil()
   const [contenu, setContenu] = useState<ContenuDeLaCorbeille | null>(null)
@@ -118,12 +73,7 @@ function CarteCorbeille({
     await lire()
     setEnCours(null)
   }
-  const restaurer = (id: string): Promise<void> =>
-    agir(id, async () => {
-      const raison = await restaurerUnFil(id)
-      if (!raison) await onRestaure()
-      return raison
-    })
+  const restaurer = (id: string): Promise<void> => agir(id, () => onRestaurer(id))
   const effacer = (id: string): Promise<void> =>
     agir(id, async () => {
       try {
