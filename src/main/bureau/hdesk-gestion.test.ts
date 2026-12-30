@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -78,12 +79,12 @@ describe('vue Bureaux cachés — TOUS les bureaux, quel que soit le fil (conv-9
         }
       ]
       // La sonde ne bloque jamais : la 1re lecture part en fond, une lecture suivante tranche.
-      await vi.waitFor(
+      await attendreQue(
         () =>
-          expect(listerTousLesBureaux(['ancien', 'recent'], fiches).map((b) => b.id)).toEqual([
-            'recent'
-          ]),
-        { timeout: 15_000, interval: 200 }
+          listerTousLesBureaux(['ancien', 'recent'], fiches)
+            .map((b) => b.id)
+            .join() === 'recent',
+        200
       )
     },
     20_000

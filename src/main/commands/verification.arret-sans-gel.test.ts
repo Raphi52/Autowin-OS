@@ -1,4 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 
 /**
  * Couper une commande (Stop ou plafond de durée) ne doit jamais tenir le fil principal : un
@@ -47,7 +48,7 @@ const verifierArretSansGel = async (): Promise<void> => {
   // `taskkill` n'a pas encore répondu : l'arbre reste à la charge de la garde de sortie.
   expect(arbresSuivis()).toHaveLength(1)
   porte.ouvrir()
-  await vi.waitFor(() => expect(arbresSuivis()).toEqual([]), { timeout: 10_000 })
+  await attendreQue(() => arbresSuivis().length === 0)
 }
 
 describe.runIf(process.platform === 'win32')('spawnVerify — arrêt sans figer la fenêtre', () => {

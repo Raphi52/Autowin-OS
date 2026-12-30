@@ -13,7 +13,8 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, expect, vi } from 'vitest'
+import { afterEach, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import {
   NOM_DEMANDE_DE_COPIE,
   NOM_REPONSE_DE_COPIE,
@@ -205,7 +206,7 @@ class ModeleSimule implements ProviderAdapter {
       const reponse = join(dossier, NOM_REPONSE_DE_COPIE)
       // Aucune conf posée : ce tour n'attend pas de copie, il écrit là où il est.
       if (!existsSync(join(dossier, 'copie-a-la-demande.json'))) return cwd
-      await vi.waitFor(() => expect(existsSync(reponse)).toBe(true), { timeout: 30_000 })
+      await attendreQue(() => existsSync(reponse))
       const rendue = JSON.parse(readFileSync(reponse, 'utf8')) as ReponseDeCopie
       if (!rendue.ok) throw new Error(rendue.raison)
       return rendue.chemin
@@ -361,9 +362,7 @@ export async function ouvrirApp(
   }
   /** La publication suit le tour sans le retenir : elle se constate, elle ne se devine pas. */
   async function publicationFinie(): Promise<void> {
-    await vi.waitFor(() => expect(ctx.publicationsEnVol.conversations()).toEqual([]), {
-      timeout: 180_000
-    })
+    await attendreQue(() => ctx.publicationsEnVol.conversations().length === 0)
     // L'annonce dans le fil suit le rapport d'une microtâche.
     await new Promise((suite) => setTimeout(suite, 20))
   }

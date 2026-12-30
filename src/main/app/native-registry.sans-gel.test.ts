@@ -3,6 +3,7 @@ import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 
 /**
@@ -68,9 +69,7 @@ describe('la liste des skills — sans gel', () => {
     vi.mocked(fs.readFileSync).mockClear()
     nativeSkills(base)
     skill(racine, 'look', 'lit l’écran')
-    await vi.waitFor(() =>
-      expect(descriptions(nativeSkills(base))).toMatchObject({ look: 'lit l’écran' })
-    )
+    await attendreQue(() => descriptions(nativeSkills(base)).look === 'lit l’écran')
     expect(lectures()).toEqual([])
   })
 

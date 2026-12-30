@@ -1,6 +1,7 @@
 import { ESSAIS_MAX } from './delai-de-reprise'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { attendreFichier } from '../gel/ecriture-hors-fil'
 
@@ -152,12 +153,10 @@ afterEach(async () => {
 
 /** La reprise attend son tour dans la file des fusions : on constate sa fin, on ne la suppose pas. */
 const repriseFinie = (coordinateur: RunWorktreeCoordinator, runId: string): Promise<void> =>
-  vi.waitFor(
-    () =>
-      expect(coordinateur.activity().find((activite) => activite.agentId === runId)?.state).toMatch(
-        /^(?:merged|ready|blocked)$/
-      ),
-    { timeout: 120_000 }
+  attendreQue(() =>
+    /^(?:merged|ready|blocked)$/.test(
+      coordinateur.activity().find((activite) => activite.agentId === runId)?.state ?? ''
+    )
   )
 
 describe('récupération des worktrees après redémarrage', () => {

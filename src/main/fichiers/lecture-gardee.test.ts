@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from './attendre-que.test-helpers'
 import { existeGarde, RELECTURE_MS } from './lecture-gardee'
 
 const disque = vi.hoisted(() => ({ questions: 0 }))
@@ -45,6 +46,6 @@ describe('existeGarde — le disque n’est plus interrogé en bloquant à chaqu
     const plusTard = Date.now() + RELECTURE_MS
     vi.spyOn(Date, 'now').mockReturnValue(plusTard)
     existeGarde(dossier)
-    await vi.waitFor(() => expect(existeGarde(dossier)).toBe(false))
+    await attendreQue(() => !existeGarde(dossier))
   })
 })

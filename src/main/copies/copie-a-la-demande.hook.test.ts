@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import {
   NOM_CONF_COPIE_A_LA_DEMANDE,
   NOM_REPONSE_DE_COPIE,
@@ -110,14 +111,14 @@ describe('l’app redémarre pendant le tour, le CLI continue', () => {
     })
     nettoyer.push(arreter)
     // La demande faite pendant la coupure est servie, et l'écriture suivante connaît la copie.
-    await vi.waitFor(() => expect(existsSync(join(b.lancement, NOM_REPONSE_DE_COPIE))).toBe(true))
+    await attendreQue(() => existsSync(join(b.lancement, NOM_REPONSE_DE_COPIE)))
     expect(await b.ecrire()).toContain(join(b.copie, 'src', 'a.ts'))
     expect(b.ouvrir).toHaveBeenCalledExactlyOnceWith(b.depot, ['deja.ts'])
     expect(b.ouvertures()).toBe(0)
 
     // Le CLI fini, plus rien à reprendre : un autre démarrage ne rouvre rien.
     arreter()
-    await vi.waitFor(() => expect(b.fiche()).toBe(false))
+    await attendreQue(() => !b.fiche())
     expect(b.app.copieALaDemandeInscrite('conv-redemarre')).toBe(false)
   })
 

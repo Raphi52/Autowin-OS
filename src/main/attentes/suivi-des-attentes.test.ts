@@ -1,7 +1,10 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import '../fichiers/disque-en-memoire.test-helpers'
+import { mkdtempSync } from 'node:fs'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { lireLigneDAttente } from '../../shared/attente-du-tour'
 import {
   enregistrerLesAttentes,
@@ -23,9 +26,9 @@ const S = 1_000
 const MIN = 60 * S
 
 let dossier: string
-beforeEach(async () => {
+beforeEach(() => {
   vi.useFakeTimers({ now: T0, toFake: ['Date', 'setInterval', 'clearInterval'] })
-  dossier = await mkdtemp(join(tmpdir(), 'attentes-'))
+  dossier = mkdtempSync(join(tmpdir(), 'attentes-'))
 })
 afterEach(async () => {
   vi.useRealTimers()
@@ -78,8 +81,9 @@ const attendre = async (ms: number): Promise<void> => {
 }
 const journal = async (): Promise<Observation[]> => {
   let brut = ''
-  await vi.waitFor(async () => {
-    brut = await readFile(join(dossier, 'observations.jsonl'), 'utf8')
+  await attendreQue(async () => {
+    brut = await readFile(join(dossier, 'observations.jsonl'), 'utf8').catch(() => '')
+    return brut
   })
   return brut
     .trim()
@@ -457,8 +461,8 @@ describe('rendre la main à l’agent', () => {
     expect(couper).toHaveBeenCalledTimes(1)
     expect(couper.mock.calls[0]![0]).toMatchObject({ pidCli: 1, fil: 'conv-x' })
     expect(lignes.join()).toContain('Commande figée arrêtée')
-    await vi.waitFor(async () =>
-      expect((await journal()).at(-1)?.coupure ?? '').toContain('2 processus arrêtés')
+    await attendreQue(async () =>
+      (await journal()).at(-1)?.coupure?.includes('2 processus arrêtés')
     )
     await attendre(5 * MIN)
     expect(couper).toHaveBeenCalledTimes(1)
@@ -610,9 +614,9 @@ describe('la mémoire', () => {
     premier.suivi.lireLigne(JSON.stringify(FLUX.claude!.ouvre))
     await attendre(5 * MIN)
     let lues: Awaited<ReturnType<typeof relireLesAttentes>>
-    await vi.waitFor(async () => {
+    await attendreQue(async () => {
       lues = await relireLesAttentes(dossier, 'appel-1')
-      expect(lues?.attentes).toHaveLength(2)
+      return lues?.attentes.length === 2
     })
     // L'app meurt sans clore l'appel : on remet la fiche telle qu'elle était.
     premier.suivi.arreter()
@@ -634,18 +638,16 @@ describe('la mémoire', () => {
       dossier,
       pollMs: 20
     })
-    await vi.waitFor(async () => {
+    await attendreQue(async () => {
       await vi.advanceTimersByTimeAsync(5 * S)
-      expect(lireLigneDAttente(lignes.at(-1) ?? '')?.phrase).toMatch(
-        /^Attend les tests depuis \d+ min, suivi repris/u
+      return /^Attend les tests depuis \d+ min, suivi repris/u.test(
+        lireLigneDAttente(lignes.at(-1) ?? '')?.phrase ?? ''
       )
     })
     const minutes = Number(/depuis (\d+) min/u.exec(lignes.at(-1)!)![1])
     expect(minutes).toBeGreaterThanOrEqual(8)
     repris.arreter()
-    await vi.waitFor(async () =>
-      expect(await relireLesAttentes(dossier, 'appel-1')).toBeUndefined()
-    )
+    await attendreQue(async () => (await relireLesAttentes(dossier, 'appel-1')) === undefined)
   })
 
   it('borne le journal en gardant le plus récent', async () => {

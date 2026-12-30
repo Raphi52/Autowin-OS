@@ -1,8 +1,17 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { AgentPilot } from '../agent-pilot/agent-pilot'
 import { configureAutowinAppDataBase, ensureAutowinAppData } from '../app/app-data'
 import { attendreFichier } from '../gel/ecriture-hors-fil'
@@ -355,15 +364,13 @@ function monterLApp(
       undefined,
       entreeDuTour.politique
     )
-    // Une seconde, le délai par défaut, ne suffit pas quand toute la suite tourne à côté.
-    await vi.waitFor(
-      async () => {
-        await journal.attendreEcrituresJournal()
-        journal.flushAllTurnJournals()
-        expect(lignes().at(-1)).toMatchObject({ kind: 'delta', text: /^Je commence/ })
-      },
-      { timeout: 15_000 }
-    )
+    await attendreQue(async () => {
+      await journal.attendreEcrituresJournal()
+      journal.flushAllTurnJournals()
+      if (!reponse()?.turnId) return false
+      const derniere = lignes().at(-1)
+      return derniere?.kind === 'delta' && String(derniere.text).startsWith('Je commence')
+    })
     return vie
   }
 
@@ -1000,14 +1007,9 @@ describe('la copie de travail d’un tour repris', () => {
     }))
 
     const reprise = app.redemarrer(() => finir('Voilà la réponse.'), undefined, ouvrir)
-    await vi.waitFor(
-      () =>
-        expect(JSON.parse(readFileSync(join(lancement, NOM_REPONSE_DE_COPIE), 'utf8'))).toEqual({
-          ok: true,
-          chemin: 'D:/copie'
-        }),
-      { timeout: 10_000 }
-    )
+    const reponse = join(lancement, NOM_REPONSE_DE_COPIE)
+    await attendreQue(() => existsSync(reponse))
+    expect(JSON.parse(readFileSync(reponse, 'utf8'))).toEqual({ ok: true, chemin: 'D:/copie' })
     app.finirSansLApp(reponseClaude(finir('Fini dans la copie.')), 0)
     expect((await reprise).issue).toMatchObject({ ok: true })
 
@@ -1046,13 +1048,13 @@ describe('les outils directs d’un tour repris', () => {
         return ''
       }
     })
-    await vi.waitFor(() => readFileSync(`${app.dernierAppel()}.outils.json`))
+    await attendreQue(() => existsSync(`${app.dernierAppel()}.outils.json`))
     await serveurs[0].arreter()
     await expect(appeler(config, 'remember', 'coupé')).rejects.toThrow()
 
     const reprise = app.redemarrer(() => finir('inutile'))
-    await vi.waitFor(async () =>
-      expect(await appeler(config, 'remember', 'après')).toBe('remember : fait')
+    await attendreQue(
+      async () => (await appeler(config, 'remember', 'après').catch(() => '')) === 'remember : fait'
     )
     expect(app.exec.mock.calls.map((appel) => (appel as unknown[])[1])).toEqual([
       { texte: 'avant' },
@@ -1107,7 +1109,7 @@ describe('Stop sur un tour repris après un redémarrage', () => {
       // Jumeau : le relais d'un AUTRE appel, vivant lui aussi, reste en vie.
       const voisin = fauxRelais(join(dirname(journalDuCli), 'autre-appel.stdout.jsonl'))
       vivants.push(survivant, voisin)
-      await vi.waitFor(() => expect(survivant.pid && voisin.pid).toBeTruthy())
+      await attendreQue(() => survivant.pid && voisin.pid)
 
       const { appels, issue, message, activeChatTurns } = await app.redemarrer(
         () => 'jamais rejoué',
@@ -1118,9 +1120,7 @@ describe('Stop sur un tour repris après un redémarrage', () => {
       expect(message.status).toBe('cancelled')
       expect(issue).toMatchObject({ repris: true })
       expect(activeChatTurns.get(app.id)).toBeUndefined()
-      await vi.waitFor(() => expect(survivant.exitCode ?? survivant.signalCode).not.toBeNull(), {
-        timeout: 5_000
-      })
+      await attendreQue(() => survivant.exitCode !== null || survivant.signalCode !== null)
       expect(voisin.exitCode ?? voisin.signalCode).toBeNull()
     },
     90_000

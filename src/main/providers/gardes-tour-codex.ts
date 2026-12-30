@@ -114,6 +114,9 @@ function commandeDuTerminal(texte: string): string {
 
 // Chaque groupe est ajouté à ceux du compte par -c, uniquement après vérification de leur confiance.
 // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/config.schema.json (HookHandlerConfig)
+// Au bout des 10 s, Codex tue le contrôle et JETTE ce qu'il avait déjà écrit, sortie et erreurs (essayé sur
+// 0.177.4). Avant l'outil, l'appel est bloqué avec un message propre à Codex ; après, le modèle ne reçoit
+// rien. Écrire le message plus tôt dans le relais ne le sauverait donc pas.
 function controles(
   evenement: 'PreToolUse' | 'PostToolUse',
   ...groupes: [string, string][]

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -117,7 +118,8 @@ describe('TraceStore.preparerEcriture — ouverture du journal sans E/S bloquant
       expect(vi.mocked(fs.close).mock.calls.map(([fd]) => fd)).toEqual([evince])
       // Vraiment fermé : le système a rendu la fermeture SANS erreur. (Pas de `fstatSync(evince)` : le
       // numéro libéré est aussitôt réattribué au prochain fichier ouvert dans le processus.)
-      await vi.waitFor(() => expect(fermeturesFaites).toContainEqual({ fd: evince, erreur: null }))
+      await attendreQue(() => fermeturesFaites.some(({ fd }) => fd === evince))
+      expect(fermeturesFaites).toContainEqual({ fd: evince, erreur: null })
       // Revenir sur la conversation évincée ne perd rien.
       store.append(event('conv-0', 1))
       expect(store.readConversation('conv-0').map((e) => e.id)).toEqual([
@@ -155,7 +157,7 @@ describe('TraceStore.preparerEcriture — ouverture du journal sans E/S bloquant
     const preparation = store.preparerEcriture('conv-1')
     expect(store.deleteConversation('conv-1')).toBe(false)
     await preparation
-    await vi.waitFor(() => expect(fs.existsSync(join(root, 'conv-1.jsonl'))).toBe(false))
+    await attendreQue(() => !fs.existsSync(join(root, 'conv-1.jsonl')))
     expect(descripteurs(store).size).toBe(0)
   })
 

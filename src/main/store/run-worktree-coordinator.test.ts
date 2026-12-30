@@ -1,6 +1,7 @@
 import { ESSAIS_MAX } from './delai-de-reprise'
 import { classifierRefusDeReprise } from '../runs/resume-refusal'
 import { describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -927,7 +928,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         onRecoveredPublication
       })
 
-      await vi.waitFor(() => expect(onRecoveredPublication).toHaveBeenCalled())
+      await attendreQue(() => onRecoveredPublication.mock.calls.length > 0)
       expect(onRecoveredPublication).toHaveBeenCalledWith({
         runId: 'run-restart',
         conversationId: 'conv-1',
@@ -983,7 +984,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         onRecoveredPublication
       })
 
-      await vi.waitFor(() => expect(onRecoveredPublication).toHaveBeenCalled())
+      await attendreQue(() => onRecoveredPublication.mock.calls.length > 0)
       expect(cleanupPublished).toHaveBeenCalledWith(runId, PUBLISHED_SHA, 'main')
       expect(onRecoveredPublication).toHaveBeenCalledWith({
         runId,
@@ -1104,7 +1105,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
       const eventsBeforePush = onActivity.mock.calls.length
 
       finishPush()
-      await vi.waitFor(() => expect(stateStore.get(runId)?.causalPublicationDeliveredAtMs).toBe(20))
+      await attendreQue(() => stateStore.get(runId)?.causalPublicationDeliveredAtMs === 20)
       expect(onActivity.mock.calls.length).toBeGreaterThan(eventsBeforePush)
     } finally {
       await retirerDossierDeTest(root)
@@ -1142,7 +1143,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         onRecoveredPublication: failedPush
       })
 
-      await vi.waitFor(() => expect(failedPush).toHaveBeenCalledTimes(1))
+      await attendreQue(() => failedPush.mock.calls.length === 1)
       expect(stateStore.get(runId)?.causalPublicationDeliveredAtMs).toBeUndefined()
 
       const recoveredPush = vi.fn().mockResolvedValue(undefined)
@@ -1153,7 +1154,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         onRecoveredPublication: recoveredPush
       })
 
-      await vi.waitFor(() => expect(stateStore.get(runId)?.causalPublicationDeliveredAtMs).toBe(30))
+      await attendreQue(() => stateStore.get(runId)?.causalPublicationDeliveredAtMs === 30)
       expect(recoveredPush).toHaveBeenCalledTimes(1)
     } finally {
       await retirerDossierDeTest(root)
@@ -1195,7 +1196,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         onRecoveredPublication
       })
 
-      await vi.waitFor(() => expect(stateStore.get(runId)?.publication).toBe('complete'))
+      await attendreQue(() => stateStore.get(runId)?.publication === 'complete')
       expect(onRecoveredPublication).not.toHaveBeenCalled()
       expect(stateStore.get(runId)).toMatchObject({ publication: 'complete' })
     } finally {
@@ -1533,7 +1534,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         nowFn: () => 20
       })
 
-      await vi.waitFor(() => expect(restarted.activity()[0]?.state).toBe('merged'))
+      await attendreQue(() => restarted.activity()[0]?.state === 'merged')
       expect(finalize).not.toHaveBeenCalled()
       expect(cleanupPublished).toHaveBeenCalledWith('run-cleanup', PUBLISHED_SHA, 'main')
       expect(restarted.activity()[0]).toMatchObject({
@@ -1583,7 +1584,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         nowFn: () => 3
       })
 
-      await vi.waitFor(() => expect(restarted.activity()[0]?.publication).toBe('published'))
+      await attendreQue(() => restarted.activity()[0]?.publication === 'published')
       expect(cleanupPublished).toHaveBeenCalledWith('run-complete', PUBLISHED_SHA, 'main')
       expect(restarted.activity()[0]).toMatchObject({
         state: 'ready',
@@ -2004,7 +2005,7 @@ describe('RunWorktreeCoordinator (flip live)', () => {
         nowFn: () => 30
       })
 
-      await vi.waitFor(() => expect(restarted.activity()[0]?.state).toBe('blocked'))
+      await attendreQue(() => restarted.activity()[0]?.state === 'blocked')
       expect(validateRecoveryContext).toHaveBeenCalledOnce()
       expect(finalize).not.toHaveBeenCalled()
       expect(restarted.activity()[0]).toMatchObject({
@@ -2203,7 +2204,7 @@ describe('RunWorktreeCoordinator — cause conservee quand la reprise de publica
     runId: string,
     cause: string
   ): Promise<void> {
-    await vi.waitFor(() => expect(coordinator.activity()[0]?.attentionReason).toBe('merge-failed'))
+    await attendreQue(() => coordinator.activity()[0]?.attentionReason === 'merge-failed')
     // 1. L'activite (ce que lit l'IPC -> renderer, et l'orchestrateur via `finalActivity`).
     expect(coordinator.activity()[0]).toMatchObject({
       agentId: runId,

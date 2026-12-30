@@ -510,11 +510,8 @@ describe('fin de tour réelle, Git simulé', () => {
       return
     }
     // Annoncé à côté de la réponse du tour, sans la retenir.
-    await vi.waitFor(() =>
-      expect(append).toHaveBeenCalledWith(
-        'fil',
-        expect.objectContaining({ content: expect.stringMatching(annonce) })
-      )
+    await attendreQue(() =>
+      append.mock.calls.some(([fil, message]) => fil === 'fil' && annonce.test(message.content))
     )
   })
   it.each([
@@ -575,10 +572,10 @@ describe('fin de tour réelle, Git simulé', () => {
         async () => undefined
       )
       await fin({ demande: 'Corrige la facture', envoyerTour })
-      await vi.waitFor(() => expect(envoyerTour).toHaveBeenCalledOnce())
+      await attendreQue(() => envoyerTour.mock.calls.length === 1)
       expect(envoyerTour.mock.calls[0][1]).toContain(`(essai 1/${REPARATIONS_MAX})`)
       await fin({ avant: 'Corrige la facture', demande: envoyerTour.mock.calls[0][1], envoyerTour })
-      await vi.waitFor(() => expect(envoyerTour).toHaveBeenCalledTimes(2))
+      await attendreQue(() => envoyerTour.mock.calls.length === 2)
       expect(envoyerTour.mock.calls[1][1]).toContain(`(essai 2/${REPARATIONS_MAX})`)
       await fin({ avant: 'Corrige la facture', demande: derniere, envoyerTour })
       await new Promise((suite) => setTimeout(suite, 20))
@@ -607,7 +604,7 @@ describe('fin de tour réelle, Git simulé', () => {
       async () => undefined
     )
     const { append } = await fin({ envoyerTour })
-    await vi.waitFor(() => expect(envoyerTour).toHaveBeenCalledOnce())
+    await attendreQue(() => envoyerTour.mock.calls.length === 1)
     expect(envoyerTour.mock.calls[0][1]).toContain(coupes)
     const dit = append.mock.calls.map(([, message]) => message.content).join('\n')
     expect(dit).toContain('coupés par le temps')
@@ -682,8 +679,7 @@ describe('fin de tour réelle, Git simulé', () => {
     const avis = '🔧 Envoi en réparation : a. b'
     const apres = async (demande: string): Promise<() => boolean> => {
       const { append } = await fin({ avant: 'Corrige la facture', avis, demande, partage: true })
-      return () =>
-        append.mock.calls.some(([, m]) => String(m.content).startsWith('✅ Envoi réglé'))
+      return () => append.mock.calls.some(([, m]) => String(m.content).startsWith('✅ Envoi réglé'))
     }
     const regleParUnAutreTour = await apres('Ajoute le titre')
     await attendreQue(await apres(composerPromptDeReparation('tests rouges')))
@@ -711,7 +707,7 @@ describe('fin de tour réelle, Git simulé', () => {
     const premier = await dit({ envoyerTour })
     expect(premier).toContain('rouges (src/facture.test.ts)')
     expect(premier).toContain('rien à faire de ton côté')
-    await vi.waitFor(() => expect(envoyerTour).toHaveBeenCalledOnce())
+    await attendreQue(() => envoyerTour.mock.calls.length === 1)
     const reparation = envoyerTour.mock.calls[0][1]
     expect(reparation).toContain('src/facture.test.ts')
 
@@ -751,7 +747,7 @@ describe('fin de tour réelle, Git simulé', () => {
     const demande = promptDOrdre({ id: 'msg-1', de: 'conv-8', texte: 'Finis, sans pousser.' })
     const { publier, ajouter } = await fin({ avant: '/git', demande })
     expect(publier).toHaveBeenCalledOnce()
-    await vi.waitFor(() => expect(ajouter).toHaveBeenCalledOnce())
+    await attendreQue(() => ajouter.mock.calls.length === 1)
   })
 
   it('le prochain envoi ne prend pas le commit local d’un fil lancé par un agent seul', async () => {
@@ -927,7 +923,7 @@ describe('fin de tour réelle, Git simulé', () => {
 
     if (suite === 'refus') doubles.saisies.mockReturnValue([{ texte: 'Sans commit ni push' }])
     reprisesDePublication.disponible('D:/depot-coupe', 'tests')
-    await vi.waitFor(() => expect(activites).toHaveBeenCalledOnce())
+    await attendreQue(() => activites.mock.calls.length === 1)
     expect(activites.mock.calls[0][0]).toMatchObject([{ conversationId: 'fil', ...attendu }])
     if (suite === 'coupée') expect(activites.mock.calls[0][0][0].detail).toBe(detail)
     // Une seule reprise : le contrôle qui répond encore ne relance rien.

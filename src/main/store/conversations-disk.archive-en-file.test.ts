@@ -130,4 +130,45 @@ describe('réécriture d’archivage et file du journal', () => {
       .join(' | ')
     expect(texte.split('Réponse 1').length - 1).toBe(1)
   })
+
+  it('les MESSAGES d’un lot en échec, déjà dans la réécriture, ne sont pas rejoués en double', async () => {
+    const { p, store, persistance, vieux, actif, ouvrir } = await monter('messages-en-echec')
+    const passe = persistance.archiver(MAINTENANT)
+    await reecritureEnFile(p, vieux)
+    // La question du tour, puis le début de sa réponse. Le journal rejoue un message par simple ajout :
+    // rendu au journal alors que la réécriture le contient déjà, il se verrait deux fois.
+    echecsAppend = 2
+    ouvrir()
+    expect(await passe).toBe(1)
+    expect(echecsAppend).toBe(0)
+    await new Promise<void>((resolve) => setTimeout(resolve, 300)) // un éventuel renvoi (120 ms)
+    await attendreEcrituresConversations()
+
+    const relu = new ConversationStore(() => MAINTENANT)
+    persistConversations(relu, p)
+    expect(relu.get(actif)!.messages.map((m) => m.messageId)).toEqual(
+      store.get(actif)!.messages.map((m) => m.messageId)
+    )
+  })
+
+  it('un changement encore EN ATTENTE part avec la réécriture, et nulle part ailleurs', async () => {
+    const { p, persistance, store, actif, ouvrir } = await monter('en-attente')
+    // Pas urgent : il attend son vidage différé quand la réécriture est déposée.
+    store.applyTurnEvent(actif, 'turn-1', { kind: 'delta', streamId: '0:0', text: ', la suite' })
+    const passe = persistance.archiver(MAINTENANT)
+    ouvrir()
+    expect(await passe).toBe(1)
+    // Resté en attente, il repartirait avec le changement suivant, dans le journal neuf.
+    store.append(actif, { role: 'user', content: 'Message suivant' })
+    await attendreEcrituresConversations()
+
+    const relu = new ConversationStore(() => MAINTENANT)
+    persistConversations(relu, p)
+    const texte = relu
+      .get(actif)!
+      .messages.map((m) => m.content)
+      .join(' | ')
+    expect(texte).toContain('Message suivant')
+    expect(texte.split(', la suite').length - 1).toBe(1)
+  })
 })

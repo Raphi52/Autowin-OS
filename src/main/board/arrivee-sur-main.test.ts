@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import {
   demandesDuFil,
   type ConversationPourLaCarte,
@@ -220,7 +221,7 @@ describe('lireLesRunsPublies et sa lecture mise en cache', () => {
     ecrireRun('depot-a', 'run-1.json', { conversationId: 'conv-1659', turnId: TOUR_ARRIVE })
     const carte = lire()
     expect(carte('conv-1659', TOUR_ARRIVE)).toBeUndefined()
-    await vi.waitFor(() => expect(carte('conv-1659', TOUR_ARRIVE)).toBe(false))
+    await attendreQue(() => carte('conv-1659', TOUR_ARRIVE) === false)
 
     ecrireRun('depot-a', 'run-1.json', {
       conversationId: 'conv-1659',
@@ -233,7 +234,7 @@ describe('lireLesRunsPublies et sa lecture mise en cache', () => {
     expect(lire()('conv-1659', TOUR_ARRIVE)).toBe(false)
     maintenant = 30_000
     expect(lire()('conv-1659', TOUR_ARRIVE)).toBe(false)
-    await vi.waitFor(() => expect(carte('conv-1659', TOUR_ARRIVE)).toBe(true))
+    await attendreQue(() => carte('conv-1659', TOUR_ARRIVE))
   })
 })
 
@@ -273,7 +274,7 @@ describe('creerLectureDesArrivees — le journal de main rejoint les runs', () =
       lireLog: async () => JOURNAL_DE_MAIN
     })()
     expect(bon.filApres?.('conv-1672', DEMANDE_1672)).toBeUndefined()
-    await vi.waitFor(() => expect(bon.filApres?.('conv-1672', DEMANDE_1672)).toBe(true))
+    await attendreQue(() => bon.filApres?.('conv-1672', DEMANDE_1672))
 
     const rejete = creerLectureDesArrivees(join(racine, 'worktrees'), {
       lireLog: async () => {
@@ -305,7 +306,7 @@ describe('creerLectureDesArrivees — le journal de main rejoint les runs', () =
       }
     })
     lire()
-    await vi.waitFor(() => expect(lire().filApres?.('conv-1507', DEMANDE_1672)).toBe(false))
+    await attendreQue(() => lire().filApres?.('conv-1507', DEMANDE_1672) === false)
 
     echouer = true
     maintenant = 30_000

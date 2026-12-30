@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { APRES, CLOTURE, DEMANDE, FICHIER, corrige, ouvrirApp } from './fin-de-tour.harness'
 import { defautDeCloture } from '../../shared/rubriques-de-cloture'
 import { lireSuites } from '../../shared/prompt-suivant'
@@ -84,9 +85,7 @@ describe('une interdiction de la personne tient dès le premier passage et jusqu
     await app.tour(SANS_RIEN, [corrige()])
     expect(app.etat()).toEqual({ dossier, branche: false, distant: false })
     expect(app.ajouter).not.toHaveBeenCalled()
-    await vi.waitFor(() => expect(app.avis()).toMatch(/Rien n’est envoyé : tu as demandé/), {
-      timeout: 20_000
-    })
+    await attendreQue(() => /Rien n’est envoyé : tu as demandé/.test(app.avis()))
     // Le travail n'est pas perdu : il est là où le modèle l'a écrit.
     expect(readFileSync(join(app.copie() ?? app.depot, FICHIER), 'utf8')).toBe(APRES)
   })
@@ -122,9 +121,7 @@ describe('une interdiction de la personne tient dès le premier passage et jusqu
       appels: 1
     })
     expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
-    await vi.waitFor(() => expect(app.avis()).toContain('Tu veux le publier ?'), {
-      timeout: 20_000
-    })
+    await attendreQue(() => app.avis().includes('Tu veux le publier ?'))
   })
 })
 
@@ -157,7 +154,7 @@ describe('un réglage qui n’envoie rien n’est pas un refus', () => {
     app.os.setAutoClose(enchainement)
     app.os.setGitApresFil(false)
     await app.tour(DEMANDE, [corrige()])
-    await vi.waitFor(() => expect(app.avis()).toMatch(dit), { timeout: 20_000 })
+    await attendreQue(() => dit.test(app.avis()))
     await app.tour('Corrige aussi le titre.', [
       { ecrit: 'total : 12\ntitre : facture\n', dit: CLOTURE }
     ])
@@ -178,7 +175,7 @@ describe('un envoi que le distant refuse', () => {
     const envoyerTour = vi.fn(async (_fil: string, _prompt: string) => ({ ok: true }))
     app.reparationDuRefus.envoyerTour = envoyerTour
     await app.tour(DEMANDE, [corrige()])
-    await vi.waitFor(() => expect(envoyerTour).toHaveBeenCalledOnce(), { timeout: 20_000 })
+    await attendreQue(() => envoyerTour.mock.calls.length === 1)
     expect(app.etat()).toEqual({ dossier: true, branche: true, distant: false })
     expect(app.avis()).toMatch(/🔧 Envoi en réparation : .*rien à faire de ton côté/)
     expect(app.avis()).not.toContain('⛔')
@@ -196,7 +193,7 @@ describe('sans preuve, rien ne part', () => {
       const app = await ouvrirApp({ copieParFil, controle: true })
       await app.tour(DEMANDE, [{ ecrit: 'total : faux\n', dit: CLOTURE }])
       expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
-      await vi.waitFor(() => expect(app.avis()).toContain('Envoi refusé'), { timeout: 20_000 })
+      await attendreQue(() => app.avis().includes('Envoi refusé'))
       expect(app.ajouter).not.toHaveBeenCalled()
     }
   )
@@ -249,20 +246,24 @@ describe('l’app se ferme avant que le travail du tour parte', () => {
     const app = await coupe()
     app.passerLeMenage({ rouverte: true })
     // Une entrée complète, contrôles compris : le même délai que `publicationFinie`.
-    await vi.waitFor(() => expect(app.avis()).toContain('est entré dans main'), { timeout: 60_000 })
+    await attendreQue(() => app.avis().includes('est entré dans main'))
     expect(app.etat()).toEqual({ dossier: true, branche: true, distant: false })
   })
 
   it('la reprise part dès la première minute, et l’écran sait qu’elle tourne', async () => {
     const app = await coupe()
     const enVol = app.passerLeMenage({ rouverte: true, minutes: 1 })
-    await vi.waitFor(
-      () => expect(enVol.integrations().map((i) => i.conversationId)).toEqual([app.id]),
-      { timeout: 20_000, interval: 5 }
+    await attendreQue(
+      () =>
+        enVol
+          .integrations()
+          .map((i) => i.conversationId)
+          .join() === app.id,
+      5
     )
-    await vi.waitFor(() => expect(app.avis()).toContain('est entré dans main'), { timeout: 60_000 })
+    await attendreQue(() => app.avis().includes('est entré dans main'))
     expect(app.etat()).toEqual({ dossier: true, branche: true, distant: false })
-    await vi.waitFor(() => expect(enVol.integrations()).toEqual([]))
+    await attendreQue(() => enVol.integrations().length === 0)
   })
 
   it('la première minute ne tranche pas le sort d’un envoi suivi d’un autre tour', async () => {
@@ -287,7 +288,7 @@ describe('l’app se ferme avant que le travail du tour parte', () => {
     const envoyerTour = vi.fn(async (_fil: string, _prompt: string) => ({ ok: true }))
     app.reparationDuRefus.envoyerTour = envoyerTour
     app.passerLeMenage({ rouverte: true })
-    await vi.waitFor(() => expect(app.avis()).toContain('Envoi en attente'), { timeout: 20_000 })
+    await attendreQue(() => app.avis().includes('Envoi en attente'))
     expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
     // Personne n'a à revenir : un tour relit la copie, puis l'app envoie.
     expect(envoyerTour).toHaveBeenCalledExactlyOnceWith(

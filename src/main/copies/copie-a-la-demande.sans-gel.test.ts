@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import {
   NOM_DEMANDE_DE_COPIE,
@@ -77,11 +78,10 @@ describe('le guet de la copie à la demande — sans gel', () => {
     expect(b.ouvertures()).toBe(0)
 
     writeFileSync(join(b.dossier, NOM_DEMANDE_DE_COPIE), '{}')
-    await vi.waitFor(async () =>
-      expect(JSON.parse(await readFile(join(b.dossier, NOM_REPONSE_DE_COPIE), 'utf8')).ok).toBe(
-        true
-      )
-    )
+    const reponse = join(b.dossier, NOM_REPONSE_DE_COPIE)
+    let recue = ''
+    await attendreQue(async () => (recue = await readFile(reponse, 'utf8').catch(() => '')))
+    expect(JSON.parse(recue).ok).toBe(true)
     // La demande est toujours là, sa réponse aussi : le guet ne rouvre rien.
     await new Promise((r) => setTimeout(r, 80))
     expect(b.ouvertures()).toBe(1)

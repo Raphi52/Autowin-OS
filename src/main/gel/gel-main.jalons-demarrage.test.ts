@@ -5,7 +5,8 @@
  * QUAND chaque jalon était passé — donc où le temps s'en allait entre deux.
  * Fichier dédié : un module neuf, donc un état de démarrage neuf (vitest isole les fichiers).
  */
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -29,7 +30,7 @@ describe('jalons du démarrage écrits sur disque (conv-1077)', () => {
       marquerOperation('demarrage:ready-to-show')
       cloreDemarrage()
       const fichier = join(dir, 'demarrages.jsonl')
-      await vi.waitFor(() => expect(existsSync(fichier)).toBe(true))
+      await attendreQue(() => existsSync(fichier))
       await new Promise((r) => setTimeout(r, 50))
       const lignes = readFileSync(fichier, 'utf8').trim().split(/\r?\n/)
       expect(lignes).toHaveLength(1)

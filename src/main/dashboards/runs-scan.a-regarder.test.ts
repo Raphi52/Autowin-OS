@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import type { RunSummary } from './runs'
 import {
   compteHorsFenetrePourLeChat,
@@ -438,9 +439,7 @@ describe('chemin chaud — le compte n’ajoute aucune lecture au tour de chat',
     const premier = await scanRunsPourSnapshot(root)
     expect(premier.horsFenetre).toBe(17)
     expect(premier.horsFenetreARegarder).toBeUndefined()
-    await vi.waitFor(async () =>
-      expect((await scanRunsPourSnapshot(root)).horsFenetreARegarder).toBe(8)
-    )
+    await attendreQue(async () => (await scanRunsPourSnapshot(root)).horsFenetreARegarder === 8)
   })
 
   // Garde de contrat : une fois calculé, un compte nul reste un nombre (0), jamais `undefined`.

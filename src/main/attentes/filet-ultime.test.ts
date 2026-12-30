@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { compteCodexDeTest } from '../providers/fixtures/compte-codex'
 import type { ProviderAdapter, SendOptions } from '../providers/types'
 
@@ -120,7 +121,7 @@ async function demarrer(id: string): Promise<{ erreur?: Error }> {
     .register(await ADAPTATEURS[id]!())
     .send(id, [{ role: 'user', content: 'x' }], options, () => undefined)
     .catch((erreur: Error) => (tour.erreur = erreur))
-  await vi.waitFor(() => expect(monde.lances).toBeGreaterThan(0), { timeout: 15_000 })
+  await attendreQue(() => monde.lances > 0)
   return tour
 }
 
@@ -128,7 +129,7 @@ describe.each(Object.keys(ADAPTATEURS))('filet ultime : %s', (id) => {
   it('surveillant en panne : le programme est arrêté et le tour rend la main', async () => {
     monde.surveillant = 'panne'
     const tour = await demarrer(id)
-    await vi.waitFor(() => expect(tour.erreur).toBeDefined(), { timeout: 10_000 })
+    await attendreQue(() => tour.erreur)
     // Claude et Codex ont leur propre filet ; sans lui, celui du registre masquerait sa perte.
     expect(tour.erreur!.message).toMatch(
       id === 'claude' || id === 'codex' ? /figé/u : /watchdog coordination/u
@@ -143,6 +144,6 @@ describe.each(Object.keys(ADAPTATEURS))('filet ultime : %s', (id) => {
     expect(tour.erreur).toBeUndefined()
     expect(monde.arrets).toBe(0)
     monde.surveillant = 'panne'
-    await vi.waitFor(() => expect(tour.erreur).toBeDefined(), { timeout: 10_000 })
+    await attendreQue(() => tour.erreur)
   }, 30_000)
 })

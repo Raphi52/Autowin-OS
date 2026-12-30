@@ -7,6 +7,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { CLOTURE, DEMANDE, FICHIER, corrige, ouvrirApp, type Appel } from './fin-de-tour.harness'
 import { ensureAutowinAppData } from '../app/app-data'
 import { tourDeLEnvoiEngage } from '../copies/copie-de-tache'
@@ -93,9 +94,7 @@ describe('la copie a changé pendant les contrôles d’un envoi', () => {
       }
     })
     expect(ok).toBe(false)
-    await vi.waitFor(() => expect(app.avis()).toMatch(/Envoi en attente : .*tour suivant/), {
-      timeout: 20_000
-    })
+    await attendreQue(() => /Envoi en attente : .*tour suivant/.test(app.avis()))
     expect(app.avis().split('Envoi en attente')).toHaveLength(2)
     expect(app.envoiEngage()).toBeUndefined()
     expect(app.etat()).toEqual({ dossier: false, branche: false, distant: false })
