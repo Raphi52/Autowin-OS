@@ -1670,6 +1670,12 @@ describe('textes remis aux fils', () => {
     const ancien = { ...p.lots[0], critere: undefined }
     expect(promptDuLot(p, ancien)).not.toMatch(/Critère de réception/)
   })
+
+  it('tout lot, pas seulement une correction du juge, sait rendre en écart un chiffre hors d’atteinte', () => {
+    const texte = promptDuLot(p, p.lots[0])
+    expect(texte).toContain('résiste à deux réglages mesurés')
+    expect(texte).toContain('Une mesure longue déjà bonne ne se rejoue pas')
+  })
 })
 
 describe('plansPourLaListe — le geste « tous » du canal os:plansDeLots (conv-1158)', () => {

@@ -135,6 +135,11 @@ export function promptDuLot(
     lignes.push(
       `Critère de réception : ${lot.critere}. Donne la preuve constatée. Les contrôles automatiques réussis libèrent les lots suivants. En cas d’anomalie ou de preuve manquante, le chef intervient. Un seul juge relit ensuite l’ensemble du plan.`
     )
+  // Pour TOUS les lots : le lot 23 de plan-39b038a7, un lot ordinaire, a passé 5 h sur 7 à rejouer ses
+  // simulations, dont une déjà bonne ; l'alerte au chef ne vient qu'après 1 h.
+  lignes.push(
+    'Un chiffre visé qui résiste à deux réglages mesurés ne se poursuit pas : garde le meilleur réglage mesuré et rends l’écart (visé, obtenu, commande de mesure), qui sera tranché ensuite. Une mesure longue déjà bonne ne se rejoue pas.'
+  )
   if (lot.refus)
     lignes.push(
       '',
