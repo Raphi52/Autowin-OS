@@ -23,7 +23,7 @@ import { readBrainTraces } from '../activity/brain-trace-spool'
 import { TraceStore } from '../activity/trace-store'
 import type { BrainRetrievalOptions } from '../brain/brain-retrieval'
 import type { OrchestrationStep } from '../orchestration/orchestrator'
-import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { supprimerArbre, supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import {
   formatOrchestrationOutcome,
   formatOrchestrationOutcomePourLeModele
@@ -1292,7 +1292,9 @@ describe('AppCommandBus command execution policy', () => {
       await attendreFichier()
       if (previousAppData === undefined) delete process.env.APPDATA
       else process.env.APPDATA = previousAppData
-      supprimerArbre(appData)
+      // La trace du run part en arrière-plan : elle tient encore un fichier du dossier.
+      await attendreFichier()
+      await supprimerArbreAsync(appData)
       supprimerArbre(workspace)
       supprimerArbre(worktree)
     }
