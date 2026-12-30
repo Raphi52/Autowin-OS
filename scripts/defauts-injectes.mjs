@@ -7,6 +7,7 @@
  * Usage : node scripts/defauts-injectes.mjs --graine <mot> [--nombre 70] [--tirage-seul]
  *             [--part 1/2]            une part du tirage, pour le partager entre deux copies
  *             [--ids a1b2c3d4,…]      seulement ces défauts du tirage (rejoués même s'ils sont déjà notés)
+ *             [--zones "<nom>,<nom>"] ne tire que dans ces ZONES, par la même règle ; vaut pour une graine neuve
  *             [--sauf <graine>]       écarte les emplacements d'un tirage précédent (option répétable)
  *             [--max-tests 12]        fichiers de test joués au plus par défaut
  *             [--sans-effet <json>]   { "<id>": "<raison>" } : défauts jugés sans effet observable
@@ -281,21 +282,67 @@ export function importateurs(fichiers, lire) {
   return inverse
 }
 
-/** Les mots des lignes qui entourent le défaut : noms, libellés, identifiants d'écran. */
+/** Lignes lues de part et d'autre du défaut pour savoir de quoi il parle. */
+const AUTOUR = 25
+
+/** Noms, libellés et identifiants d'écran des lignes qui entourent le défaut, tels qu'écrits. */
 const motsAutour = (texte, ligne) =>
   new Set(
     texte
       .split('\n')
-      .slice(Math.max(0, ligne - 26), ligne + 25)
+      .slice(Math.max(0, ligne - 1 - AUTOUR), ligne + AUTOUR)
       .join('\n')
       .match(/[\p{L}_$][\p{L}\d_$-]{5,}/gu) ?? []
   )
 
+/** Les mots ramenés à leur racine : `exigerMotifs` et « refuse sans motif » ont « motif » en commun. */
+const racines = (texte) =>
+  (texte.replace(/(\p{Ll}|\d)(\p{Lu})/gu, '$1 $2').match(/\p{L}{4,}/gu) ?? [])
+    .map((mot) =>
+      mot
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .toLowerCase()
+        .replace(/(ees|es|ee|er|s|e)$/, '')
+    )
+    .filter((mot) => mot.length > 3)
+
+const TITRES = /\b(?:it|test|describe)(?:\.\w+(?:\([^\n]*?\))?)?\(\s*(['"`])((?:(?!\1).)+)\1/g
+const titresLus = new Map()
+/** Ce qu'un test dit surveiller : son nom de fichier et chacun de ses titres, en racines. */
+function titresDe(fichier, texte) {
+  const cle = `${fichier}\u0000${texte}`
+  if (!titresLus.has(cle)) {
+    const titres = [posix.basename(fichier), ...[...texte.matchAll(TITRES)].map((t) => t[2])]
+    titresLus.set(
+      cle,
+      titres.map((t) => new Set(racines(t)))
+    )
+  }
+  return titresLus.get(cle)
+}
+
+/** Les racines autour du défaut, d'autant plus lourdes qu'elles en sont proches ; le nom de la fonction prime. */
+function racinesAutour(texte, e) {
+  const poids = new Map()
+  for (const [i, contenu] of texte.split('\n').entries()) {
+    const ecart = Math.abs(i + 1 - e.ligne)
+    if (ecart > AUTOUR) continue
+    for (const mot of racines(contenu))
+      poids.set(mot, Math.max(poids.get(mot) ?? 0, 1 / (1 + ecart / 8)))
+  }
+  for (const mot of racines(e.conteneur)) poids.set(mot, 1.5)
+  return poids
+}
+
 /**
- * Les tests concernés. Deux classements sont pris tour à tour, car chacun seul en oublie :
- *  - la proximité : les tests du fichier, puis ceux qui l'importent, puis à travers un, deux ou trois modules ;
- *  - la ressemblance : ceux qui partagent avec les lignes touchées des mots que les autres tests n'ont pas.
- * Sans la seconde, un écran importé par cent tests à égale distance n'était jugé que par les premiers de l'alphabet.
+ * Les tests concernés. Trois classements sont pris tour à tour, car chacun seul en oublie :
+ *  - la proximité : les tests du fichier, puis ceux qui l'importent, puis à travers un, deux ou trois modules ; à
+ *    égalité, celui dont UN titre décrit le mieux les lignes touchées ;
+ *  - la mention rare : celui qui cite un nom de ces lignes que presque aucun autre test ne cite ;
+ *  - la ressemblance : celui qui partage avec elles le plus de mots peu courants.
+ * Un test qui cite une seule fois le bon canal est noyé dans la ressemblance par les gros fichiers qui partagent
+ * tout le reste ; un test qui passe par une autre porte (`search` pour un tri interne) ne se trahit que par son titre.
  */
 export function testsConcernes(e, inverse, lire) {
   const racineDuNom = e.fichier.replace(/\.tsx?$/, '')
@@ -314,20 +361,48 @@ export function testsConcernes(e, inverse, lire) {
     front = prochain
   }
   const candidats = [...distance.keys()].filter((t) => !/\.live\.test\./.test(t)).sort()
-  const poids = new Map(candidats.map((t) => [t, 0]))
+  const zero = () => new Map(candidats.map((t) => [t, 0]))
+
+  const ressemblance = zero()
+  const rarete = zero()
   for (const mot of motsAutour(lire(e.fichier), e.ligne)) {
     const porteurs = candidats.filter((t) => lire(t).includes(mot))
-    for (const t of porteurs)
-      poids.set(t, poids.get(t) + Math.log(candidats.length / porteurs.length))
+    const poids = Math.log(candidats.length / porteurs.length)
+    for (const t of porteurs) {
+      ressemblance.set(t, ressemblance.get(t) + poids)
+      rarete.set(t, Math.max(rarete.get(t), poids))
+    }
   }
-  const rang = (t) => {
-    const nomme = e.conteneur.length > 3 && lire(t).includes(e.conteneur) ? 0 : 0.5
-    return (t.startsWith(racineDuNom + '.') ? 0 : distance.get(t)) + nomme
+
+  const titre = zero()
+  const titres = new Map(candidats.map((t) => [t, titresDe(t, lire(t))]))
+  const poidsDesRacines = racinesAutour(lire(e.fichier), e)
+  for (const [mot, poids] of poidsDesRacines) {
+    const porteurs = candidats.filter((t) => titres.get(t).some((mots) => mots.has(mot))).length
+    poidsDesRacines.set(mot, poids * Math.log(1 + candidats.length / (porteurs + 0.5)))
   }
-  const ressemblance = (a, b) => poids.get(b) - poids.get(a)
-  const proches = [...candidats].sort((a, b) => rang(a) - rang(b) || ressemblance(a, b))
-  const ressemblants = [...candidats].sort((a, b) => ressemblance(a, b) || rang(a) - rang(b))
-  return [...new Set(proches.flatMap((t, i) => [t, ressemblants[i]]))]
+  for (const t of candidats)
+    for (const mots of titres.get(t)) {
+      let total = 0
+      for (const mot of mots) total += poidsDesRacines.get(mot) ?? 0
+      titre.set(t, Math.max(titre.get(t), total))
+    }
+
+  const rang = new Map(
+    candidats.map((t) => {
+      const nomme = e.conteneur.length > 3 && lire(t).includes(e.conteneur) ? 0 : 0.5
+      return [t, (t.startsWith(racineDuNom + '.') ? 0 : distance.get(t)) + nomme]
+    })
+  )
+  const plus = (score) => (a, b) => score.get(b) - score.get(a)
+  const proches = [...candidats].sort(
+    (a, b) => rang.get(a) - rang.get(b) || plus(titre)(a, b) || plus(ressemblance)(a, b)
+  )
+  const rares = [...candidats].sort((a, b) => plus(rarete)(a, b) || plus(ressemblance)(a, b))
+  const ressemblants = [...candidats].sort(
+    (a, b) => plus(ressemblance)(a, b) || rang.get(a) - rang.get(b)
+  )
+  return [...new Set(proches.flatMap((t, i) => [t, rares[i], ressemblants[i]]))]
 }
 
 /** Une copie liée porte un FICHIER `.git` ; le dépôt partagé, un dossier. */
@@ -502,7 +577,14 @@ export function lireArguments(argv) {
       if (!valeur || valeur.startsWith('--')) return { erreur: `${option} attend une valeur` }
       if (option === '--graine') lu.graine = valeur
       else if (option === '--sauf') lu.sauf.push(valeur)
-      else if (option === '--ids') lu.ids = valeur.split(',')
+      else if (option === '--zones') {
+        lu.zones = valeur.split(',').map((z) => z.trim())
+        const inconnues = lu.zones.filter((z) => !ZONES.some(({ nom }) => nom === z))
+        if (inconnues.length)
+          return {
+            erreur: `zone inconnue : ${inconnues.join(', ')}. Zones : ${ZONES.map((z) => z.nom).join(', ')}`
+          }
+      } else if (option === '--ids') lu.ids = valeur.split(',')
       else if (option === '--sans-effet') lu.sansEffet = valeur
       else if (NOMBRES[option]) {
         if (!/^[1-9]\d*$/.test(valeur)) return { erreur: `${option} attend un entier positif` }
@@ -566,19 +648,45 @@ function lireNotes(chemin) {
 function tirageGarde(dossier, demande, tous) {
   const chemin = (graine) => join(dossier, `${graine}.tirage.json`)
   const lire = (graine) => JSON.parse(readFileSync(chemin(graine), 'utf8'))
-  if (existsSync(chemin(demande.graine))) return { ids: lire(demande.graine) }
+  const permis = demande.zones ? tous.filter((e) => demande.zones.includes(e.zone)) : tous
+  if (existsSync(chemin(demande.graine))) {
+    const ids = lire(demande.graine)
+    const dehors = new Set(tous.map((e) => e.id))
+    for (const e of permis) dehors.delete(e.id)
+    if (ids.some((id) => dehors.has(id)))
+      return {
+        erreur: `la graine « ${demande.graine} » a déjà servi hors de ces zones : prends-en une autre`
+      }
+    return { ids }
+  }
   const absent = demande.sauf.find((graine) => !existsSync(chemin(graine)))
   if (absent) return { erreur: `aucun tirage « ${absent} » à écarter` }
   const sauf = new Set(demande.sauf.flatMap(lire))
-  const ids = tirer(tous, demande.graine, demande.nombre, sauf).map((e) => e.id)
+  const ids = tirer(permis, demande.graine, demande.nombre, sauf).map((e) => e.id)
   writeFileSync(chemin(demande.graine), JSON.stringify(ids))
   return { ids }
+}
+
+/** Les sources du dépôt, y compris celles que git ne suit pas encore ; jamais ce qu'il ignore. */
+export function listerLesSources(racine) {
+  const listes = spawnSync(
+    'git',
+    ['ls-files', '--cached', '--others', '--exclude-standard', 'src', 'scripts', 'tests'],
+    { cwd: racine, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 }
+  )
+  return [...new Set(listes.stdout.split('\n'))].filter(
+    (f) => /\.([cm]?[jt]s|tsx)$/.test(f) && existsSync(join(racine, f))
+  )
 }
 
 export async function principal(
   argv = process.argv.slice(2),
   sortie = console.log,
-  { racine = RACINE, lancer = (fichiers) => lancerVitest(racine, fichiers) } = {}
+  {
+    racine = RACINE,
+    lancer = (fichiers) => lancerVitest(racine, fichiers),
+    lister = listerLesSources
+  } = {}
 ) {
   const demande = lireArguments(argv)
   const refus = demande.erreur ?? refusDuDossier(racine)
@@ -597,14 +705,7 @@ export async function principal(
     }
   }
 
-  const listes = spawnSync(
-    'git',
-    ['ls-files', '--cached', '--others', '--exclude-standard', 'src', 'scripts', 'tests'],
-    { cwd: racine, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 }
-  )
-  const fichiers = [...new Set(listes.stdout.split('\n'))].filter(
-    (f) => /\.([cm]?[jt]s|tsx)$/.test(f) && existsSync(join(racine, f))
-  )
+  const fichiers = lister(racine)
   const contenus = new Map()
   const lire = (f) => {
     if (!contenus.has(f)) contenus.set(f, readFileSync(join(racine, f), 'utf8'))
