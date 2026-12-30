@@ -450,6 +450,32 @@ describe('deux lots aux mêmes fichiers', () => {
   })
 })
 
+// plan-30d57fd7, 30/12/2026 : « deux phrases » donnait 18 lignes, et la même question revenait à
+// chaque réveil, parce que « 👉 Recommandé » se remplit toujours et qu'elle seule attendait l'utilisateur.
+describe('ce que l’utilisateur lit à un réveil qu’il n’a pas demandé', () => {
+  const p = plan([lot(1, { etat: 'en-cours', passage: 0, fil: 'conv-2' }), lot(2)])
+  const lenteur = promptDeLenteur(p, [p.lots[0]], HEURE, [p])
+
+  it('une réponse courte, rubriques de clôture comprises', () => {
+    expect(lenteur).toMatch(/deux phrases simples.*une seule ligne par rubrique de clôture/)
+    expect(promptDeReveil(p, [])).toMatch(/dix lignes au plus, rubriques de clôture comprises/)
+  })
+
+  it('une question déjà posée ne revient pas, sauf au bilan de fin', () => {
+    for (const texte of [lenteur, promptDeReveil(p, [])]) {
+      expect(texte).toMatch(/déjà écrit dans ce fil et resté sans réponse ne se réécrit pas/)
+      expect(texte).toMatch(/une fois, avec `ask`/)
+    }
+    expect(promptDeReveil(p, [])).toMatch(/bilan assemblé.*questions restées sans réponse/)
+  })
+
+  it('les écarts déjà déclarés se redisent au bilan, pas à chaque réveil', () => {
+    const texte = promptDeReveil(plan([lot(1, { etat: 'fait', sousLeBut: 'x' }), lot(2)]), [])
+    expect(texte).toMatch(/Sous le but, d’après tes propres réceptions \(.*pas à chaque réveil\)/)
+    expect(texte).not.toContain('dans tout bilan')
+  })
+})
+
 describe('le travail gardé d’un essai précédent', () => {
   const run = (champs: object): never =>
     ({ agentId: 'r1', conversationId: 'conv-2', startedAtMs: 1, ...champs }) as never

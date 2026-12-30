@@ -340,7 +340,7 @@ function enteteDuReveil(plan: PlanDeLots, rangs: readonly number[], bilan: Bilan
     `But du plan : ${(reexamen && plan.contexte?.trim()) || butDuPlan(plan)}`,
     ...(ecarts.length
       ? [
-          `Sous le but, d’après tes propres réceptions (à redire à l’utilisateur dans tout bilan, tant qu’aucun lot ne les reprend) : ${ecarts.join(' ; ')}.`
+          `Sous le but, d’après tes propres réceptions (à redire à l’utilisateur au bilan de fin, ou quand il demande où en est le plan, tant qu’aucun lot ne les reprend ; pas à chaque réveil) : ${ecarts.join(' ; ')}.`
         ]
       : []),
     ...(desLots.length
@@ -354,6 +354,13 @@ function enteteDuReveil(plan: PlanDeLots, rangs: readonly number[], bilan: Bilan
 /** Huit fichiers suffisent à reconnaître le sujet ; deux plans entiers en partagent parfois des dizaines. */
 const listeCourte = (chemins: readonly string[]): string =>
   chemins.slice(0, 8).join(', ') + (chemins.length > 8 ? ` et ${chemins.length - 8} autres` : '')
+
+/**
+ * L'utilisateur n'a pas demandé ce réveil. Le 30/12/2026 (plan-30d57fd7), la même question est revenue
+ * à chaque réveil : « 👉 Recommandé » doit toujours être rempli, et elle seule attendait une réponse.
+ */
+const NE_PAS_REDEMANDER =
+  '- une question ou un conseil déjà écrit dans ce fil et resté sans réponse ne se réécrit pas, même reformulé : il y est encore. « 👉 Recommandé » dit alors « rien de ta part, le plan continue ». Une décision neuve qui retient un lot se demande une fois, avec `ask`.'
 
 /** Le tour lancé par l'app dans le fil chef quand un lot travaille depuis longtemps sans finir. */
 export function promptDeLenteur(
@@ -386,7 +393,9 @@ export function promptDeLenteur(
     '- il attend son tour sur une ressource partagée (base, serveur, port, verrou, file d’un script) : cherche dans le code ce qui impose « un seul à la fois ». Si rien ne l’exige (bases ou ports déjà séparés), lève la limite maintenant et fais repartir les fils qui attendent ; raccourcir ou réordonner la file ne suffit pas ;',
     '- son critère est déjà atteint, il recommence une mesure déjà faite, ou il règle encore un chiffre après deux essais mesurés : ordonne-lui de livrer (ecrire_a_un_fil, nature « ordre »), en disant ce qui passe à un lot suivant ;',
     '- il est bloqué : arreter_un_fil puis plan_de_lots « relancer », avec la cause ; il avance vraiment : laisse-le ;',
-    '- dis à l’utilisateur, en deux phrases simples, ce qui prend du temps et ce que tu as décidé.'
+    // La clôture est obligatoire dès qu'un message part : « deux phrases » sans elle en donnait 18 lignes.
+    '- dis à l’utilisateur, en deux phrases simples, ce qui prend du temps et ce que tu as décidé, puis une seule ligne par rubrique de clôture : ni l’état des autres lots, ni les étapes déjà dites ;',
+    NE_PAS_REDEMANDER
   ].join('\n')
 }
 
@@ -473,7 +482,9 @@ function consignesDeReprise(plan: PlanDeLots, bilan: BilanDuPlan, aRecevoir: num
     '- un lot en échec dont le travail est pourtant bon (bloqué par un rouge qui n’est pas le sien, par exemple) : vérifie-le, puis passe-le « fait » avec plan_de_lots (action « valider », lot N, preuve : ce que tu as vérifié, ecart : ce qui reste sous le but, ou « aucun ») — aucun tour compté ;',
     '- une décision qui vaut pour les lots à venir : note-la (action « noter ») ; du travail qui manque au chantier : ajoute des lots (action « ajouter ») plutôt qu’un second plan ;',
     '- les lots suivants partent seuls dès que leurs prérequis sont prouvés ou validés. Un seul juge relit l’ensemble après le dernier lot. N’en lance aucun à la main.',
-    '- quand le plan est terminé ou arrêté, rends à l’utilisateur le bilan assemblé : ce qui est fait, avec quelle preuve, ce qui reste.',
+    '- tant que le plan continue, réponds en dix lignes au plus, rubriques de clôture comprises : ce qui a changé depuis ta dernière réponse, sans redire l’état des autres lots ;',
+    NE_PAS_REDEMANDER,
+    '- quand le plan est terminé ou arrêté, rends à l’utilisateur le bilan assemblé : ce qui est fait, avec quelle preuve, ce qui reste, et les questions restées sans réponse.',
     ...(aRecevoir ? [] : ['Si rien n’est à faire, réponds en une ligne.'])
   ]
 }
