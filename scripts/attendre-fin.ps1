@@ -1,7 +1,7 @@
 ﻿<#
 ATTENDRE LA FIN d'un travail lancé ailleurs et rendre la main AUSSITÔT, au lieu d'un `sleep` à durée fixe.
 
-    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/attendre-fin.ps1 <journal> [-Motif <regex>] [-MaxMinutes 110]
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/attendre-fin.ps1 <journal> [-Motif <regex>] [-EchecsVus <n>]
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts/attendre-fin.ps1 -Id <pid>
 
 - <journal> : fini quand plus aucun processus ne tient le fichier ouvert (6 s de suite, pour ne pas
@@ -9,9 +9,13 @@ ATTENDRE LA FIN d'un travail lancé ailleurs et rendre la main AUSSITÔT, au lie
 - -Motif : fini dès que le journal contient ce texte. A préférer quand une série rouvre le même
   journal à chaque étape. Si plus personne ne tient le journal depuis 60 s, l'attente s'arrête (code 4).
 - -Id : fini quand ce processus Windows s'arrête.
+- Un échec écrit dans le journal (RATÉ, ROUGE, FAIL, not ok, ×) rend la main TOUT DE SUITE (code 5) :
+  il se corrige pendant que le reste tourne. -EchecsVus <n> : les n premiers sont déjà lus, attendre la suite.
+- Jamais plus de 10 min d'un coup (code 3) : un agent bloqué ici n'écrit rien dans le fil, et ses messages
+  en attente ne lui arrivent qu'au retour. conv-606 : 22 min muettes, un échec déjà écrit, puis tour coupé.
 
 Codes : 0 fini · 2 journal ou processus introuvable, ou journal de la commande qui appelle ce script · 3 délai atteint, le travail tourne encore ·
-4 plus personne n'écrit et le motif n'est jamais venu.
+4 plus personne n'écrit et le motif n'est jamais venu · 5 échec écrit dans le journal, le travail tourne encore.
 
 « Qui tient ce fichier » vient du gestionnaire de redémarrage de Windows : il n'ouvre pas le fichier,
 donc n'empêche jamais le travail attendu d'y écrire.
@@ -20,13 +24,15 @@ param(
   [Parameter(Position = 0)][string]$Journal,
   [string]$Motif,
   [int]$Id,
-  [double]$MaxMinutes = 110,
+  [double]$MaxMinutes = 10,
+  [int]$EchecsVus = 0,
   [int]$Lignes = 15
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 $depart = Get-Date
 $limite = $depart.AddMinutes($MaxMinutes)
+$TOUJOURS = "dis en une phrase à l'utilisateur où tu en es, puis relance cette attente"
 
 function Rendre([int]$code, [string]$message) {
   $duree = [int]((Get-Date) - $depart).TotalSeconds
@@ -42,7 +48,7 @@ if ($Id) {
   if (-not $processus) { Rendre 2 "aucun processus $Id : déjà fini, ou mauvais numéro" }
   $reste = [Math]::Max(0, [int]($limite - (Get-Date)).TotalMilliseconds)
   if ($processus.WaitForExit($reste)) { Rendre 0 "processus $Id terminé" }
-  Rendre 3 "délai atteint, le processus $Id tourne encore"
+  Rendre 3 "délai atteint, le processus $Id tourne encore : $TOUJOURS"
 }
 if (-not $Journal) { Rendre 2 'donne un journal ou -Id <pid>' }
 while (-not (Test-Path -LiteralPath $Journal)) {
@@ -107,6 +113,32 @@ if ([QuiTient]::Lesquels($Journal) | Where-Object { $lignee -contains $_ }) {
   Rendre 2 'ce journal est celui de ta propre commande : donne le fichier annoncé au lancement du travail attendu'
 }
 
+# Lu au fil de l'eau, sans relire ce qui l'a déjà été : un journal peut dépasser le million de lignes.
+$ECHEC = [regex]'^\s*(RATÉ|FAIL|FAILED|not ok|✗|×)\s|(^|\s)ROUGE\s*$|^\s*ROUGE\s'
+$COULEURS = [regex]'\x1b\[[0-9;]*m'
+$echecs = New-Object System.Collections.Generic.List[string]
+$partage = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+$dejaLu = [long]0
+function LireEchecs {
+  # Refermé à chaque lecture : resté ouvert, ce script se compterait parmi ceux qui tiennent le journal.
+  try { $flux = [IO.File]::Open($Journal, 'Open', 'Read', $partage) } catch [IO.IOException] { return }
+  try {
+    if ($flux.Length -lt $script:dejaLu) { $script:dejaLu = [long]0 }
+    [void]$flux.Seek($script:dejaLu, 'Begin')
+    $octets = New-Object byte[] ([Math]::Min($flux.Length - $script:dejaLu, 64MB))
+    $n = $flux.Read($octets, 0, $octets.Length)
+  } finally { $flux.Dispose() }
+  # Jusqu'au dernier saut de ligne : une ligne à moitié écrite est relue entière au passage suivant.
+  $fin = if ($n) { [Array]::LastIndexOf($octets, [byte]10, $n - 1) + 1 } else { 0 }
+  if (-not $fin) { return }
+  $script:dejaLu += $fin
+  $lues = [Text.Encoding]::UTF8.GetString($octets, 0, $fin) -split "`r?`n"
+  for ($i = 0; $i -lt $lues.Count - 1; $i++) {
+    $ligne = $COULEURS.Replace($lues[$i], '')
+    if ($ECHEC.IsMatch($ligne)) { $echecs.Add($ligne.Trim()) }
+  }
+}
+
 $libreDepuis = $null
 while ($true) {
   # Lu AVANT le motif : ce qui s'écrit entre les deux est revu au tour suivant.
@@ -117,6 +149,12 @@ while ($true) {
     if (-not $Motif -and $libre -ge 6) { Rendre 0 'plus aucun processus ne tient le journal' }
     if ($Motif -and $libre -ge 60) { Rendre 4 "plus personne n'écrit, motif jamais venu" }
   }
-  if ((Get-Date) -gt $limite) { Rendre 3 'délai atteint, le travail tourne encore' }
+  LireEchecs
+  # Travail fini : la fin se dit plus bas, code 0, avec la queue du journal.
+  if (-not $libreDepuis -and $echecs.Count -gt $EchecsVus) {
+    $echecs | Select-Object -Skip $EchecsVus -First 20 | ForEach-Object { Write-Output $_ }
+    Rendre 5 "échec écrit, le travail tourne encore : cherche sa cause maintenant ; pour attendre la suite, ajoute -EchecsVus $($echecs.Count)"
+  }
+  if ((Get-Date) -gt $limite) { Rendre 3 "délai atteint, le travail tourne encore : $TOUJOURS" }
   Start-Sleep -Seconds 2
 }

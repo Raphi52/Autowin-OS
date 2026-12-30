@@ -75,6 +75,39 @@ describe.runIf(process.platform === 'win32')('attendre-fin', () => {
     expect((await attendre(journal, '-MaxMinutes', '0.05')).code).toBe(3)
   }, 90_000)
 
+  // conv-606 : 22 min d'attente muette alors qu'un essai était déjà rouge dans le journal, puis tour coupé.
+  it('rend la main dès un échec écrit, travail encore en cours', async () => {
+    const { enfant } = travail(80_000)
+    setTimeout(
+      () =>
+        appendFileSync(journal, '  RATÉ  test_a.gd :: test_b : 25/30\n  [116 s] test_a.gd ROUGE\n'),
+      3_000
+    )
+    const r = await attendre(journal)
+    expect(r.code, r.sortie).toBe(5)
+    expect(r.sortie).toContain('RATÉ  test_a.gd')
+    expect(r.sortie).toContain('-EchecsVus 2')
+    expect(enfant.exitCode).toBeNull()
+    // L'échec déjà lu ne coupe plus l'attente ; un nouveau, si.
+    expect((await attendre(journal, '-EchecsVus', '2', '-MaxMinutes', '0.05')).code).toBe(3)
+    appendFileSync(journal, ' FAIL  src/x.test.ts > y\n')
+    expect((await attendre(journal, '-EchecsVus', '2')).code).toBe(5)
+  }, 90_000)
+
+  it("ne prend pas pour un échec un journal vert qui parle d'échecs", async () => {
+    const { fini } = travail(5_000)
+    appendFileSync(journal, '  ok  test_rouge.gd\n0 failed, 12 passed\nBILAN : 0 RATÉ\n')
+    const [r] = await Promise.all([attendre(journal), fini])
+    expect(r.code, r.sortie).toBe(0)
+  }, 90_000)
+
+  it('ne bloque jamais plus de 10 min sans rendre la main, et demande un point à l’utilisateur', async () => {
+    expect(readFileSync(SCRIPT, 'utf8')).toMatch(/\[double\]\$MaxMinutes = 10,/)
+    travail(80_000)
+    const r = await attendre(journal, '-MaxMinutes', '0.05')
+    expect(r.sortie).toContain('une phrase')
+  }, 90_000)
+
   it('attend un processus par son numéro', async () => {
     // Bien plus long que le démarrage de PowerShell sur un poste chargé : sinon le processus est déjà fini.
     const { enfant, fini } = travail(25_000)
