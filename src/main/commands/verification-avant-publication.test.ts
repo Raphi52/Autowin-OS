@@ -110,6 +110,11 @@ const CAUSES: [string, ComparaisonALaBase, object][] = [
     { statut: 'echec', testsEnEchec: [TENACE], detail: 'rouge par le tour' }
   ],
   [
+    'déjà rouge, raison différente',
+    { issue: 'raisons-changees', suites: [TENACE], detail: 'déjà rouge, autre raison' },
+    { statut: 'echec', testsEnEchec: [TENACE], detail: 'déjà rouge, autre raison' }
+  ],
+  [
     'comparaison impossible',
     IMPOSSIBLE,
     { statut: 'echec', testsEnEchec: [TENACE], detail: expect.stringContaining('1 suite(s)') }

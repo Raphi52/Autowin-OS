@@ -282,7 +282,8 @@ async function verifierLaPortee(
         /*
          * UN ROUGE DÉJÀ PRÉSENT NE BLOQUE PLUS (2026-10-11, choix de l'utilisateur) : les
          * suites restées rouges sont rejouées sur le dernier commit, puis avec les fichiers du
-         * tour, dans une copie propre. Seul un échec NOUVEAU bloque (voir `comparaison-a-la-base.ts`).
+         * tour, dans une copie propre. Seul un échec NOUVEAU, ou déjà là pour une AUTRE raison,
+         * bloque (voir `comparaison-a-la-base.ts`).
          */
         const restees = [...new Set(encoreRouges)]
         const comparaison = await comparerALaBase({
@@ -314,7 +315,7 @@ async function verifierLaPortee(
               : {})
           }
         }
-        if (comparaison.issue === 'rouges-du-tour') {
+        if (comparaison.issue === 'rouges-du-tour' || comparaison.issue === 'raisons-changees') {
           return {
             statut: 'echec',
             commande: mesure.command,

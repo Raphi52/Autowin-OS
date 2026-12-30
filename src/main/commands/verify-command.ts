@@ -819,16 +819,26 @@ export interface RapportDeTests {
   raison?: string
   /** Identites des echecs : `<fichier> > <nom> :: <empreinte>` (+ `#n` par occurrence identique). */
   echecs: ReadonlySet<string>
+  /** Le test et la raison de chaque identite : la relire en texte se trompe des qu'une raison contient « :: ». */
+  details: ReadonlyMap<string, DetailDEchec>
   /** Nombre de tests REELLEMENT joues. `0` n'est pas un vert : c'est une absence de mesure. */
   testsJoues: number
   /** Fichiers de test collectes — sert a comparer les PERIMETRES entre AVANT et APRES. */
   fichiers: ReadonlySet<string>
 }
 
+export interface DetailDEchec {
+  /** `<fichier> > <nom>` */
+  test: string
+  /** L'empreinte de la raison (voir `empreinteDeRaison`). */
+  raison: string
+}
+
 const RAPPORT_VIDE = (raison: string): RapportDeTests => ({
   concluant: false,
   raison,
   echecs: new Set<string>(),
+  details: new Map<string, DetailDEchec>(),
   testsJoues: 0,
   fichiers: new Set<string>()
 })
@@ -1022,7 +1032,7 @@ export function echecsDuRapport(
   // Un TABLEAU, pas un Set : le controle croise ci-dessous compare des TESTS a des TESTS. Comparer
   // un compte de tests a la taille d'un ensemble DEDUPLIQUE rendait le differentiel non concluant a
   // jamais des que deux tests portaient le meme nom et la meme raison (sonde executee).
-  const lignes: string[] = []
+  const lignes: DetailDEchec[] = []
   const fichiers = new Set<string>()
   let suitesEnEchec = 0
   for (const suite of objet.testResults) {
@@ -1058,7 +1068,10 @@ export function echecsDuRapport(
       if (a.status !== 'failed') continue
       echecsDeCetteSuite += 1
       const nom = typeof a.fullName === 'string' && a.fullName.trim() ? a.fullName : String(a.title)
-      lignes.push(`${fichier} > ${nom} :: ${empreinteDeRaison(a.failureMessages)}`)
+      lignes.push({
+        test: `${fichier} > ${nom}`,
+        raison: empreinteDeRaison(a.failureMessages)
+      })
       const blocs = Array.isArray(a.ancestorTitles) ? a.ancestorTitles.map(String) : []
       for (let i = 1; i <= blocs.length; i += 1) blocsRouges.add(JSON.stringify(blocs.slice(0, i)))
     }
@@ -1110,13 +1123,50 @@ export function echecsDuRapport(
   // `#n` par occurrence identique : deux tests de meme nom ET meme raison restent DEUX echecs, donc
   // en voir un de plus qu'avant reste detectable. Symetrique des deux cotes de la comparaison.
   const vues = new Map<string, number>()
-  const echecs = new Set<string>()
-  for (const ligne of lignes) {
+  const details = new Map<string, DetailDEchec>()
+  for (const detail of lignes) {
+    const ligne = `${detail.test} :: ${detail.raison}`
     const rang = (vues.get(ligne) ?? 0) + 1
     vues.set(ligne, rang)
-    echecs.add(rang === 1 ? ligne : `${ligne} #${rang}`)
+    details.set(rang === 1 ? ligne : `${ligne} #${rang}`, detail)
   }
-  return { concluant: true, echecs, testsJoues: objet.numTotalTests, fichiers }
+  return {
+    concluant: true,
+    echecs: new Set(details.keys()),
+    details,
+    testsJoues: objet.numTotalTests,
+    fichiers
+  }
+}
+
+export interface RaisonChangee {
+  /** L'identite de l'echec d'APRES, telle que dans `nouvelles`. */
+  identite: string
+  test: string
+  avant: string
+  maintenant: string
+}
+
+/**
+ * Chaque echec nouveau est rapproche d'un echec DISPARU du meme test, un pour un : un homonyme rouge de
+ * plus qu'avant ne trouve aucun disparu et reste un echec neuf.
+ */
+function raisonsChangeesEntre(
+  nouvelles: readonly string[],
+  apres: RapportDeTests,
+  avant: RapportDeTests
+): RaisonChangee[] {
+  const disparus = new Map<string, string[]>()
+  for (const [identite, { test, raison }] of avant.details) {
+    if (!apres.echecs.has(identite)) disparus.set(test, [...(disparus.get(test) ?? []), raison])
+  }
+  return nouvelles.flatMap((identite) => {
+    const detail = apres.details.get(identite)
+    const raisonAvant = detail && disparus.get(detail.test)?.shift()
+    return detail && raisonAvant !== undefined
+      ? [{ identite, test: detail.test, avant: raisonAvant, maintenant: detail.raison }]
+      : []
+  })
 }
 
 /**
@@ -1127,6 +1177,11 @@ export function echecsDuRapport(
 export interface VerdictDifferentiel {
   concluant: boolean
   nouvelles: readonly string[]
+  /**
+   * Parmi `nouvelles`, les tests DEJA rouges avant, pour une autre raison. Ils refusent comme les autres
+   * (la raison d'avant pouvait masquer un defaut neuf), mais rien ne prouve que l'edition les a casses.
+   */
+  raisonsChangees: readonly RaisonChangee[]
   preexistants: readonly string[]
   publiable: boolean
   raison?: string
@@ -1139,7 +1194,11 @@ export function verdictDifferentiel(
   apres: RapportDeTests,
   avant: RapportDeTests | undefined
 ): VerdictDifferentiel {
-  const vide = { nouvelles: [] as string[], preexistants: [] as string[] }
+  const vide = {
+    nouvelles: [] as string[],
+    raisonsChangees: [] as RaisonChangee[],
+    preexistants: [] as string[]
+  }
   if (apresEstVert) {
     /*
      * UN EXIT 0 SANS AUCUN TEST JOUE N'EST PAS UN VERT — c'est une absence de mesure.
@@ -1243,6 +1302,7 @@ export function verdictDifferentiel(
   return {
     concluant: true,
     nouvelles,
+    raisonsChangees: raisonsChangeesEntre(nouvelles, apres, avant),
     preexistants,
     publiable: nouvelles.length === 0,
     testsJoues: apres.testsJoues

@@ -232,6 +232,21 @@ describe('réparation d’un contrôle rouge avant l’envoi', () => {
     expect(decision.prompt).not.toContain('checkout --detach')
   })
 
+  it('un test déjà rouge avant n’est pas dit absent de main : la raison de l’app est reprise', () => {
+    const detail = '1 test(s) déjà rouge(s) avant le tour, raison différente'
+    const rapport = {
+      project: {
+        status: 'skipped',
+        reason: 'tests-rouges',
+        detail,
+        obstacles: { testsEnEchec: [TEST_ROUGE] }
+      }
+    }
+    const decision = decisionDeReparation(tour({ rapport }))
+    expect(decision.lancer && decision.prompt).toContain(`Raison donnée par l’app : ${detail}`)
+    expect(decision.lancer && decision.prompt).not.toMatch(/absente?s de main/u)
+  })
+
   it('une erreur de typage nommée lance la réparation, avec son texte', () => {
     const erreur = 'src/main/a.ts: TS2304: Cannot find name x'
     const rapport = controleRouge('typage-rouge', { erreursDeTypage: [erreur] })
