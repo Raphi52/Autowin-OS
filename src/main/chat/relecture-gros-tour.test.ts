@@ -79,7 +79,7 @@ describe('relecture automatique des gros tours', () => {
     expect(task).not.toContain('notes.md')
     expect(d.annoncer).toHaveBeenCalledExactlyOnceWith(
       'conv-1',
-      expect.stringMatching(/12,00 \$[\s\S]*Marge fausse/)
+      expect.stringMatching(/^🔎 Relecture automatique d’un gros tour[^$]*Marge fausse/)
     )
     expect(d.deposerCompteRendu).toHaveBeenCalledExactlyOnceWith(
       'conv-1',

@@ -157,7 +157,7 @@ describe('emetteurDuTour : collage après un stream-reset', () => {
     return publies.flatMap((e) => (e.kind === 'delta' ? [e.text ?? ''] : []))
   }
   const reponse = 'Voilà la réponse.\n\n✅ Fait\n1. Module rangé.'
-  const corrigee = `${reponse}\n2. Rendement — 0,42 $`
+  const corrigee = `${reponse}\n2. Rendement — 4 min`
 
   it('la réponse réécrite après l’effacement de son flux ne prend aucun saut de ligne en tête', () => {
     expect(

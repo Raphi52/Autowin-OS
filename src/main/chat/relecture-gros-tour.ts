@@ -92,8 +92,8 @@ export async function relireLeGrosTour(
     .filter(estFichierSource)
     .map((f) => (relative(dossier, f).startsWith('..') ? f : relative(dossier, f)))
   if (!fichiers.length) return false
-  const cout = (resultat.knownCostUsd ?? 0).toFixed(2).replace('.', ',')
-  const titre = `🔎 Relecture automatique : ce tour a coûté ${cout} $ et modifié du code. Rien n’est réparé tout seul.`
+  const titre =
+    '🔎 Relecture automatique d’un gros tour qui a modifié du code. Rien n’est réparé tout seul.'
   const reponse = await deps.bus.exec(
     'orchestrate',
     { task: tacheDeRelecture(tour, fichiers) },

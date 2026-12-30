@@ -31,7 +31,7 @@ Trois grandeurs mesurables, jamais une impression :
 | 30 tours comparables après un levier             | l'app rend le verdict : gagne, sans effet, pire                                | rien                         |
 | Levier sans effet ou pire                        | un passage de cette skill, § Couper                                            | un tour, même plafond        |
 
-À la fin de « ✅ Fait », l'app écrit elle-même « Rendement — coût · durée · à surveiller »
+À la fin de « ✅ Fait », l'app écrit elle-même « Rendement — durée · à surveiller », jamais un montant
 (`src/main/chat/lignes-de-fin-de-tache.ts`) : ne l'écris pas.
 Un passage tourne dans un fil en coulisses, absent de la liste : son issue s'ajoute une fois à cette ligne, à la fin de la
 tâche suivante (« en coulisses : levier posé : … »). Elle se lit dans le levier NOTÉ ; du code non envoyé s'y dit « à valider
