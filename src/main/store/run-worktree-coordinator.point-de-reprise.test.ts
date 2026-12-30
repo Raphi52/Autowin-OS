@@ -1,4 +1,5 @@
-import { describe, expect, it, afterEach, vi } from 'vitest'
+import { describe, expect, it, afterEach } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -165,12 +166,14 @@ describe("démarrage : le balayage ne retire pas la copie d'un run dont le point
 })
 
 /** La requête d’inventaire, une fois partie : la garde se lit d’abord, hors du fil. */
-function inventaireEnvoye(envoyees: WorktreeOperationRequest[]): Promise<WorktreeOperationRequest> {
-  return vi.waitFor(() => {
-    const inventaire = envoyees.find((requete) => requete.operation === 'recoveryInventory')
-    if (!inventaire) throw new Error('inventaire pas encore demandé')
-    return inventaire
-  })
+async function inventaireEnvoye(
+  envoyees: WorktreeOperationRequest[]
+): Promise<WorktreeOperationRequest> {
+  let inventaire: WorktreeOperationRequest | undefined
+  await attendreQue(
+    () => (inventaire = envoyees.find((requete) => requete.operation === 'recoveryInventory'))
+  )
+  return inventaire!
 }
 
 /** Un worker qui enregistre les requêtes reçues et ne répond jamais : seule la demande nous intéresse. */

@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 
 /**
@@ -71,7 +72,8 @@ describe('l’index JSON — sans gel', () => {
     store.lire(base)
     const premiere = bloquants()
     writeFileSync(chemin, '{"a":1,"venu-d-ailleurs":2}')
-    await vi.waitFor(() => expect(store.lire(base)).toEqual({ a: 1, 'venu-d-ailleurs': 2 }))
+    await attendreQue(() => store.lire(base)['venu-d-ailleurs'] === 2)
+    expect(store.lire(base)).toEqual({ a: 1, 'venu-d-ailleurs': 2 })
     expect(bloquants()).toBe(premiere)
   })
 

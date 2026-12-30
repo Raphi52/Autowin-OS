@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import type { VilleDuPoste } from '../../shared/ville'
 
 const canaux = vi.hoisted(() => new Map<string, (...args: unknown[]) => Promise<unknown>>())
@@ -68,7 +69,7 @@ describe('le canal de la ville', () => {
     expect(await ville(true)).toBeNull()
     const neuve = await ville()
     expect(neuve?.projets[0].demandes).toHaveLength(1)
-    await vi.waitFor(() => expect(existsSync(join(racine, FICHIER_DE_LA_VILLE))).toBe(true))
+    await attendreQue(() => existsSync(join(racine, FICHIER_DE_LA_VILLE)))
 
     const { lectures } = monter(new Promise(() => undefined))
     expect(await ville(true)).toEqual(neuve)
@@ -83,7 +84,7 @@ describe('le canal de la ville', () => {
     expect(lectures()).toBe(0)
     charger()
     expect((await neuve)?.projets).toHaveLength(1)
-    await vi.waitFor(() => expect(existsSync(join(racine, FICHIER_DE_LA_VILLE))).toBe(true))
+    await attendreQue(() => existsSync(join(racine, FICHIER_DE_LA_VILLE)))
   })
 
   it('archives illisibles : la ville se montre, mais ne remplace pas la complète gardée', async () => {

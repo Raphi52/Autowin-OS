@@ -105,7 +105,7 @@ it.runIf(process.platform === 'win32')(
 
     // Programme absent : la commande part quand même, et le programme se fabrique pour la suite.
     expect(sousPlafond('cmd.exe', ['/c', 'ver']).bin).toBe('cmd.exe')
-    await vi.waitFor(() => expect(existsSync(join(racine, NOM_DU_PROGRAMME))).toBe(true), 60_000)
+    await attendreQue(() => existsSync(join(racine, NOM_DU_PROGRAMME)))
 
     const script = join(racine, 'agent.cjs')
     writeFileSync(script, AGENT)

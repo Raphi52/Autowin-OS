@@ -2,6 +2,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { TraceLedger } from './ledger'
 
 /*
@@ -270,9 +271,13 @@ describe('TraceLedger — écrire sans tenir le fil principal', () => {
       const l = new TraceLedger(local)
       const { tours } = await sousLaBoucle(async () => {
         l.append({ source: 'bus', name: 'navigate', ok: true })
-        await vi.waitFor(() =>
-          expect(disque.lire(fichierDuJour(local), 'utf8')).toContain('"navigate"')
-        )
+        await attendreQue(() => {
+          try {
+            return disque.lire(fichierDuJour(local), 'utf8').includes('"navigate"')
+          } catch {
+            return false // pas encore créé
+          }
+        })
       })
       expect(disque.synchrones).toEqual([])
       expect(disque.asynchrones).toBeGreaterThan(0)

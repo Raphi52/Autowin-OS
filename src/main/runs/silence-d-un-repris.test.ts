@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { gestesNonConfirmes } from '../attentes/gestes-externes'
 import type { SilenceDuModele } from '../attentes/relancer-modele'
 import { suivreLAppelRepris } from '../attentes/reprise-des-attentes'
@@ -117,7 +118,7 @@ it('l’appel repris se tait 4 min : prévenu une fois, avec les envois restés 
       heure += 5_000
       await new Promise((fini) => setTimeout(fini, 20))
     }
-    await vi.waitFor(() => expect(agir).toHaveBeenCalled())
+    await attendreQue(() => agir.mock.calls.length > 0)
     expect(agir).toHaveBeenCalledTimes(1)
     expect(agir.mock.calls[0][0]).toMatchObject({
       cause: 'modele-muet',

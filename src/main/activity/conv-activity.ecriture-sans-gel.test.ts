@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { attendreLesAjouts, viderLesAjoutsEnAttente } from '../gel/ajout-hors-fil'
 import {
@@ -48,10 +49,10 @@ describe('le journal d’activité d’un fil — sans gel', () => {
     }
     expect(libelles(await lireActiviteSansBloquer('conv-1', root))).toEqual(attendus)
     expect(fs.appendFileSync).not.toHaveBeenCalled()
-    await vi.waitFor(async () =>
-      expect((await readFile(join(root, 'conv-1.jsonl'), 'utf8')).trim().split('\n')).toHaveLength(
-        6
-      )
+    await attendreQue(
+      async () =>
+        (await readFile(join(root, 'conv-1.jsonl'), 'utf8').catch(() => '')).trim().split('\n')
+          .length === 6
     )
   })
 

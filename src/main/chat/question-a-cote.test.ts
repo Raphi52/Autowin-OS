@@ -17,6 +17,7 @@ import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { OUTILS_TOUR_DE_CHAT } from '../providers/claude'
 import {
   argumentsQuestion,
@@ -112,7 +113,7 @@ function monter(
 
 /** Laisse l'ouverture asynchrone arriver jusqu'au lancement du CLI. */
 async function jusquAuLancement(enfants: FauxEnfant[], rang = 0): Promise<FauxEnfant> {
-  await vi.waitFor(() => expect(enfants.length).toBeGreaterThan(rang))
+  await attendreQue(() => enfants.length > rang)
   return enfants[rang]!
 }
 

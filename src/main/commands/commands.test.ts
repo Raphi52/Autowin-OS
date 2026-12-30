@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { execFileSync } from 'node:child_process'
 import { AppCommandBus, isolateWatchdogPromptPaths } from './commands'
 import { APP_DESTINATIONS } from '../../shared/navigation'
@@ -46,8 +47,7 @@ import { attendreFichier } from '../gel/ecriture-hors-fil'
  * plusieurs tests d'ici posent deja pour s'isoler (3 d'entre eux virent au rouge, leurs spools de
  * traces fuyant les uns dans les autres). Meme levier que le leur : leur surcharge locale gagne.
  *
- * Les attentes restent des attentes sur CONDITION (`vi.waitFor`, pas de delai fixe) ; leur plafond de
- * 15 s est un filet, garde SOUS le `testTimeout` de 20 s pour que l'assertion parle avant le timeout.
+ * Les attentes restent des attentes sur CONDITION (`attendreQue`) : la seule horloge est celle du test.
  */
 let racineAppData: string
 let appDataPrecedent: string | undefined
@@ -450,10 +450,10 @@ describe('AppCommandBus orchestration cancel (#2)', () => {
         string | undefined
       expect(runPath).toBeTypeOf('string')
       // L'écriture part hors du fil de la fenêtre : elle aboutit pendant que la tâche attend encore.
-      const run = await vi.waitFor(() => {
-        const lu = readFileSync(runPath as string, 'utf8')
-        expect(lu).toMatch(/^status: degraded-closed$/m)
-        return lu
+      let run = ''
+      await attendreQue(() => {
+        run = existsSync(runPath!) ? readFileSync(runPath!, 'utf8') : ''
+        return /^status: degraded-closed$/m.test(run)
       })
       // La section de critère existe toujours, mais SANS case pré-remplie : l'ancienne
       // « - [ ] le juge valide … » n'était pas un critère du travail, et faisait afficher une DoD
@@ -564,12 +564,14 @@ describe('AppCommandBus orchestration cancel (#2)', () => {
     const os = fakeOs()
     let runPath: string | undefined
     /** Le RUN.md dès qu'il porte `attendu` ; jamais écrit pendant la tâche, l'attente échoue. */
-    const lireRun = (attendu: string): Promise<string> =>
-      vi.waitFor(() => {
-        const lu = runPath && existsSync(runPath) ? readFileSync(runPath, 'utf8') : ''
-        expect(lu).toContain(attendu)
-        return lu
+    const lireRun = async (attendu: string): Promise<string> => {
+      let lu = ''
+      await attendreQue(() => {
+        lu = runPath && existsSync(runPath) ? readFileSync(runPath, 'utf8') : ''
+        return lu.includes(attendu)
       })
+      return lu
+    }
     const vu = { avantBuild: '', apresA: '' }
     os.runTask = async (...args: unknown[]) => {
       const onStep = args[1] as (step: OrchestrationStep) => void
@@ -885,7 +887,7 @@ describe('AppCommandBus orchestration cancel (#2)', () => {
       })
     const bus = new AppCommandBus(os, () => {})
     const first = bus.exec('orchestrate', { task: 'corrige puis teste' }, 'conv-1')
-    await vi.waitFor(() => expect(os.calls.runTask).toBe(1), { timeout: 15_000, interval: 25 })
+    await attendreQue(() => os.calls.runTask === 1)
 
     const second = await bus.exec('orchestrate', { task: 'corrige puis teste' }, 'conv-1')
 
@@ -926,19 +928,12 @@ describe('AppCommandBus orchestration cancel (#2)', () => {
     const codex = { provider: 'codex', model: 'gpt-5.6-sol' }
 
     const first = bus.exec('orchestrate', { task: 'corrige puis teste' }, 'conv-1', claude)
-    await vi.waitFor(() => expect(os.calls.runTask).toBe(1), { timeout: 15_000, interval: 25 })
+    await attendreQue(() => os.calls.runTask === 1)
     const second = bus.exec('orchestrate', { task: 'corrige puis teste' }, 'conv-1', codex)
 
-    let waitFailure: unknown
-    try {
-      await vi.waitFor(() => expect(os.calls.runTask).toBe(2), { timeout: 15_000, interval: 25 })
-    } catch (error) {
-      waitFailure = error
-    } finally {
-      releases.forEach((release) => release())
-      await Promise.all([first, second])
-    }
-    if (waitFailure) throw waitFailure
+    await attendreQue(() => os.calls.runTask === 2)
+    releases.forEach((release) => release())
+    await Promise.all([first, second])
 
     expect(os.calls.runTask).toBe(2)
     expect(receivedBindings).toEqual(expect.arrayContaining([claude, codex]))
@@ -977,7 +972,7 @@ describe('AppCommandBus orchestration cancel (#2)', () => {
 
     const oldRun = bus.exec('orchestrate', { task: 'ancien' }, 'conv-1')
     const newRun = bus.exec('orchestrate', { task: 'nouveau' }, 'conv-1')
-    await vi.waitFor(() => expect(signals.size).toBe(2), { timeout: 15_000, interval: 25 })
+    await attendreQue(() => signals.size === 2)
 
     first.resolve({
       gateBlocked: false,
@@ -2080,10 +2075,11 @@ describe('AppCommandBus command execution policy', () => {
         stage: 'closure',
         closure: { usage: { activeCalls: 0, failedCalls: 1, totalTokens: 128 } }
       })
-      await vi.waitFor(() =>
-        expect(runPath && readFileSync(runPath, 'utf8')).toContain(
-          'Usage provider finalisee apres cloture'
-        )
+      await attendreQue(
+        () =>
+          runPath &&
+          existsSync(runPath) &&
+          readFileSync(runPath, 'utf8').includes('Usage provider finalisee apres cloture')
       )
       expect(broadcasts).toContainEqual(
         expect.objectContaining({ type: 'orchestrate-usage', convId: 'conv-1' })
@@ -2762,7 +2758,7 @@ describe('orchestrate transmet le fichier de la sortie entière', () => {
   it('écrit la sortie entière à côté du RUN.md, et c’est elle que nomme la bulle', async () => {
     const chemin = await lancer([{ phase: 'scout', text: `${'piste '.repeat(2_000)}FIN-DU-SCOUT` }])
     expect(chemin.replace(/\\/g, '/')).toMatch(/\/livrable\.md$/)
-    await vi.waitFor(() => expect(existsSync(chemin)).toBe(true))
+    await attendreQue(() => existsSync(chemin))
     expect(readFileSync(chemin, 'utf8')).toContain('FIN-DU-SCOUT')
   })
 

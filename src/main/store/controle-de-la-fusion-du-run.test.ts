@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { estUnPassageDePorte } from '../orchestration/garder-un-essai'
 import {
   controlerLaFusionDuRun,
@@ -224,7 +225,7 @@ describe('fin de run : la fusion avec la base actuelle est contrôlée avant d�
       b.co.endAsync('run-b'),
       entrerLeTravailDeLaCopie({ ...duChat, controler: controleDuChat })
     ])
-    await vi.waitFor(() => expect(arrivees).toHaveBeenCalledTimes(3), { timeout: 60_000 })
+    await attendreQue(() => arrivees.mock.calls.length === 3)
     arrivees.mockRestore()
     liberer()
     await occupe

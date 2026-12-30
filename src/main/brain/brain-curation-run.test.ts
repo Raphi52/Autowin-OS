@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import {
   existsSync,
   mkdirSync,
@@ -135,7 +136,7 @@ print("diagnostic du tri", file=sys.stderr)
         apres
       )
       expect(r.status).toBe('launched')
-      await vi.waitFor(() => expect(apres).toHaveBeenCalledOnce(), { timeout: 5000 })
+      await attendreQue(() => apres.mock.calls.length === 1)
       expect(existsSync(join(root, 'inbox', '.curation.lock'))).toBe(false)
       const journal = readFileSync(join(root, 'autowin-brain-curation.log'), 'utf8')
       expect(journal).toContain('sortie du tri → bilan')

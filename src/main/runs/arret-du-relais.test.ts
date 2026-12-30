@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { arreterLeRelaisDuJournal, processusPortantLeMotif } from './arret-du-relais'
 
 /**
@@ -50,14 +51,12 @@ describe('arreterLeRelaisDuJournal', () => {
     async () => {
       const cible = fauxRelais('C:\\journaux\\jeton-cible.stdout.jsonl')
       const voisin = fauxRelais('C:\\journaux\\jeton-voisin.stdout.jsonl')
-      await vi.waitFor(() => expect(cible.pid && voisin.pid).toBeTruthy())
+      await attendreQue(() => cible.pid && voisin.pid)
 
       const tues = await arreterLeRelaisDuJournal('C:\\journaux\\jeton-cible.stdout.jsonl')
 
       expect(tues).toEqual([cible.pid])
-      await vi.waitFor(() => expect(cible.exitCode ?? cible.signalCode).not.toBeNull(), {
-        timeout: 5_000
-      })
+      await attendreQue(() => cible.exitCode !== null || cible.signalCode !== null)
       expect(voisin.exitCode ?? voisin.signalCode).toBeNull()
     },
     120_000

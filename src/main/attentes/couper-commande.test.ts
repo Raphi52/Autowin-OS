@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { arreterLesProcessus, couperCommande, type MoyensDeCoupure } from './couper-commande'
 import { lireReglagesAttentes } from './reglages-attentes'
 import { creerSondeComplete } from './sonde-processus'
@@ -218,7 +219,7 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
     expect(vivant(parent.pid!)).toBe(true)
 
     expect(await arreterLesProcessus(processus)).toBeGreaterThanOrEqual(2)
-    await vi.waitFor(() => expect(processus.filter((p) => vivant(p.pid))).toEqual([]), 5_000)
+    await attendreQue(() => !processus.some((p) => vivant(p.pid)))
     expect(vivant(voisin.pid!)).toBe(true)
   }, 60_000)
 

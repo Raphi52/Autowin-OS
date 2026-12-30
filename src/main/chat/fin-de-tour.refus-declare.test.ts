@@ -1,5 +1,6 @@
 /** UN REFUS D'ENVOYER DÉCLARÉ PAR L'AGENT DU TOUR, sur l'assemblage réel. */
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import {
   APRES,
   AUTO,
@@ -30,9 +31,7 @@ describe('un refus que les règles de mots ne voient pas, déclaré par l’agen
     const app = await ouvrirApp({ copieParFil: false })
     await app.tour(REFUS, [corrige(declaree)])
     expect(app.etat()).toEqual(RETENU)
-    await vi.waitFor(() => expect(app.avis()).toMatch(/Rien n’est envoyé : tu as demandé/), {
-      timeout: 20_000
-    })
+    await attendreQue(() => /Rien n’est envoyé : tu as demandé/.test(app.avis()))
   })
 
   it('depuis la copie du fil : « envoi » entre en local sans partir, « commit » reste dans la copie', async () => {

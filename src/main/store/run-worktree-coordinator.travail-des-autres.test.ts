@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -253,14 +254,10 @@ describe('le cycle d’une copie laisse intact le travail non enregistré des au
 
     const apres = s.demarrer()
 
-    await vi.waitFor(
-      () =>
-        expect(activite(apres, 'run-vert')).toMatchObject({
-          state: 'merged',
-          publication: 'complete'
-        }),
-      { timeout: 30_000 }
-    )
+    await attendreQue(() => {
+      const vue = activite(apres, 'run-vert')
+      return vue?.state === 'merged' && vue.publication === 'complete'
+    })
     expect(s.lireBase('a.txt')).toBe('travail vert\n')
     expect(existsSync(copie)).toBe(false)
     const commits = git(s.repo, 'rev-list', '--count', 'main')

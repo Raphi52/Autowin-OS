@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { execFileSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
@@ -539,12 +539,12 @@ describe('fusionnerBureaux — numéro de processus repris par un autre programm
         { id: 'recent', conversationId: 'c', pid: process.pid, lanceLe: new Date().toISOString() }
       ]
       // La sonde ne bloque jamais : la 1re lecture part en fond, une lecture suivante tranche.
-      await vi.waitFor(
+      await attendreQue(
         () =>
-          expect(fusionnerBureaux(['ancien', 'recent'], registre, 'c').map((b) => b.id)).toEqual([
-            'recent'
-          ]),
-        { timeout: 15_000, interval: 200 }
+          fusionnerBureaux(['ancien', 'recent'], registre, 'c')
+            .map((b) => b.id)
+            .join() === 'recent',
+        200
       )
     },
     20_000

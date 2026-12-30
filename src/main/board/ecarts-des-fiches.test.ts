@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import {
   comptesVides,
   type DemandeDeLaCarte,
@@ -472,7 +473,7 @@ describe('creerMesureDesEcarts', () => {
     expect(lire).not.toHaveBeenCalled()
 
     attentes[0]()
-    await vi.waitFor(() => expect(lire).toHaveBeenCalledTimes(1))
+    await attendreQue(() => lire.mock.calls.length === 1)
     mesure.planifier()
     expect(attentes).toHaveLength(2)
   })
@@ -486,11 +487,10 @@ describe('creerMesureDesEcarts', () => {
     mesure.planifier()
     attentes[0]()
 
-    await vi.waitFor(() =>
-      expect(avertir).toHaveBeenCalledWith(
-        '[fiches] mesure des écarts impossible :',
-        'carte illisible'
-      )
+    await attendreQue(() => avertir.mock.calls.some(([dit]) => String(dit).startsWith('[fiches]')))
+    expect(avertir).toHaveBeenCalledWith(
+      '[fiches] mesure des écarts impossible :',
+      'carte illisible'
     )
     avertir.mockRestore()
   })

@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { compteCodexDeTest } from '../providers/fixtures/compte-codex'
 import { evidenceDeLErreur } from '../providers/evidence-portee-par-erreur'
 import { ProviderRegistry } from '../providers/registry'
@@ -307,8 +308,9 @@ async function demarrer(cas: Cas, suite: SendOptions = {}) {
       (erreur: ModeleMuet) => (issue = { erreur })
     )
   const lancement = async (n: number): Promise<CliFactice> => {
-    for (let i = 0; i < 400 && lances.length < n && !issue; i += 1) await souffler(10)
-    if (lances.length < n) throw issue?.erreur ?? new Error(`lancement ${n} jamais venu`)
+    // Une borne à soi abandonnait, poste chargé, un lancement en retard : il tombait dans le test suivant.
+    await attendreQue(() => lances.length >= n || issue)
+    if (lances.length < n) throw issue?.erreur ?? new Error(`tour fini avant le lancement ${n}`)
     await souffler(40)
     return lances[n - 1]
   }
@@ -331,7 +333,7 @@ async function demarrer(cas: Cas, suite: SendOptions = {}) {
    */
   const closEn = async (ms: number): Promise<void> => {
     await seTaire(ms)
-    await vi.waitFor(() => expect(issue).toBeDefined(), { timeout: 15_000 })
+    await attendreQue(() => issue)
   }
   return {
     lancement,
@@ -372,7 +374,7 @@ describe.each(CAS)('$id', (cas) => {
     monde.vivant = true
     await tour.dire(second, [...cas.debut, ...cas.fin('Suite et fin.')])
     second.finir()
-    await vi.waitFor(() => expect(tour.issue()).toBeDefined(), { timeout: 15_000 })
+    await attendreQue(() => tour.issue())
     const { ok } = tour.issue()!
     expect(ok?.text).toBe('Début du travail.\n\nSuite et fin.')
     expect(tour.texteDuFil()).toBe('Début du travail.\n\nSuite et fin.')
@@ -411,7 +413,7 @@ describe.each(CAS)('$id', (cas) => {
       ...cas.texte('J’ai envoyé.')
     ])
     await tour.seTaire(4 * MIN + 10 * S)
-    await vi.waitFor(() => expect(tour.issue()).toBeDefined(), { timeout: 15_000 })
+    await attendreQue(() => tour.issue())
     const { erreur } = tour.issue()!
     expect(erreur!.message).toContain('« git push origin main »')
     expect(erreur!.message).toContain('pas été relancé, pour ne pas refaire ce geste')
@@ -506,7 +508,7 @@ describe.each(CAS)('$id', (cas) => {
     await tour.dire(await tour.lancement(1), [...cas.debut, ...cas.texte('Début.')])
     await tour.seTaire(3 * MIN)
     stop.abort('user')
-    await vi.waitFor(() => expect(tour.issue()).toBeDefined(), { timeout: 15_000 })
+    await attendreQue(() => tour.issue())
     await vi.advanceTimersByTimeAsync(10 * MIN)
     expect(tour.issue()!.erreur).not.toBeInstanceOf(ModeleMuet)
     expect(lances).toHaveLength(1)
@@ -549,7 +551,7 @@ describe('les cas propres à un modèle', () => {
     const tour = await demarrer(CAS[2])
     await tour.dire(await tour.lancement(1), CAS[2].texte('Début.'))
     await tour.seTaire(4 * MIN + 10 * S)
-    await vi.waitFor(() => expect(tour.issue()).toBeDefined(), { timeout: 15_000 })
+    await attendreQue(() => tour.issue())
     expect(tour.issue()!.erreur!.message).toContain('ne peut pas être reprise')
     expect(lances).toHaveLength(1)
   }, 30_000)
@@ -559,7 +561,7 @@ describe('les cas propres à un modèle', () => {
     await tour.dire(await tour.lancement(1), CAS[3].texte('Début.'))
     await tour.seTaire(4 * MIN + 10 * S)
     await tour.dire(await tour.lancement(2), [{ type: 'error', message: 'session not found' }])
-    await vi.waitFor(() => expect(tour.issue()).toBeDefined(), { timeout: 15_000 })
+    await attendreQue(() => tour.issue())
     expect(tour.issue()!.erreur).toMatchObject({ retryable: false, texte: 'Début.' })
     expect(tour.issue()!.erreur!.message).toContain('session not found')
     expect(lances).toHaveLength(2)
@@ -583,7 +585,7 @@ describe('les cas propres à un modèle', () => {
       result: { status: 'ERROR', error: 'You’ve hit your session limit · resets 10:30pm' }
     }
     await tour.dire(await tour.lancement(1), [...CAS[2].debut, refus])
-    await vi.waitFor(() => expect(tour.issue()).toBeDefined(), { timeout: 15_000 })
+    await attendreQue(() => tour.issue())
     expect(tour.issue()!.erreur).not.toBeInstanceOf(ModeleMuet)
     expect(lances).toHaveLength(1)
   }, 30_000)

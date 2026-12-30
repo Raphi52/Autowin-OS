@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { configureAutowinAppDataBase } from '../app/app-data'
 import { attendreFichier } from '../gel/ecriture-hors-fil'
 import {
@@ -309,9 +310,13 @@ describe('dernier rapport de publication — écrit sans tenir le fil principal'
     const os = appli()
     const { tours } = await sousLaBoucle(async () => {
       os.lastAutoClose = rapport
-      await vi.waitFor(() =>
-        expect(disque.lire(os.chemin, 'utf8')).toContain('rapport-hors-fil · tour 1')
-      )
+      await attendreQue(() => {
+        try {
+          return disque.lire(os.chemin, 'utf8').includes('rapport-hors-fil · tour 1')
+        } catch {
+          return false // pas encore créé
+        }
+      })
     })
     expect(disque.synchrones).toEqual([])
     expect(disque.ecritures).toBeGreaterThan(0)

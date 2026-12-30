@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { RunWorktreeCoordinator } from './run-worktree-coordinator'
 import {
   detachedCommit,
@@ -63,33 +64,27 @@ describe('la liste des travaux non publiés suit les références git', () => {
     git(repo, 'update-ref', 'refs/autowin/rescue/travail-sauve', sha)
     const c = monter(repo)
 
-    await vi.waitFor(() => expect(listes(c)).toContain('travail-sauve'), { timeout: 15_000 })
+    await attendreQue(() => listes(c).includes('travail-sauve'))
 
     git(repo, 'update-ref', '-d', 'refs/autowin/rescue/travail-sauve', sha)
 
-    await vi.waitFor(() => expect(listes(c)).not.toContain('travail-sauve'), {
-      timeout: 15_000
-    })
+    await attendreQue(() => !listes(c).includes('travail-sauve'))
   }, 40_000)
 
   it('une référence de sauvetage CRÉÉE hors de l’app entre dans la liste', async () => {
     const repo = tempRepo()
     const c = monter(repo)
-    await vi.waitFor(
-      () => {
-        listes(c)
-        // Le premier relevé a eu lieu quand la lecture ne relance plus rien : on attend qu'il soit posé.
-        const { recensement } = c as unknown as { recensement: { cache?: unknown } }
-        expect(recensement.cache).toBeDefined()
-      },
-      { timeout: 15_000 }
-    )
+    await attendreQue(() => {
+      listes(c)
+      // Le premier relevé a eu lieu quand la lecture ne relance plus rien : on attend qu’il soit posé.
+      return (c as unknown as { recensement: { cache?: unknown } }).recensement.cache
+    })
     expect(listes(c)).toEqual([])
 
     const sha = detachedCommit(repo, git(repo, 'rev-parse', 'HEAD'), 'c.txt', 'neuf\n')
     git(repo, 'update-ref', 'refs/autowin/rescue/sauve-dehors', sha)
 
-    await vi.waitFor(() => expect(listes(c)).toContain('sauve-dehors'), { timeout: 15_000 })
+    await attendreQue(() => listes(c).includes('sauve-dehors'))
   }, 40_000)
 })
 

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { configureComptesCodex } from '../providers/codex-comptes'
 import {
   buildModelQuotaSnapshot,
@@ -446,7 +447,7 @@ describe('quotas modèles', () => {
      * alors la reponse laissee en attente. Le scenario teste est inchange — la collecte ancienne est
      * bien encore EN VOL quand la recente demarre — mais l'attribution des reponses redevient sure.
      */
-    await vi.waitFor(() => expect(sondes(fetchFn)).toHaveLength(1))
+    await attendreQue(() => sondes(fetchFn).length === 1)
     const freshCollection = getModelQuotaSnapshot(models, {
       home,
       fetchFn,

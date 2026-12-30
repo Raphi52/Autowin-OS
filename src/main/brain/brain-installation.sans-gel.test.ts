@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 
 /**
  * LE RATÉ REJOUÉ (2026-12-25) : le disque système a cessé de répondre 56 s puis 82 s, et la fenêtre
@@ -76,10 +77,10 @@ describe('installation du Brain — la fenêtre n’attend pas le disque', () =>
     configurer(9001)
     writeFileSync(join(installation, 'service-token'), 'jeton-b\n', 'utf8')
     vi.setSystemTime(Date.now() + RELECTURE_MS)
-    await vi.waitFor(() => {
-      expect(sharedBrainOrigin(env)).toBe('http://127.0.0.1:9001')
-      expect(brainServiceToken(env)).toBe('jeton-b')
-    })
+    await attendreQue(
+      () =>
+        sharedBrainOrigin(env) === 'http://127.0.0.1:9001' && brainServiceToken(env) === 'jeton-b'
+    )
   })
 
   it('un jeton absent n’est pas gardé : posé après coup, il est vu à l’appel suivant', () => {
@@ -94,6 +95,6 @@ describe('installation du Brain — la fenêtre n’attend pas le disque', () =>
     expect(brainServiceToken(env)).toBe('jeton-a')
     rmSync(join(installation, 'service-token'))
     vi.setSystemTime(Date.now() + RELECTURE_MS)
-    await vi.waitFor(() => expect(brainServiceToken(env)).toBe(''))
+    await attendreQue(() => brainServiceToken(env) === '')
   })
 })

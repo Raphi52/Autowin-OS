@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { arreterFilDExecution, type OptionsHorsFil } from '../gel/execution-hors-fil'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { creerLectureDesArrivees, lireLogDeMain } from './arrivee-sur-main'
@@ -37,7 +38,7 @@ it('la carte charge les publications sans bloquer la fenêtre sur les dossiers o
   const lire = creerLectureDesArrivees(racine)
   const carte = lire()
   for (const espion of espions) expect(espion).not.toHaveBeenCalled()
-  await vi.waitFor(() => expect(carte('fil', 'tour')).toBe(true))
+  await attendreQue(() => carte('fil', 'tour'))
 })
 
 /**
@@ -132,7 +133,7 @@ describe('creerLectureDesArrivees — la carte n’attend jamais git', () => {
     expect(lire().filApres?.('conv-4242', DEPUIS_TOUJOURS)).toBeUndefined()
     rendre?.('2026-11-13T10:00:00+01:00\tfeat(board): x (conv-4242)')
     // Le journal sert dès que le premier inventaire a pu exclure un refus explicite.
-    await vi.waitFor(() => expect(lire().filApres?.('conv-4242', DEPUIS_TOUJOURS)).toBe(true))
+    await attendreQue(() => lire().filApres?.('conv-4242', DEPUIS_TOUJOURS))
 
     maintenant = 30_000
     const pendantLaRelecture = lire()

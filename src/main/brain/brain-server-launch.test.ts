@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -156,7 +157,8 @@ Path(__file__).with_name("console.json").write_text(json.dumps(partage))
         AUTOWIN_BRAIN_PYTHON: resolveBrainRuntime().python
       })
       expect(r.status).toBe('starting')
-      await vi.waitFor(() => expect(readFileSync(marque, 'utf8')).toBe('true'), { timeout: 5000 })
+      await attendreQue(() => existsSync(marque) && readFileSync(marque, 'utf8'))
+      expect(readFileSync(marque, 'utf8')).toBe('true')
     }
   )
 

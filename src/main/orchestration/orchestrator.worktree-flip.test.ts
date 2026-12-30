@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { CostAggregator } from '../dashboards/cost'
 import { Orchestrator, type RunWorktrees } from './orchestrator'
 import { ProviderRegistry } from '../providers/registry'
@@ -1344,7 +1345,7 @@ describe('Orchestrator — flip live worktree', () => {
       })
 
       const running = orch.run('modifie le projet')
-      await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1))
+      await attendreQue(() => close.mock.calls.length === 1)
       expect(callbackFinished).toBe(false)
 
       finishClose()

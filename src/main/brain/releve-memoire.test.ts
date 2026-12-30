@@ -4,6 +4,7 @@
  * part. Ces tests fixent le relevé : rôle de chaque processus, Mo, CPU, une fois par minute.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -83,10 +84,10 @@ describe('relevé mémoire et processeur (conv-1077)', () => {
       expect(releveMemoire().picTotalMo).toBe(1612)
       vi.useRealTimers()
       const fichier = join(dir, 'memoire.jsonl')
-      await vi.waitFor(() => {
-        expect(existsSync(fichier)).toBe(true)
-        expect(readFileSync(fichier, 'utf8').trim().split(/\r?\n/)).toHaveLength(2)
-      })
+      await attendreQue(
+        () =>
+          existsSync(fichier) && readFileSync(fichier, 'utf8').trim().split(/\r?\n/).length === 2
+      )
     } finally {
       arreter()
       rmSync(dir, { recursive: true, force: true })

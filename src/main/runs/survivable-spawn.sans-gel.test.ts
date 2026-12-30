@@ -3,6 +3,7 @@ import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { spawnSurvivable } from './survivable-spawn'
 
@@ -48,14 +49,14 @@ describe('la fin d’un agent — sans gel', () => {
     const { journal, diagnostic } = await jouer(
       `process.stdout.write('\\n'.repeat(5000) + '{"n":1}\\n')`
     )
-    await vi.waitFor(() => expect(existsSync(diagnostic)).toBe(false), 10_000)
+    await attendreQue(() => !existsSync(diagnostic))
     expect(existsSync(journal)).toBe(true)
     expect(lectures(journal, diagnostic)).toEqual([])
   })
 
   it('retire un journal qui ne contient que des lignes vides, sans lecture synchrone', async () => {
     const { journal, diagnostic } = await jouer(`process.stdout.write('\\n \\n')`)
-    await vi.waitFor(() => expect(existsSync(journal)).toBe(false), 10_000)
+    await attendreQue(() => !existsSync(journal))
     expect(lectures(journal, diagnostic)).toEqual([])
   })
 })
