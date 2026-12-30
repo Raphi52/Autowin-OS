@@ -3,6 +3,12 @@ import type { PilotEvent } from '../agent-pilot/agent-pilot'
 import type { TraceEventV1 } from '../activity/trace-event'
 import { DepensesDuPilote, TraceDuPilote } from './pilot-activite'
 
+const ecrites = vi.hoisted((): Array<{ durationMs?: number }> => [])
+vi.mock('../activity/conv-activity', async (charger) => ({
+  ...(await charger<typeof import('../activity/conv-activity')>()),
+  appendConvActivity: (_fil: string, ligne: { durationMs?: number }) => ecrites.push(ligne)
+}))
+
 /**
  * QUI A JOUÉ LE TOUR. Un compte vide passe la main à un autre fournisseur en plein tour : l'activité et les
  * coûts gardaient celui du PREMIER appel, donc une réponse de ChatGPT se comptait chez Claude.
@@ -49,6 +55,40 @@ describe('DepensesDuPilote — le fournisseur compté est celui qui a répondu',
     tour.surAppel(appel('claude', 'completed', 'claude-opus-5-5'))
     tour.surAppel(appel('codex', 'failed'))
     expect(tour.identite).toMatchObject({ provider: 'claude', model: 'claude-opus-5-5' })
+  })
+})
+
+/** Repris après un redémarrage, un tour de 82 min se notait 1 s : son temps repartait de la reprise. */
+describe('DepensesDuPilote — la durée d’un tour repris', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    ecrites.length = 0
+  })
+
+  const dureeNotee = (call?: object): number | undefined => {
+    const tour = new DepensesDuPilote({
+      os: { cost: {}, executionSupervisor: { currentSnapshot: () => undefined } },
+      conversationId: 'conv-1',
+      turnId: 'tour',
+      turnRuntimeBinding: { provider: 'claude' },
+      turnStartedAtMs: performance.now() - 1_000,
+      ...(call ? { recovery: { call, providerCall: { result: {} } } } : {}),
+      extrait: () => '',
+      broadcast: () => undefined
+    } as unknown as ConstructorParameters<typeof DepensesDuPilote>[0])
+    tour.terminer()
+    return ecrites.at(-1)?.durationMs
+  }
+
+  it('compte depuis le vrai départ du tour, pas depuis la reprise', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-26T12:00:00.000Z') })
+    expect(dureeNotee({ debutDuTour: Date.now() - 82 * 60_000 })).toBe(82 * 60_000)
+  })
+
+  it('sans reprise, ou sans heure de départ connue, garde le temps écoulé ici', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-26T12:00:00.000Z') })
+    expect(dureeNotee()).toBe(1_000)
+    expect(dureeNotee({})).toBe(1_000)
   })
 })
 
