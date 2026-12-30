@@ -1,7 +1,14 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+/*
+ * Aucun de ces cas ne lance de processus : leur disque est en mémoire. Sur le vrai, renommer un `trace.json`
+ * tout neuf tenait 20 à 23 s poste chargé ; quatre à la fois occupaient les quatre fils d'E/S de Node, et le
+ * cas suivant, qui n'attendait qu'un `mkdir`, dépassait son délai. Les cas qui lancent git sont dans
+ * `commands.edit-file-git.test.ts`.
+ */
+import '../fichiers/disque-en-memoire.test-helpers'
+import { describe, expect, it, vi } from 'vitest'
 import { attendreQue } from '../fichiers/attendre-que.test-helpers'
-import { execFileSync } from 'node:child_process'
 import { AppCommandBus, isolateWatchdogPromptPaths } from './commands'
+import { fakeOs, suiteSimulee } from './commands.test-helpers'
 import { APP_DESTINATIONS } from '../../shared/navigation'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,9 +20,6 @@ import {
 import { pickResumeForTask } from '../runs/orchestration-state'
 import { exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
 import { readBrainTraces } from '../activity/brain-trace-spool'
-import { resumeDuFil } from '../store/conversations'
-import { WorktreeManager } from '../store/worktree-manager'
-import { RunWorktreeCoordinator } from '../store/run-worktree-coordinator'
 import { TraceStore } from '../activity/trace-store'
 import type { BrainRetrievalOptions } from '../brain/brain-retrieval'
 import type { OrchestrationStep } from '../orchestration/orchestrator'
@@ -24,43 +28,8 @@ import {
   formatOrchestrationOutcome,
   formatOrchestrationOutcomePourLeModele
 } from '../../shared/orchestration-outcome'
-import { racineDe } from '../store/worktree-manager.test-helpers'
 import { loadConvRunTrace } from '../runs/conv-runs'
 import { attendreFichier } from '../gel/ecriture-hors-fil'
-
-/*
- * RACINE APP-DATA PROPRE A CE FICHIER.
- *
- * `exec('orchestrate')` appelle `reuseOrCreateConvRun` AVANT `runTask` : cette fonction LIT tous les
- * `RUN.md` deja presents sous `runs/<convId>`. La racine de test partagee (`%TEMP%/autowin-tests-appdata`,
- * cf. vitest.config.ts) n'est jamais purgee, et chaque passe de la suite y ajoute des workspaces sous
- * `conv-1` — l'identifiant que ce fichier utilise partout. Mesure du 2026-08-26 : 10 037 workspaces,
- * dont AUCUN n'apparie la tache, donc un scan integral a chaque appel : 1,2 s cache chaud, 8,0 s a
- * froid, deux fois par test. Sous la suite complete, l'attente sur `runTask` expirait avant l'appel et
- * le test lisait un compteur encore a 0 (« expected +0 to be 1 »).
- *
- * Le cout croissait a CHAQUE execution de la suite : un plafond plus long n'aurait fait que reculer la
- * date du rouge. La racine isolee remet le scan a O(1) — et ce fichier cesse d'alimenter le tas.
- *
- * L'isolation passe par `process.env.APPDATA`, PAS par `configureAutowinAppDataBase` : la base
- * configuree l'emporte sur l'environnement, donc elle neutraliserait le `process.env.APPDATA` que
- * plusieurs tests d'ici posent deja pour s'isoler (3 d'entre eux virent au rouge, leurs spools de
- * traces fuyant les uns dans les autres). Meme levier que le leur : leur surcharge locale gagne.
- *
- * Les attentes restent des attentes sur CONDITION (`attendreQue`) : la seule horloge est celle du test.
- */
-let racineAppData: string
-let appDataPrecedent: string | undefined
-beforeAll(() => {
-  racineAppData = mkdtempSync(join(tmpdir(), 'aos-commands-appdata-'))
-  appDataPrecedent = process.env.APPDATA
-  process.env.APPDATA = racineAppData
-})
-afterAll(() => {
-  if (appDataPrecedent === undefined) delete process.env.APPDATA
-  else process.env.APPDATA = appDataPrecedent
-  supprimerArbre(racineAppData)
-})
 
 /** Une corbeille en mémoire : le fil quitte le magasin du test, rien n'est écrit sur le disque. */
 function corbeilleFactice(os: {
@@ -72,100 +41,6 @@ function corbeilleFactice(os: {
       removed: ids.filter((id) => os.conversations.remove(id)),
       echecs: []
     })
-  }
-}
-
-function fakeOs(): any {
-  const conversations = new Map<
-    string,
-    {
-      id: string
-      title: string
-      category: string
-      provider: string
-      messages: Array<{ role: 'user' | 'assistant'; content: string; ts: number }>
-      runPaths: string[]
-      // Une Conversation reelle porte toujours ces dates : le fake doit avoir la meme forme, sinon
-      // il valide un `get_state` qui ne saurait pas dater ses conversations.
-      createdAt: number
-      updatedAt: number
-    }
-  >()
-  const calls: { setRole: number; attachRun: number; runTask: number; lastTask?: string } = {
-    setRole: 0,
-    attachRun: 0,
-    runTask: 0
-  }
-  conversations.set('conv-1', {
-    id: 'conv-1',
-    title: 'A garder',
-    category: 'claude',
-    provider: 'claude',
-    messages: [{ role: 'user', content: 'le worktree est resté ouvert', ts: 1 }],
-    runPaths: [],
-    createdAt: 1,
-    // Posterieur au dernier message utilisateur : c'est exactement le cas qui trompait la lecture
-    // de la « derniere conversation » (une touche non-utilisateur remonte la conversation).
-    updatedAt: 42
-  })
-  return {
-    executionWorkspace: process.cwd(),
-    conversations: {
-      get: (id: string) => conversations.get(id),
-      remove: (id: string) => conversations.delete(id),
-      // fix-ok: cause mesurée — `listAvecMessages is not a function` : le kaizen (orchestration-tache.ts)
-      // lit encore les messages ; la fixture doit garder les deux lectures, pas seulement le résumé.
-      listAvecMessages: () => [...conversations.values()],
-      // Le kaizen et la carte lisent la version texte : la fixture la porte aussi, comme `listAvecMessages`.
-      listAvecTexte: () => [...conversations.values()],
-      listResumes: () => [...conversations.values()].map(resumeDuFil),
-      rangerDansDossier: (id: string, projectPath: string | null) => {
-        const conversation = conversations.get(id)
-        if (!conversation) return undefined
-        return Object.assign(conversation, { projectPath: projectPath ?? undefined })
-      },
-      attachRun: () => {
-        calls.attachRun += 1
-        return { id: 'conv-1', runPaths: [] }
-      }
-    },
-    registry: { ids: () => ['claude'] },
-    // Conflit résolu : les deux côtés ajoutaient le MÊME `getBinding` au double, avec deux
-    // formulations du pourquoi. `getBinding` est appelé par trois chemins d'`orchestrate`
-    // (`commands.ts:1304, 1378, 1516`) pour nommer le modèle du run ; le double ne l'exposait pas,
-    // donc huit tests recevaient « this.os.roles.getBinding is not a function ». `model` reste absent
-    // pour que le repli `?? 'autowin'` soit exercé. Un double qui ne suit pas son original ne teste
-    // plus rien.
-    roles: { all: () => ({}), getBinding: () => ({ provider: 'claude' }) },
-    runsWithGate: () => [],
-    budget: () => ({ spent: 0 }),
-    setRole: () => {
-      calls.setRole += 1
-      return {}
-    },
-    listBrains: () => [],
-    loadBrainGraph: () => ({ nodes: [], links: [] }),
-    runTask: async (task: string) => {
-      calls.runTask += 1
-      calls.lastTask = task
-      // Conflit résolu en gardant le retour le PLUS COMPLET des deux : `phaseOutputs` est REQUIS
-      // par le type de retour (`orchestrator.ts:327`) et `commands.ts:1300` fait
-      // `r.phaseOutputs.flatMap(...)` sans garde — à raison. Le double l'omettait, donc
-      // l'orchestration mourait sur « Cannot read properties of undefined (reading 'flatMap') ».
-      // `task` et `gateReasons` viennent de l'autre côté du conflit : un double plus riche que le
-      // contrat ne coûte rien, un double plus pauvre teste une fiction.
-      return {
-        task,
-        gateBlocked: false,
-        gateReasons: [],
-        valid: true,
-        costUsd: 0,
-        result: '',
-        phaseOutputs: []
-      }
-    },
-    chat: async () => ({ text: '', provider: 'claude', systemInjected: false }),
-    calls
   }
 }
 
@@ -1159,6 +1034,7 @@ describe('AppCommandBus command execution policy', () => {
         endAsync: vi.fn(() => ({ outcome: 'nothing', agentId: 'command' }))
       }
       const bus = new AppCommandBus(os, () => {})
+      bus.spawnVerify = suiteSimulee
 
       const edit = await bus.exec(
         'edit_file',
@@ -1228,6 +1104,7 @@ describe('AppCommandBus command execution policy', () => {
         endAsync: vi.fn(() => ({ outcome: 'nothing', agentId: 'command' }))
       }
       const bus = new AppCommandBus(os, () => {})
+      bus.spawnVerify = suiteSimulee
 
       await bus.exec(
         'edit_file',
@@ -1246,6 +1123,89 @@ describe('AppCommandBus command execution policy', () => {
       else process.env.APPDATA = previousAppData
       supprimerArbre(appData)
       supprimerArbre(workspace)
+    }
+  })
+
+  it('isole edit_file dans un bureau puis publie seulement sa copie', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'autowin-command-base-'))
+    const copy = mkdtempSync(join(tmpdir(), 'autowin-command-copy-'))
+    try {
+      writeFileSync(join(base, 'note.txt'), 'avant\n', 'utf8')
+      writeFileSync(join(copy, 'note.txt'), 'avant\n', 'utf8')
+      writeFileSync(
+        join(copy, 'package.json'),
+        JSON.stringify({ scripts: { 'test:unit': 'node -e "process.exit(0)"' } }),
+        'utf8'
+      )
+      const os = fakeOs()
+      os.executionWorkspace = base
+      os.worktrees = {
+        begin: vi.fn(() => copy),
+        endAsync: vi.fn(() => ({ outcome: 'merged', agentId: 'command', committed: true }))
+      }
+      const bus = new AppCommandBus(os, () => {})
+      bus.spawnVerify = suiteSimulee
+
+      const result = await bus.exec(
+        'edit_file',
+        { path: 'note.txt', oldText: 'avant', newText: 'après' },
+        'conv-1'
+      )
+
+      expect(result).toMatchObject({ ok: true, data: { allowed: true } })
+      expect(readFileSync(join(base, 'note.txt'), 'utf8')).toBe('avant\n')
+      expect(readFileSync(join(copy, 'note.txt'), 'utf8')).toBe('après\n')
+      expect(os.worktrees.begin).toHaveBeenCalledWith(
+        expect.stringMatching(/^command-edit-/),
+        'Commande edit_file',
+        true,
+        expect.objectContaining({ conversationId: 'conv-1' })
+      )
+      expect(os.worktrees.endAsync).toHaveBeenCalledWith(expect.any(String), { merge: true })
+    } finally {
+      supprimerArbre(base)
+      supprimerArbre(copy)
+    }
+  })
+
+  it('conserve edit_file sans publier quand la vérification du bureau échoue', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'autowin-command-base-'))
+    const copy = mkdtempSync(join(tmpdir(), 'autowin-command-copy-'))
+    try {
+      writeFileSync(join(base, 'code.ts'), 'export const ok = 1\n', 'utf8')
+      writeFileSync(join(copy, 'code.ts'), 'export const ok = 1\n', 'utf8')
+      writeFileSync(
+        join(copy, 'package.json'),
+        JSON.stringify({ scripts: { 'test:unit': 'node check.mjs' } }),
+        'utf8'
+      )
+      const os = fakeOs()
+      os.executionWorkspace = base
+      os.worktrees = {
+        begin: vi.fn(() => copy),
+        endAsync: vi.fn((_id: string, options: { merge: boolean }) =>
+          options.merge
+            ? { outcome: 'merged', agentId: 'command', committed: true }
+            : { outcome: 'nothing', agentId: 'command' }
+        )
+      }
+      const bus = new AppCommandBus(os, () => {})
+      bus.spawnVerify = suiteSimulee
+
+      const result = await bus.exec(
+        'edit_file',
+        { path: 'code.ts', oldText: 'export const ok = 1', newText: 'export const =' },
+        'conv-1'
+      )
+
+      expect(result).toMatchObject({ ok: false })
+      expect(readFileSync(join(base, 'code.ts'), 'utf8')).toBe('export const ok = 1\n')
+      expect(readFileSync(join(copy, 'code.ts'), 'utf8')).toBe('export const =\n')
+      expect(os.worktrees.endAsync).toHaveBeenCalledWith(expect.any(String), { merge: false })
+      expect(os.worktrees.endAsync).not.toHaveBeenCalledWith(expect.any(String), { merge: true })
+    } finally {
+      supprimerArbre(base)
+      supprimerArbre(copy)
     }
   })
 
@@ -1356,11 +1316,6 @@ describe('AppCommandBus command execution policy', () => {
         JSON.stringify({ scripts: { 'test:unit': 'node -e "process.exit(0)"' } }),
         'utf8'
       )
-      execFileSync('git', ['init'], { cwd: workspace })
-      execFileSync('git', ['config', 'user.email', 'test@autowin.local'], { cwd: workspace })
-      execFileSync('git', ['config', 'user.name', 'Autowin Test'], { cwd: workspace })
-      execFileSync('git', ['add', '.'], { cwd: workspace })
-      execFileSync('git', ['commit', '-m', 'initial'], { cwd: workspace })
       const os = fakeOs()
       os.executionWorkspace = workspace
       os.worktrees = {
@@ -1368,6 +1323,7 @@ describe('AppCommandBus command execution policy', () => {
         endAsync: vi.fn(() => ({ outcome: 'nothing', agentId: 'command' }))
       }
       const bus = new AppCommandBus(os, () => {})
+      bus.spawnVerify = suiteSimulee
 
       const [first, second, autreFil] = await Promise.all([
         bus.exec(
@@ -1409,8 +1365,6 @@ describe('AppCommandBus command execution policy', () => {
     } finally {
       if (previousAppData === undefined) delete process.env.APPDATA
       else process.env.APPDATA = previousAppData
-      supprimerArbre(appData)
-      supprimerArbre(workspace)
     }
   })
 
@@ -1613,233 +1567,6 @@ describe('AppCommandBus command execution policy', () => {
     await expect(bus.snapshot()).resolves.toMatchObject({ worktrees: [] })
   })
 
-  it('isole edit_file dans un bureau puis publie seulement sa copie', async () => {
-    const base = mkdtempSync(join(tmpdir(), 'autowin-command-base-'))
-    const copy = mkdtempSync(join(tmpdir(), 'autowin-command-copy-'))
-    try {
-      writeFileSync(join(base, 'note.txt'), 'avant\n', 'utf8')
-      writeFileSync(join(copy, 'note.txt'), 'avant\n', 'utf8')
-      writeFileSync(
-        join(copy, 'package.json'),
-        JSON.stringify({ scripts: { 'test:unit': 'node -e "process.exit(0)"' } }),
-        'utf8'
-      )
-      const os = fakeOs()
-      os.executionWorkspace = base
-      os.worktrees = {
-        begin: vi.fn(() => copy),
-        endAsync: vi.fn(() => ({ outcome: 'merged', agentId: 'command', committed: true }))
-      }
-      const bus = new AppCommandBus(os, () => {})
-
-      const result = await bus.exec(
-        'edit_file',
-        { path: 'note.txt', oldText: 'avant', newText: 'après' },
-        'conv-1'
-      )
-
-      expect(result).toMatchObject({ ok: true, data: { allowed: true } })
-      expect(readFileSync(join(base, 'note.txt'), 'utf8')).toBe('avant\n')
-      expect(readFileSync(join(copy, 'note.txt'), 'utf8')).toBe('après\n')
-      expect(os.worktrees.begin).toHaveBeenCalledWith(
-        expect.stringMatching(/^command-edit-/),
-        'Commande edit_file',
-        true,
-        expect.objectContaining({ conversationId: 'conv-1' })
-      )
-      expect(os.worktrees.endAsync).toHaveBeenCalledWith(expect.any(String), { merge: true })
-    } finally {
-      supprimerArbre(base)
-      supprimerArbre(copy)
-    }
-  })
-
-  it('conserve edit_file sans publier quand la vérification du bureau échoue', async () => {
-    const base = mkdtempSync(join(tmpdir(), 'autowin-command-base-'))
-    const copy = mkdtempSync(join(tmpdir(), 'autowin-command-copy-'))
-    try {
-      writeFileSync(join(base, 'code.ts'), 'export const ok = 1\n', 'utf8')
-      writeFileSync(join(copy, 'code.ts'), 'export const ok = 1\n', 'utf8')
-      writeFileSync(
-        join(copy, 'package.json'),
-        JSON.stringify({ scripts: { 'test:unit': 'node check.mjs' } }),
-        'utf8'
-      )
-      writeFileSync(
-        join(copy, 'check.mjs'),
-        "import { readFileSync } from 'node:fs'; process.exit(readFileSync('code.ts','utf8').includes('export const =') ? 1 : 0)\n",
-        'utf8'
-      )
-      const os = fakeOs()
-      os.executionWorkspace = base
-      os.worktrees = {
-        begin: vi.fn(() => copy),
-        endAsync: vi.fn((_id: string, options: { merge: boolean }) =>
-          options.merge
-            ? { outcome: 'merged', agentId: 'command', committed: true }
-            : { outcome: 'nothing', agentId: 'command' }
-        )
-      }
-      const bus = new AppCommandBus(os, () => {})
-
-      const result = await bus.exec(
-        'edit_file',
-        { path: 'code.ts', oldText: 'export const ok = 1', newText: 'export const =' },
-        'conv-1'
-      )
-
-      expect(result).toMatchObject({ ok: false })
-      expect(readFileSync(join(base, 'code.ts'), 'utf8')).toBe('export const ok = 1\n')
-      expect(readFileSync(join(copy, 'code.ts'), 'utf8')).toBe('export const =\n')
-      expect(os.worktrees.endAsync).toHaveBeenCalledWith(expect.any(String), { merge: false })
-      expect(os.worktrees.endAsync).not.toHaveBeenCalledWith(expect.any(String), { merge: true })
-    } finally {
-      supprimerArbre(base)
-      supprimerArbre(copy)
-    }
-  })
-
-  it('garde réellement la base intacte et le bureau rouge après un edit_file invalide', async () => {
-    const repo = mkdtempSync(join(tmpdir(), 'autowin-command-git-'))
-    const wtRoot = mkdtempSync(join(tmpdir(), 'autowin-command-wt-'))
-    const git = (...args: string[]): string =>
-      execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim()
-    try {
-      git('init', '-q', '-b', 'main')
-      git('config', 'user.email', 't@t')
-      git('config', 'user.name', 'T')
-      git('config', 'commit.gpgsign', 'false')
-      writeFileSync(join(repo, 'code.ts'), 'export const ok = 1\n', 'utf8')
-      writeFileSync(
-        join(repo, 'package.json'),
-        JSON.stringify({ scripts: { 'test:unit': 'node check.mjs' } }),
-        'utf8'
-      )
-      writeFileSync(
-        join(repo, 'check.mjs'),
-        "import { readFileSync } from 'node:fs'; process.exit(readFileSync('code.ts','utf8').includes('export const =') ? 1 : 0)\n",
-        'utf8'
-      )
-      git('add', '-A')
-      git('commit', '-q', '-m', 'init')
-      const baseHead = git('rev-parse', 'HEAD')
-      const manager = new WorktreeManager({
-        racineCopiesDeTaches: racineDe(wtRoot),
-        baseRepo: repo,
-        worktreeRoot: wtRoot
-      })
-      const coordinator = new RunWorktreeCoordinator({ manager })
-      const os = fakeOs()
-      os.executionWorkspace = repo
-      os.worktrees = coordinator
-      const bus = new AppCommandBus(os, () => {})
-
-      const result = await bus.exec(
-        'edit_file',
-        { path: 'code.ts', oldText: 'export const ok = 1', newText: 'export const =' },
-        'conv-1'
-      )
-
-      expect(result).toMatchObject({ ok: false })
-      expect(git('rev-parse', 'HEAD')).toBe(baseHead)
-      expect(git('status', '--porcelain')).toBe('')
-      expect(readFileSync(join(repo, 'code.ts'), 'utf8')).toBe('export const ok = 1\n')
-      const activity = coordinator.activity()[0]
-      expect(activity).toMatchObject({
-        state: 'ready',
-        verdict: 'red',
-        publication: 'not-requested'
-      })
-      expect(activity.worktreePath && existsSync(activity.worktreePath)).toBe(true)
-      expect(readFileSync(join(activity.worktreePath!, 'code.ts'), 'utf8').trim()).toBe(
-        'export const ='
-      )
-    } finally {
-      supprimerArbre(repo)
-      supprimerArbre(wtRoot)
-    }
-    // Vrais appels git et npm : 4,3 s au calme, 25 à 40 s dans une suite entière sur un poste chargé.
-  }, 60_000)
-
-  it('publie réellement une seule fois edit_file après vérification verte', async () => {
-    const repo = mkdtempSync(join(tmpdir(), 'autowin-command-git-'))
-    const wtRoot = mkdtempSync(join(tmpdir(), 'autowin-command-wt-'))
-    const git = (...args: string[]): string =>
-      execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim()
-    try {
-      git('init', '-q', '-b', 'main')
-      git('config', 'user.email', 't@t')
-      git('config', 'user.name', 'T')
-      git('config', 'commit.gpgsign', 'false')
-      writeFileSync(join(repo, 'code.ts'), 'export const ok = 1\n', 'utf8')
-      writeFileSync(
-        join(repo, 'package.json'),
-        JSON.stringify({ scripts: { 'test:unit': 'node check.mjs' } }),
-        'utf8'
-      )
-      writeFileSync(
-        join(repo, 'check.mjs'),
-        "import { readFileSync } from 'node:fs'; process.exit(readFileSync('code.ts','utf8').includes('export const =') ? 1 : 0)\n",
-        'utf8'
-      )
-      git('add', '-A')
-      git('commit', '-q', '-m', 'init')
-      const manager = new WorktreeManager({
-        racineCopiesDeTaches: racineDe(wtRoot),
-        baseRepo: repo,
-        worktreeRoot: wtRoot
-      })
-      const coordinator = new RunWorktreeCoordinator({ manager })
-      const os = fakeOs()
-      os.executionWorkspace = repo
-      os.worktrees = coordinator
-      const bus = new AppCommandBus(os, () => {})
-
-      const result = await bus.exec(
-        'edit_file',
-        { path: 'code.ts', oldText: 'export const ok = 1', newText: 'export const ok = 2' },
-        'conv-1'
-      )
-
-      expect(result).toMatchObject({ ok: true, data: { allowed: true } })
-      expect(readFileSync(join(repo, 'code.ts'), 'utf8').trim()).toBe('export const ok = 2')
-      expect(git('log', '--format=%s')).toMatch(/^agent command-edit-/)
-      expect(
-        git('log', '--format=%s')
-          .split('\n')
-          .filter((line) => line.startsWith('agent command-edit-'))
-      ).toHaveLength(1)
-      expect(coordinator.activity()[0]).toMatchObject({
-        state: 'merged',
-        verdict: 'green',
-        publication: 'complete'
-      })
-      expect(coordinator.activity()[0].worktreePath).toBeTruthy()
-      expect(existsSync(coordinator.activity()[0].worktreePath!)).toBe(false)
-    } finally {
-      supprimerArbre(repo)
-      supprimerArbre(wtRoot)
-    }
-    /*
-     * BUDGET PROPORTIONNE A CE QUE CE TEST FAIT REELLEMENT, et non a une moyenne de suite.
-     *
-     * Mesure du 21/08 sur machine au repos : 9,6 s de temps de test. Il enchaine une quinzaine
-     * d'appels `git` reels (init, config, add, commit, worktree add, publication) et une
-     * verification qui passe par `npm run test:unit` — le demarrage de npm sur Windows coute a lui
-     * seul plusieurs secondes, et la liste blanche de `verify` n'autorise que des commandes npm,
-     * donc ce cout est inherent a ce que le test PROUVE.
-     *
-     * Le plafond par defaut de 20 s ne laissait que 2x cette mesure. Constate le meme jour dans une
-     * suite complete reelle : le test a depasse 20 s et rendu la suite ROUGE alors que le code etait
-     * bon — la machine faisait tourner l'application et une autre session, et la suite entiere est
-     * passee de 466 s a 648 s. Rejoue seul juste apres : vert en 9,6 s. Faux rouge, donc, et un faux
-     * rouge sur CE test empeche l'application de publier un travail correct.
-     *
-     * 60 s ne suffisaient plus : 58, 61 et 68 s mesurees dans des suites entieres sur un poste charge,
-     * pour 11 s au calme. 120 s laisse passer cette charge ; un test reellement pendu echoue toujours.
-     */
-  }, 120_000)
-
   it('snapshotForPrompt : projection minimale — pas de conversations inline, runs bloqués seulement', async () => {
     const os = fakeOs()
     const bus = new AppCommandBus(os, () => {})
@@ -1904,7 +1631,10 @@ describe('AppCommandBus command execution policy', () => {
 
   it('redacts sensitive command arguments on success and failure without an approval layer', async () => {
     const traces: Array<{ name: string; args: Record<string, unknown>; ok: boolean }> = []
-    const bus = new AppCommandBus(fakeOs(), () => {})
+    const os = fakeOs()
+    // Dans le vrai dépôt, `edit_file` lirait l'état git de tout ce qui y est modifié.
+    os.executionWorkspace = mkdtempSync(join(tmpdir(), 'autowin-redaction-'))
+    const bus = new AppCommandBus(os, () => {})
     bus.trace = (name, args, ok) => traces.push({ name, args, ok })
 
     await bus.exec('orchestrate', { task: 'use token=top-secret' })

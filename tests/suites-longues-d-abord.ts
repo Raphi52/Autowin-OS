@@ -17,7 +17,7 @@ export const SUITES_LONGUES = [
   'src/main/verify/projet-de-tests.publication.test.ts',
   'src/renderer/src/components/ChatComposer.council.test.tsx',
   'src/main/chat/chat-turn-publication.depot-quelconque.test.ts',
-  'src/main/commands/commands.test.ts',
+  'src/main/commands/commands.edit-file-git.test.ts',
   'src/renderer/src/components/chat-auto-mode.integration.test.ts',
   'src/main/fichiers/proprietaire-fichier.test.ts',
   'src/main/verify/verify-bureau-isole.test.ts'
