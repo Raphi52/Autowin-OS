@@ -130,4 +130,75 @@ describe('WorktreeManager — la preuve se DÉRIVE, elle ne s’énumère plus',
       files: ['.env']
     })
   })
+
+  /*
+   * CE QUE GODOT REFAIT DEPUIS UNE SOURCE PUBLIÉE N'EST PAS UN LIVRABLE. Un lot du jeu qui modifiait
+   * `interface.csv` était refusé sur les `.translation` que l'import en tire. Le fichier `.import`,
+   * dans git, dit lui-même ce qu'il produit : aucun nom d'extension n'est écrit ici.
+   */
+  describe('fichiers refaits par Godot à l’import', () => {
+    const fiche = (source: string, produits: string[]): string =>
+      `[remap]\n\nimporter="csv_translation"\n\n[deps]\n\nfiles=${JSON.stringify(produits)}\n\n` +
+      `source_file="${source}"\ndest_files=${JSON.stringify(produits)}\n\n[params]\n\ncompress=1\n`
+
+    function depotGodot(regles: string, racine = ''): string {
+      const repo = depotIgnorant(regles)
+      const dossier = join(repo, racine, 'traductions')
+      mkdirSync(dossier, { recursive: true })
+      writeFileSync(join(dossier, 'interface.csv'), 'cle,fr\nOUI,Oui\n')
+      writeFileSync(
+        join(dossier, 'interface.csv.import'),
+        fiche('res://traductions/interface.csv', ['res://traductions/interface.fr.translation'])
+      )
+      git(repo, 'add', '-A')
+      git(repo, 'commit', '-q', '-m', 'traductions')
+      writeFileSync(join(dossier, 'interface.fr.translation'), 'ancien binaire\n')
+      return repo
+    }
+
+    it.each(['', 'jeu'])('publie des traductions refaites (projet dans « %s »)', (racine) => {
+      const repo = depotGodot('*.translation\n', racine)
+      const wm = manager(repo)
+      const path = wm.acquire('run-traductions')
+      const dossier = join(path, racine, 'traductions')
+      writeFileSync(join(dossier, 'interface.csv'), 'cle,fr\nOUI,Ouais\n')
+      writeFileSync(join(dossier, 'interface.fr.translation'), 'nouveau binaire\n')
+
+      expect(wm.finalize('run-traductions')).toMatchObject({ outcome: 'merged' })
+      expect(readFileSync(join(repo, racine, 'traductions', 'interface.csv'), 'utf8')).toContain(
+        'Ouais'
+      )
+    })
+
+    it('DISCRIMINANT — un voisin que la fiche ne cite pas bloque toujours', () => {
+      const wm = manager(depotGodot('*.translation\n'))
+      const path = wm.acquire('run-traduction-a-la-main')
+      writeFileSync(join(path, 'traductions', 'interface.fr.translation'), 'nouveau binaire\n')
+      writeFileSync(join(path, 'traductions', 'a-la-main.translation'), 'seul exemplaire\n')
+
+      expect(wm.finalize('run-traduction-a-la-main')).toMatchObject({
+        outcome: 'blocked',
+        reason: 'ignored-deliverables',
+        files: ['traductions/a-la-main.translation']
+      })
+    })
+
+    it('DISCRIMINANT — une source ignorée ne serait pas publiée : son produit bloque', () => {
+      const wm = manager(depotGodot('*.translation\nprive.csv\n'))
+      const path = wm.acquire('run-source-ignoree')
+      const dossier = join(path, 'traductions')
+      writeFileSync(join(dossier, 'prive.csv'), 'cle,fr\n')
+      writeFileSync(
+        join(dossier, 'prive.csv.import'),
+        fiche('res://traductions/prive.csv', ['res://traductions/prive.fr.translation'])
+      )
+      writeFileSync(join(dossier, 'prive.fr.translation'), 'binaire\n')
+
+      expect(wm.finalize('run-source-ignoree')).toMatchObject({
+        outcome: 'blocked',
+        reason: 'ignored-deliverables',
+        files: ['traductions/prive.csv', 'traductions/prive.fr.translation']
+      })
+    })
+  })
 })
