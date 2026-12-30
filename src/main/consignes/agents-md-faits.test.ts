@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -255,6 +263,34 @@ const PAIRES: Paire[] = [
       )
       for (const nom of ['texteDuMessage', 'lireArchives', 'ajouterArchives']) {
         expect(typeof module[nom], nom).toBe('function')
+      }
+    }
+  },
+  {
+    fait: 'ce groupe se joue après les autres,\n  un fichier à la fois',
+    // La configuration chargée, pas son texte ; l'exécution réelle est mesurée par le test qu'AGENTS.md cite.
+    verifier: async () => {
+      const { default: config } = await import(pathToFileURL(join(RACINE, 'vitest.config.ts')).href)
+      const groupe = (nom: string): { pool?: string; sequence: { groupOrder: number } } =>
+        config.test.projects.find((p: { test: { name: string } }) => p.test.name === nom).test
+      expect(groupe('git-lourd').pool).toBe('./tests/pool-un-fichier-a-la-fois.ts')
+      expect(groupe('git-lourd').sequence.groupOrder).toBeGreaterThan(
+        groupe('unite').sequence.groupOrder
+      )
+    }
+  },
+  {
+    fait: 'sources sur place et refuse le dossier partagé',
+    verifier: async () => {
+      const { refusDuDossier } = await import(
+        pathToFileURL(join(RACINE, 'scripts/defauts-injectes.mjs')).href
+      )
+      const partage = mkdtempSync(join(tmpdir(), 'autowin-dossier-partage-'))
+      try {
+        mkdirSync(join(partage, '.git'))
+        expect(refusDuDossier(partage)).toContain('dossier partagé')
+      } finally {
+        rmSync(partage, { recursive: true, force: true })
       }
     }
   }

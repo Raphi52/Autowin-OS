@@ -47,13 +47,8 @@ describe('discipline de pipeline canonique', () => {
   it('distingue un obstacle de chemin d un vrai blocage, et impose de le réparer', () => {
     expect(PIPELINE_DISCIPLINE_INSTRUCTION).toMatch(/OBSTACLE ≠ BLOCAGE/)
     expect(PIPELINE_DISCIPLINE_INSTRUCTION).toMatch(/répare-le et poursuis/i)
-    // Fusion 2026-09-18 : la partie générale vit dans « Autonomie » de la CONSTITUTION
-    // (injectée avec ce bloc) ; ici ne reste que ce qui dépend de la phase.
-    expect(CONSTITUTION).toMatch(/n'est pas la tâche/iu)
-    // Les motifs d'arrêt LÉGITIMES restent nommés : sans eux la consigne dirait « ne t'arrête
-    // jamais », ce qui pousserait un agent à forcer une action destructrice.
-    expect(CONSTITUTION).toMatch(/destructrice ou irréversible/)
-    expect(CONSTITUTION).toMatch(/droit dont tu ne disposes pas/)
+    // La partie générale vit dans « Autonomie » de la constitution, et se vérifie dans son test
+    // voisin (`constitution.test.ts`), le seul joué avant l'envoi d'une constitution modifiée.
   })
 
   it('ne relâche AUCUNE exigence de preuve en levant le blocage', () => {
