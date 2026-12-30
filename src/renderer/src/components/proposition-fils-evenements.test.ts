@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-// Le composant est découpé en fichiers voisins : la source lue les réunit.
-import { lireSourceDuChatView } from './ChatView.source-complete'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useLancerEnFils } from './chat-view-lancer-en-fils'
 import {
   EVT_FILS_LANCES,
+  EVT_LANCER_EN_FILS,
   confirmerLancement,
   lancerAvecFilet,
   lireSouvenir,
@@ -69,20 +71,51 @@ describe('lancerAvecFilet', () => {
   })
 })
 
-/*
- * BRANCHEMENT DANS CHATVIEW, vérifié sur le code : aucune panne connue n'atteint ce filet (chaque
- * étape de `lancerEnFils` rattrape déjà la sienne), il n'y a donc pas d'erreur réelle à provoquer
- * de bout en bout. On vérifie que l'écouteur passe par le filet, que les fils créés sont ceux que le
- * filet lit, et que la réponse du lancement est notée.
- */
-describe('lancerAvecFilet — branché dans ChatView', () => {
-  it('l’écouteur passe par le filet, qui voit les fils créés et la réponse donnée', async () => {
-    const source = lireSourceDuChatView()
-    expect(source).toMatch(
-      /void lancerAvecFilet\(\s*\(aLancer, suivi\) => lancerEnFilsRef\.current\(aLancer, suivi\)/u
-    )
-    expect(source).toContain('const lances: FilLance[] = suivi.fils')
-    expect(source).toMatch(/confirmerLancement\(detail\)\s*\n\s*suivi\.confirme = true/u)
-    expect(source).not.toContain('refus: [\n            `lancement interrompu')
+describe('la carte cliquée pendant une panne', () => {
+  it('la mosaïque tombe après la création des branches : le reçu nomme les fils déjà ouverts', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    const demande: DemandeDeLancement = {
+      ...DEMANDE,
+      conversationId: 'conv-1',
+      turnId: 't1',
+      plan: ['A', 'B'].map((titre) => ({ taches: [{ titre, demande: titre, fichiers: [] }] }))
+    } as unknown as DemandeDeLancement
+    let rang = 0
+    vi.stubGlobal('api', {
+      conversation: async () => ({
+        messages: [
+          { role: 'user', messageId: 'm1' },
+          { role: 'assistant', turnId: 't1' }
+        ]
+      }),
+      conversationsFork: async () => ({ id: `conv-${10 + ++rang}` }),
+      conversations: async () => []
+    })
+    const ctx = {
+      activeRef: { current: 'conv-1' },
+      convsRef: { current: [] },
+      setConvs: () => undefined,
+      setConvViewMode: () => undefined,
+      setAppNotice: () => undefined,
+      envoyerALaSuite: () => undefined,
+      ouvrirDansMosaique: async () => {
+        throw new Error('panne imprévue')
+      }
+    } as unknown as Parameters<typeof useLancerEnFils>[0]
+    const Ecouteur = (): null => {
+      useLancerEnFils(ctx)
+      return null
+    }
+    const racine = createRoot(document.createElement('div'))
+    await act(async () => racine.render(createElement(Ecouteur)))
+    window.dispatchEvent(new CustomEvent(EVT_LANCER_EN_FILS, { detail: demande }))
+    await vi.waitFor(() => expect(recues).toHaveLength(1))
+    expect(recues[0]!.fils).toEqual([
+      { id: 'conv-11', titre: 'A' },
+      { id: 'conv-12', titre: 'B' }
+    ])
+    expect(recues[0]!.refus?.[0]).toMatch(/interrompu.*panne imprévue/u)
+    await act(async () => racine.unmount())
+    vi.unstubAllGlobals()
   })
 })

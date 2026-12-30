@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs -- ne pas modifier a la main.
    Theme « Nebuleuse de verre » : couleurs ecrites en dur, transposees (or -> rose,
    cyan -> violet, rose -> rose du theme, noirs de fond -> encre violette, verts -> #00ff55).
-   516 regles, 709 declarations. Regenerer : node scripts/theme-nebuleuse-verre.mjs */
+   509 regles, 699 declarations. Regenerer : node scripts/theme-nebuleuse-verre.mjs */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='nebuleuse-verre'] .artifact-preview {
@@ -795,31 +795,6 @@
 }
 :root[data-theme='nebuleuse-verre'] .jarvis__audio-champ select option {
     background: rgb(10, 10, 10)
-}
-:root[data-theme='nebuleuse-verre'] .jarvis__paroles li::before {
-    color: rgba(251, 91, 171, 0.5)
-}
-:root[data-theme='nebuleuse-verre'] .jarvis__paroles li[data-eveil='true'] {
-    text-shadow: 0 0 8px rgba(251, 91, 171, 0.45)
-}
-:root[data-theme='nebuleuse-verre'] .jarvis__jauge-piste {
-    border: 1px solid rgba(251, 91, 171, 0.18);
-    background: repeating-linear-gradient(90deg, rgba(251, 91, 171, 0.14) 0 1px, transparent 1px 9px),
-    rgba(10, 10, 10, 0.55)
-}
-:root[data-theme='nebuleuse-verre'] .jarvis__jauge-barre[data-parle='true'] {
-    background: linear-gradient(90deg, rgb(251, 91, 171), rgb(255, 108, 182));
-    box-shadow: 0 0 12px rgba(251, 91, 171, 0.65)
-}
-:root[data-theme='nebuleuse-verre'] .jarvis__jauge-seuil {
-    box-shadow: 0 0 6px rgba(251, 91, 171, 0.7)
-}
-:root[data-theme='nebuleuse-verre'] .jarvis__audio > summary {
-    color: rgb(251, 91, 171)
-}
-:root[data-theme='nebuleuse-verre'] .jarvis__audio-champ select, :root[data-theme='nebuleuse-verre'] .jarvis__audio-champ input[type='range'] {
-    background: rgba(251, 91, 171, 0.05);
-    border: 1px solid rgba(251, 91, 171, 0.22)
 }
 :root[data-theme='nebuleuse-verre'] .enregistrements {
     background: linear-gradient(

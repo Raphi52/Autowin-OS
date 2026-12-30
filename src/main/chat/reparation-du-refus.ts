@@ -123,19 +123,25 @@ function rougesNommes(reason: unknown, obstacles: ObstaclesDeLEnvoi | undefined)
 }
 
 /**
- * Le message du tour qui répare un contrôle rouge. Les échecs transmis sont ceux que l'app impute au
- * travail du fil : elle les a rejoués sans lui, puis avec.
+ * Le message du tour qui répare un contrôle rouge. Un test transmis n'est pas toujours dû au fil : il
+ * pouvait être déjà rouge pour une autre raison, ou la comparaison à main n'a pas abouti. Seule la raison
+ * donnée par l'app dit lequel de ces cas c'est.
  */
 export function composerPromptDeControle(
   reason: 'tests-rouges' | 'typage-rouge',
   rouges: readonly string[],
+  detail: string,
   entreeABlanc: string | null = scriptDEntreeABlanc(),
   rang = 1
 ): string {
-  const quoi = reason === 'tests-rouges' ? 'Tests en échec' : 'Erreurs de typage'
+  const quoi =
+    reason === 'tests-rouges'
+      ? 'Tests en échec'
+      : 'Erreurs de typage, absentes de main sans ton travail'
   return [
     entete(rang),
-    `${quoi}, absents de main sans ton travail :\n${rouges.map((rouge) => `- ${rouge}`).join('\n')}`,
+    `${quoi} :\n${rouges.map((rouge) => `- ${rouge}`).join('\n')}`,
+    ...(reason === 'tests-rouges' && detail ? [`Raison donnée par l’app : ${detail}`] : []),
     'Rejoue-les d’abord tels quels et lis l’échec. Si ton code est fautif, corrige le code. Si l’attente décrit un comportement que l’utilisateur a fait changer, mets-la à jour sans l’affaiblir : elle doit toujours refuser le défaut qu’elle protégeait. Ne demande rien à l’utilisateur.',
     ...consigneDeRejeu(entreeABlanc, rang),
     'Ne commite pas et ne pousse pas : l’app refait l’entrée dans main à la fin de ce tour.',
@@ -252,7 +258,7 @@ function promptPourLeRefus(
   if (reason === 'tests-rouges' || reason === 'typage-rouge') {
     const rouges = rougesNommes(reason, obstacles)
     return rouges.length
-      ? composerPromptDeControle(reason, rouges, scriptDEntreeABlanc(), rang)
+      ? composerPromptDeControle(reason, rouges, detail, scriptDEntreeABlanc(), rang)
       : composerPromptSansPreuve(detail || 'contrôle rouge, sans nom de test', rang)
   }
   if (reason === 'controle-indisponible')

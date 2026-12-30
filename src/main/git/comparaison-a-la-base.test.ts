@@ -229,9 +229,12 @@ describe('ouvrirCopieDesCommitsLocaux — juger des commits déjà sur la branch
 describe('comparerALaBase — un rouge n’est imputé au tour que s’il se reproduit', () => {
   const SUITE = 'src/a.test.ts'
 
+  /** Un test rouge : son nom seul (raison dérivée du nom), ou son nom et la raison de l'échec. */
+  type Rouge = string | readonly [nom: string, raison: string]
+
   /** Joue les mesures dans l'ordre : avant, après, puis la confirmation. Chaque liste = tests rouges. */
   async function comparer(
-    ...passages: ReadonlyArray<readonly string[] | 'coupee'>
+    ...passages: ReadonlyArray<readonly Rouge[] | 'coupee'>
   ): Promise<{ resultat: ComparaisonALaBase; mesures: number }> {
     const racine = mkdtempSync(join(tmpdir(), 'aw-comparaison-'))
     aNettoyer.push(racine)
@@ -257,13 +260,16 @@ describe('comparerALaBase — un rouge n’est imputé au tour que s’il se rep
             {
               name: join(racine, SUITE),
               status: ok ? 'passed' : 'failed',
-              assertionResults: rouges.map((nom) => ({
-                status: 'failed',
-                fullName: nom,
-                title: nom,
-                ancestorTitles: [],
-                failureMessages: [`Error: ${nom}`]
-              }))
+              assertionResults: rouges.map((rouge) => {
+                const [nom, raison] = typeof rouge === 'string' ? [rouge, `Error: ${rouge}`] : rouge
+                return {
+                  status: 'failed',
+                  fullName: nom,
+                  title: nom,
+                  ancestorTitles: [],
+                  failureMessages: [raison]
+                }
+              })
             }
           ]
         })
@@ -295,5 +301,65 @@ describe('comparerALaBase — un rouge n’est imputé au tour que s’il se rep
 
   it('sans échec nouveau, aucune mesure de plus', async () => {
     expect((await comparer(['logo'], ['logo'])).mesures).toBe(2)
+  })
+
+  /**
+   * Vécu le 2026-12-30 : un test déjà rouge au dernier commit échouait encore avec le tour, qui n'avait
+   * changé que sa façon d'attendre. La raison passait d'une valeur fausse à un délai dépassé, et le tour
+   * était dit coupable. Le cas bloque toujours : la raison nouvelle peut être un défaut du tour.
+   */
+  describe('un test déjà rouge dont seule la raison change', () => {
+    const NOM = 'ne gèle pas la fenêtre'
+    const AVANT = [NOM, 'AssertionError: expected true to be false // Object.is equality'] as const
+    const APRES = [NOM, 'Error: Test timed out in 20000ms.'] as const
+
+    it('retient l’envoi avec les deux raisons, sans accuser le tour', async () => {
+      const { resultat } = await comparer([AVANT], [APRES], [APRES])
+      expect(resultat).toEqual({
+        issue: 'raisons-changees',
+        suites: [SUITE],
+        detail:
+          '1 test(s) déjà rouge(s) avant le tour, raison différente : ' +
+          'src/a.test.ts > ne gèle pas la fenêtre ' +
+          '(avant : « AssertionError: expected true to be false // Object.is equality » ; ' +
+          'maintenant : « Error: Test timed out in 20000ms. »). ' +
+          'Envoi retenu : la nouvelle raison peut cacher un autre défaut ' +
+          '(rejouées sur le dernier commit, puis avec les fichiers du tour)'
+      })
+    })
+
+    it('un test vert avant et rouge après reste imputé au tour', async () => {
+      const { resultat } = await comparer([], [APRES], [APRES])
+      expect(resultat).toMatchObject({ issue: 'rouges-du-tour', suites: [SUITE] })
+      expect(resultat).not.toMatchObject({ detail: expect.stringContaining('déjà rouge') })
+    })
+
+    it('un autre test rouge du même fichier reste imputé au tour, les deux cas sont dits', async () => {
+      const { resultat } = await comparer([AVANT], [APRES, 'casse'], [APRES, 'casse'])
+      expect(resultat).toMatchObject({
+        issue: 'rouges-du-tour',
+        suites: [SUITE],
+        detail: expect.stringMatching(/rendue\(s\) rouge\(s\) par le tour.*1 test\(s\) déjà rouge/u)
+      })
+    })
+
+    it('un homonyme devenu rouge à côté d’un échec inchangé reste imputé au tour', async () => {
+      const { resultat } = await comparer([AVANT], [AVANT, APRES], [AVANT, APRES])
+      expect(resultat).toMatchObject({ issue: 'rouges-du-tour', suites: [SUITE] })
+    })
+
+    it('une raison qui contient « :: » n’efface pas le nom du test', async () => {
+      const { resultat } = await comparer(
+        [[NOM, 'Error: a :: b']],
+        [[NOM, 'Error: c :: d']],
+        [[NOM, 'Error: e :: f']]
+      )
+      expect(resultat).toMatchObject({ issue: 'raisons-changees', suites: [SUITE] })
+    })
+
+    it('la raison d’avant revenue au second passage : déjà rouge, rien ne retient l’envoi', async () => {
+      const { resultat } = await comparer([AVANT], [APRES], [AVANT])
+      expect(resultat).toMatchObject({ issue: 'aucun-rouge-du-tour', dejaRouges: [SUITE] })
+    })
   })
 })

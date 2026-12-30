@@ -24,19 +24,23 @@ async function dansAutowin($) {
   return sessionAutowin(await $.env.get('AUTOWIN_APP_DATA_ROOT'))
 }
 
+/** Le dossier d'Autowin, déduit de celui du mod (`<racine>/mods/autowin`). */
+function racineAutowin(dossierDuMod) {
+  if (!dossierDuMod) return ''
+  return String(dossierDuMod)
+    .split('\\')
+    .join('/')
+    .replace(/\/mods\/[^/]+\/?$/, '')
+}
+
 export function register(on) {
   // Mod 1 — rediriger une app graphique vers le bureau caché du run.
   // Mod 4 — fermer l'entrée standard d'une commande Bash : personne n'y tapera rien.
   on('tool.call', { tool: ['Bash', 'PowerShell'] }, async ($, e, next) => {
     const idBureau = await $.env.get('AUTOWIN_HDESK_ID')
     // fix-ok: register.js edite 4 fois parce que $.plugin.root est une VALEUR et non une fonction (types generes par la validation du CLI 2.1.287), et que le shell de ce poste s appelle PowerShell, pas Bash (matcher [Bash, PowerShell], mesure en run reel)
-    const racine = $.plugin.root
-    const lanceur = racine
-      ? String(racine)
-          .split('\\')
-          .join('/')
-          .replace(/\/mods\/[^/]+\/?$/, '') + '/scripts/hdesk-lancer.ps1'
-      : ''
+    const racine = racineAutowin($.plugin.root)
+    const lanceur = racine ? racine + '/scripts/hdesk-lancer.ps1' : ''
     const decision = redirigerLancementGraphique(e.command, { idBureau, lanceur })
     if (decision.action === 'refuser') return { deny: decision.motif }
     const reecrite = decision.action === 'reecrire'
@@ -56,7 +60,10 @@ export function register(on) {
   on('tool.describe', { tool: ['Bash', 'PowerShell'] }, async ($, e, next) => {
     const r = await next(e)
     if (!(await dansAutowin($))) return r
-    return { ...r, description: descriptionAvecRegle(r && r.description) }
+    return {
+      ...r,
+      description: descriptionAvecRegle(r && r.description, racineAutowin($.plugin.root))
+    }
   })
 
   // Mod 5 — un outil rapide de l'app n'attend plus la fin d'une commande du même message.

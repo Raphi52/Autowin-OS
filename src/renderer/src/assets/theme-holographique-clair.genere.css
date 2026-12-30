@@ -1,7 +1,7 @@
 /* FICHIER GENERE par scripts/theme-nebuleuse-verre.mjs holographique-clair -- ne pas modifier a la main.
    Theme « Holographique blanc » : couleurs ecrites en dur dans les composants, passees au clair
    (fonds d'encre -> nacre et leur texte -> encre, verts/or/cyan/rose -> teintes du theme).
-   505 regles, 756 declarations. Voir genererCoucheClaire. */
+   501 regles, 750 declarations. Voir genererCoucheClaire. */
 
 /* ---- src/renderer/src/components/ArtifactPreview.css ---- */
 :root[data-theme='holographique-clair'] .artifact-preview {
@@ -817,21 +817,6 @@
 :root[data-theme='holographique-clair'] .jarvis__audio-champ select option {
     background: #fdfdff;
     color: #25447e
-}
-:root[data-theme='holographique-clair'] .jarvis__paroles li::before {
-    color: rgba(170, 14, 95, 0.5)
-}
-:root[data-theme='holographique-clair'] .jarvis__jauge-piste {
-    border: 1px solid rgba(170, 14, 95, 0.18);
-    background: repeating-linear-gradient(90deg, rgba(208, 43, 140, 0.14) 0 1px, transparent 1px 9px),
-    rgba(253, 253, 255, 0.55)
-}
-:root[data-theme='holographique-clair'] .jarvis__audio > summary {
-    color: #aa0e5f
-}
-:root[data-theme='holographique-clair'] .jarvis__audio-champ select, :root[data-theme='holographique-clair'] .jarvis__audio-champ input[type='range'] {
-    background: rgba(208, 43, 140, 0.05);
-    border: 1px solid rgba(170, 14, 95, 0.22)
 }
 :root[data-theme='holographique-clair'] .enregistrements {
     background: linear-gradient(

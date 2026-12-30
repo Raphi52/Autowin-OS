@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
 import { exigerAJour } from '../../../../scripts/feuilles-generees.mjs'
+import { ordreDeChargement } from '../feuilles-chargees.harness'
 import { lireFeuille } from '../feuille-resolue.harness'
 import { THEMES, baseDuTheme } from '../theme-mode'
 
@@ -16,7 +17,6 @@ import { THEMES, baseDuTheme } from '../theme-mode'
 const lire = (fichier: string): string => readFileSync(new URL(fichier, import.meta.url), 'utf8')
 const feuille = lireFeuille('assets/theme-holographique-clair.css')
 const css = feuille.texte
-const app = lire('../App.tsx')
 const PREFIXE = ":root[data-theme='holographique-clair']"
 
 /** Le premier bloc de jetons du theme (section 1 de la source). */
@@ -64,11 +64,13 @@ describe('theme Holographique blanc', () => {
   })
 
   it('est importe APRES les couches claires communes et apres Holographique noir', () => {
-    const position = (f: string): number => app.indexOf(`import './assets/${f}'`)
-    const blanc = position('theme-holographique-clair.css')
-    expect(blanc).toBeGreaterThan(position('theme-modes.css'))
-    expect(blanc).toBeGreaterThan(position('theme-clair-gris.css'))
-    expect(blanc).toBeGreaterThan(position('theme-nebuleuse-verre.css'))
+    const ordre = [
+      'theme-modes.css',
+      'theme-clair-gris.css',
+      'theme-nebuleuse-verre.css',
+      'theme-holographique-clair.css'
+    ]
+    expect(ordreDeChargement(...ordre)).toEqual(ordre)
   })
 
   /* La regle de l'utilisateur : tout nouveau theme part d'Holographique noir. Si la feuille du noir
@@ -365,11 +367,12 @@ describe('theme Holographique blanc — couche generee des composants', () => {
      actif efface (captures du 2026-10-11). Entree qui doit faire echouer : l'import remis apres
      theme-modes.css. */
   it('est importee AVANT la base claire commune et avant la feuille du theme', () => {
-    const position = (f: string): number => app.indexOf(`import './assets/${f}'`)
-    const genere = position('theme-holographique-clair.genere.css')
-    expect(genere).toBeGreaterThan(0)
-    expect(genere).toBeLessThan(position('theme-modes.css'))
-    expect(genere).toBeLessThan(position('theme-holographique-clair.css'))
+    const ordre = [
+      'theme-holographique-clair.genere.css',
+      'theme-modes.css',
+      'theme-holographique-clair.css'
+    ]
+    expect(ordreDeChargement(...ordre)).toEqual(ordre)
   })
 
   it('ne peint rien hors du theme et ne recopie aucune image', () => {

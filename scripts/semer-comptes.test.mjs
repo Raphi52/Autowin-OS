@@ -1,6 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import ts from 'typescript'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ClaudeAccountsStore } from '../src/main/providers/claude-accounts.ts'
 import { creerComptesCodex } from '../src/main/providers/codex-comptes.ts'
@@ -52,14 +53,22 @@ describe('les comptes d’essai de la capture', () => {
   it('portent les identifiants des mesures d’essai de l’app, sinon ils s’affichent sans jauge', () => {
     const donnees = temporaire()
     semerComptes(donnees)
-    const mesures = readFileSync(new URL('../src/main/ipc/models.ts', import.meta.url), 'utf8')
+    // Ces mesures ne servent qu'à la capture, dans un module que ce test ne peut pas monter seul.
+    const code = readFileSync(new URL('../src/main/ipc/models.ts', import.meta.url), 'utf8')
+    const mesures = []
+    const visiter = (noeud) => {
+      if (ts.isPropertyAssignment(noeud) && noeud.name.text === 'compte')
+        mesures.push(noeud.initializer.text)
+      ts.forEachChild(noeud, visiter)
+    }
+    visiter(ts.createSourceFile('models.ts', code, ts.ScriptTarget.Latest))
     const semes = ['claude-accounts.json', 'codex-comptes.json'].flatMap((fichier) =>
       JSON.parse(readFileSync(join(donnees, fichier), 'utf8'))
         .accounts.map(({ id }) => id)
         .filter((id) => id !== 'default')
     )
     expect(semes).toHaveLength(3)
-    for (const id of semes) expect(mesures).toContain(`compte: '${id}'`)
+    for (const id of semes) expect(mesures).toContain(id)
   })
 
   it('ne remplacent jamais des comptes déjà là, et ne laissent rien après la capture', () => {

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { COMPACT_REQUEST } from '../../../shared/context-gauge'
 import { choisirApparence } from '../apparence/apparence'
 import { CLE_DERNIERE_CONVERSATION } from './derniere-conversation'
 import {
@@ -41,6 +42,7 @@ describe('la barre du haut du fil', () => {
     model,
     reasoningEffort: effort
   }))
+  const pilotChat = vi.fn(async () => ({ ok: true }))
   async function monter(): Promise<void> {
     regler.mockClear()
     h = await mountChat(
@@ -68,7 +70,8 @@ describe('la barre du haut du fil', () => {
         costBreakdown: async () => [
           { key: 'chat', label: 'chat', usd: 30.99, calls: 4, costUsd: 30.99 }
         ],
-        conversationSetModel: regler
+        conversationSetModel: regler,
+        pilotChat
       })
     )
     await h.click('.conv-pick')
@@ -136,6 +139,33 @@ describe('la barre du haut du fil', () => {
       expect(icone.querySelector('svg.icone-jeu')?.getAttribute('data-jeu')).toBe('trait')
     // Les boutons des panneaux suivent le même jeu.
     expect(h!.container.querySelectorAll('.barre-fil-bouton > svg.icone-jeu')).toHaveLength(3)
+  })
+
+  it('« Compacter », dans le détail du contexte, envoie la demande de résumé dans ce fil', async () => {
+    await monter()
+    const contexte = [...h!.container.querySelectorAll<HTMLElement>('.barre-fil-info')].find(
+      (info) => info.textContent?.includes('contexte')
+    )!
+    await act(async () => contexte.querySelector('button')!.click())
+    await h!.click('[data-testid="quota-context-compact"]')
+    const [messages] = pilotChat.mock.lastCall as unknown as [Array<{ content: string }>]
+    expect(messages.at(-1)?.content).toBe(COMPACT_REQUEST)
+  })
+
+  it('Détails a la même forme que ses deux voisins, sans capsule, et dit s’il est ouvert', async () => {
+    await monter()
+    const boutons = [...h!.container.querySelectorAll('button.barre-fil-bouton')]
+    expect(boutons.map((bouton) => [...bouton.classList])).toEqual([
+      ['barre-fil-bouton'],
+      ['barre-fil-bouton'],
+      ['barre-fil-bouton', 'workflow-toggle']
+    ])
+    expect(h!.container.querySelector('.workflow-capsule')).toBeNull()
+    const details = boutons[2] as HTMLButtonElement
+    expect(details.querySelector('.barre-fil-libelle')?.textContent).toBe('Détails')
+    const avant = details.getAttribute('aria-pressed')
+    await act(async () => details.click())
+    expect(details.getAttribute('aria-pressed')).toBe(avant === 'true' ? 'false' : 'true')
   })
 
   it('un clic sur un cran de la jauge règle l’effort de ce fil, et de lui seul', async () => {

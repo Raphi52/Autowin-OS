@@ -20,6 +20,7 @@ import { type FileHandle, open } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { delierLesDependances } from './dependances-copie-agent'
 import { lienGitMort, prouverLaCopieCoupee } from './preuve-de-copie-coupee'
+import { produitsDImportGodot } from './produits-d-import-godot'
 import { isSameProcessIdentity } from '../app/process-identity'
 import { parsePorcelainPaths } from '../runs/run-autoclose'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
@@ -1741,7 +1742,22 @@ export function preservedIgnoredFiles(this: WorktreeManager, repo: string): stri
     '--',
     '.'
   ])
-  return ignoresARetenir(out, repo, this.baseRepo)
+  const bloquants = ignoresARetenir(out, repo, this.baseRepo)
+  // Godot les refait depuis une source publiée avec le travail : retirer la copie ne perd rien.
+  const refaits = produitsDImportGodot(repo, bloquants, (chemins) =>
+    parseNullSeparatedPaths(
+      this.git(repo, [
+        'ls-files',
+        '-z',
+        '--cached',
+        '--others',
+        '--exclude-standard',
+        '--',
+        ...chemins
+      ])
+    )
+  )
+  return bloquants.filter((chemin) => !refaits.has(chemin))
 }
 
 /** Parmi les entrées ignorées que git rend, celles dont la perte compterait. */

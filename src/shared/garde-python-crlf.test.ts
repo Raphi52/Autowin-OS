@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { refusEcriturePythonCrlf } from './garde-python-crlf'
-import { sourceDuBus } from '../main/commands/source-du-bus.test-helpers'
 
 /**
  * Mesuré le 2026-10-01 : 48 fichiers de D:\AutoWinOS étaient LF dans git et CRLF sur le disque ; 47
@@ -140,17 +138,9 @@ describe('refusEcriturePythonCrlf', () => {
       expect(refusEcriturePythonCrlf(commande)).toBeTruthy()
     })
   })
-
-  it('est câblé aux DEUX points d’exécution : le hook du CLI et la commande run interne', () => {
-    const src = (p: string): string => readFileSync(join(__dirname, p), 'utf8')
-    // Le hook lui PASSE le découpage des heredocs : un appel direct ne survit pas à la sérialisation.
-    expect(src('./garde-git-destructeur.ts')).toMatch(
-      /refusEcriturePythonCrlf\(cmd, decouperHeredocs\)/
-    )
-    expect(sourceDuBus()).toMatch(/refusEcriturePythonCrlf\(ligne\)/)
-  })
 })
 
+// L'autre point d'exécution, la commande `run` : `commands.run-autorisation.test.ts`.
 describe('hook réel du CLI — écriture Python en mode texte', () => {
   it("rend un refus deny pour la commande de conv-817, et laisse passer la version newline=''", async () => {
     const { execFileSync, spawnSync } = await import('node:child_process')

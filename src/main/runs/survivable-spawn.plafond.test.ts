@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import { NOM_DU_PROGRAMME, sousPlafond, spawnSurvivable } from './survivable-spawn'
 
@@ -75,8 +76,15 @@ async function jouer(
   args: string[]
 ): Promise<{ sortie: string; code: number | null }> {
   const lance = sousPlafond(bin, args)
+  return await sortieDe(lance.bin, lance.args)
+}
+
+async function sortieDe(
+  bin: string,
+  args: string[]
+): Promise<{ sortie: string; code: number | null }> {
   return await new Promise((ok, ko) => {
-    const p = spawn(lance.bin, lance.args, { windowsHide: true })
+    const p = spawn(bin, args, { windowsHide: true })
     let sortie = ''
     p.stdout.on('data', (d) => (sortie += d))
     p.stderr.on('data', (d) => (sortie += d))
@@ -110,5 +118,173 @@ it.runIf(process.platform === 'win32')(
       sortie: 'deux mots "cités"|err',
       code: 7
     })
+  }
+)
+
+/**
+ * CHAQUE LANCEMENT ENTRE DANS LE GROUPE, D'OÙ QU'IL VIENNE. Windows refuse (erreur 5) un processus tenu
+ * par un autre job que ceux des membres présents. Or Node range ses enfants dans un job à lui, et
+ * Windows ouvre un job (0x800, sortie permise) à chaque ouverture de l'app : les contrôles, puis les
+ * agents d'une app rouverte pendant que d'anciens tournaient, restaient sans limite.
+ */
+const FENETRE = String.raw`param([string]$Groupe, [string]$Pids, [string]$Programme, [string]$Script, [string]$Nom)
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class Fenetre {
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr a, string n);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr OpenJobObject(uint a, bool i, string n);
+  [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr j, int c, byte[] b, int l);
+  [DllImport("kernel32.dll")] static extern bool QueryInformationJobObject(IntPtr j, int c, uint[] b, int l, IntPtr r);
+  [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr j, IntPtr p);
+  [DllImport("kernel32.dll")] static extern bool IsProcessInJob(IntPtr p, IntPtr j, out bool r);
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, int p);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  public static bool Ouvrir() {
+    IntPtr j = CreateJobObject(IntPtr.Zero, null); var b = new byte[144]; b[17] = 0x08;
+    return SetInformationJobObject(j, 9, b, 144) && AssignProcessToJobObject(j, GetCurrentProcess());
+  }
+  public static string Lire(string nom, string pids) {
+    IntPtr j = OpenJobObject(4, false, nom); var b = new uint[2];
+    if (j == IntPtr.Zero || !QueryInformationJobObject(j, 15, b, 8, IntPtr.Zero)) return "groupe illisible";
+    string s = "limite " + b[1];
+    foreach (string p in pids.Split(',')) { bool r; s += IsProcessInJob(OpenProcess(0x1000, false, int.Parse(p)), j, out r) && r ? " dedans" : " DEHORS"; }
+    return s;
+  }
+}
+'@
+if ($Pids) { [Console]::Out.Write([Fenetre]::Lire("Local\autowin-plafond-$Groupe", $Pids)); exit 0 }
+if (-not [Fenetre]::Ouvrir()) { throw 'job de la fenetre refuse' }
+& $Programme --plafond $env:AUTOWIN_NODE_DU_TEST $Script $Nom
+exit $LASTEXITCODE
+`
+
+const lireSortie = async (bin: string, args: string[]): Promise<string> =>
+  (await sortieDe(bin, args)).sortie
+
+/** Le programme fabriqué, le groupe d'essai choisi, et un script qui vit jusqu'au fichier `fin`. */
+async function preparer(
+  groupe: string
+): Promise<{ racine: string; programme: string; script: string }> {
+  const racine = mkdtempSync(join(tmpdir(), 'autowin-plafond-'))
+  dossiers.push(racine)
+  vi.stubEnv('AUTOWIN_RUN_JOURNAL_ROOT', racine)
+  vi.stubEnv('AUTOWIN_NODE_DU_TEST', process.execPath)
+  vi.stubEnv('AUTOWIN_PLAFOND_PROCESSEUR', `50:${groupe}-fabrication`)
+  // Le premier agent fabrique le programme s'il manque.
+  await spawnSurvivable({ bin: process.execPath, args: ['-e', '0'], journalRoot: racine })
+    .journalRange
+  vi.stubEnv('AUTOWIN_PLAFOND_PROCESSEUR', `50:${groupe}`)
+  const script = join(racine, 'membre.cjs')
+  writeFileSync(
+    script,
+    `const fs = require('node:fs'), { join } = require('node:path')
+const pid = join(__dirname, process.argv[2])
+fs.writeFileSync(pid + '.brouillon', String(process.pid))
+fs.renameSync(pid + '.brouillon', pid + '.pid')
+setInterval(() => {
+  if (!fs.existsSync(join(__dirname, 'fin'))) return
+  fs.writeFileSync(pid + '.fini', '')
+  process.exit(0)
+}, 50)`
+  )
+  const programmes = process.env.AUTOWIN_RELAIS_PROGRAMMES || join(racine, '.runtime')
+  return { racine, programme: join(programmes, NOM_DU_PROGRAMME), script }
+}
+
+type Origine = 'contrôle' | 'agent' | 'app rouverte'
+
+it
+  .runIf(process.platform === 'win32')
+  .each<Origine[][]>([
+    [['contrôle', 'agent']],
+    [['agent', 'contrôle']],
+    [['app rouverte', 'app rouverte', 'agent']]
+  ])('entre dans le groupe commun, dans cet ordre : %j', async (ordre) => {
+  const groupe = `test-${process.pid}-${ordre.join('-').replace(/[^a-z-]/g, '')}`
+  const { racine, programme, script } = await preparer(groupe)
+  const fenetre = join(racine, 'fenetre.ps1')
+  writeFileSync(fenetre, FENETRE)
+  // prettier-ignore
+  const powershell = (...args: string[]): [string, string[]] => ['powershell.exe',
+    ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', fenetre, ...args]]
+
+  const fins: Promise<string>[] = []
+  const pids: string[] = []
+  try {
+    // Chacun vit encore quand le suivant arrive : un groupe vide accepte n'importe qui.
+    for (const [n, origine] of ordre.entries()) {
+      const nom = `membre-${n}`
+      if (origine === 'agent') {
+        const run = spawnSurvivable({
+          bin: process.execPath,
+          args: [script, nom],
+          journalRoot: racine,
+          runId: nom
+        })
+        fins.push(
+          run.journalRange!.then(() =>
+            existsSync(run.diagnosticPath!) ? readFileSync(run.diagnosticPath!, 'utf8') : ''
+          )
+        )
+      } else if (origine === 'contrôle') {
+        fins.push(jouer(process.execPath, [script, nom]).then((r) => r.sortie))
+      } else {
+        // prettier-ignore
+        fins.push(lireSortie(...powershell('-Programme', programme, '-Script', script, '-Nom', nom)))
+      }
+      await attendreQue(() => existsSync(join(racine, `${nom}.pid`)))
+      pids.push(readFileSync(join(racine, `${nom}.pid`), 'utf8'))
+    }
+    expect(await lireSortie(...powershell('-Groupe', groupe, '-Pids', pids.join(',')))).toBe(
+      `limite 5000${' dedans'.repeat(ordre.length)}`
+    )
+  } finally {
+    writeFileSync(join(racine, 'fin'), '')
+  }
+  expect(await Promise.all(fins)).toEqual(ordre.map(() => ''))
+})
+
+it.runIf(process.platform === 'win32')(
+  'un agent survit à la mort de l’app, même si un contrôle a ouvert le groupe avant lui',
+  async () => {
+    const { racine, programme, script } = await preparer(`test-${process.pid}-survie`)
+    const pidDe = async (nom: string): Promise<number> => {
+      await attendreQue(() => existsSync(join(racine, `${nom}.pid`)))
+      return Number(readFileSync(join(racine, `${nom}.pid`), 'utf8'))
+    }
+    const args = JSON.stringify(['--plafond', process.execPath, script, 'controle'])
+    const app = spawn(
+      process.execPath,
+      [
+        '-e',
+        `require('node:child_process').spawn(${JSON.stringify(programme)}, ${args}, { windowsHide: true });setInterval(() => {}, 1000)`
+      ],
+      { windowsHide: true, stdio: 'ignore' }
+    )
+    try {
+      const controle = await pidDe('controle')
+      const agent = spawnSurvivable({
+        bin: process.execPath,
+        args: [script, 'agent'],
+        journalRoot: racine
+      })
+      await pidDe('agent')
+      app.kill()
+      // Le contrôle, lui, part avec l'app.
+      await attendreQue(() => {
+        try {
+          return !process.kill(controle, 0)
+        } catch {
+          return true
+        }
+      })
+      writeFileSync(join(racine, 'fin'), '')
+      await agent.journalRange
+      // Pas son code de sortie : tué par la fermeture d'un job, un processus rend 0 aussi.
+      expect(existsSync(join(racine, 'agent.fini'))).toBe(true)
+    } finally {
+      app.kill()
+      writeFileSync(join(racine, 'fin'), '')
+    }
   }
 )

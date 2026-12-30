@@ -61,4 +61,11 @@ describe('une suite interdite ne devient pas la seule preuve de tests acceptée'
     ).toBe(false)
     expect(caseTests('Corrige le défaut puis lance npm test.', 'npm test')).toBe(true)
   })
+
+  it('« lance les tests », sans nommer d’outil : tout lanceur de tests le prouve, un lint non', () => {
+    const tache = 'Corrige le défaut puis lance les tests.'
+    for (const commande of ['npx vitest run src/main/x.test.ts', 'pytest -q', 'dotnet test'])
+      expect(caseTests(tache, commande), commande).toBe(true)
+    expect(caseTests(tache, 'npx eslint src/main/x.ts')).toBe(false)
+  })
 })

@@ -1,5 +1,3 @@
-// Le composant est découpé en fichiers voisins : la source lue les réunit.
-import { lireSourceDuChatView } from './ChatView.source-complete'
 import { describe, expect, it } from 'vitest'
 
 import { deriveConversationState } from './chat-view-model'
@@ -84,8 +82,6 @@ describe('pastilles de conversation — chaque état a sa propre couleur', () =>
     // (.aw-atom), le MEME atome que partout ailleurs dans l'app. La pastille etait le dernier
     // endroit a recopier un atome CSS a bordures, d'ou un indicateur qui ne ressemblait a aucun
     // autre. On verrouille donc la SOURCE UNIQUE, pas la copie.
-    const tsx = lireSourceDuChatView()
-    expect(tsx).toMatch(/conversationState\.key === 'running' \? \(\s*<Spinner/s)
     expect(theme).toMatch(/\.aw-atom__rot\s*\{[^}]*animation:\s*aw-atom-spin/s)
     for (const key of ['completed', 'failed', 'interrupted', 'cancelled']) {
       const animation = feuille.valeur(`.conversation-state.is-${key}`, 'animation')
@@ -106,25 +102,6 @@ describe('pastilles de conversation — chaque état a sa propre couleur', () =>
     // effet decoratif. Fige, il affirmerait faussement que rien ne tourne.
   })
 
-  it('la pastille porte une INFO-BULLE au survol, dans les DEUX branches de rendu', () => {
-    // Defaut vecu : `title` n'existait que sur la pastille statique. L'etat EN COURS
-    // rend un <Spinner/>, qui ne recevait qu'un `label` — lu par les lecteurs d'ecran, invisible
-    // a la souris. Une couleur muette oblige a venir demander ce qu'elle veut dire.
-    const tsx = lireSourceDuChatView()
-    // Le texte de l'info-bulle : libelle + explication, la meme chaine pour les deux branches.
-    expect(tsx).toMatch(
-      /const stateDescription = `\$\{conversationState\.label\} — \$\{conversationState\.detail\}`/
-    )
-    const spinner = tsx.match(/<Spinner\b[^>]*className="conversation-state is-running"[\s\S]*?\/>/)
-    expect(spinner?.[0] ?? '', 'le spinner « en cours » doit porter title').toMatch(
-      /title=\{stateDescription\}/
-    )
-    const pastille = tsx.match(/<span\s+className=\{`conversation-state is-\$\{[\s\S]*?\/>/)
-    expect(pastille?.[0] ?? '', 'la pastille statique doit porter title').toMatch(
-      /title=\{stateDescription\}/
-    )
-  })
-
   it('la cible de survol est ÉLARGIE : un point de 7px ne se vise pas', () => {
     // Sans cela l'info-bulle existe dans le DOM mais ne sort jamais : mesure au survol le
     // 2026-09-04, deux tentatives sur le point lui-meme, aucune bulle. Le disque reste 7px.
@@ -138,20 +115,11 @@ describe('pastilles de conversation — chaque état a sa propre couleur', () =>
     // Defaut vecu (2026-10-10) : chaque indicateur prenait sa largeur propre — le
     // spinner 18px, la pastille 11px — donc le titre ne demarrait pas au meme x, et le spinner,
     // cale a gauche, avait son centre ~3,5px a droite de celui des pastilles.
-    // ENTREE QUI DOIT FAIRE ECHOUER : retirer la case, ou changer `size` du spinner sans elle.
-    const tsx = lireSourceDuChatView()
-    const taille = /<Spinner\s+size=\{(\d+)\}\s+className="conversation-state is-running"/.exec(
-      tsx
-    )?.[1]
-    expect(taille, 'taille du spinner « en cours » introuvable').toBeDefined()
-    // Les DEUX branches (spinner et pastille) vivent dans la case.
-    expect(tsx).toMatch(
-      /<span className="conv-state-slot">\s*\{conversationState\.key === 'running' \?[\s\S]*?<Spinner[\s\S]*?: \([\s\S]*?className=\{`conversation-state is-/
-    )
+    // Le spinner et la pastille, montés dans cette case : `ChatView.blocs.montage.test.tsx`.
     const bloc = css.match(/\.conv-state-slot\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(bloc).toMatch(/place-items:\s*center/)
     expect(bloc).toMatch(/flex:\s*none/)
-    expect(bloc).toMatch(new RegExp(`width:\\s*${taille}px`))
+    expect(bloc).toMatch(/width:\s*18px/)
   })
 
   it('chaque clé produite par le modèle a une couleur (aucun état orphelin)', () => {

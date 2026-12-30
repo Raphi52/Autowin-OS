@@ -38,6 +38,15 @@ describe('capability-controls (source locale générique, sans Native)', () => {
     expect(after.find((i) => i.id === 'gamma')?.enabled).toBe(true)
   })
 
+  it.each([
+    ['inconnu', 'outil-que-personne-n-a-declare', /inconnue.*outil-que-personne/],
+    ['au nom invalide', 'nom avec espaces', /invalide.*nom avec espaces/]
+  ])('refuse un élément %s : il le dit et n’enregistre rien', async (_cas, id, motif) => {
+    const { capabilityEnabled, setCapabilityEnabled } = await import('./capability-controls')
+    await expect(setCapabilityEnabled('tools', id, true)).rejects.toThrow(motif)
+    expect(capabilityEnabled('tools', id)).toBeUndefined()
+  })
+
   it('listCapabilities délègue au registre natif (skills scannés du disque)', async () => {
     const { listCapabilities } = await import('./capability-controls')
     const skills = await listCapabilities('skills')

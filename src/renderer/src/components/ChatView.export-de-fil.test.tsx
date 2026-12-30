@@ -139,6 +139,13 @@ describe('ChatView — exporter et importer un fil avec son plan', () => {
     expect(setActiveConversation).toHaveBeenLastCalledWith('B')
   })
 
+  it('dit pourquoi un import a échoué', async () => {
+    const filsImporter = vi.fn().mockRejectedValue(new Error('fichier abîmé'))
+    await mount(api({ filsImporter }))
+    await cliquer(container!.querySelector<HTMLButtonElement>('[data-testid="conv-importer-fil"]')!)
+    expect(avis()).toContain('fichier abîmé')
+  })
+
   it('dit qu’il faut redémarrer quand le pont manque', async () => {
     await mount(api())
     await ouvrirMenu('Conversation A')

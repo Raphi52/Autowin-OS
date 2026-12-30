@@ -1,29 +1,25 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import type ts from 'typescript'
+import { appelUnique, lireLeCode, option } from '../main/app/structure-du-code.test-helpers'
+import { lireFeuille } from '../renderer/src/feuille-resolue.harness'
 import { HAUTEUR_BOUTONS_FENETRE } from './barre-fenetre'
-import { sourceProcessPrincipal } from '../main/app/source-process-principal.test-helpers'
 
 /**
  * Le gris de survol des boutons de fenêtre (dessinés par Windows) débordait de 4 px sur le haut
  * de la vue : boutons de 28 px, vue qui commence à 24 px (constaté le 2026-10-28).
  * ENTRÉE QUI DOIT FAIRE ÉCHOUER CE TEST : remonter `HAUTEUR_BOUTONS_FENETRE` au-dessus de `--s5`,
- * changer la marge du haut de `.main`, ou remettre une hauteur en dur dans `window.ts` / `index.ts`.
+ * changer la marge du haut de `.main`, ou remettre une hauteur en dur à la création de la fenêtre ou au
+ * changement de thème.
  */
-const racine = join(__dirname, '..', '..')
-const lire = (chemin: string): string => readFileSync(join(racine, chemin), 'utf8')
-
 describe('hauteur des boutons de fenêtre', () => {
-  it('tient dans la marge du haut de la vue (.main padding = --s5)', () => {
-    const theme = lire('src/renderer/src/assets/theme.css')
-    const s5 = theme.match(/--s5:\s*(\d+)px/)
-    expect(s5, '--s5 introuvable dans theme.css').not.toBeNull()
-    expect(HAUTEUR_BOUTONS_FENETRE).toBeLessThanOrEqual(Number(s5![1]))
+  const theme = lireFeuille('assets/theme.css')
+  const coque = lireFeuille('assets/app-shell.css')
 
-    const shell = lire('src/renderer/src/assets/app-shell.css')
-    const main = shell.match(/\n\.main \{[^}]*\}/)
-    expect(main, 'règle .main introuvable dans app-shell.css').not.toBeNull()
-    expect(main![0]).toMatch(/\bpadding:\s*var\(--s5\);/)
+  it('tient dans la marge du haut de la vue (.main padding = --s5)', () => {
+    expect(HAUTEUR_BOUTONS_FENETRE).toBeLessThanOrEqual(
+      Number.parseInt(theme.valeur(':root', '--s5')!, 10)
+    )
+    expect(coque.valeur('.main', 'padding')).toBe('var(--s5)')
   })
 
   /*
@@ -34,36 +30,35 @@ describe('hauteur des boutons de fenêtre', () => {
    * app-shell.css ou dans un thème qui redéfinit la marge du menu.
    */
   it('la marge du haut de la vue et du menu suit le zoom', () => {
-    const theme = lire('src/renderer/src/assets/theme.css')
-    expect(theme).toMatch(
-      /--marge-haut-vue:\s*max\(var\(--s5\),\s*env\(titlebar-area-height,\s*0px\)\);/
+    expect(theme.valeur(':root', '--marge-haut-vue')).toBe(
+      'max(var(--s5), env(titlebar-area-height, 0px))'
     )
+    expect(coque.valeur('.main', 'padding-top')).toBe('var(--marge-haut-vue)')
+    expect(coque.valeur('.rail', 'margin-block')).toBe('var(--marge-haut-vue) var(--s5)')
+    expect(coque.valeur('.shell::before', 'height')).toBe('var(--marge-haut-vue)')
 
-    const shell = lire('src/renderer/src/assets/app-shell.css')
-    expect(shell.match(/\n\.main \{[^}]*\}/)![0]).toMatch(/padding-top:\s*var\(--marge-haut-vue\);/)
-    expect(shell.match(/\n\.rail \{[^}]*\}/)![0]).toMatch(
-      /margin-block:\s*var\(--marge-haut-vue\)\s+var\(--s5\);/
-    )
-    expect(shell.match(/\n\.shell::before \{[^}]*\}/)![0]).toMatch(
-      /height:\s*var\(--marge-haut-vue\);/
-    )
-
-    for (const fichier of ['theme-nebuleuse-verre.css', 'theme-holographique-clair.css']) {
-      const regle = lire(`src/renderer/src/assets/${fichier}`).match(
-        /\.theme-serious \.rail \{[^}]*\}/
-      )
-      expect(regle, `règle du menu introuvable dans ${fichier}`).not.toBeNull()
-      expect(regle![0]).toMatch(/margin:\s*var\(--marge-haut-vue\)\s/)
+    for (const nom of ['nebuleuse-verre', 'holographique-clair']) {
+      const feuille = lireFeuille(`assets/theme-${nom}.css`)
+      const menus = feuille.selecteurs('').filter((s) => s.endsWith('.theme-serious .rail'))
+      const marges = menus.flatMap((s) => feuille.valeur(s, 'margin') ?? [])
+      expect(marges, nom).toHaveLength(1)
+      expect(marges[0], nom).toMatch(/^var\(--marge-haut-vue\) /)
     }
   })
 
+  // La fenêtre d'Electron ne s'ouvre pas en test : on lit les deux réglages par leur structure.
   it('est la même valeur à la création de la fenêtre et au changement de thème', () => {
-    const fenetre = lire('src/main/app/window.ts')
-    const index = sourceProcessPrincipal()
-    expect(fenetre).toMatch(/titleBarOverlay:\s*\{[^}]*height:\s*HAUTEUR_BOUTONS_FENETRE\b/)
-    expect(index).toMatch(/setTitleBarOverlay\(\{[^}]*height:\s*HAUTEUR_BOUTONS_FENETRE\b/)
-    for (const source of [fenetre, index]) {
-      expect(source).not.toMatch(/(titleBarOverlay:\s*\{|setTitleBarOverlay\(\{)[^}]*height:\s*\d/)
-    }
+    const creation = option(
+      appelUnique(lireLeCode('src/main/app/window.ts'), 'BrowserWindow'),
+      'titleBarOverlay'
+    ) as ts.ObjectLiteralExpression
+    const theme = appelUnique(
+      lireLeCode('src/main/ipc/chat-application.ts'),
+      'fenetre.setTitleBarOverlay'
+    ).arguments![0] as ts.ObjectLiteralExpression
+    for (const reglage of [creation, theme])
+      expect(reglage.properties.find((p) => p.name?.getText() === 'height')?.getText()).toBe(
+        'height: HAUTEUR_BOUTONS_FENETRE'
+      )
   })
 })

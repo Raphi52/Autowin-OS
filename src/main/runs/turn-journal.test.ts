@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appendFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -120,6 +120,29 @@ describe('pruneFinishedTurnJournals — âge avant lecture', () => {
     const future = Date.now() + 30 * 24 * 3_600_000
     expect(pruneFinishedTurnJournals(root, 7 * 24 * 3_600_000, future)).toBe(1)
     rmSync(root, { recursive: true, force: true })
+  })
+})
+
+describe('pruneFinishedTurnJournals — reprise d’une passe interrompue', () => {
+  it('un tour inachevé en tête ne bloque pas le ménage des suivants', () => {
+    mkdirSync(join(root, 'conv'), { recursive: true })
+    const ecrire = (tour: string, kind: string): void =>
+      writeFileSync(join(root, 'conv', tour + '.jsonl'), JSON.stringify({ kind }) + '\n')
+    ecrire('a-inacheve', 'delta')
+    ecrire('b-fini', 'done')
+    ecrire('c-fini', 'done')
+    const plusTard = Date.now() + 30 * 24 * 3_600_000
+    // L'horloge avance d'une milliseconde par lecture : chaque passe n'a le temps que d'un journal.
+    let horloge = Date.now()
+    const temps = vi.spyOn(Date, 'now').mockImplementation(() => horloge++)
+    try {
+      const passes = Array.from({ length: 3 }, () =>
+        pruneFinishedTurnJournals(root, 7 * 24 * 3_600_000, plusTard, { budgetMs: 1 })
+      )
+      expect(passes).toEqual([0, 1, 1])
+    } finally {
+      temps.mockRestore()
+    }
   })
 })
 

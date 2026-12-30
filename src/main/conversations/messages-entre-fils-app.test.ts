@@ -102,6 +102,18 @@ describe('ecrire_a_un_fil', () => {
     expect(() => readFileSync(journal, 'utf8')).toThrow()
   })
 
+  it('journal impossible à écrire : l’envoi est refusé, jamais annoncé comme parti', () => {
+    const ajouter = (): never => {
+      throw new Error('disque plein')
+    }
+    expect(() =>
+      ecrireAUnFil({ destinataire: 'conv-B', texte: 'x' }, { fil: 'conv-A' }, ctx, {
+        journal,
+        io: { lire: () => '', ajouter }
+      })
+    ).toThrow(/disque plein.*Message non envoyé/)
+  })
+
   it('jumeau accepté : 2000 caractères exactement passent', () => {
     expect(envoyer({ destinataire: 'conv-B', texte: 'a'.repeat(2000) }).ok).toBe(true)
   })

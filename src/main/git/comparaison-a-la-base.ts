@@ -10,7 +10,12 @@ import {
   lierLesDependances,
   lierLesProjetsImbriques
 } from '../store/dependances-copie-agent'
-import { echecsDuRapport, verdictDifferentiel } from '../commands/verify-command'
+import {
+  echecsDuRapport,
+  verdictDifferentiel,
+  type RaisonChangee,
+  type VerdictDifferentiel
+} from '../commands/verify-command'
 
 /**
  * UN ROUGE DÉJÀ PRÉSENT NE BLOQUE PLUS LA PUBLICATION D'UN TOUR (2026-10-11).
@@ -27,6 +32,10 @@ import { echecsDuRapport, verdictDifferentiel } from '../commands/verify-command
  * commit seul (AVANT), puis avec les fichiers du tour posés dessus (APRÈS). Le différentiel est celui
  * d'`edit_file` (`verdictDifferentiel`) : seul un échec qui n'existait pas AVANT est imputé au tour.
  * Une suite rouge dans l'arbre partagé mais verte dans la copie vient d'un travail qui ne part pas.
+ *
+ * UN TEST DÉJÀ ROUGE DONT LA RAISON CHANGE bloque encore, sans accuser le tour (`raisons-changees`) :
+ * l'ancienne raison pouvait masquer un défaut que le tour ajoute, et rien ici ne permet de trancher. Le
+ * refus donne les deux raisons, pour que celui qui le lit tranche sans rejouer le contrôle.
  *
  * Ce que cela NE prouve PAS, et le rapport le dit : la base n'est pas verte ; un rouge déjà présent
  * peut masquer une régression au même endroit (même test, même raison) ; et une suite rouge
@@ -62,6 +71,8 @@ export type ComparaisonALaBase =
       rougesDAilleurs: string[]
     }
   | { issue: 'rouges-du-tour'; suites: string[]; detail: string }
+  /** Aucun test rendu rouge par le tour, mais un test déjà rouge échoue pour une autre raison : bloque. */
+  | { issue: 'raisons-changees'; suites: string[]; detail: string }
   | { issue: 'indeterminee'; raison: string }
 
 const versSlash = (chemin: string): string => chemin.split(sep).join('/')
@@ -263,16 +274,30 @@ export function appliquerLeTour(repo: string, copie: string, fichiers: readonly 
   }
 }
 
-/** Le test d'une identité d'échec, sans l'empreinte de sa raison : elle peut varier d'un passage à l'autre. */
-const testDe = (identite: string): string => identite.slice(0, identite.lastIndexOf(' :: '))
+/** La suite (relative à la copie) d'une identité d'échec `<fichier> > <nom> :: …`. */
+function suiteDe(identite: string, copie: string): string {
+  const fichier = identite.split(' > ')[0]
+  return versSlash(isAbsolute(fichier) ? relative(copie, fichier) : fichier)
+}
 
-/** Les suites (relatives à la copie) qui portent ces identités d'échec `<fichier> > <nom> :: …`. */
-function suitesDe(identites: readonly string[], copie: string): string[] {
-  const suites = identites.map((id) => {
-    const fichier = id.split(' > ')[0]
-    return versSlash(isAbsolute(fichier) ? relative(copie, fichier) : fichier)
+const suitesDe = (identites: readonly string[], copie: string): string[] => [
+  ...new Set(identites.map((identite) => suiteDe(identite, copie)))
+]
+
+/** Au-delà, un refus ne se lit plus : le reste est compté. */
+const RAISONS_CHANGEES_NOMMEES = 3
+
+function direLesRaisonsChangees(raisons: readonly RaisonChangee[], copie: string): string {
+  const nommees = raisons.slice(0, RAISONS_CHANGEES_NOMMEES).map(({ test, avant, maintenant }) => {
+    const nom = suiteDe(test, copie) + test.slice(test.indexOf(' > '))
+    return `${nom} (avant : « ${avant} » ; maintenant : « ${maintenant} »)`
   })
-  return [...new Set(suites)]
+  const reste = raisons.length - nommees.length
+  return (
+    `${raisons.length} test(s) déjà rouge(s) avant le tour, raison différente : ` +
+    `${nommees.join(', ')}${reste > 0 ? ` et ${reste} autre(s)` : ''}. ` +
+    `Envoi retenu : la nouvelle raison peut cacher un autre défaut`
+  )
 }
 
 export async function comparerALaBase(entree: {
@@ -323,45 +348,60 @@ export async function comparerALaBase(entree: {
       if (!mesure.ok) rougesDuTour.push(...ajoutees)
     }
     const dejaRouges: string[] = []
+    let raisonsChangees: readonly RaisonChangee[] = []
     if (communes.length && avant) {
       if (!avant.lancee || avant.exitCode === null) return indeterminee(avant)
       const apres = await entree.mesurer(copie.chemin, communes)
       if (!apres.lancee || apres.exitCode === null) return indeterminee(apres)
-      const comparer = (mesure: MesureDeBase): ReturnType<typeof verdictDifferentiel> =>
-        verdictDifferentiel(
-          mesure.ok,
-          echecsDuRapport(mesure.rapport),
-          echecsDuRapport(avant.rapport)
-        )
-      let verdict = comparer(apres)
+      const base = echecsDuRapport(avant.rapport)
+      const comparer = (
+        mesure: MesureDeBase
+      ): { verdict: VerdictDifferentiel; testDe: (identite: string) => string | undefined } => {
+        const lu = echecsDuRapport(mesure.rapport)
+        return {
+          verdict: verdictDifferentiel(mesure.ok, lu, base),
+          // Sans la raison : elle peut varier d'un passage à l'autre.
+          testDe: (identite) => lu.details.get(identite)?.test
+        }
+      }
+      const premier = comparer(apres)
+      let verdict = premier.verdict
       if (verdict.concluant && verdict.nouvelles.length) {
         // Un test qui frôle son délai peut échouer dans cette seule mesure : le fil serait accusé, et un
         // tour de réparation lancé, pour rien. Seul un échec revu au second passage est le sien.
-        const vus = new Set(verdict.nouvelles.map(testDe))
+        const vus = new Set(verdict.nouvelles.map(premier.testDe))
         const confirmation = await entree.mesurer(copie.chemin, communes)
         if (!confirmation.lancee || confirmation.exitCode === null)
           return indeterminee(confirmation)
-        const second = comparer(confirmation)
+        const { verdict: second, testDe } = comparer(confirmation)
         const nouvelles = second.nouvelles.filter((id) => vus.has(testDe(id)))
         verdict = {
           ...second,
           nouvelles,
+          raisonsChangees: second.raisonsChangees.filter((r) => nouvelles.includes(r.identite)),
           publiable: second.publiable || (second.nouvelles.length > 0 && nouvelles.length === 0)
         }
       }
       if (!verdict.concluant || (!verdict.publiable && verdict.nouvelles.length === 0)) {
         return { issue: 'indeterminee', raison: verdict.raison ?? 'différentiel non concluant' }
       }
-      rougesDuTour.push(...suitesDe(verdict.nouvelles, copie.chemin))
+      raisonsChangees = verdict.raisonsChangees
+      const changees = new Set(raisonsChangees.map((r) => r.identite))
+      const imputees = verdict.nouvelles.filter((id) => !changees.has(id))
+      rougesDuTour.push(...suitesDe(imputees, copie.chemin))
+      const retenues = suitesDe(verdict.nouvelles, copie.chemin)
       dejaRouges.push(
-        ...suitesDe(verdict.preexistants, copie.chemin).filter((s) => !rougesDuTour.includes(s))
+        ...suitesDe(verdict.preexistants, copie.chemin).filter((s) => !retenues.includes(s))
       )
       // Rouges dans l'arbre partagé, sans aucun échec dans ce qui part : le rouge vient d'ailleurs.
       for (const suite of communes) {
-        if (!rougesDuTour.includes(suite) && !dejaRouges.includes(suite))
-          rougesDAilleurs.push(suite)
+        if (!retenues.includes(suite) && !dejaRouges.includes(suite)) rougesDAilleurs.push(suite)
       }
     }
+    const raisons = raisonsChangees.length
+      ? direLesRaisonsChangees(raisonsChangees, copie.chemin)
+      : undefined
+    const mesures = `(rejouées sur le dernier commit, puis avec les fichiers du tour)`
     if (rougesDuTour.length) {
       return {
         issue: 'rouges-du-tour',
@@ -370,7 +410,18 @@ export async function comparerALaBase(entree: {
           `${rougesDuTour.length} suite(s) rendue(s) rouge(s) par le tour : ` +
           // Sans leur nom, l'agent rejouait tout le contrôle (jusqu'à 35 min) pour l'apprendre.
           `${rougesDuTour.slice(0, 5).join(', ')}${rougesDuTour.length > 5 ? '…' : ''} ` +
-          `(rejouées sur le dernier commit, puis avec les fichiers du tour)`
+          mesures +
+          (raisons ? `. ${raisons}` : '')
+      }
+    }
+    if (raisons) {
+      return {
+        issue: 'raisons-changees',
+        suites: suitesDe(
+          raisonsChangees.map((r) => r.identite),
+          copie.chemin
+        ),
+        detail: `${raisons} ${mesures}`
       }
     }
     return { issue: 'aucun-rouge-du-tour', dejaRouges, rougesDAilleurs }

@@ -1,16 +1,11 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { lireSourceDuChatView } from '../components/ChatView.source-complete'
 import { lireFeuille } from '../feuille-resolue.harness'
 
 describe('Autowin UI contract', () => {
   const css = lireFeuille('assets/ui-system.css').texte
   const themeModes = lireFeuille('assets/theme-modes.css').texte
   const cosmicOutline = lireFeuille('assets/cosmic-outline.css').texte
-  const component = (name: string): string =>
-    name.endsWith('.css')
-      ? lireFeuille(`components/${name}`).texte
-      : readFileSync(new URL(`../components/${name}`, import.meta.url), 'utf8')
+  const component = (name: string): string => lireFeuille(`components/${name}`).texte
 
   it('defines only reusable color and container primitives', () => {
     for (const token of [
@@ -44,26 +39,6 @@ describe('Autowin UI contract', () => {
     expect(SANS_TRONCATURE_DU_TITRE).not.toMatch(
       /^\s*(grid-template|width|height|overflow|position)\s*:/m
     )
-  })
-
-  const VUES = [
-    ['KnowledgeView.tsx', 'domain-shell'],
-    ['SettingsView.tsx', 'domain-shell'],
-    ['ObservatoryView.tsx', 'observatory-view'],
-    ['TaskManagerView.tsx', 'task-manager-view'],
-    // TicketsView n'est plus une page : l'onglet « Tickets » du Board, posé DANS le cadre
-    // de page du Board (CarteDesBesoinsView, `view-page besoins-view`).
-    ['WorktreeView.tsx', 'worktree-tab']
-  ] as const
-
-  it.each(VUES)('%s pose son titre dans LE cadre de page partagé', (fichier, racine) => {
-    // Chaque vue decrivait son propre cadre : Task Manager et Tickets a `16px 18px`, Observatory a
-    // `5px 28px`, Worktrees sans padding, et trois vues sans cadre du tout — donc un titre de page
-    // jamais a la meme distance des bords selon l'onglet. `.view-page` est desormais la seule
-    // description de ce cadre, et ce test refuse qu'une vue reparte en solo.
-    const tsx = component(fichier)
-    expect(tsx).toContain(`className="view-page ${racine}`)
-    expect(tsx).toContain("import './ViewPage.css'")
   })
 
   it('les trois panneaux de Chat portent le liseré, via le token partagé', () => {
@@ -253,22 +228,7 @@ describe('Autowin UI contract', () => {
     }
   })
 
-  it('uses ModuleHeader in every active product view', () => {
-    // ChatView n'a PLUS de titre (decision utilisateur du 2026-10-15 : « Conversations » prenait une
-    // ligne pour rien). Garder ModuleHeader la-bas exigerait un titre cache juste pour ce test ; le
-    // contrat devient : aucun titre fait main dans ChatView — s'il revient, il passe par ModuleHeader.
-    expect(lireSourceDuChatView()).not.toMatch(/<h1[\s>]/)
-    for (const file of [
-      'GraphView.tsx',
-      'ObservatoryView.tsx',
-      'CapabilitiesView.tsx',
-      'BehaviourView.tsx'
-    ]) {
-      expect(component(file), file).toContain("import { ModuleHeader } from './ModuleHeader'")
-      expect(component(file), file).toContain('<ModuleHeader')
-    }
-  })
-
+  // Cadre de page et titre partagés, vues montées : `cadre-des-vues.montage.test.tsx`.
   it('lets the cosmic backdrop show around opaque navigation and translucent containers', () => {
     // Backdrop de shell transparent -> les bords / espaces hors containers montrent le cosmique.
     expect(themeModes).toMatch(/\.theme-serious \.main \{[^}]*\bbackground: transparent;/)

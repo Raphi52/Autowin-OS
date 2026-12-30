@@ -799,14 +799,24 @@ describe('avertissementTestsNonComptes — ce que lit l’agent', () => {
     expect(texte).toContain('${PIPESTATUS[0]}')
   })
 
-  it('en fond : tout test est non compté ; sans test illisible : aucun avertissement', () => {
+  it('en fond, derrière un tube : il ne comptera pas, même à sa fin', () => {
+    expect(
+      avertissementTestsNonComptes(
+        'npx vitest run a.test.ts | tail -3',
+        { codeDeSortie: 0, sortie: '' },
+        true
+      )
+    ).toContain('ne comptera PAS')
+  })
+
+  it('en fond : le test comptera à sa fin ; sans test illisible : aucun avertissement', () => {
     expect(
       avertissementTestsNonComptes(
         'npx vitest run a.test.ts',
         { codeDeSortie: 0, sortie: '' },
         true
       )
-    ).toContain('en fond')
+    ).toContain('Il comptera comme preuve sur le Board quand il finira')
     expect(
       avertissementTestsNonComptes(
         'npx vitest run a.test.ts',

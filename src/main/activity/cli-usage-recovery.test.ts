@@ -141,6 +141,16 @@ describe('récupération des tokens auprès du CLI', () => {
     )
   })
 
+  it('un dossier de transcripts illisible n’empêche pas de lire le suivant', () => {
+    const illisible = join(mkdtempSync(join(tmpdir(), 'autowin-cli-usage-illisible-')), 'projects')
+    // Un fichier là où un dossier est attendu : il existe, et se lister échoue.
+    writeFileSync(illisible, '')
+    const recupere = recoverUnpricedCallsUsage([appelTue()], {
+      projectsRoots: [illisible, transcriptRoot()]
+    })
+    expect(recupere.get('call-tue')?.outputTokens).toBe(160)
+  })
+
   it('tarife à 2x la part écrite pour 1 h que le transcript détaille', () => {
     const root = mkdtempSync(join(tmpdir(), 'autowin-cli-usage-1h-'))
     const projet = join(root, 'C--Sources-AutoWinOS')

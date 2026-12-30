@@ -52,6 +52,14 @@ describe('circonstanceDePublication — un refus nomme ce qui bloque, et à qui 
     )
   })
 
+  it('une liste de fichiers VIDE se lit comme une absence, pas comme une cause vide', () => {
+    expect(circonstanceDePublication({ outcome: 'conflict', files: [] })).toBeUndefined()
+    const refus = { outcome: 'blocked', reason: 'base-in-progress' }
+    expect(circonstanceDePublication({ ...refus, files: [] })).toBe(
+      circonstanceDePublication(refus)
+    )
+  })
+
   it('ne touche pas aux autres issues — conflit et branche gardent leur forme', () => {
     expect(circonstanceDePublication({ outcome: 'conflict', files: ['a.ts', 'b.ts'] })).toBe('a.ts, b.ts')
     expect(

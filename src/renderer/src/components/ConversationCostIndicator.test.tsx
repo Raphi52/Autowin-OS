@@ -74,6 +74,22 @@ const rows = [
 ]
 
 describe('ConversationCostIndicator — la dépense est à l’écran', () => {
+  it('dit combien de temps a pris chaque poste, et sa part : le plus cher n’est pas forcément le plus lent', async () => {
+    const durees: Record<string, number> = { subagent: 30_000, orchestrator: 90_000 }
+    setApi({
+      costBreakdown: async () => rows.map((row) => ({ ...row, durationMs: durees[row.key] }))
+    })
+    await render({ conversationId: 'conv-76' })
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="conversation-cost-total"]')?.click()
+    )
+    await flush()
+    const temps = (poste: string): string | null | undefined =>
+      document.querySelector(`[data-testid="conversation-time-${poste}"]`)?.textContent
+    expect(temps('subagent')).toMatch(/30,0 s.*25/)
+    expect(temps('orchestrator')).toMatch(/1 min 30.*75/)
+  })
+
   it('affiche le total de la conversation', async () => {
     setApi({ costBreakdown: async () => rows })
     await render({ conversationId: 'conv-76' })

@@ -39,7 +39,11 @@ git log --oneline HEAD..origin/main
 git merge-tree --write-tree --name-only HEAD origin/main     # conflits, arbre intact
 ```
 
-Range la raison dans une des formes : fichiers locaux qui seraient écrasés · dépôt déjà en conflit ·
+Range la raison dans une des formes : fichiers locaux qui seraient écrasés · fichier seulement INDEXÉ
+(première colonne de `git status` remplie, et `git diff --name-only HEAD...origin/main -- <f>` vide : une
+vraie fusion refuse tout index différent de HEAD, même sur un fichier que l'amont ne touche pas.
+`git restore --staged -- <f>` suffit, le contenu ne bouge pas ; ni commit ni mise de côté) ·
+dépôt déjà en conflit ·
 conflit avec des COMMITS LOCAUX jamais publiés (le fichier en conflit n'est pas dans `git status`, et
 `git log --oneline origin/main..HEAD -- <f>` nomme les commits qui le portent : les étapes 2 et 3 ne
 le concernent pas, va à l'étape 4, « Fusion à part ») · `fetch` en échec (souvent un `index.lock`

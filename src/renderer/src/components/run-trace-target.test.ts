@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { failedActionRunId, pickRunForTrace, runIdFromActionData } from './run-trace-target'
-import { lireSourceDuChatView } from './ChatView.source-complete'
-import { sourceDuBus } from '../../../main/commands/source-du-bus.test-helpers'
 
 const run = (path: string, mtime: number) => ({ path, mtime })
 
@@ -85,33 +81,6 @@ describe('pickRunForTrace — degradation successive, jamais de pari', () => {
 })
 
 /**
- * Contrat de CABLAGE : la resolution doit etre reellement utilisee par le clic, sinon elle reste un
- * module jamais appele et le clic continue d'ouvrir la seule liste des runs.
- */
-describe('cablage du clic « action avec erreur » → trace', () => {
-  const read = (file: string): string => readFileSync(join(__dirname, file), 'utf8')
-
-  it('le bloc d’activite transmet le run FAUTIF au clic', () => {
-    const parts = read('ChatView.parts.tsx')
-    expect(parts).toContain('failedActionRunId(actions)')
-    expect(parts).toMatch(/onOpenLiveAction\?:\s*\(mode: 'live' \| 'history', runId\?: string\)/)
-  })
-
-  it('le Chat OUVRE la trace du run resolu (et ne se contente plus de cadrer la liste)', () => {
-    const chat = lireSourceDuChatView()
-    expect(chat).toContain('pickRunForTrace(runsRef.current, runId)')
-    // `viewRun` vient d'un hook appelé plus bas dans le composant : le clic le lit par sa ref,
-    // tenue à jour à chaque rendu. Les deux moitiés comptent : un appel sans ref nourrie n'ouvre rien.
-    expect(chat).toContain('void viewRunRef.current?.(target)')
-    expect(chat).toContain('useTenirRefAJour(viewRunRef, viewRun)')
-    // Degradation preservee : sans run resolu, on garde le cadrage d'origine. Ce cadrage est
-    // desormais STRUCTUREL — le selecteur de portee a ete retire, la liste est toujours celle de
-    // la conversation. Reintroduire un setter de portee redonnerait au repli un sens a re-verifier.
-    expect(chat).not.toContain('setRunScope(')
-  })
-})
-
-/**
  * CAS REEL du contrat `orchestrate` : commands.ts retourne `{ runId: runPath, runPath }` — la
  * reference remise au chat EST le chemin du RUN.md. Le ciblage est donc deterministe, et ces cas
  * l'attestent (une premiere analyse supposait a tort deux identites distinctes).
@@ -142,15 +111,5 @@ describe('contrat reel orchestrate — la reference EST un chemin', () => {
       { interrupted: true, data: { runPath: 'C:/runs/disparu/RUN.md' } }
     ])
     expect(pickRunForTrace(runs, runId)?.path).toBe('C:/runs/encore-la/RUN.md')
-  })
-})
-
-describe('contrat cote main — orchestrate expose bien le chemin du run', () => {
-  it('retourne runPath (et runId aligne dessus)', () => {
-    const commands = sourceDuBus()
-    // Si ce contrat disparait, le clic perd sa cible exacte et retombe silencieusement sur
-    // « le plus recent » — d'ou cette assertion.
-    expect(commands).toContain('runPath')
-    expect(commands).toMatch(/runId:\s*runPath/)
   })
 })

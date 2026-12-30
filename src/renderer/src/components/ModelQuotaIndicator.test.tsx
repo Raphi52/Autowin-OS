@@ -79,11 +79,17 @@ describe('indicateur de quotas modèles', () => {
     const barre = trigger.querySelector('.model-quota-bar-fill') as HTMLElement
     expect(barre).not.toBeNull()
     expect(trigger.style.getPropertyValue('--quota-fill')).toBe('28%')
+    // Le même restant, sans unité : la pastille du chiffre s'en sert pour ne pas déborder à 100 %.
+    expect(trigger.style.getPropertyValue('--quota-ratio')).toBe('0.28')
     // Et c'est bien un clic sur cette barre qui ouvre la popup.
     expect(document.body.querySelector('[data-testid="model-quota-popover"]')).toBeNull()
     await act(async () => barre.click())
 
     const popover = document.body.querySelector('[data-testid="model-quota-popover"]')
+    // Posée dans <body>, hors du bouton : là, aucun ancêtre ne la coupe ni ne la recouvre.
+    expect(popover?.parentElement).toBe(document.body)
+    expect([...popover!.classList]).toEqual(['model-quota-popover', 'is-flottant'])
+    expect(popover?.textContent).toContain('Quotas fournisseurs')
     expect(popover?.textContent).toContain('Claude')
     expect(popover?.textContent).toContain('ChatGPT')
     expect(popover?.textContent).not.toContain('Claude Opus')

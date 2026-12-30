@@ -329,6 +329,37 @@ describe('menageDesCopiesDeFil — sur un vrai dépôt', () => {
     expect(existsSync(copie)).toBe(true)
   })
 
+  it('une copie que Windows refuse de déplacer reste en place, avec son fil', async () => {
+    const { repo, retours, copies } = await depot()
+    const copie = await copieDuFil(repo, copies, 'conv-9')
+    const decrocher = vi.fn()
+    let lectures = 0
+    const bilan = await menageDesCopiesDeFil({
+      dossierDesRetours: retours,
+      dossierDesCopiesDeFil: copies,
+      depot: repo,
+      lireFils: () => {
+        // 2e lecture, juste avant le geste : la place est prise, le renommage échoue comme sur un fichier tenu.
+        if (++lectures === 2) {
+          const occupee = join(copies, `${PREFIXE_A_SUPPRIMER}conv-9`)
+          mkdirSync(occupee)
+          writeFileSync(join(occupee, 'tenu.txt'), '')
+        }
+        return [fil({ id: 'conv-9', projectPath: copie, copieDuFil: { chemin: copie } })]
+      },
+      tourEnCours: () => false,
+      decrocher,
+      maintenant: () => MAINTENANT
+    })
+
+    expect(bilan.supprimees).toEqual([])
+    expect(bilan.gardees).toEqual([
+      { chemin: copie, raison: expect.stringContaining('encore utilisée') }
+    ])
+    expect(decrocher).not.toHaveBeenCalled()
+    expect(existsSync(join(copie, 'a.txt'))).toBe(true)
+  })
+
   it('retire la copie propre dès que son fil a eu le délai de calme, sans attendre 12 h', async () => {
     const { repo, retours, copies, canari } = await depot()
     const copie = await copieDuFil(repo, copies, 'conv-7')

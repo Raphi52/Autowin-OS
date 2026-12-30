@@ -1,24 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { TEXTES_FR } from '../textes-ecrans/chat-panneaux'
 import { lireFeuille } from '../feuille-resolue.harness'
 
-const component = readFileSync(new URL('./ModelQuotaIndicator.tsx', import.meta.url), 'utf8')
 const feuille = lireFeuille('components/ModelQuotaIndicator.css')
 const styles = feuille.texte
 
+// Ce que le composant pose (restant, popup dans <body>) se vérifie monté : `ModelQuotaIndicator.test.tsx`.
 describe('barre de quota cliquable', () => {
-  it('rend une barre pilotée par le pourcentage restant, et plus aucune roue', () => {
-    expect(component).toContain('model-quota-bar')
-    expect(component).toContain('model-quota-bar-fill')
-    expect(component).toContain("'--quota-fill': `${remaining ?? 0}%`")
-    // La roue est SUPPRIMÉE : plus de SVG ni d'arc, ni dans le composant ni dans les styles.
-    expect(component).not.toContain('model-quota-wheel')
-    expect(component).not.toContain('pathLength')
-    expect(component).not.toContain('--quota-angle')
-    expect(styles).not.toContain('model-quota-wheel')
-  })
-
   /**
    * REFERENCE RECALEE le 2026-09-04 : ces assertions decrivaient encore le premier degre
    * (#ef4444 / #f59e0b / #facc15), remplace depuis par le degrade A PALIERS demande par
@@ -56,7 +44,6 @@ describe('barre de quota cliquable', () => {
    * desormais PROPORTIONNEL au restant : nul a 0 %, egal a la largeur de la pastille a 100 %.
    */
   it('centre la pastille sur la fin du remplissage sans deborder a 100 %', () => {
-    expect(component).toContain("'--quota-ratio': `${(remaining ?? 0) / 100}`")
     // La pastille se pose AU BOUT de la ligne : la barre reserve 22 px a sa droite et le bord
     // GAUCHE de la pastille tombe sur la fin du remplissage (aucun retrait).
     expect(styles).toMatch(
@@ -90,21 +77,12 @@ describe('barre de quota cliquable', () => {
     )
   })
 
-  it('conserve le popover existant, désormais ouvert par la barre', () => {
-    expect(component).toContain('model-quota-popover')
-    // Le titre vit dans la table de textes depuis la traduction anglaise.
-    expect(component).toContain("t('quota.titre')")
-    expect(TEXTES_FR['quota.titre']).toBe('Quotas fournisseurs')
-  })
-
   /**
    * POPUP INVISIBLE AU CLIC (2026-10-10). Rendue dans <body> par un portail, la popup n'avait plus
    * de z-index : `#root` (`z-index: 1`, theme.css) la recouvrait entierement. Elle s'ouvrait donc
    * sous l'app. Retirer la classe ou le z-index fait echouer ceci.
    */
   it('peint la popup rendue dans <body> au-dessus de l’app', () => {
-    expect(component).toMatch(/className="model-quota-popover is-flottant"/)
-    expect(component).toContain('document.body')
     const bloc = styles.match(/\.model-quota-popover\.is-flottant\s*{([^}]*)}/s)
     expect(bloc, 'regle .model-quota-popover.is-flottant absente').not.toBeNull()
     const z = Number(bloc?.[1].match(/z-index:\s*(\d+)/)?.[1] ?? 0)

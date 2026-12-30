@@ -79,6 +79,15 @@ describe('run — l’autorisation vient de l’utilisateur, jamais du modèle',
     expect(r).not.toMatch(/refusée/i)
   })
 
+  it('une écriture Python en mode texte est refusée, comme par le hook du CLI', async () => {
+    const { r, lances } = await lancer(
+      [{ role: 'user', content: 'vas-y' }],
+      `python -c "open('a.ts','w').write('x')"`
+    )
+    expect(lances).toEqual([])
+    expect(r).toMatch(/refusée.*outil d.édition/s)
+  })
+
   it('un enchaînement shell reste REFUSÉ — la seule limite qui subsiste', async () => {
     const { r, lances } = await lancer(
       [{ role: 'user', content: 'vas-y' }],

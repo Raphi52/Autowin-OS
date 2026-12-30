@@ -28,7 +28,8 @@ import {
   ouvrirLaCopieDeTache,
   retrouverLaCopieDeTache,
   reprendreLesSuppressionsCoupees,
-  retirerLaCopieDeTache
+  retirerLaCopieDeTache,
+  uneEntreeEstEnAttente
 } from './copie-de-tache'
 
 /* Les dépôts témoins font plusieurs appels git chacun : le budget par défaut de vitest ne suffit pas sur Windows. */
@@ -1456,6 +1457,21 @@ describe('retirer — seulement une copie sans écart et sans utilisateur', () =
 
     expect(await retirer(t)).toMatchObject({ ok: false, motif: 'ecart', fichiers: ['a.txt'] })
     expect(readFileSync(join(copie, 'a.txt'), 'utf8')).toBe('un\nNON PUBLIÉ\ntrois\n')
+  })
+
+  it('une copie partie n’attend plus d’entrer dans la branche', async () => {
+    const t = await temoin()
+    const copie = await ouvrir(t)
+    writeFileSync(join(copie, 'a.txt'), 'un\nDU FIL\ntrois\n')
+    const origine = readFileSync(join(t.depot, 'a.txt'))
+    writeFileSync(join(t.depot, 'a.txt'), 'un\nEN COURS\ntrois\n')
+    expect(await entrer(t)).toMatchObject({ ok: false, motif: 'modifie-non-commite' })
+    expect(uneEntreeEstEnAttente(t.donnees, TACHE)).toBe(true)
+
+    // Le fil renonce à son changement : la copie n'a plus rien à perdre, elle peut partir.
+    writeFileSync(join(copie, 'a.txt'), origine)
+    expect(await retirer(t)).toMatchObject({ ok: true, etat: 'retiree' })
+    expect(uneEntreeEstEnAttente(t.donnees, TACHE)).toBe(false)
   })
 
   it('garde une copie encore utilisée par une tâche', async () => {

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
 import { exigerAJour } from '../../../../scripts/feuilles-generees.mjs'
+import { ordreDeChargement } from '../feuilles-chargees.harness'
 import { THEMES, baseDuTheme } from '../theme-mode'
 
 /**
@@ -44,11 +45,8 @@ describe('theme Nebuleuse de verre', () => {
   })
 
   it('charge la couche generee AVANT les regles ecrites a la main', () => {
-    const app = lire('../App.tsx')
-    const genere = app.indexOf("import './assets/theme-nebuleuse-verre.genere.css'")
-    const main = app.indexOf("import './assets/theme-nebuleuse-verre.css'")
-    expect(genere).toBeGreaterThan(-1)
-    expect(main).toBeGreaterThan(genere)
+    const ordre = ['theme-nebuleuse-verre.genere.css', 'theme-nebuleuse-verre.css']
+    expect(ordreDeChargement(...ordre)).toEqual(ordre)
   })
 
   it('la couche sur disque est a jour avec son generateur', () => {

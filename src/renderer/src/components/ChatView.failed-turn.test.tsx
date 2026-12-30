@@ -79,7 +79,8 @@ describe('ChatView — tour en échec (persisté en texte)', () => {
     const terminal = h!.container.querySelector('.msg-terminal')
     expect(terminal).not.toBeNull()
     expect(terminal!.getAttribute('data-status')).toBe('failed')
-    expect(terminal!.textContent).toContain('Réponse en échec')
+    expect(terminal!.querySelector('.msg-terminal-text')?.textContent).toBe('Réponse en échec')
+    expect(terminal!.querySelector('.msg-terminal-refine')).not.toBeNull()
     const labels = [...h!.container.querySelectorAll('.msg-terminal-action')].map((b) =>
       b.textContent?.trim()
     )

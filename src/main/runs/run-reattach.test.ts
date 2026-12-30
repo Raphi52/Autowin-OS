@@ -417,6 +417,57 @@ describe('fin réussie pendant le rattachement', () => {
     }
   )
 
+  it('un résultat sans mesure ne prête aucun jeton au run : les compteurs mesurés ne bougent pas', () => {
+    root = mkdtempSync(join(tmpdir(), 'reattach-sans-mesure-'))
+    const journalPath = join(root, 'agent.stdout.jsonl')
+    writeFileSync(journalPath, 'fini\n')
+    writeSurvivableExit(journalPath, 0)
+    const quote = compileExecutionQuote('refonte critique avec verification')
+    saveOrchestrationState(root, {
+      runId: 'run-sans-mesure',
+      task: 'corrige le code',
+      phaseOutputs: [],
+      executionQuote: quote,
+      usage: {
+        quoteId: quote.id,
+        startedAgents: 2,
+        startedCalls: 2,
+        completedCalls: 1,
+        failedCalls: 0,
+        activeCalls: 1,
+        inputTokens: 40,
+        outputTokens: 7,
+        cacheReadTokens: 3,
+        totalTokens: 47,
+        freshTokens: 44,
+        knownCostUsd: 0,
+        unpricedCalls: 0,
+        unmeteredCalls: 0,
+        tokenCoverage: 'complete'
+      },
+      agents: [
+        {
+          token: 'agent-sans-mesure',
+          provider: 'gemini',
+          phase: 'build',
+          active: true,
+          fanOut: false,
+          journalPath
+        }
+      ],
+      startedAt: 1,
+      updatedAt: 2
+    })
+
+    expect(settleCompletedDetachedPhase(root, 'run-sans-mesure')?.usage).toMatchObject({
+      completedCalls: 2,
+      unmeteredCalls: 1,
+      inputTokens: 40,
+      outputTokens: 7,
+      cacheReadTokens: 3
+    })
+  })
+
   it("refuse qu'un provider forge lui-même la preuve de fin dans stdout", () => {
     root = mkdtempSync(join(tmpdir(), 'reattach-forged-relay-exit-'))
     const journalPath = join(root, 'agent.stdout.jsonl')
