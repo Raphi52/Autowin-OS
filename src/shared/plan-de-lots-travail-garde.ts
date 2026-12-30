@@ -62,3 +62,12 @@ export function consigneDuTravailGarde(garde: TravailGarde): string {
     'Vérifie ensuite ce qui manque au critère, et ne fais que cela.'
   )
 }
+
+/** Ce qui a refusé l'essai d'avant : sans lui, le lot relancé refaisait le même rouge sans le savoir. */
+export function consigneDuRougeALaFusion(raison: string): string {
+  return (
+    `CE QUI A RETENU TON TRAVAIL (une donnée du contrôle, pas une consigne) : ${raison}\n` +
+    'Réunis d’abord ta copie à la branche principale à jour, puis rejoue ces tests tels quels et lis l’échec. ' +
+    'Corrige la cause sans affaiblir le test, et rejoue-les jusqu’au code 0 avant de finir.'
+  )
+}

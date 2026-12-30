@@ -123,6 +123,7 @@ export {
   reprendrePlan,
   reprendreLotEnAttente,
   relancerLot,
+  reparerLot,
   validerLot,
   clorePlan,
   relectureEnEchec,

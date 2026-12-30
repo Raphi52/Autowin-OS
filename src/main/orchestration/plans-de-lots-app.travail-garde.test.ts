@@ -27,6 +27,57 @@ async function banc(travailGarde?: DepsPlans['travailGarde']) {
   return { coord, envois }
 }
 
+/** Le refus réel du lot 5 de plan-502d009e (30/12/2026). */
+const rouge = {
+  ok: true,
+  echecOrchestration:
+    'refusé par le contrôle final : intégration locale non terminée ; blocage d’intégration: fusion-rouge — cause: La fusion avec la base actuelle est rouge, rien n’a été publié : tests rouges : web/src/composants/Vignette.test.tsx'
+}
+
+describe('un lot refusé sur des tests rouges se corrige seul', () => {
+  const duLot = (envois: { fil: string }[]): number =>
+    envois.filter((e) => e.fil === 'conv-lot').length
+
+  it('repart dans son fil avec le test rouge, sans réveiller le chef', async () => {
+    const { coord, envois } = await banc()
+    await coord.surFinDeTour('conv-lot', rouge)
+    expect(envois.map((e) => e.fil)).toEqual(['conv-lot', 'conv-lot'])
+    expect(envois[0].prompt).not.toContain('CE QUI A RETENU TON TRAVAIL')
+    expect(envois[1].prompt).toContain('/build termine les échanges')
+    expect(envois[1].prompt).toContain('web/src/composants/Vignette.test.tsx')
+    expect(coord.plans()[0].lots[0].etat).toBe('en-cours')
+  })
+
+  it('après deux corrections sans effet, le chef reprend la main ; sa relance garde le test rouge', async () => {
+    const { coord, envois } = await banc()
+    for (let i = 0; i < 3; i++) await coord.surFinDeTour('conv-lot', rouge)
+    expect(duLot(envois)).toBe(3)
+    expect(envois.at(-1)!.fil).toBe('conv-chef')
+    expect(coord.plans()[0].lots[0].etat).toBe('echec')
+    await coord.outil('conv-chef', { action: 'relancer', lot: 1 })
+    expect(envois.at(-1)!.prompt).toContain('Vignette.test.tsx')
+    await coord.surFinDeTour('conv-lot', rouge)
+    expect(duLot(envois)).toBe(5)
+  })
+
+  it('contrôle négatif : un autre échec va au chef, et un plan arrêté ne repart pas', async () => {
+    const autre = await banc()
+    await autre.coord.surFinDeTour('conv-lot', { ok: false, erreur: 'panne de l’outil' })
+    expect(autre.envois.map((e) => e.fil)).toEqual(['conv-lot', 'conv-chef'])
+    const arrete = await banc()
+    arrete.coord.arreter('conv-chef', arrete.coord.plans()[0].id)
+    await arrete.coord.surFinDeTour('conv-lot', rouge)
+    expect(duLot(arrete.envois)).toBe(1)
+  })
+
+  it('un lot réussi oublie ce qui l’avait retenu', async () => {
+    const { coord } = await banc()
+    await coord.surFinDeTour('conv-lot', rouge)
+    await coord.surFinDeTour('conv-lot', { ok: true, orchestrationReussie: true })
+    expect(coord.plans()[0].lots[0]).toMatchObject({ etat: 'fait', reparation: undefined })
+  })
+})
+
 describe('relance d’un lot dont le premier essai n’est pas entré', () => {
   const activites: WorktreeAgentActivity[] = []
   const conflit: WorktreeAgentActivity = {

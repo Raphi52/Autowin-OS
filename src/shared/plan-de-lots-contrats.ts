@@ -76,6 +76,8 @@ export const CRITERE_MAX = 600
 export const MOTIF_MAX = 1_000
 /** Trois résultats refusés sur un même lot suffisent : au-delà, seul l'utilisateur le relance. */
 export const RENVOIS_MAX = 2
+/** Relances que l'app fait seule pour un même lot refusé sur typage ou tests rouges. */
+export const REPARATIONS_DE_LOT_MAX = 2
 
 /**
  * `attend-chef` (2026-10-29) : le lot a posé sa question au chef et s'est arrêté sur
@@ -138,6 +140,11 @@ export interface LotDuPlan {
   renvois?: number
   /** Refus sans nouveau départ. Seul le bouton du tableau permet de reprendre les essais. */
   relanceManuelle?: true
+  /**
+   * Le dernier refus pour typage ou tests rouges sur la fusion, remis au lot qui repart. `essai` compte
+   * les relances faites seules par l'app (`reparerLot`) ; un geste du chef ou du tableau les rend.
+   */
+  reparation?: { essai: number; raison: string }
   /**
    * Ce que le chef a déclaré SOUS LE BUT du plan en validant ce lot (`validerLot`, `ecart`) : le lot
    * est fait, mais pas fini au regard de la demande. Compté à part dans l'avancement.

@@ -22,7 +22,11 @@ import {
 import { consigneDesVoisins } from './plan-de-lots-enchainement'
 import { lotsSurLesMemesFichiers, travailDuLot } from './plan-de-lots-transitions'
 import { texteCoutDuPlan, type CoutDuPlan } from './plan-de-lots-couts'
-import { consigneDuTravailGarde, type TravailGarde } from './plan-de-lots-travail-garde'
+import {
+  consigneDuRougeALaFusion,
+  consigneDuTravailGarde,
+  type TravailGarde
+} from './plan-de-lots-travail-garde'
 
 export interface BilanDuPlan {
   total: number
@@ -130,6 +134,7 @@ export function promptDuLot(
   const voisins = plan.copiesSeparees ? consigneDesVoisins(lot, plan.lots) : undefined
   if (voisins) lignes.push(voisins)
   if (travailGarde) lignes.push('', consigneDuTravailGarde(travailGarde), '')
+  if (lot.reparation) lignes.push(consigneDuRougeALaFusion(lot.reparation.raison), '')
   // Le critère reste utile à la vérification manuelle et à la relecture de l’ensemble.
   if (lot.critere)
     lignes.push(

@@ -7,6 +7,7 @@ import {
   CRITERE_MIN,
   MOTIF_MAX,
   RENVOIS_MAX,
+  REPARATIONS_DE_LOT_MAX,
   RAISON_MAX,
   REFUS_RAPPELES_MAX,
   LIBELLE_STATUT,
@@ -20,6 +21,7 @@ import {
 } from './plan-de-lots-contrats'
 import {
   activiteDeLEnvoi,
+  estRougeALaFusion,
   examinerFinDeTour,
   RAISON_ENVOI_A_REPRENDRE,
   refusDuCompte,
@@ -955,6 +957,7 @@ export function relancerLot(
     etat: 'a-faire',
     ...(origine === 'tableau' ? { renvois: 0, relanceManuelle: undefined } : {}),
     raison: undefined,
+    reparation: estRougeALaFusion(lot.raison) ? { essai: 0, raison: lot.raison } : undefined,
     tour: undefined,
     ...(enFile
       ? {
@@ -964,6 +967,22 @@ export function relancerLot(
       : {})
   })
   return { ok: true, plan: { ...p, statut: 'en-cours', raison: undefined } }
+}
+
+/**
+ * UN LOT REFUSÉ SUR DES TESTS ROUGES SE CORRIGE SEUL, comme le fil d'une conversation
+ * (`reparation-du-refus.ts`). Le 30/12/2026, trois lots de plan-502d009e se sont arrêtés en échec pour
+ * une icône ou un mot manquant, travail fini par ailleurs. Rend `undefined` quand le chef doit agir :
+ * autre échec, plan à l'arrêt, relances épuisées.
+ */
+export function reparerLot(plan: PlanDeLots, rang: number): PlanDeLots | undefined {
+  const lot = plan.lots.find((l) => l.rang === rang)
+  const faits = lot?.reparation?.essai ?? 0
+  if (lot?.etat !== 'echec' || !estRougeALaFusion(lot.raison) || faits >= REPARATIONS_DE_LOT_MAX)
+    return undefined
+  const relance = relancerLot(plan, rang)
+  if (!relance.ok) return undefined
+  return avecLot(relance.plan, rang, { reparation: { essai: faits + 1, raison: lot.raison } })
 }
 
 /** Une réception individuelle peut débloquer le plan sans consommer un tour. */

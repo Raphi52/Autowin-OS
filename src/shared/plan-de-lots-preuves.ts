@@ -17,7 +17,8 @@ const RAISON_A_RECEVOIR =
 const SANS_REFUS = {
   refus: undefined,
   renvois: undefined,
-  relanceManuelle: undefined
+  relanceManuelle: undefined,
+  reparation: undefined
 } as const
 const LOT_PROUVE = {
   etat: 'fait',
@@ -90,6 +91,11 @@ function blocageDeclare(texte: string): string | undefined {
  * Un conflit de contenu (`merge-failed`) reste un échec à arbitrer.
  */
 const BLOCAGE_PAR_LA_BASE = /blocage d[’']intégration:\s*base-dirty\b/u
+const ROUGE_A_LA_FUSION = /blocage d[’']intégration:\s*fusion-rouge\b/u
+
+/** Le travail du lot est gardé, et des tests ou erreurs nommés l'ont retenu : son fil peut les corriger. */
+export const estRougeALaFusion = (raison: string | undefined): raison is string =>
+  raison !== undefined && ROUGE_A_LA_FUSION.test(raison)
 /**
  * La base bougeait ou une opération git y était en cours : personne n'a rien à commiter, l'app réessaie
  * d'elle-même (`store/repechage-automatique.ts`). Noté « échec », le chef relançait un travail déjà fini.
@@ -162,7 +168,10 @@ export function issueSelonLaReponse(texte: string): 'a-recevoir' | 'attend-chef'
   return ATTENTE_DU_CHEF.test(blocage) ? 'attend-chef' : 'echec'
 }
 
-type ResultatDuLot = Pick<LotDuPlan, 'etat' | 'raison' | 'refus' | 'renvois' | 'relanceManuelle'>
+type ResultatDuLot = Pick<
+  LotDuPlan,
+  'etat' | 'raison' | 'refus' | 'renvois' | 'relanceManuelle' | 'reparation'
+>
 
 const echec = (raison: string): ResultatDuLot => ({
   etat: 'echec',

@@ -54,6 +54,7 @@ import {
   noterTourDuLot,
   refuserLot,
   relancerLot,
+  reparerLot,
   relireAuDemarrage,
   refaireLaRelecture,
   renoncerALaRelecture,
@@ -914,6 +915,12 @@ export class CoordinateurDesPlans {
       // Consigner AVANT l’ordre. Une publication ou la fin d’un autre lot peut arriver pendant l’envoi.
       this.#poser(note.plan)
       if (await this.#relancerSurUnAutreCompte(note.plan, note.lot)) return
+      const repare = reparerLot(note.plan, note.lot.rang)
+      if (repare) {
+        this.#journal(`lot ${note.lot.rang} du plan ${plan.id} relancé sur ses tests rouges`)
+        await this.#appliquer(repare)
+        return
+      }
       if (note.lot.etat === 'attend-publication') {
         this.#lirePublicationDejaFaite()
         // Déjà entré : le lot vient d'être rendu, il n'y a ni commit à demander ni chef à réveiller.
