@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { composerMessageDeReprise } from '../chat/reprise-fil-apres-quota'
 import { ENTETE_REPRISE_AUTOMATIQUE } from '../chat/relance-taches-de-fond'
+import { tacheAvecLectureRetenue } from '../chat/deux-lectures'
+import { cibleDUneRelance } from '../../shared/relance-sans-objet'
 import { AppCommandBus } from './commands'
 import { convRunsRoot } from '../runs/conv-runs'
 
@@ -162,6 +164,58 @@ describe('reprise elliptique — la cible contextualisée survit', () => {
       expect(await lancer(nomme)).toBe(nomme)
     })
   }
+
+  /*
+   * LE RENVOI GLOBAL (2026-12-30) : « enchaine tout dans un lot » renvoie à tout ce qui vient d'être
+   * discuté sans le nommer. Le run ne recevait que ces mots ; les décisions du fil étaient perdues.
+   */
+  for (const renvoi of [
+    'enchaine tout dans un lot',
+    'lance le lot apres',
+    'Enchaîne tout.',
+    'ok fais tout en un seul lot stp',
+    'fais le reste'
+  ]) {
+    it(`« ${renvoi} » transporte la cible du pilote`, async () => {
+      const envoye = await lancer(renvoi)
+
+      expect(envoye).toContain(renvoi)
+      expect(envoye).toContain(CIBLE)
+    })
+  }
+
+  for (const relance of ['enchaine tout dans un lot', 'go']) {
+    it(`« ${relance} » suivi de la compréhension annoncée reste une relance`, async () => {
+      const recue = tacheAvecLectureRetenue(
+        relance,
+        'Tout faire dans un seul lot.',
+        'Un seul geste.'
+      )
+      const envoye = await lancer(recue)
+
+      expect(envoye).toContain(recue)
+      expect(envoye).toContain(CIBLE)
+      expect(cibleDUneRelance(envoye ?? '')).toBe(CIBLE)
+    })
+  }
+
+  for (const nomme of [
+    'relance le projet apres',
+    'fais tout en hdesk aussi',
+    'enchaine les tests de la sauvegarde',
+    'le bouton enchainement auto on marche pas',
+    'tout dans un lot',
+    'supprime le reste'
+  ]) {
+    it(`« ${nomme} » nomme son objet ou ne lance rien : intact`, async () => {
+      expect(await lancer(nomme)).toBe(nomme)
+    })
+  }
+
+  it('une demande nommée suivie de la compréhension reste seule maîtresse du run', async () => {
+    const recue = tacheAvecLectureRetenue('corrige la fuite du planificateur', 'Corriger la fuite.')
+    expect(await lancer(recue)).toBe(recue)
+  })
 
   it('un objectif NOMMÉ reste intact — le contexte ne s’y invite pas', async () => {
     // L'entree qui doit faire echouer une detection trop large : si la regex mordait ici, tout

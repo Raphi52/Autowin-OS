@@ -1,3 +1,5 @@
+import { sansPrecisionDeTache } from './lecture-retenue'
+
 /**
  * UNE RELANCE SANS OBJET — « reprend », « go », « lancer terrain. » : le message ne nomme pas ce
  * qu'il faut faire, il renvoie au sujet discute juste avant.
@@ -73,11 +75,42 @@ export function estRelanceSansObjet(texte: string): boolean {
   return MOTIFS.some((motif) => motif.test(replie))
 }
 
+/** Le geste d'un renvoi global. « supprime » ou « envoie » n'y sont pas : ils disent quoi faire. */
+const GESTE_DU_RENVOI =
+  /^(?:enchaine[rsz]?|(?:re)?lance[rsz]?|fais|fait|faire|demarre[rsz]?|execute[rsz]?|termine[rsz]?|finis?|finir|continue[rsz]?|reprends?|reprendre)$/
+
+/** Les mots d'un renvoi qui ne nomment aucun objet. Un seul mot hors d'ici, et l'objet est nommé. */
+const MOT_SANS_OBJET =
+  /^(?:tout|toute|tous|toutes|ca|cela|ceci|le|la|les|l|un|une|d|de|du|en|dans|et|a|au|seul|seule|meme|fois|coup|lots?|suite|reste|etapes?|apres|ensuite|puis|maintenant|direct|directement|moi|go|ok|okay|oui|ouais|ouai|allez|pardon|stp|svp|merci|alors|bon|bah|ben|donc)$/
+
+/**
+ * Vrai si le message ne nomme pas ce qu'un run doit faire : une relance (« go ») ou un RENVOI GLOBAL
+ * à ce qui vient d'être discuté (« enchaine tout dans un lot », « lance le lot apres »).
+ *
+ * Mesuré le 2026-12-30 : le run lancé sur « enchaine tout dans un lot » n'a reçu que ces mots, sans
+ * les décisions du fil. Le vocabulaire est FERMÉ : une liste de phrases ratait la suivante. La
+ * compréhension annoncée, que le chat colle à la tâche, est écartée avant le test.
+ *
+ * Distinct d'`estRelanceSansObjet`, qui fait aussi pointer « go » vers la SEULE recommandation du
+ * fil (relance-sans-cible.ts) : « enchaine tout » demande davantage que cette ligne.
+ */
+export function neNommePasSonObjet(tache: string): boolean {
+  const message = sansPrecisionDeTache(tache)
+  if (estRelanceSansObjet(message)) return true
+  const mots = replier(message)
+    .split(/[\s,']+/)
+    .filter(Boolean)
+  return (
+    mots.some((mot) => GESTE_DU_RENVOI.test(mot)) &&
+    mots.every((mot) => GESTE_DU_RENVOI.test(mot) || MOT_SANS_OBJET.test(mot))
+  )
+}
+
 /**
  * La tâche que porte un objectif enveloppé `<relance>\n\nCIBLE CONTEXTUALISEE : <cible>`
  * (commands.ts) ; `undefined` si l'objectif n'en est pas un.
  *
- * Le texte avant le marqueur doit être une relance sans objet : seule une relance est enveloppée,
+ * Le texte avant le marqueur ne doit pas nommer d'objet : seul un tel message est enveloppé,
  * et un message qui nomme son objet reste seul maître du run même s'il cite le marqueur.
  * Sert à la recherche du point de reprise (`pickResumeForTask`) : « REPREND » comparé en entier ne
  * retrouvait jamais la tâche qu'il porte (2026-10-21 — run complet repayé, ~36 $).
@@ -85,6 +118,6 @@ export function estRelanceSansObjet(texte: string): boolean {
 export function cibleDUneRelance(objectif: string): string | undefined {
   const separateur = `\n\n${MARQUEUR_CIBLE_CONTEXTUALISEE}`
   const rang = objectif.indexOf(separateur)
-  if (rang <= 0 || !estRelanceSansObjet(objectif.slice(0, rang))) return undefined
+  if (rang <= 0 || !neNommePasSonObjet(objectif.slice(0, rang))) return undefined
   return objectif.slice(rang + separateur.length).trim() || undefined
 }

@@ -3,7 +3,7 @@
 // 800 lignes. Seul le TYPE du bus vient de '../commands' : une valeur y créerait un cycle d'import.
 import type { AppCommandBus } from './commands'
 import { ORCHESTRATE_PHASES, isolateWatchdogPromptPaths } from './orchestration-entrees'
-import { estRelanceSansObjet, MARQUEUR_CIBLE_CONTEXTUALISEE } from '../../shared/relance-sans-objet'
+import { neNommePasSonObjet, MARQUEUR_CIBLE_CONTEXTUALISEE } from '../../shared/relance-sans-objet'
 import { estUneRepriseAutomatique } from '../chat/relance-taches-de-fond'
 import { classifyRegime } from '../orchestration/task-regime'
 import {
@@ -53,13 +53,13 @@ export function composerTacheDOrchestration(
     typeof a.rootTask === 'string' && a.rootTask.trim() ? a.rootTask.trim() : undefined
   // Le prompt utilisateur est l'autorite du run. `phase` et `task` sont produits par le modele
   // conversationnel : ils peuvent aider a deleguer, jamais reduire le contrat racine. Une
-  // reprise sans objet nomme (« reprend », « go », « lancer terrain. ») transporte aussi la
+  // reprise sans objet nomme (« reprend », « go », « enchaine tout ») transporte aussi la
   // cible contextualisee par le pilote — voir shared/relance-sans-objet.ts pour la mesure.
   // Un message de reprise composé par Autowin non plus : il ne nomme aucun objet, et le
   // prendre tel quel lancerait un run sans vraie cible.
   const rootNeedsContext =
     suppliedRootTask !== undefined &&
-    (estRelanceSansObjet(suppliedRootTask) || estUneRepriseAutomatique(suppliedRootTask))
+    (neNommePasSonObjet(suppliedRootTask) || estUneRepriseAutomatique(suppliedRootTask))
   const authoritativeTask = rootNeedsContext
     ? `${suppliedRootTask}\n\n${MARQUEUR_CIBLE_CONTEXTUALISEE} ${delegatedTask}`
     : (suppliedRootTask ?? delegatedTask)
