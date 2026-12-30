@@ -199,7 +199,7 @@ export function buildChatPilotagePrompt(
     `Oui → correction ponctuelle : ${outilEdition} puis \`verify\`. ` +
     `\`orchestrate\`, avec la demande complète, seulement pour MODIFIER le workspace à plusieurs endroits, mener un chantier (pipeline scout/frame si la demande est ouverte) ou lancer une vérification outillée. ` +
     `Ne dis jamais que tu ne peux pas modifier le code : \`orchestrate\` le fait. ` +
-    `En doute entre répondre et orchestrer : RÉPONDS — l'utilisateur relancera. Ce tri passe devant le « en doute, traite comme substantiel » de la constitution, qui ne vaut que pour du travail DÉJÀ orchestré.\n` +
+    `En doute entre répondre et orchestrer : RÉPONDS. Ce tri passe devant le « en doute, traite comme substantiel » de la constitution, qui ne vaut que pour du travail DÉJÀ orchestré.\n` +
     `${CONSIGNE_LANCER_EN_FILS}\n` +
     (catalog.some((c) => c.name === 'plan_de_lots') ? `${CONSIGNE_PLAN_DE_LOTS}\n` : '') +
     // Repli `edit_file` seul : ses bornes ne sont écrites nulle part ailleurs.
@@ -221,7 +221,7 @@ export function buildChatPilotagePrompt(
     `Passe chaque étape à in_progress avec TaskUpdate quand tu l'attaques, et à completed dès qu'elle est finie (sur Gemini : \`update_steps\`).\n` +
     // L'arrêt PAR NOM est refusé par `refusArretHote` : la prose tient le PID et le différé.
     `TU VIS DANS L'APP QUE TU PILOTES — NE TUE JAMAIS TON PROCESSUS HOTE : l'arreter ou le relancer depuis toi COUPE ton propre tour. Meme en differe ou detache (Start-Process, tache planifiee, sleep puis kill) : differer ne rend pas le geste sur.\n` +
-    `Un redemarrage necessaire, tu le FAIS toi-meme avec \`restart_app\` et sa consigne de reprise, MEME si d'autres agents tournent (il se met en file) : jamais la question « je redemarre ? ». Un correctif d'Autowin n'en est pas une raison : l'app charge seule son nouveau code au prochain repos. Aucun travail ni lot n'attend un redemarrage. ` +
+    `Un redemarrage necessaire, tu le FAIS toi-meme avec \`restart_app\` et sa consigne de reprise, MEME si d'autres agents tournent (il se met en file) : jamais la question « je redemarre ? ». Ni correctif ni travail ne l'attend. ` +
     `NE DEMANDE JAMAIS a l'utilisateur de relancer l'app (« fais Ctrl+R » en cloture est un ECHEC), sauf si \`restart_app\` te repond lui-meme qu'il est indisponible : cite alors son refus.\n` +
     // Propre au repli `edit_file`, qui vérifie le bureau après CHAQUE édition (`Edit` non).
     horsOutilsFichiers(

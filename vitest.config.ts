@@ -209,7 +209,10 @@ export default defineConfig({
       APPDATA: RACINE_DONNEES_TESTS,
       // Le programme qui lance les agents (survivable-spawn.ts) se compile une fois par racine de
       // journaux. Chaque test ouvre la sienne : sans dossier commun, chacun referait la compilation.
-      AUTOWIN_RELAIS_PROGRAMMES: join(RACINE_DONNEES_TESTS, 'programmes-du-relais')
+      AUTOWIN_RELAIS_PROGRAMMES: join(RACINE_DONNEES_TESTS, 'programmes-du-relais'),
+      // Un groupe à part, sans plafond : Windows refuse d'entrer dans celui des agents de l'app à une suite
+      // lancée hors de lui, et ce refus remplissait un diagnostic que les tests attendent vide.
+      AUTOWIN_PLAFOND_PROCESSEUR: `100:tests-${process.pid}`
     },
     /**
      * RANGEMENT DES DOSSIERS TEMPORAIRES, en fin de suite.

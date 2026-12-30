@@ -3,6 +3,10 @@
   "include": ["electron.vite.config.*", "src/main/**/*", "src/preload/**/*", "src/shared/**/*.test.ts"],
   "compilerOptions": {
     "composite": true,
+    // Ce que sait le Node 20 du poste, qui joue les tests : une fonction plus récente (`Promise.withResolvers`)
+    // marche dans l'app et casse la suite de nuit. Refusée ici, elle l'est avant l'envoi. Sans effet dans
+    // tsconfig.web.json, où un paquet (type-fest) rappelle toutes les fonctions récentes.
+    "lib": ["ES2023", "ES2024.String", "DOM", "DOM.Iterable"],
     "types": ["electron-vite/node"]
   }
 }

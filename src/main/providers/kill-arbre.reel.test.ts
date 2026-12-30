@@ -1,9 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { attendreQue } from '../fichiers/attendre-que.test-helpers'
+import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import { spawnSurvivable } from '../runs/survivable-spawn'
 import { killEscalate } from './watchdog'
 
@@ -21,7 +22,6 @@ const vivant = (pid: number): boolean => {
   }
 }
 
-
 // Durées bornées : même un test interrompu ne laisse pas ces processus derrière lui.
 const VEILLE = 'setTimeout(()=>{},60000)'
 
@@ -30,10 +30,11 @@ describe.skipIf(process.platform !== 'win32')('killEscalate sur un vrai arbre Wi
   let dossier: string | undefined
   let arbre: number[] = []
 
-  afterEach(() => {
+  afterEach(async () => {
     for (const pid of arbre) if (vivant(pid)) process.kill(pid)
     if (racine && racine.exitCode === null && racine.signalCode === null) racine.kill()
-    if (dossier) rmSync(dossier, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    // Le relais arrêté tient encore ses journaux un instant : l'effacement attend qu'il les lâche.
+    if (dossier) await supprimerArbreAsync(dossier, { tentatives: 50 })
     racine = undefined
     dossier = undefined
     arbre = []

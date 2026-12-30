@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { promesseOuverte } from '../../shared/promesse-ouverte'
 import { copieALaDemandeInscrite } from '../copies/copie-a-la-demande-app'
 import { creerLeTourDuChat } from './chat-tour'
 
@@ -400,7 +401,7 @@ describe('la fin du tour', () => {
     'une publication %s est comptée jusqu’à sa fin : un redémarrage l’attend',
     async (_c, issue) => {
       vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-      const partie = Promise.withResolvers<void>()
+      const partie = promesseOuverte<void>()
       const { jouer, debut, finDePublication } = monter({ publication: partie.promise.then(issue) })
       await jouer()
       expect(debut).toHaveBeenCalledOnce()
@@ -446,7 +447,7 @@ describe('la fin du tour', () => {
   })
 
   it('une interdiction écrite pendant la publication retient aussi cette file', async () => {
-    const publication = Promise.withResolvers<unknown>()
+    const publication = promesseOuverte<unknown>()
     const { jouer, ajouter, deps } = monter({ publication: publication.promise })
     await jouer()
     d.interdit = true

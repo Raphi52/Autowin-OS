@@ -1,9 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { open as openAsync, rm as rmAsync, writeFile as writeFileAsync } from 'node:fs/promises'
+import { open as openAsync, writeFile as writeFileAsync } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { join, win32 } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
+import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import {
   openStdoutJournal,
   openStderrJournal,
@@ -840,17 +841,19 @@ export function spawnSurvivable(input: SurvivableSpawnInput): SurvivableRun {
    * Sans risque pour un `tail` en cours : `readChunkFrom` traite un fichier absent comme vide, ce qui
    * est exactement ce qu'un journal vide aurait rendu.
    */
+  const REESSAIS = { tentatives: 50 }
   const discardEmptyJournal = async (): Promise<void> => {
     if (!journal) return
     // Fermer le descripteur AVANT d'effacer : sous Windows, un fichier encore ouvert ne s'efface pas.
     release()
     try {
+      // Un antivirus ou l'indexation tient souvent un fichier tout juste fermé : l'effacement réessaie.
       if (await journalSansContenu(journal.path)) {
-        await rmAsync(journal.path, { force: true })
-        await rmAsync(journal.completionPath, { force: true })
+        await supprimerArbreAsync(journal.path, REESSAIS)
+        await supprimerArbreAsync(journal.completionPath, REESSAIS)
       }
       if (await journalSansContenu(journal.diagnosticPath)) {
-        await rmAsync(journal.diagnosticPath, { force: true })
+        await supprimerArbreAsync(journal.diagnosticPath, REESSAIS)
       }
     } catch {
       /* déjà effacé, ou verrouillé par le relais : un journal vide de plus n'est pas un échec de run */

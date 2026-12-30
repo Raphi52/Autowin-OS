@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { promesseOuverte } from '../../shared/promesse-ouverte'
 import { demarrerLeDispatchEtLaVeille } from './chat-veille'
 
 /**
@@ -88,7 +89,7 @@ describe('la reprise des fils coupés', () => {
 
   it('un fil à la fois', async () => {
     const { deps } = monter()
-    const premier = Promise.withResolvers<void>()
+    const premier = promesseOuverte<void>()
     const second = vi.fn(async () => {})
     const un = deps.mettreEnFile(() => premier.promise)
     const deux = deps.mettreEnFile(second)

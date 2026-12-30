@@ -75,7 +75,7 @@ import { demarrerLeDispatchEtLaVeille } from './chat-veille'
 import { registerCourrierIpc } from './chat-courrier'
 import { registerTourEnCoursIpc } from './chat-tour-en-cours'
 import { registerTracesIpc } from './chat-traces'
-import { promesseOuverte } from '../../shared/promesse-ouverte'
+import { promesseOuverte, type PromesseOuverte } from '../../shared/promesse-ouverte'
 import type {
   RelanceTachesDeFond,
   ReparationDuRefus,
@@ -133,7 +133,7 @@ export function enregistrerEnvoiChat(
 } {
   // Le retour IPC initial disparaît avec la fenêtre. La nouvelle peut attendre cette
   // même validation. Seuls les motifs récents restent en mémoire, jamais les questions.
-  const enCours = new Map<string, PromiseWithResolvers<string | undefined>>()
+  const enCours = new Map<string, PromesseOuverte<string | undefined>>()
   const motifs = new Map<string, string>()
   function terminer(cle: string, motif?: string): void {
     if (motif) {
