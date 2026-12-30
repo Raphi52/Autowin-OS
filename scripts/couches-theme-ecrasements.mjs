@@ -224,7 +224,9 @@ const cle = (c) => c.cible.map((x, i) => (i ? c.combinateurs[i - 1] : '') + x).j
 function rangsDImport() {
   const imports = (fichier) =>
     [
-      ...readFileSync(join(RACINE, fichier), 'utf8').matchAll(/import '\.\/assets\/([^']+\.css)'/g)
+      ...readFileSync(join(RACINE, fichier), 'utf8').matchAll(
+        /import ['"]\.\/assets\/([^'"]+\.css)['"]/g
+      )
     ].map((m) => m[1])
   const rangs = new Map()
   imports('src/renderer/src/main.tsx').forEach((nom, i) => rangs.set(nom, -100 + i))

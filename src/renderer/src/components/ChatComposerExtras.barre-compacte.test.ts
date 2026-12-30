@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { lireFeuille } from '../feuille-resolue.harness'
 
-const lire = (...chemin: string[]): string => readFileSync(join(__dirname, ...chemin), 'utf8')
 const feuille = lireFeuille('components/ChatComposerExtras.css')
 const extras = feuille.texte
 
@@ -129,14 +126,9 @@ describe('barre de prompt compacte', () => {
   it('le trombone ouvre la rangée, ∞ passe après la question à côté', () => {
     const bloc = extras.match(/\.composer-input-row > \.composer-auto \{[^}]*\}/)?.[0] ?? ''
     expect(bloc).toMatch(/order:\s*1/)
-    // Le trombone garde l'ordre 0 des outils : premier dans le DOM (chat-view-saisie.tsx), il passe
-    // devant la question à côté sans règle à lui.
+    // Le trombone garde l'ordre 0 des outils : premier dans le DOM (ChatView.blocs.montage.test.tsx), il
+    // passe devant la question à côté sans règle à lui.
     expect(extras).not.toMatch(/attachment-button[^{]*\{[^}]*order:/)
-    const saisie = lire('chat-view-saisie.tsx')
-    const trombone = saisie.indexOf('className="btn attachment-button"')
-    expect(trombone).toBeGreaterThan(0)
-    expect(trombone).toBeLessThan(saisie.indexOf('data-testid="composer-auto-toggle"'))
-    expect(trombone).toBeLessThan(saisie.indexOf('<BoutonQuestionACote'))
   })
 
   it('la jauge du micro se pose au bout de la rangée, avec la ligne modèle et Stop', () => {

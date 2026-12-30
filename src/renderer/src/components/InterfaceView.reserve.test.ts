@@ -49,41 +49,14 @@ function compterCouleursEnDur(chemin: string): number {
 function aUneRepriseClaire(themeModes: string, classe: string): boolean {
   return themeModes
     .split(/\}/)
-    .some(
-      (bloc) => /data-(base|theme)=['"]clair['"]/.test(bloc) && bloc.includes(classe)
-    )
+    .some((bloc) => /data-(base|theme)=['"]clair['"]/.test(bloc) && bloc.includes(classe))
 }
 
-/*
- * LA réserve, pas le premier paragraphe qui en porte la classe (2026-09-28) : depuis
- * 3517698a (2026-09-22), un paragraphe « Pour agrandir tout l'écran » (`data-testid="interface-zoom"`)
- * reprend la classe `interface-reserve` et passe AVANT. Le test lisait ce paragraphe-là et
- * déclarait absents « Chat », « Memory » et « topologie », pourtant bien nommés dans la réserve.
- * On exige qu'il en reste EXACTEMENT une hors zoom : un troisième paragraphe ambigu refera rougir.
- */
-/*
- * LE TEXTE VIT DANS LA TABLE DES TEXTES depuis la bascule de langue (2026-10-26) : le
- * paragraphe de `InterfaceView.tsx` ne porte plus que la clé `interface.reserve`. On vérifie donc
- * que l'écran rend CETTE clé, dans le paragraphe de réserve et lui seul, puis on lit son texte dans
- * les DEUX langues : une réserve anglaise incomplète tromperait l'utilisateur autant qu'une française.
- */
-function texteDeLaReserve(): { fr: string; en: string } {
-  const source = readFileSync(join(COMPONENTS, 'InterfaceView.tsx'), 'utf8')
-  const paragraphes = [
-    ...source.matchAll(/<p className="interface-reserve"([^>]*)>([\s\S]*?)<\/p>/g)
-  ]
-  expect(paragraphes.length, 'la réserve doit exister dans InterfaceView.tsx').toBeGreaterThan(0)
-  const reserves = paragraphes.filter((p) => !p[1].includes('data-testid="interface-zoom"'))
-  expect(reserves, 'une seule réserve des écrans restés sombres, hors aide au zoom').toHaveLength(1)
-  expect(reserves[0][2], 'la réserve affichée doit être la clé interface.reserve').toContain(
-    "t('interface.reserve')"
-  )
-  return { fr: TEXTES_FR['interface.reserve'], en: TEXTES_EN['interface.reserve'] }
-}
+// Que l'écran affiche bien CE texte : `InterfaceView.test.tsx`. Les deux langues doivent être complètes.
+const reserve = { fr: TEXTES_FR['interface.reserve'], en: TEXTES_EN['interface.reserve'] }
 
 describe('réserve du mode clair', () => {
   const themeModes = readFileSync(THEME_MODES, 'utf8')
-  const reserve = texteDeLaReserve()
 
   const restentSombres = ECRANS.filter(
     (e) =>

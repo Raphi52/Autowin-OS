@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs'
 import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
 import { exigerAJour } from '../../../../scripts/feuilles-generees.mjs'
+import { ordreDeChargement } from '../feuilles-chargees.harness'
+import { THEMES } from '../theme-mode'
 
 /**
  * Theme « NieR:Automata » (2026-10-19) : papier beige, encre brune, coins carres. Base
@@ -78,16 +80,17 @@ describe('theme NieR:Automata', () => {
   })
 
   it('est inscrit au registre en base claire et charge apres la base claire', () => {
-    expect(lire('../theme-mode.ts')).toContain(
-      "{ id: 'nier-automata', libelle: 'NieR:Automata', base: 'clair' }"
-    )
-    const app = lire('../App.tsx')
-    const base = app.indexOf("import './assets/theme-clair-gris.css'")
-    const genere = app.indexOf("import './assets/theme-nier-automata.genere.css'")
-    const main = app.indexOf("import './assets/theme-nier-automata.css'")
-    expect(base).toBeGreaterThan(-1)
-    expect(genere).toBeGreaterThan(base)
-    expect(main).toBeGreaterThan(genere)
+    expect(THEMES.find((t) => t.id === 'nier-automata')).toEqual({
+      id: 'nier-automata',
+      libelle: 'NieR:Automata',
+      base: 'clair'
+    })
+    const ordre = [
+      'theme-clair-gris.css',
+      'theme-nier-automata.genere.css',
+      'theme-nier-automata.css'
+    ]
+    expect(ordreDeChargement(...ordre)).toEqual(ordre)
   })
 
   /** Un fichier retouche a la main ou une base claire modifiee sans regenerer fait echouer ce cas. */

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { APP_DESTINATIONS } from '../../../shared/navigation'
 import { THEMES_EN } from '../textes'
 import { THEMES } from '../theme-mode'
+import { ordreDeChargement } from '../feuilles-chargees.harness'
 
 /**
  * Thème « Enseignes » (Signboards en anglais), 2026-11-05 : « implémenter Signboards du
@@ -14,7 +15,8 @@ import { THEMES } from '../theme-mode'
  *
  * ENTRÉES QUI DOIVENT FAIRE ÉCHOUER CE TEST : une règle non confinée au thème (elle repeindrait tous
  * les thèmes clairs), un écran du menu sans couleur de zone, une couleur de zone trop pâle pour porter
- * du texte, ou une coque qui ne dit plus quelle zone est ouverte (`data-zone`).
+ * du texte, ou une feuille non chargée. La zone ouverte (`data-zone`) se vérifie dans
+ * `App.decor-accueil.test.tsx`.
  */
 const lire = (chemin: string): string => readFileSync(new URL(chemin, import.meta.url), 'utf8')
 const FEUILLE = './theme-enseignes.css'
@@ -60,12 +62,7 @@ describe('thème Enseignes : présent et proposé', () => {
 
   it("sa feuille existe et l'application l'importe", () => {
     expect(css, 'feuille theme-enseignes.css absente').not.toBe('')
-    expect(lire('../App.tsx')).toMatch(/import '\.\/assets\/theme-enseignes\.css'/)
-  })
-
-  it('la coque dit quelle zone est ouverte : data-zone suit l écran affiché', () => {
-    // Dans la balise ouvrante de la coque elle-même (aucun `>` entre les deux).
-    expect(lire('../App.tsx')).toMatch(/className="shell[^"]*"[^>]*data-zone=\{tab\}/)
+    expect(ordreDeChargement('theme-enseignes.css')).toEqual(['theme-enseignes.css'])
   })
 })
 

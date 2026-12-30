@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
 import { exigerAJour } from '../../../../scripts/feuilles-generees.mjs'
+import { ordreDeChargement } from '../feuilles-chargees.harness'
 
 /**
  * Theme « Vanilla Claude » (2026-10-16) : la version CLAIRE de Ninja Claude, l'apparence
@@ -163,13 +164,12 @@ describe('theme Vanilla Claude', () => {
    * AVANT la couche, ou charger le theme avant la base claire qu'il recolore.
    */
   it('est charge APRES la base claire, la couche generee avant la feuille ecrite a la main', () => {
-    const app = lire('../App.tsx')
-    const base = app.indexOf("import './assets/theme-clair-gris.css'")
-    const genere = app.indexOf("import './assets/theme-vanilla-claude.genere.css'")
-    const main = app.indexOf("import './assets/theme-vanilla-claude.css'")
-    expect(base).toBeGreaterThan(-1)
-    expect(genere).toBeGreaterThan(base)
-    expect(main).toBeGreaterThan(genere)
+    const ordre = [
+      'theme-clair-gris.css',
+      'theme-vanilla-claude.genere.css',
+      'theme-vanilla-claude.css'
+    ]
+    expect(ordreDeChargement(...ordre)).toEqual(ordre)
   })
 
   /** Un fichier retouche a la main ou une base claire modifiee sans regenerer fait echouer ce cas. */

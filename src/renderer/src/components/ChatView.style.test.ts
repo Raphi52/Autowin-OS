@@ -1,6 +1,4 @@
 import { readFileSync } from 'node:fs'
-// Le composant est découpé en fichiers voisins : la source lue les réunit.
-import { lireSourceDuChatView } from './ChatView.source-complete'
 import { describe, expect, it } from 'vitest'
 import { lireFeuille } from '../feuille-resolue.harness'
 
@@ -81,17 +79,7 @@ describe('workflow header toggle', () => {
   it('dessine Détails et ses voisins avec la même classe, sans capsule', () => {
     const lireCss = (chemin: string): string =>
       readFileSync(new URL(chemin, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-    const source = lireSourceDuChatView()
-    const boutons = readFileSync(new URL('./BoutonNavigateur.tsx', import.meta.url), 'utf8')
-
-    expect(source).toContain('<BoutonDetails')
-    expect(source).toContain('ouvert={showRuns}')
-    expect(source).not.toContain('workflow-capsule')
-    expect(boutons.match(/className="barre-fil-bouton"/g)).toHaveLength(2)
-    expect(boutons).toContain('className="barre-fil-bouton workflow-toggle"')
-    // Le libellé passe par la table des textes : sa clé `entete.details` porte « Détails » en français.
-    expect(source).toContain("libelle={texteFil('entete.details')}")
-
+    // Les trois boutons montés : `ChatView.barre-fil.test.tsx`.
     expect(lireCss('./ChatView.css')).not.toContain('.workflow-capsule')
     // `:not(.workflow-capsule)` reste permis : il ne dessine rien, il écarte.
     for (const nom of [
@@ -143,9 +131,8 @@ describe('minimal conversation status lights', () => {
     // L'etat EN COURS n'est plus un pseudo-element anime : il rend le composant <Spinner/>
     // (.aw-atom), le MEME atome que partout ailleurs dans l'app. La pastille etait le dernier
     // endroit a recopier un atome CSS a bordures, d'ou un indicateur qui ne ressemblait a aucun
-    // autre. On verrouille donc la SOURCE UNIQUE, pas la copie.
-    const tsx = lireSourceDuChatView()
-    expect(tsx).toMatch(/conversationState\.key === 'running' \? \(\s*<Spinner/s)
+    // autre. On verrouille donc la SOURCE UNIQUE, pas la copie
+    // (son montage : `ChatView.blocs.montage.test.tsx`).
     expect(theme).toMatch(/\.aw-atom__rot\s*\{[^}]*animation:\s*aw-atom-spin/s)
     expect(css).toMatch(
       /\.conversation-state\.is-failed\s*{[^}]*color:\s*var\(--chat-etat-echec\)/s

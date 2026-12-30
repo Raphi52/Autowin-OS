@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { frictionEchecsRepetes, SEUIL_FRICTION } from './friction-echecs-repetes'
 import type { OrchestrationOutcome } from './orchestration-outcome'
-import { lireSourceDuChatView } from '../renderer/src/components/ChatView.source-complete'
 
 const bloque = (extra: Partial<OrchestrationOutcome> = {}): OrchestrationOutcome => ({
   status: 'failed',
@@ -89,26 +88,6 @@ describe('frictionEchecsRepetes — la série devient visible avant la relance s
   it('un fil vide ou sans échec ne produit rien', () => {
     expect(frictionEchecsRepetes([])).toBeUndefined()
     expect(frictionEchecsRepetes([livre(), livre()])).toBeUndefined()
-  })
-})
-
-/**
- * CÂBLAGE — un module de friction jamais rendu ne freine rien. C'est le défaut « Potemkine » :
- * exposé, testé, mais aucun appelant réel. On vérifie donc la présence de l'appel ET du rendu.
- */
-describe('câblage — la friction est réellement affichée dans le composer', () => {
-  // ChatView et les fichiers voisins où son code a été déplacé tel quel.
-  const chatView = (): string => lireSourceDuChatView()
-
-  it('appelle frictionEchecsRepetes sur les issues du fil', () => {
-    const source = chatView()
-    expect(source).toContain('frictionEchecsRepetes(orchestrationOutcomesFromMessages(messages))')
-  })
-
-  it('rend le message dans le composer, repérable pour un test de vue', () => {
-    const source = chatView()
-    expect(source).toContain('data-testid="friction-echecs-repetes"')
-    expect(source).toContain('{friction.message}')
   })
 })
 

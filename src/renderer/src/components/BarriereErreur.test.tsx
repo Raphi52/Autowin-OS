@@ -145,13 +145,10 @@ describe('le dernier filet, autour de toute l’interface', () => {
     expect(recharger).toHaveBeenCalledOnce()
     expect(blocEnPanne()).not.toBeNull()
   })
-
-  it('main.tsx pose la barrière autour de toute l’interface', () => {
-    const source = readFileSync(join(__dirname, '..', 'main.tsx'), 'utf8')
-    expect(source).toMatch(/<BarriereErreur zone="racine">/)
-  })
 })
 
+// Chaque zone du chat et la racine sont mises en panne pour de vrai dans `ChatView.blocs.montage.test.tsx`
+// et `main.montage.test.tsx`.
 describe('les blocs posés à la main', () => {
   it('un message illisible n’emporte pas le message d’à côté', () => {
     const lisible = { role: 'user', content: 'message lisible' } as Msg
@@ -171,27 +168,6 @@ describe('les blocs posés à la main', () => {
     expect(blocEnPanne()?.textContent).toContain('contenu illisible')
     expect(container.textContent).toContain('message lisible')
   })
-
-  it.each([
-    ['ChatView.tsx', 'zone="chat-lots"', 2],
-    ['ChatView.tsx', 'zone="chat-navigateur"', 1],
-    ['ChatMosaic.tsx', 'zone="chat-lots"', 1],
-    ['ChatMosaic.tsx', 'zone="chat-fil"', 1]
-  ])('%s garde %s', (fichier, pose, attendu) => {
-    const source =
-      fichier === 'ChatView.tsx'
-        ? lireSourceDuChatView()
-        : readFileSync(join(__dirname, fichier), 'utf8')
-    expect(source.split(`<BarriereErreur ${pose}`).length - 1).toBe(attendu)
-  })
-
-  it.each(['chat-fil', 'chat-saisie', 'chat-workflows'])(
-    'la panne de %s ne suit pas l’utilisateur dans une autre conversation',
-    (zone) => {
-      const source = lireSourceDuChatView()
-      expect(source).toContain(`<VueMesuree id="${zone}" bloc cle={activeId}>`)
-    }
-  )
 })
 
 describe('ce que dit le bloc en panne', () => {

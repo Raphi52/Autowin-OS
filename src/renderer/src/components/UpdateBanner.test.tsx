@@ -40,6 +40,28 @@ async function render(collapsed = false): Promise<void> {
   })
 }
 
+describe('les boutons ont la forme de la capsule « Détails »', () => {
+  it('icône dessinée, libellé, et compte des commits dans la pastille', async () => {
+    api({ applyUpdate: vi.fn().mockRejectedValue(new Error('conflit')) })
+    await render()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="update-apply"]')!.click()
+    )
+    for (const bouton of ['update-apply', 'update-repair']) {
+      const capsule = container.querySelector(
+        `[data-testid="${bouton}"].capsule-bouton > .thinking-capsule`
+      )!
+      expect(capsule.querySelector('.thinking-capsule-icone svg'), bouton).not.toBeNull()
+      expect(capsule.querySelector('.thinking-label')?.textContent?.trim(), bouton).toBeTruthy()
+      // L'emoji en couleur jurait dans le rond dégradé, et le glyphe texte était trop fin.
+      expect(capsule.textContent, bouton).not.toMatch(/🔧|⟳/u)
+    }
+    expect(container.querySelector('.rail-update-btn .thinking-duree')?.textContent).toBe('+5')
+    // Deux arcs et deux pointes séparés : d'un seul tenant, l'icône se lisait comme un rond.
+    expect(container.querySelectorAll('.rail-update-icon path')).toHaveLength(4)
+  })
+})
+
 describe('rejets IPC de mise a jour', () => {
   it('dit un rejet de applyUpdate et permet de reessayer', async () => {
     api({ applyUpdate: vi.fn().mockRejectedValue(new Error('bridge coupe')) })
