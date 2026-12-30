@@ -121,3 +121,34 @@ describe('creerReveilApresQuota : partage avec le démarrage', () => {
     expect(await departs({ decidedAt: DEPART + 1 }, true)).toBe(1)
   })
 })
+
+/** Replanifié à chaque limite rencontrée : un réveil oublié repartirait après l’arrêt de l’app. */
+describe('creerReveilApresQuota : un seul réveil en attente à la fois', () => {
+  const DEPART = Date.parse('2026-10-22T08:00:00Z')
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(DEPART)
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('replanifier remplace le réveil précédent, et l’arrêt n’en laisse aucun', async () => {
+    const relancer = vi.fn(async () => undefined)
+    const reveil = creerReveilApresQuota<RunSuspenduParQuota>({
+      demarrageMs: DEPART,
+      listerRunsReprenables: () => [
+        { runId: 'run-a', quotaWall: { decidedAt: DEPART, resumeAfter: DEPART + 60_000 } }
+      ],
+      publicationDejaProuvee: () => false,
+      actionDeReprise: () => 'relancer',
+      mettreEnFile: (tache) => tache(),
+      relancer
+    })
+    reveil.replanifier()
+    reveil.replanifier()
+    expect(vi.getTimerCount()).toBe(1)
+    reveil.arreter()
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(120_000 + 3 * MARGE_APRES_RETOUR_MS)
+    expect(relancer).not.toHaveBeenCalled()
+  })
+})
