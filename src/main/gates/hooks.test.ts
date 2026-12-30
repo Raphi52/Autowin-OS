@@ -135,6 +135,14 @@ describe('visual-proof : un diff de RENDU exige une preuve visuelle, pas un exit
     expect(requireVisualProofForFrontDiff(mainOnly, 0)).toEqual([])
   })
 
+  it('n exige rien pour une aide aux tests, mais toujours pour un écran au nom voisin', () => {
+    const diff = (nom: string): string => `+++ b/src/renderer/src/components/${nom}\n+const x = 1`
+    for (const aide of ['chat-view-ctx.test-helpers.ts', 'ChatView.harness.tsx'])
+      expect(requireVisualProofForFrontDiff(diff(aide), 0), aide).toEqual([])
+    for (const ecran of ['test-helpers.tsx', 'HarnessView.tsx', 'chat-view-ctx.ts'])
+      expect(requireVisualProofForFrontDiff(diff(ecran), 0), ecran).toHaveLength(1)
+  })
+
   it('runHooks : le hook visuel reste INACTIF par defaut (zero regression sur les runs existants)', () => {
     expect(runHooks({ producedDiff: frontDiff })).toEqual([])
     expect(

@@ -158,9 +158,12 @@ export function requireVisualProofForFrontDiff(
     .split(/\r?\n/)
     .filter((line) => line.startsWith('+++ '))
     .map((line) => line.replace(/^\+\+\+\s+(?:b\/)?/, '').trim())
-    // Un fichier de TEST n'est pas du rendu : l'exiger rendrait le hook trop large et bloquerait
+    // Un fichier de TEST, ou son aide (`.test-helpers`, `.harness`), n'est pas du rendu : l'exiger rendrait le hook trop large et bloquerait
     // des diffs qui n'affichent rien.
-    .filter((file) => !/\.(?:test|spec)\.[tj]sx?$/.test(file) && FRONT_RENDER_FILE.test(file))
+    .filter(
+      (file) =>
+        !/\.(?:test|spec|test-helpers|harness)\.[tj]sx?$/.test(file) && FRONT_RENDER_FILE.test(file)
+    )
   if (!touched.length || visualProofOkCount > 0) return []
   return [
     {
