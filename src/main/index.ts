@@ -161,6 +161,7 @@ import {
 } from './brain/outcome-learning-supervisor'
 import { WindowsDesktopController } from './bureau/desktop-control'
 import { captureElectronDesktop } from './bureau/electron-desktop-capture'
+import { reduireImage } from './bureau/reduire-image'
 import { AgentPilot } from './agent-pilot/agent-pilot'
 import { ActiveChatTurns } from './chat/active-chat-turns'
 import { type PointEntreeLocal } from './app/point-entree-local'
@@ -1934,6 +1935,7 @@ const outilsHdeskDuChat = outilsBureauCacheDuChat({
     lireArbreHdesk(racineScriptsHorsArchive(app.getAppPath()), id, options),
   agir: (geste) => agirHdesk(racineScriptsHorsArchive(app.getAppPath()), geste)
 })
+bus.reduireImage = reduireImage
 bus.observerBureauCache = outilsHdeskDuChat.observer
 bus.agirBureauCache = outilsHdeskDuChat.agir
 bus.ficheBureauCache = (id) => lireRegistre(registreParDefaut()).find((e) => e.id === id)
@@ -3286,7 +3288,6 @@ app.whenReady().then(async () => {
         conversationsOccupees().length === 0 &&
         bus.orchestrationsEnVol() === 0 &&
         !controleFinalEnCours(),
-      controleFinalEnCours,
       annoncer: (text) => broadcast({ type: 'toast', text }),
       relancer: (cause) => {
         annoncerFermeture(cause)

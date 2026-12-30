@@ -39,15 +39,15 @@ function corpus() {
   return data
 }
 
+/** Par `tsx`, comme `npm run scout:rendement` : le script importe du TypeScript, que Node 20 ne lit pas seul. */
+function lancer(...args) {
+  return execFileSync(process.execPath, ['--import', 'tsx', 'scripts/scout-rendement.mjs', ...args], {
+    encoding: 'utf8'
+  })
+}
+
 function rapport(data) {
-  const out = execFileSync(
-    process.execPath,
-    ['scripts/scout-rendement.mjs', '--data', data, '--json'],
-    {
-      encoding: 'utf8'
-    }
-  )
-  return JSON.parse(out)
+  return JSON.parse(lancer('--data', data, '--json'))
 }
 
 describe('scout-rendement — colonne orchestrations et rattachement des tours', () => {
@@ -87,9 +87,7 @@ function corpusReprises() {
 }
 
 function rapportTexte(data) {
-  return execFileSync(process.execPath, ['scripts/scout-rendement.mjs', '--data', data], {
-    encoding: 'utf8'
-  })
+  return lancer('--data', data)
 }
 
 describe('scout-rendement — compteur de reprises auditable', () => {

@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { promesseOuverte, type PromesseOuverte } from '../../shared/promesse-ouverte'
 import { ActiveChatTurns } from '../chat/active-chat-turns'
 import { reprendreLesAppelsDuChat } from './chat-reprise-des-appels'
 
@@ -6,7 +7,7 @@ import { reprendreLesAppelsDuChat } from './chat-reprise-des-appels'
  * UN SEUL AGENT PAR FIL APRÈS UN REDÉMARRAGE : la réservation du fil, de la reprise à sa fin. Ce que
  * la reprise rejoue : `chat-reprise-des-appels.test.ts`.
  */
-const d = vi.hoisted(() => ({ sortie: undefined as unknown as PromiseWithResolvers<unknown> }))
+const d = vi.hoisted(() => ({ sortie: undefined as unknown as PromesseOuverte<unknown> }))
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] }, app: { on: vi.fn() } }))
 vi.mock('../runs/turn-journal', async (importer) => ({
   ...(await importer<typeof import('../runs/turn-journal')>()),
@@ -25,7 +26,7 @@ vi.mock('../copies/copie-a-la-demande-app', () => ({
   reprendreCopieALaDemande: () => async () => () => {}
 }))
 beforeEach(() => {
-  d.sortie = Promise.withResolvers()
+  d.sortie = promesseOuverte()
 })
 
 function monter(orientations: string[] = []) {
@@ -34,7 +35,7 @@ function monter(orientations: string[] = []) {
   const agentRepris = vi.fn(() => void journal.push('plan prévenu'))
   const broadcast = vi.fn()
   const rejouer = vi.fn()
-  const fin = Promise.withResolvers<unknown>()
+  const fin = promesseOuverte<unknown>()
   void reprendreLesAppelsDuChat(
     {
       activeChatTurns,

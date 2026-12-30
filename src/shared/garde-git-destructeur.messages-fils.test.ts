@@ -119,6 +119,40 @@ describe('contrôle avant chaque outil : messages d’autres fils', () => {
     expect(appeler(etape2, env).stdout).toContain('texte msg-1')
   })
 
+  /*
+   * 29/12/2026, conv-565 : remis seulement au LANCEMENT d'une commande, « arrête ces simulations » est arrivé
+   * avec une simulation de 17 min, puis l'ordre suivant avec une commande de 36 min.
+   */
+  it.each(['PostToolUse', 'PostToolUseFailure'])(
+    'un message arrivé pendant une longue commande est remis à son retour (%s)',
+    (hook_event_name) => {
+      const env = { AUTOWIN_CONVERSATION_ID: 'conv-B' }
+      const commande = {
+        tool_name: 'Bash',
+        tool_input: { command: 'sleep 1000' },
+        session_id: 'etape-1'
+      }
+      expect(appeler({ ...commande, hook_event_name: 'PreToolUse' }, env).stdout).toBe('')
+      writeFileSync(journal, `${message('msg-1')}\n`, 'utf8')
+
+      const sortie = JSON.parse(appeler({ ...commande, hook_event_name }, env).stdout)
+      expect(sortie.hookSpecificOutput.hookEventName).toBe(hook_event_name)
+      expect(sortie.hookSpecificOutput.additionalContext).toContain('texte msg-1')
+      // Ni redit au lancement suivant, ni compté comme une commande répétée.
+      expect(appeler({ ...commande, hook_event_name: 'PreToolUse' }, env).stdout).toBe('')
+      expect(appeler({ ...commande, hook_event_name }, env).stdout).toBe('')
+    }
+  )
+
+  it('au retour d’une commande, rien n’est refusé, même une commande interdite au lancement', () => {
+    const retour = appeler({
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Bash',
+      tool_input: { command: 'git reset --hard' }
+    })
+    expect(retour).toEqual({ status: 0, stdout: '' })
+  })
+
   it('un ordre lu par une étape de run ne s’y exécute pas : il reste au fil', () => {
     writeFileSync(
       journal,

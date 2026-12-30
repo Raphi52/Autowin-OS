@@ -71,16 +71,22 @@ it('lit et écrit par morceaux avec un descripteur', async () => {
   expect(tampon.toString()).toBe('cde')
 })
 
-it('garde une base SQLite d’une ouverture à l’autre, et la perd avec son fichier', async () => {
-  const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
-  const chemin = join(racine, 'texte.sqlite')
-  const premiere = new DatabaseSync(chemin)
-  premiere.exec('CREATE TABLE t (n INTEGER); INSERT INTO t VALUES (7)')
-  premiere.close()
-  expect(new DatabaseSync(chemin).prepare('SELECT n FROM t').get()).toEqual({ n: 7 })
-  await rm(chemin)
-  expect(() => new DatabaseSync(chemin).prepare('SELECT n FROM t')).toThrow(/no such table/)
-})
+// `node:sqlite` : l'app (Node d'Electron) l'a, le Node 20 du poste non ; sans lui, rien à garder en mémoire.
+const sansModuleSqlite = !process.getBuiltinModule('node:sqlite')
+
+it.skipIf(sansModuleSqlite)(
+  'garde une base SQLite d’une ouverture à l’autre, et la perd avec son fichier',
+  async () => {
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+    const chemin = join(racine, 'texte.sqlite')
+    const premiere = new DatabaseSync(chemin)
+    premiere.exec('CREATE TABLE t (n INTEGER); INSERT INTO t VALUES (7)')
+    premiere.close()
+    expect(new DatabaseSync(chemin).prepare('SELECT n FROM t').get()).toEqual({ n: 7 })
+    await rm(chemin)
+    expect(() => new DatabaseSync(chemin).prepare('SELECT n FROM t')).toThrow(/no such table/)
+  }
+)
 
 it('laisse les sources du dépôt au vrai disque', () => {
   expect(readFileSync(join(process.cwd(), 'package.json'), 'utf8')).toContain('"name"')

@@ -439,7 +439,7 @@ export async function mesurerAvecRapport(
   workspaceRoot: string,
   cible: readonly string[],
   /** Binaires du dépôt mesuré (voir `spawnVerify`) ; défaut : ceux du dossier du tour. */
-  binDir?: string,
+  binDir?: string | readonly string[],
   /** Signal d'arrêt du tour : le Stop de l'utilisateur tue la mesure en cours. */
   signal?: AbortSignal,
   /** Bornes propres à l'appelant (suite de fin de plan), prises telles quelles ; défaut : `verifyTimeoutMs`. */

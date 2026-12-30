@@ -162,7 +162,7 @@ export function marquerLance(
 }
 
 /**
- * Un lot qui retient d'autres lots est signalé au chef à 1 h de travail, puis toutes les heures. C'était
+ * Un lot en cours est signalé au chef à 1 h de travail, puis toutes les heures. C'était
  * 2 h : le 30/12/2026 (plan-502d009e), cinq lots en file depuis 10 h 25 n'ont été signalés qu'à midi.
  */
 export const LOT_QUI_TRAINE_MS = 60 * 60_000
@@ -175,7 +175,9 @@ export const travailDuLot = (lot: LotDuPlan, maintenant: number): number =>
  * LES LOTS QUI AVANCENT SANS FINIR. Le chef n'était réveillé qu'à la FIN d'un lot : le lot 23 de
  * plan-39b038a7 (28/12/2026) a passé 5 h 15 sur 6 h 18 à attendre ses propres simulations, onze lots
  * derrière lui, et c'est l'utilisateur qui l'a vu. Rien n'est coupé ici : le chef tranche.
- * Un lot que personne n'attend, ou dont la reprise est en file (rien ne tourne), ne compte pas.
+ * Un lot dont la reprise est en file (rien ne tourne) ne compte pas. Un lot qu'aucun autre n'attend
+ * compte : il retient le contrôle final. Exclu jusqu'au 29/12/2026, le dernier lot du plan-b5c66240 a
+ * travaillé 8 h sans réveiller personne.
  */
 export function lotsQuiTrainent(plan: PlanDeLots, maintenant: number): LotDuPlan[] {
   if (plan.statut !== 'en-cours') return []
@@ -184,8 +186,7 @@ export function lotsQuiTrainent(plan: PlanDeLots, maintenant: number): LotDuPlan
       lot.etat === 'en-cours' &&
       !lot.repriseEnFile &&
       lot.passage !== undefined &&
-      travailDuLot(lot, maintenant) >= LOT_QUI_TRAINE_MS * ((lot.alertesDeLenteur ?? 0) + 1) &&
-      plan.lots.some((l) => l.etat === 'a-faire' && prerequisDe(l).includes(lot.rang))
+      travailDuLot(lot, maintenant) >= LOT_QUI_TRAINE_MS * ((lot.alertesDeLenteur ?? 0) + 1)
   )
 }
 
@@ -193,6 +194,9 @@ export function lotsQuiTrainent(plan: PlanDeLots, maintenant: number): LotDuPlan
  * LE MÊME TRAVAIL FAIT DEUX FOIS : les lots en cours, de tous les plans du même projet, qui annoncent
  * les fichiers de `lot`. Le 28/12/2026, deux plans réglaient la même difficulté en même temps, chacun
  * avec ses heures de simulation, et aucun chef ne voyait le plan de l'autre.
+ *
+ * Un lot qui n'annonce aucun fichier (la correction du contrôle final) reprend tout son plan : il compte
+ * pour les fichiers de tous ses lots.
  */
 export function lotsSurLesMemesFichiers(
   plans: readonly PlanDeLots[],
@@ -200,12 +204,15 @@ export function lotsSurLesMemesFichiers(
   lot: LotDuPlan
 ): Array<{ plan: PlanDeLots; lot: LotDuPlan; communs: string[] }> {
   const dossier = (p: PlanDeLots): string => normaliserChemin(p.dossier ?? '')
+  const travailles = (p: PlanDeLots, l: LotDuPlan): Pick<LotDuPlan, 'fichiers'> =>
+    l.fichiers.length ? l : { fichiers: [...new Set(p.lots.flatMap((x) => x.fichiers))] }
+  const siens = travailles(plan, lot)
   return plans
     .filter((p) => p.statut === 'en-cours' && dossier(p) === dossier(plan))
     .flatMap((p) =>
       p.lots
         .filter((l) => l.etat === 'en-cours' && (p.id !== plan.id || l.rang !== lot.rang))
-        .map((l) => ({ plan: p, lot: l, communs: fichiersCommuns(lot, l) }))
+        .map((l) => ({ plan: p, lot: l, communs: fichiersCommuns(siens, travailles(p, l)) }))
     )
     .filter((v) => v.communs.length > 0)
 }

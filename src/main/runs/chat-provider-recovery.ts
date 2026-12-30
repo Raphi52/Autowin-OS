@@ -124,6 +124,8 @@ export interface RecoverableChatProviderCall {
    * aucun — voir {@link reglagesDeReprise}.
    */
   bindingFige?: RoleBinding
+  /** Heure du premier événement du tour : `updatedAt` avance avec lui et ne dit pas quand il a commencé. */
+  debutDuTour?: number
   updatedAt: number
 }
 
@@ -292,8 +294,10 @@ function derniereReprisePossible(
     }
   }
   if (!latest) return undefined
+  const debutDuTour = events.find((e) => typeof e.at === 'number')?.at
   return {
     ...latest,
+    ...(typeof debutDuTour === 'number' ? { debutDuTour } : {}),
     ...(settledActions.size > 0 ? { settledActions: [...settledActions.values()] } : {})
   }
 }

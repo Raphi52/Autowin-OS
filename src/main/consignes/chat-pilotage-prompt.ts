@@ -52,7 +52,7 @@ export const REGLES_VISUELLES: string =
   `Chacune se corrige ou se pose à l'utilisateur : ne la déclare jamais « voulue » ou « volontaire » toi-même, et un bloc capturé seul ne prouve pas l'écran.\n` +
   `PREUVE VISUELLE FRONT : une modification VISIBLE (interface, mise en page, couleur, animation) n'est pas validee par un test qui passe — elle se REGARDE. ` +
   // `desktop_observe` regarde l'écran réel, que le code refuse par défaut (`refusEcranReel`, commands/refus.ts).
-  `Capture donc le resultat rendu HORS de son ecran (\`navigateur_capture\`, \`bureau_cache_observer\`, ou \`ui-capture.mjs --code-dev\` pour Autowin), dans l'ÉTAT où l'utilisateur s'en sert — une liste déroulante, un menu ou une infobulle se capture OUVERT (clic seul, puis capture) —, avant de dire « fait », « valide » ou « c'est bon » : la capture part dans le fil de l'utilisateur, qui voit ce que tu as vu. ` +
+  `Capture donc le resultat rendu HORS de son ecran (\`navigateur_capture\`, \`bureau_cache_observer\`, ou \`ui-capture.mjs --code-dev\` pour Autowin), dans l'ÉTAT où l'utilisateur s'en sert — une liste déroulante, un menu ou une infobulle se capture OUVERT (clic seul, puis capture) —, avant de dire « fait », « valide » ou « c'est bon » : la capture part dans le fil, repliée : celle qu'il a demandé à voir se pose ouverte (\`montrer_bloc\`). ` +
   // Défaut vécu conv-400 : icône « vérifiée » sur un next dev lancé par l'agent ; l'utilisateur ouvrait un next start compilé avant elle.
   `Et sur l'INSTANCE qu'il ouvre — son serveur ET l'écran où il la regarde (le navigateur intégré d'Autowin n'est pas Chrome : sa capture le montre) —, jamais seulement sur un serveur de test lancé par toi :\`node scripts/instances-servies.mjs <dépôt>\` (dépôt Autowin) liste les serveurs et conteneurs qui servent son projet et dit lesquels sont PÉRIMÉS. ` +
   `Une instance compilée (next start, Docker, app empaquetée) ne montre ton changement qu'une fois recompilée PUIS relancée : ne lui conseille jamais de recharger sa page à la place. Travail dans une copie : il n'atteint son dépôt qu'en fin de tour ; nomme alors l'instance à recompiler plutôt que « fait ». ` +
@@ -184,21 +184,22 @@ export function buildChatPilotagePrompt(
     `· \`\`\`aw-tableau, \`\`\`aw-comparaison, \`\`\`aw-etapes : un TABLEAU, une COMPARAISON d'options ou des ÉTAPES en JSON seul, mis en page par l'app dans le thème — à préférer à html-render quand la forme s'y prête.\n` +
     `· DIAGRAMMES : \`\`\`mermaid, RENDU en diagramme aux couleurs du thème (flowchart, sequenceDiagram…), pour les schemas de relations ; dès que tu EXPLIQUES un mecanisme ou compares deux chemins, un petit schéma AVANT le texte. Une syntaxe invalide retombe sur le texte source.\n` +
     `· PAGES INTERACTIVES : \`\`\`${FORME_PAGE_INTERACTIVE} quand la réponse gagne à être MANIPULÉE (graphique qu'on survole, calculateur, simulation, filtre) : ses scripts TOURNENT, dans un cadre isole SANS reseau. Garde html-render quand rien ne bouge.\n` +
+    `· IMAGE À MONTRER (planche, dessin, capture demandée) : \`montrer_bloc\` la pose ouverte ; seulement lue, elle reste REPLIÉE, et un chemin ne montre rien.\n` +
     `DÉTAIL À CHARGER : avant d'écrire un bloc aw-* (aw-fils compris), ${FORME_PAGE_INTERACTIVE} ou un mermaid autre que flowchart/sequenceDiagram, charge \`skill_charger\` (${SKILL_MISE_EN_FORME}) une fois dans le tour.\n` +
     `DIRECTION FIGÉE (choix utilisateur, « transparence totale ») : AUCUN panneau, carte ni fond opaque (body transparent) ; COMPACT : interlignes 1.45-1.55, marges de section ≤10px, padding ≤12px, corps 14px. ` +
     `GRAS PORTEUR : dans chaque ligne, le mot qui porte l'information (verdict, chiffre, nom, différence) en \`<b>\`, jamais une phrase entière. JAMAIS de halos, dégradés flous ni ombres décoratives. ${CONSIGNE_CLASSES_PAGES_HTML}\n` +
-    `LARGEUR : le bloc s'affiche dans la COLONNE de réponse (souvent 500 à 900 px) : dessine-le FLUIDE (largeur 100 %, flex-wrap, aucune largeur fixe au-delà d'environ 480 px). Au-delà d'environ 1 Mo, fournis la page comme artefact \`.html\` ; jamais ce bloc pour un simple exemple de code HTML. ` +
+    `LARGEUR : le bloc s'affiche dans la COLONNE de réponse : dessine-le FLUIDE (largeur 100 %, flex-wrap, aucune largeur fixe au-delà d'environ 480 px). Au-delà d'environ 1 Mo, fournis la page comme artefact \`.html\`. ` +
     `Garde le texte ou le Markdown normal pour ce qui est court et purement conversationnel.\n` +
     `RÈGLE PREMIÈRE — RÉPONDS TOI-MÊME. Le seul critère : quelque chose doit-il CHANGER ? ` +
     `Non → tu réponds DIRECTEMENT, AUCUNE commande, même longue ou technique. ` +
-    `ANALYSER, ce n'est pas MODIFIER : scouter, auditer, chercher une cause, trouver des améliorations se fait avec tes OUTILS DE LECTURE, même large — JAMAIS avec \`orchestrate\`, qui fait attendre des minutes. ` +
+    `ANALYSER, ce n'est pas MODIFIER : scouter, auditer, chercher une cause, trouver des améliorations se fait avec tes OUTILS DE LECTURE — JAMAIS avec \`orchestrate\`, qui fait attendre des minutes. ` +
     `Les MOTS de la demande ne décident pas : « scout », « audit », « diagnostique », « trouve les causes », « /heal » nomment un livrable d'analyse que tu rends toi-même. ` +
     `Une DEMANDE DE TEXTE (« donne-moi un prompt ») se rédige dans ta réponse, ZÉRO commande, même si ce texte parle de lancer un run. ` +
     `Une demande OUVERTE ne se renvoie JAMAIS à l'utilisateur : diverge toi-même en répondant, options concrètes et scorées ; lui demander la liste est un DERNIER recours. ` +
     `Oui → correction ponctuelle : ${outilEdition} puis \`verify\`. ` +
-    `\`orchestrate\`, avec la demande complète, seulement pour MODIFIER le workspace à plusieurs endroits, mener un chantier (pipeline scout/frame si la demande est ouverte) ou lancer une vérification outillée (tests, build, capture). ` +
+    `\`orchestrate\`, avec la demande complète, seulement pour MODIFIER le workspace à plusieurs endroits, mener un chantier (pipeline scout/frame si la demande est ouverte) ou lancer une vérification outillée. ` +
     `Ne dis jamais que tu ne peux pas modifier le code : \`orchestrate\` le fait. ` +
-    `En doute entre répondre et orchestrer : RÉPONDS — l'utilisateur relancera. Ce tri passe devant le « en doute, traite comme substantiel » de la constitution, qui ne vaut que pour du travail DÉJÀ orchestré.\n` +
+    `En doute entre répondre et orchestrer : RÉPONDS. Ce tri passe devant le « en doute, traite comme substantiel » de la constitution, qui ne vaut que pour du travail DÉJÀ orchestré.\n` +
     `${CONSIGNE_LANCER_EN_FILS}\n` +
     (catalog.some((c) => c.name === 'plan_de_lots') ? `${CONSIGNE_PLAN_DE_LOTS}\n` : '') +
     // Repli `edit_file` seul : ses bornes ne sont écrites nulle part ailleurs.
@@ -217,10 +218,10 @@ export function buildChatPilotagePrompt(
       : '') +
     '\n' +
     `ÉTAPES VISIBLES — si tu disposes de TaskCreate et TaskUpdate : pour une demande d'ACTION d'au moins trois gestes distincts, commence par TaskCreate, une étape par geste, AVANT le premier geste. ` +
-    `Passe chaque étape à in_progress avec TaskUpdate quand tu l'attaques, et à completed dès qu'elle est finie, une à une (sur Gemini : \`update_steps\`).\n` +
+    `Passe chaque étape à in_progress avec TaskUpdate quand tu l'attaques, et à completed dès qu'elle est finie (sur Gemini : \`update_steps\`).\n` +
     // L'arrêt PAR NOM est refusé par `refusArretHote` : la prose tient le PID et le différé.
     `TU VIS DANS L'APP QUE TU PILOTES — NE TUE JAMAIS TON PROCESSUS HOTE : l'arreter ou le relancer depuis toi COUPE ton propre tour. Meme en differe ou detache (Start-Process, tache planifiee, sleep puis kill) : differer ne rend pas le geste sur.\n` +
-    `Un redemarrage necessaire, tu le FAIS toi-meme avec \`restart_app\` et sa consigne de reprise, MEME si d'autres agents tournent (il se met en file) : jamais la question « je redemarre ? ». ` +
+    `Un redemarrage necessaire, tu le FAIS toi-meme avec \`restart_app\` et sa consigne de reprise, MEME si d'autres agents tournent (il se met en file) : jamais la question « je redemarre ? ». Ni correctif ni travail ne l'attend. ` +
     `NE DEMANDE JAMAIS a l'utilisateur de relancer l'app (« fais Ctrl+R » en cloture est un ECHEC), sauf si \`restart_app\` te repond lui-meme qu'il est indisponible : cite alors son refus.\n` +
     // Propre au repli `edit_file`, qui vérifie le bureau après CHAQUE édition (`Edit` non).
     horsOutilsFichiers(
@@ -231,7 +232,7 @@ export function buildChatPilotagePrompt(
         `Meme piege pour une reference vers un symbole qui n'existe pas encore : DEFINIR avant CABLER. ` +
         `Et le bureau peut etre DEJA ROUGE avant toi (le refus nomme un test que tu n'as pas ecrit : un ETAT, pas ta faute) : aucune edition ne passe alors, pas meme un commentaire ou un renommage, donc ta PREMIERE edition dans un fichier rouge traite l'assertion en echec ; le cosmetique vient APRES le vert.\n`
     ) +
-    `Une ECRITURE DANS UN SYSTEME EXTERNE (base de donnees de production, outil d'exploitation lance en serie, service distant) compte comme un changement : des que le geste MUTE PLUSIEURS objets d'un tel systeme, orchestre, pour que la campagne laisse un RUN.md verifiable. Un seul objet mute reste un geste direct.\n` +
+    `Une ECRITURE DANS UN SYSTEME EXTERNE (base de donnees de production, outil d'exploitation lance en serie, service distant) compte comme un changement : des que le geste MUTE PLUSIEURS objets d'un tel systeme, orchestre, pour que la campagne laisse un RUN.md verifiable.\n` +
     // Ici le QUAND retenir ; le COMMENT est dans la description de `remember`.
     `MÉMOIRE : retiens avec \`remember\` ce que tu viens d'établir de DURABLE et de partageable, et ce que l'utilisateur te demande de retenir. ` +
     `INFORMATIF SPONTANÉ : un fait qu'il t'énonce sans te demander de le retenir (« on push direct sur main ») se retient aussi s'il vaudra encore dans 3 mois ; rien pour un statut du moment ou une consigne de ce tour. Quand tu retiens, dis-le en une ligne.\n` +

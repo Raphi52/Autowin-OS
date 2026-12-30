@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -59,4 +60,42 @@ describe('la fin d’un agent — sans gel', () => {
     await attendreQue(() => !existsSync(journal))
     expect(lectures(journal, diagnostic)).toEqual([])
   })
+
+  it.runIf(process.platform === 'win32')(
+    'retire le diagnostic vide qu’un autre programme tenait encore à la fin de l’agent',
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), 'fin-sans-gel-'))
+      dossiers.push(root)
+      const feu = join(root, 'feu-vert')
+      const fichier = join(root, 'agent.mjs')
+      writeFileSync(
+        fichier,
+        `import { existsSync } from 'node:fs'
+        const fin = setInterval(() => existsSync(${JSON.stringify(feu)}) && clearInterval(fin), 50)`
+      )
+      const run = spawnSurvivable({
+        bin: process.execPath,
+        args: [fichier],
+        journalRoot: root,
+        runId: 'run-diagnostic-tenu'
+      })
+      // Sans partage de l'effacement, comme un antivirus ou l'indexation de Windows.
+      const lecteur = spawn('powershell.exe', [
+        '-NoProfile',
+        '-Command',
+        `$f=[IO.File]::Open('${run.diagnosticPath}','Open','Read','ReadWrite');'tenu';[void][Console]::In.ReadLine();$f.Close()`
+      ])
+      try {
+        await new Promise((tenu) => lecteur.stdout.once('data', tenu))
+        writeFileSync(feu, '')
+        await new Promise((fini) => run.child.once('close', fini))
+        await new Promise((suite) => setTimeout(suite, 500))
+        expect(existsSync(run.diagnosticPath!)).toBe(true)
+      } finally {
+        lecteur.stdin.end('\n')
+      }
+      await vi.waitFor(() => expect(existsSync(run.diagnosticPath!)).toBe(false), 10_000)
+    },
+    60_000
+  )
 })

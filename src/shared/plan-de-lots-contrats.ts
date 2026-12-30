@@ -175,6 +175,8 @@ export interface LotDuPlan {
   travailAvant?: number
   /** Paliers d'une heure de travail, tous passages réunis, déjà signalés au chef (`lotsQuiTrainent`). */
   alertesDeLenteur?: number
+  /** Ordres de livrer déjà envoyés par l'app à une correction trop longue (`correctionsALivrer`). */
+  ordresDeLivrer?: number
   /**
    * Lot qui attend sa publication : les runs de son fil vus BLOQUÉS après la note. La
    * publication de l'un d'eux le fait passer « fait », comme celle du dernier run de SON tour — un

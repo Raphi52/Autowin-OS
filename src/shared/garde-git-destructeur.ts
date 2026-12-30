@@ -758,6 +758,16 @@ export function controlerAppel(j, fichiers, confirme) {
     if (motif) return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: motif } };
     return;
   }
+  // AU RETOUR D'UNE COMMANDE : ce qui est arrivé pendant qu'elle tournait est lu avant la suivante. Remis au
+  // seul lancement, l'ordre « arrête ces simulations » partait AVEC la simulation suivante et n'était lu
+  // qu'à sa fin (conv-565, 29/12/2026 : 17 puis 36 min). La commande a déjà tourné : aucun refus ici.
+  if (!fichiers && (j.hook_event_name === 'PostToolUse' || j.hook_event_name === 'PostToolUseFailure')) {
+    // Le prochain outil coupera l'appel : les messages attendent l'appel relancé.
+    if ((lireOrientations() || {}).coupe) return;
+    const arrives = [orientationsEnAttente(), messagesEnAttente(j)].filter(Boolean).join('\\n\\n');
+    if (arrives) return { hookSpecificOutput: { hookEventName: j.hook_event_name, additionalContext: arrives } };
+    return;
+  }
   const t = j.tool_input || {};
   const cmd = fichiers ? '' : t.command || '';
   const chemins = fichiers || [t.file_path || t.notebook_path || ''];

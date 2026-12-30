@@ -25,7 +25,13 @@ import {
   type VuePlanDeLots
 } from '../../shared/plan-de-lots-contrats'
 import { coutDuPlan } from '../../shared/plan-de-lots-couts'
-import { annonceDAccord, correctionDuJuge } from '../../shared/plan-de-lots-correction'
+import {
+  annonceDAccord,
+  correctionDuJuge,
+  correctionsALivrer,
+  noterOrdreDeLivrer,
+  ordreDeLivrer
+} from '../../shared/plan-de-lots-correction'
 import { refusDAttenteSansMotif } from '../../shared/plan-de-lots-enchainement'
 import {
   attendLaRepriseDeLApp,
@@ -1227,23 +1233,30 @@ export class CoordinateurDesPlans {
     } else if (annoncerJugement) this.#confirmerAnnonce(plan)
   }
 
+  #tousLesPlans(): PlanDeLots[] {
+    return [...this.#plans].flatMap((p) => this.#plan(p.id) ?? [])
+  }
+
   /**
    * Passe périodique (`ipc/chat-plans-et-taches.ts`) : réveille le chef d'un lot qui traîne. Chef
    * occupé, ou tour refusé : rien n'est noté, la passe suivante réessaie. Ne lève jamais.
    */
   async signalerLesLotsQuiTrainent(): Promise<void> {
     for (const { id } of [...this.#plans]) {
+      await this.#faireLivrerLesCorrections(id)
       try {
         const plan = this.#plan(id)
         const maintenant = this.#maintenant()
         const lots = plan ? lotsQuiTrainent(plan, maintenant) : []
         if (!plan || !lots.length || !this.#deps.existe(plan.chef)) continue
-        const autres = [...this.#plans].flatMap((p) => this.#plan(p.id) ?? [])
         if (this.#deps.fermetureEngagee?.()) return
         if (this.#reveilEnCours.has(plan.chef) || this.#tourActif(plan.chef)) continue
         this.#reveilEnCours.add(plan.chef)
         const r = await tenterLancement(() =>
-          this.#deps.lancer(plan.chef, promptDeLenteur(plan, lots, maintenant, autres))
+          this.#deps.lancer(
+            plan.chef,
+            promptDeLenteur(plan, lots, maintenant, this.#tousLesPlans())
+          )
         )
         if (!r.ok) {
           this.#reveilEnCours.delete(plan.chef)
@@ -1256,6 +1269,25 @@ export class CoordinateurDesPlans {
           this.#poser(lots.reduce((p, lot) => noterLenteur(p, lot.rang, maintenant), actuel))
       } catch (e) {
         this.#journal(`lots qui traînent du plan ${id} non examinés`, e)
+      }
+    }
+  }
+
+  /** L'ordre part au nom du chef, même occupé : son tour dure parfois des heures à surveiller ce lot. */
+  async #faireLivrerLesCorrections(id: string): Promise<void> {
+    const ordonner = this.#deps.ordonner
+    const plan = this.#plan(id)
+    if (!plan || !ordonner || this.#deps.fermetureEngagee?.()) return
+    const maintenant = this.#maintenant()
+    for (const lot of correctionsALivrer(plan, maintenant)) {
+      // Un fil au repos recevrait un tour neuf au lieu d'un message dans le tour qui travaille.
+      if (!lot.fil || !this.#tourActif(lot.fil)) continue
+      try {
+        await ordonner(plan.chef, lot.fil, ordreDeLivrer(lot, maintenant))
+        const actuel = this.#plan(id)
+        if (actuel) this.#poser(noterOrdreDeLivrer(actuel, lot.rang, maintenant))
+      } catch (e) {
+        this.#journal(`ordre de livrer non remis à ${lot.fil}`, e)
       }
     }
   }
@@ -1534,7 +1566,7 @@ export class CoordinateurDesPlans {
       plan.id,
       rang,
       fil,
-      promptDuLot(lance, lotLance, dossierDeBranche, this.#travailGarde(fil)),
+      promptDuLot(lance, lotLance, dossierDeBranche, this.#travailGarde(fil), this.#tousLesPlans()),
       lotLance.modele,
       dossierDeBranche
     )

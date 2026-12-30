@@ -92,6 +92,15 @@ export class DepensesDuPilote {
     }
   }
 
+  /** Un tour repris après un redémarrage se compte depuis son vrai départ, pas depuis la reprise. */
+  private get dureeMs(): number {
+    const { recovery, turnStartedAtMs } = this.contexte
+    const debut = recovery?.call.debutDuTour
+    return debut === undefined
+      ? Math.round(performance.now() - turnStartedAtMs)
+      : Math.max(0, Date.now() - debut)
+  }
+
   private rapprocher(metrics: Mesures): void {
     const { conversationId, turnId, scheduledTasks, watchdogEngine } = this.contexte
     if (!conversationId) return
@@ -114,16 +123,8 @@ export class DepensesDuPilote {
   }
 
   private persister(usage: ExecutionUsageSnapshot): void {
-    const {
-      conversationId,
-      turnId,
-      recovery,
-      signal,
-      turnStartedAtMs,
-      causalTrace,
-      broadcast,
-      extrait
-    } = this.contexte
+    const { conversationId, turnId, recovery, signal, causalTrace, broadcast, extrait } =
+      this.contexte
     const { persistedSupervisedUsage, chatCostRecorder, derniereEntree, derniereEntreeCache } = this
     if (!conversationId || sameExecutionUsage(persistedSupervisedUsage, usage)) return
     this.persistedSupervisedUsage = persistChatUsageSettlement({
@@ -139,7 +140,7 @@ export class DepensesDuPilote {
       arretVoulu:
         signal.aborted &&
         terminalDuTour({ aborted: true, reason: signal.reason }).kind === 'cancelled',
-      durationMs: Math.round(performance.now() - turnStartedAtMs),
+      durationMs: this.dureeMs,
       text: extrait() || undefined,
       traceStore: causalTrace
     })
@@ -235,9 +236,9 @@ export class DepensesDuPilote {
   }
 
   terminer(usage?: PilotEvent['usage']): void {
-    const { conversationId, turnId, turnStartedAtMs, extrait } = this.contexte
+    const { conversationId, turnId, extrait } = this.contexte
     const { chatCostRecorder } = this
-    const durationMs = Math.round(performance.now() - turnStartedAtMs)
+    const durationMs = this.dureeMs
     if (conversationId) {
       this.compterReprise(durationMs)
       if (!this.supervisedUsage) {

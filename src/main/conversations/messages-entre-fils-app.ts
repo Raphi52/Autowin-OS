@@ -64,6 +64,8 @@ export interface ContexteFils {
    * répondre à un lot qui l'attend. Absent → aucun lien.
    */
   lienDePlan?: (a: string, b: string) => boolean
+  /** `chef` mène-t-il le plan dont `lot` est un lot ? Son ordre vaut alors pour le travail en cours. */
+  estLeChefDe?: (chef: string, lot: string) => boolean
 }
 
 /**
@@ -228,7 +230,8 @@ export function ecrireAUnFil(
     nature,
     texte,
     ...(repondA ? { repondA } : {}),
-    ...(preuve ? { preuve } : {})
+    ...(preuve ? { preuve } : {}),
+    ...(nature === 'ordre' && ctx.estLeChefDe?.(de, a) === true ? { duChef: true as const } : {})
   }
   try {
     io.ajouter(journal, JSON.stringify(message))

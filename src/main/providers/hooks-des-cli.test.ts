@@ -231,7 +231,7 @@ describe('verifierControlesCodex', () => {
           texte,
           relire &&
             function (this: unknown, cle, lue) {
-              return relire.call(this, cle, lue, {})
+              return Reflect.apply(relire, this, [cle, lue, {}])
             }
         )
       )

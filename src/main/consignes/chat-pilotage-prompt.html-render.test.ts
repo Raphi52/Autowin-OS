@@ -45,4 +45,19 @@ describe('chat HTML rendering contract', () => {
     expect(tourTouchantAuVisuel('montre-moi six variantes de la maquette du menu')).toBe(true)
     expect(tourTouchantAuVisuel('/draft la page des réglages')).toBe(true)
   })
+
+  /**
+   * DÉFAUT VÉCU (conv-570) : une planche demandée, rendue par son seul chemin. Le message (« montre les
+   * moi toutes sur une planche ») n'ouvre pas le bloc visuel : la règle doit être servie à CHAQUE tour.
+   * Et le bloc visuel affirmait que l'utilisateur « voit ce que tu as vu », alors que l'image est repliée.
+   */
+  it('dit à chaque tour qu une image demandée se pose ouverte dans le fil', () => {
+    expect(
+      tourTouchantAuVisuel("attend montre les moi toutes sur une planche et j'en elimine un")
+    ).toBe(false)
+    const prompt = buildChatPilotagePrompt([])
+    expect(prompt).toMatch(/IMAGE À MONTRER[^\n]*`montrer_bloc`[^\n]*REPLIÉE/u)
+    expect(REGLES_VISUELLES).not.toContain('qui voit ce que tu as vu')
+    expect(REGLES_VISUELLES).toContain('repliée')
+  })
 })

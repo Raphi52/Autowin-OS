@@ -9,6 +9,7 @@ import {
   blocDuContenu,
   estUnFluxDeBloc,
   nombreDeBoutons,
+  OCTETS_MAX_IMAGE,
   preparerBlocAMontrer,
   PREFIXE_FLUX_BLOC
 } from './montrer-bloc-command'
@@ -103,6 +104,47 @@ describe('montrer_bloc — lecture du fichier', () => {
     writeFileSync(join(dossier, 'rendu.md'), page('html-render'))
     expect(preparerBlocAMontrer({ path: 'tri.md' }, dossier)).toMatchObject({ ok: true })
     expect(preparerBlocAMontrer({ path: 'rendu.md' }, dossier)).toMatchObject({ ok: false })
+  })
+
+  /**
+   * DÉFAUT VÉCU (conv-570, 29/12/2026) : « montre les moi toutes sur une planche ». L'agent a fabriqué
+   * et relu la planche, puis donné son CHEMIN : le fil ne la portait que dans un bloc d'image replié, et
+   * l'utilisateur a dû l'ouvrir lui-même. Aucun outil ne posait une image ouverte dans la réponse.
+   */
+  it('une image est posée OUVERTE dans le fil, sans revenir au modèle', () => {
+    const dossier = mkdtempSync(join(tmpdir(), 'aos-bloc-'))
+    const octets = Buffer.from('image de planche')
+    writeFileSync(join(dossier, 'planche 11.png'), octets)
+    const pret = preparerBlocAMontrer({ path: 'planche 11.png' }, dossier)
+    expect(pret).toMatchObject({ ok: true, resume: { montre: true, image: 'planche 11.png' } })
+    if (!pret.ok) return
+    expect(pret.bloc.startsWith('```html-render\n')).toBe(true)
+    expect(pret.bloc.endsWith('\n```')).toBe(true)
+    expect(pret.bloc).toContain(`src="data:image/png;base64,${octets.toString('base64')}"`)
+    expect(pret.bloc).toContain('alt="planche 11.png"')
+    expect(pret.bloc).not.toContain('<details')
+    expect(JSON.stringify(pret.resume)).not.toContain('base64')
+  })
+
+  it('une image lourde est réduite ; sans réduction possible, le refus le dit', () => {
+    const dossier = mkdtempSync(join(tmpdir(), 'aos-bloc-'))
+    writeFileSync(join(dossier, 'lourde.png'), Buffer.alloc(OCTETS_MAX_IMAGE + 1))
+    const reduite = preparerBlocAMontrer({ path: 'lourde.png' }, dossier, undefined, () =>
+      Buffer.from('petite')
+    )
+    expect(reduite).toMatchObject({ ok: true, resume: { reduite: true } })
+    if (reduite.ok) expect(reduite.bloc).toContain('data:image/jpeg;base64,')
+    for (const reduire of [undefined, () => undefined, () => Buffer.alloc(OCTETS_MAX_IMAGE + 1)])
+      expect(
+        preparerBlocAMontrer({ path: 'lourde.png' }, dossier, undefined, reduire)
+      ).toMatchObject({ ok: false, raison: expect.stringContaining('réduire') })
+  })
+
+  it('un nom de fichier ne peut pas injecter de balise', () => {
+    const dossier = mkdtempSync(join(tmpdir(), 'aos-bloc-'))
+    writeFileSync(join(dossier, "a&b'c.png"), 'x')
+    const pret = preparerBlocAMontrer({ path: "a&b'c.png" }, dossier)
+    expect(pret.ok && pret.bloc).toContain('alt="a&amp;b&#39;c.png"')
   })
 })
 

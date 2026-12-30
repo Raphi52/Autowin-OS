@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { extname, isAbsolute, resolve } from 'node:path'
+import { basename, extname, isAbsolute, resolve } from 'node:path'
 import { MAX_PAGE_INTERACTIVE_CHARS } from '../../shared/scene-3d'
 
 /**
@@ -16,6 +16,9 @@ import { MAX_PAGE_INTERACTIVE_CHARS } from '../../shared/scene-3d'
  * même rendu, même filtre, mêmes boutons « Affiner la N » qu'un bloc écrit par l'agent, et le verrou
  * des boutons déjà envoyés (`promptsDesBoutons`, qui lit les parts texte) le retrouve après un
  * redémarrage. Il ne part JAMAIS au modèle IA : le résultat de la commande n'en donne que le résumé.
+ *
+ * Une IMAGE se pose aussi (conv-570) : le fil replie toute image lue dans une capsule, choix de
+ * l'utilisateur pour les captures de travail. Celle qu'il a DEMANDÉE doit rester ouverte dans la réponse.
  *
  * Chaque refus est NOMMÉ, comme `show_video` : un bloc mal fermé s'afficherait en texte brut, et
  * l'agent croirait l'avoir montré.
@@ -38,6 +41,21 @@ export const LANGAGES_DU_BLOC = ['html-render', 'html-interactif'] as const
 export type LangageDuBloc = (typeof LANGAGES_DU_BLOC)[number]
 
 const EXTENSIONS_ACCEPTEES = new Set(['.md', '.html', '.htm'])
+
+/** Images que le filtre du fil laisse passer en `data:` (chat-html-inline.ts). */
+const TYPES_IMAGE: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp'
+}
+
+/** Au-delà, l'image est réduite : encodée en base64 (+ un tiers), elle doit tenir sous `OCTETS_MAX_BLOC`. */
+export const OCTETS_MAX_IMAGE = 700 * 1024
+
+/** Réduit une image sous une taille ; `undefined` si c'est impossible (src/main/bureau/reduire-image.ts). */
+export type ReduireImage = (chemin: string, maxOctets: number) => Buffer | undefined
 
 /** Vrai pour le flux d'un bloc posé par `montrer_bloc` : ce n'est pas du texte dit par le modèle. */
 export function estUnFluxDeBloc(streamId: string | undefined): boolean {
@@ -135,10 +153,52 @@ function kilo(octets: number): string {
   return `${Math.round(octets / 1024)} ko`
 }
 
+const ECHAPPEMENTS: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;'
+}
+
+function preparerImage(
+  absolu: string,
+  type: string,
+  octets: number,
+  reduire: ReduireImage | undefined
+): BlocAMontrer {
+  const nom = basename(absolu)
+  const reduite = octets > OCTETS_MAX_IMAGE
+  const contenu = reduite ? reduire?.(absolu, OCTETS_MAX_IMAGE) : readFileSync(absolu)
+  if (!contenu || contenu.length > OCTETS_MAX_IMAGE)
+    return {
+      ok: false,
+      raison: `${nom} pèse ${kilo(octets)} et l'app n'a pas pu la réduire sous ${kilo(OCTETS_MAX_IMAGE)} : enregistre-la plus petite, en .png ou .jpg`
+    }
+  const source = `data:${reduite ? 'image/jpeg' : type};base64,${contenu.toString('base64')}`
+  const titre = nom.replace(/[&<>"']/g, (signe) => ECHAPPEMENTS[signe])
+  return {
+    ok: true,
+    bloc:
+      '```html-render\n' +
+      `<img src="${source}" alt="${titre}" style="display:block;max-width:100%;height:auto">\n` +
+      '```',
+    resume: {
+      montre: true,
+      chemin: absolu,
+      image: nom,
+      octets: contenu.length,
+      reduite,
+      note: 'L’image est posée, ouverte, dans le fil à la place de cet appel.'
+    }
+  }
+}
+
 export function preparerBlocAMontrer(
   args: Record<string, unknown>,
   dossierDeTravail: string,
-  maxOctets?: number
+  maxOctets?: number,
+  reduire?: ReduireImage
 ): BlocAMontrer {
   const demande = typeof args.path === 'string' ? args.path.trim() : ''
   if (demande === '') return { ok: false, raison: 'chemin manquant : `path` est obligatoire' }
@@ -147,14 +207,17 @@ export function preparerBlocAMontrer(
   // Un chemin absolu peut viser un autre dossier : l'agent le lit déjà avec ses propres outils, et le
   // bloc ne sort pas du poste (il s'affiche chez le même utilisateur).
   const absolu = isAbsolute(demande) ? resolve(demande) : resolve(dossierDeTravail, demande)
-  if (!EXTENSIONS_ACCEPTEES.has(extname(absolu).toLowerCase()))
+  const extension = extname(absolu).toLowerCase()
+  const typeImage = TYPES_IMAGE[extension]
+  if (!typeImage && !EXTENSIONS_ACCEPTEES.has(extension))
     return {
       ok: false,
-      raison: `${demande} n'est ni un .md ni un .html : seul un bloc html-render ou html-interactif se pose dans le fil`
+      raison: `${demande} n'est ni un .md, ni un .html, ni une image (${Object.keys(TYPES_IMAGE).join(' ')}) : rien d'autre ne se pose dans le fil`
     }
   if (!existsSync(absolu)) return { ok: false, raison: `fichier introuvable : ${demande}` }
   const stats = statSync(absolu)
   if (!stats.isFile()) return { ok: false, raison: `${demande} n'est pas un fichier` }
+  if (typeImage) return preparerImage(absolu, typeImage, stats.size, reduire)
   const tropLourd = (max: number): BlocAMontrer => ({
     ok: false,
     raison: `${demande} pèse ${kilo(stats.size)} : au-delà de ${kilo(max)}, une page se livre en artefact .html, pas dans le fil`

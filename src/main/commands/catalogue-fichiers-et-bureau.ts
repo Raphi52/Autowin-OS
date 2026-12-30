@@ -84,9 +84,9 @@ export const CATALOGUE_FICHIERS_ET_BUREAU: CommandSpec[] = [
      */
     name: 'montrer_bloc',
     description:
-      'Afficher dans le fil, à la place de cet appel, un bloc ```html-render ou ```html-interactif lu dans un fichier — boutons de choix compris, exactement comme si tu l’avais écrit. Le fichier est un .md qui ne contient QUE ce bloc (la sortie de scripts/draft-carrousel.mjs) ou une page .html brute (posée en html-render, ou dans `langage`). Le bloc ne t’est PAS renvoyé : tu reçois seulement son résumé (langage, taille, nombre de boutons). Ne le recopie donc jamais dans ta réponse. Contrôle-le d’abord avec html-render-apercu.mjs ou html-interactif-apercu.mjs.',
+      'Afficher dans le fil, à la place de cet appel, une IMAGE ouverte (.png, .jpg, .webp, .gif : planche, dessin, capture que l’utilisateur a demandé à voir ; réduite seule si elle est lourde) ou un bloc ```html-render ou ```html-interactif lu dans un fichier — boutons de choix compris, exactement comme si tu l’avais écrit. Pour un bloc, le fichier est un .md qui ne contient QUE ce bloc (la sortie de scripts/draft-carrousel.mjs) ou une page .html brute (posée en html-render, ou dans `langage`). Le bloc ne t’est PAS renvoyé : tu reçois seulement son résumé (langage, taille, nombre de boutons). Ne le recopie donc jamais dans ta réponse. Contrôle un bloc d’abord avec html-render-apercu.mjs ou html-interactif-apercu.mjs.',
     args: {
-      path: 'chemin du fichier .md ou .html, relatif au dossier de travail ou absolu',
+      path: 'chemin de l’image ou du fichier .md ou .html, relatif au dossier de travail ou absolu',
       langage: 'facultatif — html-render (défaut pour une page brute) ou html-interactif'
     },
     annotations: {

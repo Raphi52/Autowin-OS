@@ -90,6 +90,26 @@ describe('reprise des appels provider du chat direct', () => {
     )
   })
 
+  it('rend l’heure du premier événement du tour, pas celle du dernier essai', async () => {
+    root = mkdtempSync(join(tmpdir(), 'autowin-chat-provider-debut-'))
+    const essai = (attempt: number, at: number): TurnJournalEvent => ({
+      kind: 'provider-journal',
+      provider: 'claude',
+      token: `provider-${attempt}`,
+      journalPath: join(root, 'provider.stdout.jsonl'),
+      iteration: 0,
+      attempt,
+      streamId: `0:${attempt}`,
+      requestId: 'request-1',
+      at
+    })
+    appendTurnEvent(root, 'conv-1', 'turn-1', essai(0, 1_000))
+    appendTurnEvent(root, 'conv-1', 'turn-1', essai(1, 9_000))
+
+    const [call] = await listRecoverableChatProviderCallsAsync(root)
+    expect(call).toMatchObject({ token: 'provider-1', debutDuTour: 1_000 })
+  })
+
   it('refuse une reprise dont la politique persistée est invalide (fail-closed)', async () => {
     root = mkdtempSync(join(tmpdir(), 'autowin-chat-provider-policy-'))
     appendTurnEvent(root, 'conv-1', 'turn-1', {

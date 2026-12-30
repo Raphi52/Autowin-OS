@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -182,6 +182,24 @@ describe('entrée à blanc avec --tests', () => {
     expect(git(depot, 'worktree', 'list').split('\n')).toHaveLength(2)
     expect(readFileSync(join(copie, 'a.txt'), 'utf8')).toBe('ROUGE\n')
   }, 120_000)
+
+  it('nomme les suites vitest en échec, pas seulement leur nombre', () => {
+    const { depot, copie } = depotAvecSuite()
+    ecrire(depot, 'package.json', JSON.stringify({ scripts: { test: 'vitest run' } }))
+    ecrire(depot, '.gitignore', 'node_modules\n')
+    const suite = (attendu) => `import { expect, it } from 'vitest'\nit('compte', () => expect(1 + 1).toBe(${attendu}))\n`
+    ecrire(depot, 'compte.test.mjs', suite(2))
+    symlinkSync(join(fileURLToPath(new URL('..', import.meta.url)), 'node_modules'), join(depot, 'node_modules'), 'junction')
+    git(depot, 'add', '-A')
+    git(depot, 'commit', '-q', '-m', 'vitest')
+    git(copie, 'checkout', '-q', '--detach', 'main')
+    git(depot, 'update-ref', 'refs/autowin/base-de-fil/conv-9001', 'main')
+    ecrire(copie, 'compte.test.mjs', suite(3))
+    const avec = lancer(copie, '--tests', '--depot', depot)
+    unlinkSync(join(depot, 'node_modules')) // la jonction d'abord : le ménage ne doit pas la suivre
+    expect(avec.sortie).toMatch(/CONTRÔLE REFUSÉ : .* — compte\.test\.mjs/u)
+    expect(avec.code).toBe(4)
+  }, 180_000)
 
   it('une suite verte laisse entrer', () => {
     const { depot, copie } = depotAvecSuite()

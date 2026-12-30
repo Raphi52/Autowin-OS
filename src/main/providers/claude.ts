@@ -1293,6 +1293,17 @@ function avecHookApresOutil(
   }
 }
 
+/**
+ * MESSAGES ARRIVÉS PENDANT UNE COMMANDE : le script des gardes, relancé à son retour, remet à l'agent
+ * ce que l'utilisateur et les autres fils lui ont écrit entre-temps (`controlerAppel`).
+ */
+export function avecMessagesAuRetour(
+  reglages: Record<string, unknown>,
+  hookGarde: string
+): Record<string, unknown> {
+  return avecHookApresOutil(reglages, 'Bash|PowerShell|Monitor', hookGarde)
+}
+
 /** Le script d'alerte, dans le dossier du lancement ; `scripts/garde-agy-tour.mjs` l'y cherche aussi. */
 export const SCRIPT_TESTS_NON_COMPTES = 'tests-non-comptes.mjs'
 
@@ -2232,12 +2243,15 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       // Fichier neuf à chaque -p, y compris --resume. Sans activation explicite, le CLI reste
       // en Standard et les réglages personnels sont exclus par --setting-sources "".
       const standard = avecHooksTourDuProjet(
-        avecSignalDeCause(
-          avecGardeEcriture(
-            avecAvertissementDesTests(reglages, hookTests),
-            await gardeEcritureDuLancement(settingsDir, modAutowin)
+        avecMessagesAuRetour(
+          avecSignalDeCause(
+            avecGardeEcriture(
+              avecAvertissementDesTests(reglages, hookTests),
+              await gardeEcritureDuLancement(settingsDir, modAutowin)
+            ),
+            await signalDeCauseDuLancement(settingsDir, execution)
           ),
-          await signalDeCauseDuLancement(settingsDir, execution)
+          hookGarde
         ),
         execution?.cwd ?? readOnlyCwd
       )

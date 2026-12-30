@@ -41,6 +41,7 @@ async function banc(lots = [lot('difficulte'), lot('version', [1])]) {
   await coord.outil('conv-1', { plan: { titre: 'Jeu', lots } })
   return {
     coord,
+    lancements,
     occupes,
     refus,
     reveils: () => lancements.filter((l) => l.fil === 'conv-1').map((l) => l.prompt),
@@ -89,10 +90,18 @@ describe('lot qui travaille longtemps et retient la suite', () => {
     expect(b.reveils()).toHaveLength(1)
   })
 
-  it('un lot que personne n’attend ne réveille pas le chef', async () => {
-    const b = await banc([lot('seul'), lot('autre')])
-    await b.apres(9)
-    expect(b.reveils()).toEqual([])
+  /*
+   * plan-b5c66240, lot 7 « Correction du contrôle final » (29/12/2026) : 8 h de travail, 7 h en commandes
+   * longues, aucun réveil. Dernier du plan, aucun lot ne l'attendait : seul le contrôle final était retenu.
+   */
+  it('le dernier lot d’un plan réveille aussi le chef : il retient le contrôle final', async () => {
+    const b = await banc([lot('correction'), lot('voisin')])
+    await b.apres(2.1)
+    expect(b.reveils()).toHaveLength(1)
+    expect(b.reveils()[0]).toContain('au travail depuis 2 h 06, retient le contrôle final du plan')
+    await b.finDuTourDuChef()
+    await b.apres(6)
+    expect(b.reveils()).toHaveLength(2)
   })
 
   /*
@@ -124,5 +133,30 @@ describe('lot qui travaille longtemps et retient la suite', () => {
     expect(reveil).toContain('« Difficulte » du plan « Boss »')
     expect(reveil).toContain('src/difficulte.ts')
     expect(reveil).not.toContain('« decor »')
+  })
+
+  /*
+   * 29/12/2026 : conv-565 et conv-575, deux corrections de contrôle final, réglaient la même difficulté.
+   * Un lot de correction n'annonce aucun fichier : il était invisible, et aucun des deux n'a été prévenu.
+   */
+  it('un lot sans fichier annoncé compte pour les fichiers de son plan, et l’apprend dès son départ', async () => {
+    const b = await banc()
+    const correction = { ...lot('Correction'), fichiers: undefined }
+    await b.coord.outil('conv-2', {
+      plan: { titre: 'Boss', lots: [correction, lot('Difficulte')] }
+    })
+    await b.coord.outil('conv-3', {
+      plan: { titre: 'Musique', lots: [{ ...correction, titre: 'Sons' }, lot('piano')] }
+    })
+    const depart = (titre: string): string =>
+      b.lancements.find((l) => l.prompt.startsWith(`/build ${titre}`))?.prompt ?? ''
+    expect(depart('Correction')).toMatch(
+      /autre plan[\s\S]*« difficulte » du plan « Jeu »[\s\S]*Ne refais pas/
+    )
+    expect(b.lancements.filter((l) => l.prompt.includes('Un autre plan travaille'))).toHaveLength(2)
+    await b.apres(2.1)
+    const reveil = b.reveils().at(-1)
+    expect(reveil).toContain('« Correction » du plan « Boss »')
+    expect(reveil).not.toContain('Musique')
   })
 })

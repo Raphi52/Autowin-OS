@@ -89,12 +89,15 @@ async function lancer(opts: Parameters<ClaudeCliAdapter['send']>[1]): Promise<La
 const matchers = (l: Lancement, evenement: string): string[] =>
   (l.reglages.hooks[evenement] ?? []).map((g) => g.matcher)
 
+/** Remise des messages au retour d'une commande (`avecMessagesAuRetour`) : posée à chaque lancement. */
+const MESSAGES_AU_RETOUR = 'Bash|PowerShell|Monitor'
+
 describe('lancement réel — le signal de cause suit l’agent de run', () => {
   it('une étape de build, avec le vrai niveau de droits d’un run, reçoit le hook', async () => {
     const cwd = dossierDuRun()
     const l = await lancer({ execution: { cwd, sandbox: sandboxForPhase('tâche', 'build') } })
-    expect(matchers(l, 'PostToolUse')).toEqual([OUTILS_D_EDITION])
-    expect(matchers(l, 'PostToolUseFailure')).toEqual([OUTILS_D_EDITION])
+    expect(matchers(l, 'PostToolUse')).toEqual([OUTILS_D_EDITION, MESSAGES_AU_RETOUR])
+    expect(matchers(l, 'PostToolUseFailure')).toEqual([OUTILS_D_EDITION, MESSAGES_AU_RETOUR])
   })
 
   it('une réparation reprend sa session par le même chemin : elle le reçoit aussi', async () => {
@@ -103,7 +106,7 @@ describe('lancement réel — le signal de cause suit l’agent de run', () => {
       resumeSessionId: 'session-du-build',
       execution: { cwd, sandbox: sandboxForPhase('tâche', 'build') }
     })
-    expect(matchers(l, 'PostToolUse')).toEqual([OUTILS_D_EDITION])
+    expect(matchers(l, 'PostToolUse')).toEqual([OUTILS_D_EDITION, MESSAGES_AU_RETOUR])
   })
 
   it('le script posé tourne vraiment, à la racine du run, et son état reste dans ses réglages', async () => {
@@ -141,13 +144,13 @@ describe('lancement réel — le signal de cause suit l’agent de run', () => {
 
   it('une exécution en lecture seule ne modifie rien : pas de hook', async () => {
     const l = await lancer({ execution: { cwd: dossierDuRun(), sandbox: 'read-only' } })
-    expect(matchers(l, 'PostToolUse')).toEqual([])
+    expect(matchers(l, 'PostToolUse')).toEqual([MESSAGES_AU_RETOUR])
   })
 
   it('un tour de chat garde son avertissement des tests, sans le signal de cause', async () => {
     const l = await lancer({ conversationId: 'conv-1', workspaceCwd: dossierDuRun() })
-    expect(matchers(l, 'PostToolUse')).toEqual(['Bash'])
-    expect(matchers(l, 'PostToolUseFailure')).toEqual(['Bash'])
+    expect(matchers(l, 'PostToolUse')).toEqual(['Bash', MESSAGES_AU_RETOUR])
+    expect(matchers(l, 'PostToolUseFailure')).toEqual(['Bash', MESSAGES_AU_RETOUR])
   })
 })
 

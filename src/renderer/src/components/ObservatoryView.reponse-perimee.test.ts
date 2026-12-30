@@ -2,6 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { promesseOuverte, type PromesseOuverte } from '../../../shared/promesse-ouverte'
 import type { HarnessTraceEvent } from './harness-timeline-model'
 import { ObservatoryView } from './ObservatoryView'
 
@@ -33,11 +34,11 @@ describe('Observatoire : la réponse d’une conversation quittée', () => {
   })
 
   it.each([
-    ['arrive', (r: PromiseWithResolvers<unknown>) => r.resolve([trace('a', 'contenu de A')])],
-    ['échoue', (r: PromiseWithResolvers<unknown>) => r.reject(new Error('A est en panne'))]
+    ['arrive', (r: PromesseOuverte<unknown>) => r.resolve([trace('a', 'contenu de A')])],
+    ['échoue', (r: PromesseOuverte<unknown>) => r.reject(new Error('A est en panne'))]
   ])('%s trop tard : la conversation affichée garde sa trace', async (_nom, finir) => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    const lente = Promise.withResolvers<unknown>()
+    const lente = promesseOuverte<unknown>()
     vi.stubGlobal('api', {
       conversations: vi.fn().mockResolvedValue([
         { id: 'a', title: 'Conversation A', provider: 'codex', updatedAt: 2 },

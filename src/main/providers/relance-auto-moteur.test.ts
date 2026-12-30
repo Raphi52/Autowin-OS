@@ -20,7 +20,6 @@ import {
  */
 
 const REGLAGES: ReglagesRelanceMoteur = {
-  attenteMaximaleMs: 60_000,
   attenteApresModificationMs: 100,
   intervalleVerificationMs: 50,
   reposMinimalMs: 200,
@@ -532,7 +531,6 @@ describe('des agents qui se relaient sans pause', () => {
         },
         compiler: async () => compilation(),
         auRepos: () => vu.enCours === 0 && !vu.suite,
-        controleFinalEnCours: () => vu.suite,
         annoncer: (texte) => vu.annonces.push(texte),
         relancer: () => vu.relances.push(vu.enCours),
         retenirDeparts: (retenir) => (retenir ? departs.retenir() : departs.relacher())
@@ -557,14 +555,21 @@ describe('des agents qui se relaient sans pause', () => {
     return { armee, departs, vu, modifier: () => surChangement('src/main/x.ts') }
   }
 
-  it('finissent par laisser redémarrer, sans tour coupé ni message perdu', async () => {
+  it('un redémarrage en file ne retient jamais les nouveaux départs, même après des heures', async () => {
     const r = relais()
     await vi.advanceTimersByTimeAsync(0)
-    r.armee.mettreEnFile({ cause: 'restart_app (conv-304)' })
-    await vi.advanceTimersByTimeAsync(59_000)
-    expect(r.vu.relances).toEqual([])
+    r.armee.mettreEnFile({ cause: 'restart_app (conv-524)' })
+    await vi.advanceTimersByTimeAsync(4 * 60 * 60_000)
     expect(r.departs.active).toBe(false)
+    expect(r.departs.fils()).toEqual([])
+    expect(r.vu.relances).toEqual([])
+    expect(r.armee.etat()).toMatchObject({ relanceEnAttente: true, departsRetenus: false })
+  })
 
+  it('le bouton « redémarrer » laisse finir les tours en cours et garde les messages', async () => {
+    const r = relais()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(r.armee.presser('bouton')).toBe(true)
     await vi.advanceTimersByTimeAsync(5_000)
     // Zéro agent en cours à l'instant de la relance : personne n'est coupé.
     expect(r.vu.relances).toEqual([0])
@@ -572,19 +577,6 @@ describe('des agents qui se relaient sans pause', () => {
     const rouverte = new RetenueDesDeparts()
     rouverte.brancher(dossier)
     expect(rouverte.heritage().map(({ depart }) => depart.conversationId)).toEqual([retenu])
-  })
-
-  it('la suite finale d’un plan est attendue sans retenir les messages', async () => {
-    const r = relais()
-    r.vu.suite = true
-    await vi.advanceTimersByTimeAsync(0)
-    r.armee.mettreEnFile({ cause: 'restart_app (conv-304)' })
-    await vi.advanceTimersByTimeAsync(120_000)
-    expect(r.vu.relances).toEqual([])
-    expect(r.departs.active).toBe(false)
-    r.vu.suite = false
-    await vi.advanceTimersByTimeAsync(5_000)
-    expect(r.vu.relances).toEqual([0])
   })
 
   it('un moteur cassé pendant l’attente rend la main aux agents retenus', async () => {
@@ -615,9 +607,6 @@ describe('des agents qui se relaient sans pause', () => {
     expect(r.vu.relances).toEqual([])
     expect(r.vu.finis).toBeGreaterThan(5)
     expect(r.armee.etat()).toMatchObject({ relanceEnAttente: true, departsRetenus: false })
-    // Le délai repart de zéro, puis le redémarrage arrive quand même.
-    await vi.advanceTimersByTimeAsync(55_000)
-    expect(r.vu.relances).toEqual([0])
   })
 })
 
