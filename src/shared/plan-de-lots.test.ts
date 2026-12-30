@@ -19,7 +19,6 @@ import {
   bilanDuPlan,
   butDuPlan,
   compteRenduDuLot,
-  coutDuPlan,
   creerPlan,
   decisionDeDepot,
   empreintePlan,
@@ -105,22 +104,6 @@ describe('un même plan au fil des transitions', () => {
     expect(dernier.toursLances).toBe(4)
     expect(noterFinDeTour(dernier, 'f1', preuve, 7).plan).toBe(dernier)
     expect(plan.toursLances).toBe(0)
-  })
-
-  it('compte chaque fil une fois et ajoute les dépenses importées', () => {
-    const base = planAccepte({ lots: [1, 2, 3, 4, 5, 6].map((n) => lot(n)) })
-    const plan = {
-      ...base,
-      depenseAvantImport: { lotsUsd: 30, chefUsd: 8 },
-      lots: base.lots.map((l) => ({
-        ...l,
-        etat: 'fait' as const,
-        fil: String(Math.min(5, l.rang))
-      }))
-    }
-    const depense = (fil: string): number | undefined =>
-      fil === plan.chef ? undefined : Number(fil)
-    expect(coutDuPlan(plan, depense)).toEqual({ lotsUsd: 45, chefUsd: 8 })
   })
 })
 

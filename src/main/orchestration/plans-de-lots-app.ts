@@ -24,7 +24,6 @@ import {
   type StatutDuPlan,
   type VuePlanDeLots
 } from '../../shared/plan-de-lots-contrats'
-import { coutDuPlan } from '../../shared/plan-de-lots-couts'
 import {
   annonceDAccord,
   correctionDuJuge,
@@ -212,11 +211,6 @@ export interface DepsPlans {
   }
   maintenant?: () => number
   nouvelId?: () => string
-  /**
-   * Dépense d'un fil telle que le registre des coûts la tient (`CostAggregator.depenseDuFil`). Sert
-   * la dépense réelle à chaque réveil du chef. Absent : rien n'est chiffré.
-   */
-  depenseDuFil?: (fil: string) => number | undefined
   journaliser?: (message: string, detail?: unknown) => void
 }
 
@@ -1224,11 +1218,7 @@ export class CoordinateurDesPlans {
     if (!rangs.length && !annoncerJugement) return
     this.#reveilEnCours.add(chef)
     this.#rangsDuReveil.set(chef, { planId: plan.id, rangs })
-    const r = await tenterLancement(() => {
-      const depense = this.#deps.depenseDuFil
-      const cout = depense ? coutDuPlan(plan, depense) : undefined
-      return this.#deps.lancer(chef, promptDeReveil(plan, rangs, cout))
-    })
+    const r = await tenterLancement(() => this.#deps.lancer(chef, promptDeReveil(plan, rangs)))
     if (!r.ok) {
       // Pas de tour lancé : la fin de tour attendue ne viendra pas. Les rangs restent en attente
       // pour le prochain tour du chef, quel qu'il soit.

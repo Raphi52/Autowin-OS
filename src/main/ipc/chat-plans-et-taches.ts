@@ -341,8 +341,6 @@ export function demarrerLesPlansEtLesTaches(
       estUnDepotGit(dossier) && lireReglageCopieParFil(reglageCopieParFil()),
     tourActif: (fil) => activeChatTurns.isInFlight(fil),
     existe: (fil) => Boolean(os.conversations.get(fil)),
-    // Le registre des coûts : coût attendu au dépôt, dépense réelle à chaque réveil du chef.
-    depenseDuFil: (fil) => os.cost.depenseDuFil(fil),
     comptesLibres: () => os.registry.comptesLibres(),
     ecrire: (de, a, texte) => bus.ecrireDepuisLeFil(de, a, texte),
     // Les fils qui tiennent les fichiers d'un lot refusé par la base : leurs traces de fichiers

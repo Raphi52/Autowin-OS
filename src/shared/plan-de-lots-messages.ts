@@ -21,7 +21,6 @@ import {
 } from './plan-de-lots-preuves'
 import { consigneDesVoisins } from './plan-de-lots-enchainement'
 import { lotsSurLesMemesFichiers, travailDuLot } from './plan-de-lots-transitions'
-import { texteCoutDuPlan, type CoutDuPlan } from './plan-de-lots-couts'
 import {
   consigneDuRougeALaFusion,
   consigneDuTravailGarde,
@@ -317,12 +316,7 @@ function lotsARecevoir(plan: PlanDeLots): string[] {
     )
 }
 
-function enteteDuReveil(
-  plan: PlanDeLots,
-  rangs: readonly number[],
-  bilan: BilanDuPlan,
-  cout?: CoutDuPlan
-): string[] {
+function enteteDuReveil(plan: PlanDeLots, rangs: readonly number[], bilan: BilanDuPlan): string[] {
   const nouveaux = rangs
     .map((r) => plan.lots.find((l) => l.rang === r))
     .filter((l): l is LotDuPlan => Boolean(l))
@@ -343,7 +337,6 @@ function enteteDuReveil(
     `RÉVEIL DU PLAN DE LOTS « ${plan.titre} » (${plan.id}) — message de l’app, pas de l’utilisateur.`,
     ...(nouveaux.length ? [`Lots qui viennent de finir : ${nouveaux.join(' ; ')}.`] : []),
     `Avancement : ${bilan.texte}. Statut du plan : ${libelleDuStatut(plan)}${plan.raison ? ` — ${plan.raison}` : ''}.`,
-    ...(cout ? [texteCoutDuPlan(cout)] : []),
     `But du plan : ${(reexamen && plan.contexte?.trim()) || butDuPlan(plan)}`,
     ...(ecarts.length
       ? [
@@ -398,13 +391,9 @@ export function promptDeLenteur(
 }
 
 /** Le tour lancé par l'app dans le fil chef quand des lots ont fini. */
-export function promptDeReveil(
-  plan: PlanDeLots,
-  rangs: readonly number[],
-  cout?: CoutDuPlan
-): string {
+export function promptDeReveil(plan: PlanDeLots, rangs: readonly number[]): string {
   const bilan = bilanDuPlan(plan)
-  const entete = enteteDuReveil(plan, rangs, bilan, cout)
+  const entete = enteteDuReveil(plan, rangs, bilan)
   const avis = plan.jugementFinal
   if ((avis?.etat === 'refuse' || avis?.etat === 'indisponible') && avis.avantLeJuge)
     return [

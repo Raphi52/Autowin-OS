@@ -6,7 +6,6 @@ import {
   fichiersCommuns,
   refusDAttenteSansMotif
 } from './plan-de-lots-enchainement'
-import { coutDuPlan, texteCoutDuPlan } from './plan-de-lots-couts'
 import { consigneDuTravailGarde, travailGardeDuFil } from './plan-de-lots-travail-garde'
 import {
   bilanDuPlan,
@@ -233,7 +232,7 @@ describe('les ordres envoyés aux fils', () => {
 })
 
 describe('le réveil du chef', () => {
-  it('nomme les lots finis qui existent, le but, les écarts, les décisions des lots et la dépense', () => {
+  it('nomme les lots finis qui existent, le but, les écarts et les décisions des lots, sans aucun montant', () => {
     const p = plan(
       [
         lot(1, { etat: 'fait', sousLeBut: 'sans le clair', fil: 'conv-2' }),
@@ -250,11 +249,10 @@ describe('le réveil du chef', () => {
         ]
       }
     )
-    const texte = promptDeReveil(p, [1, 2, 99], { lotsUsd: 1 })
+    const texte = promptDeReveil(p, [1, 2, 99])
     for (const attendu of [
       'finir : lot 1 « Lot 1 » : fait, fil conv-2 ; lot 2 « Lot 2 » : échec (rouge), fil ?.',
       'Statut du plan : en cours — lent.',
-      'Dépensé jusqu’ici : 1.00 $',
       'But du plan : But : un menu\ndétail',
       'Sous le but, d’après tes propres réceptions',
       'lot 1 « Lot 1 » : sans le clair',
@@ -264,12 +262,12 @@ describe('le réveil du chef', () => {
     ])
       expect(texte).toContain(attendu)
     expect(texte).not.toMatch(
-      /premier tiers|À RECEVOIR|maquette|attend sa publication|sans relance\. Rends/
+      /[Dd]épens|\$|premier tiers|À RECEVOIR|maquette|attend sa publication|sans relance\. Rends/
     )
     const calme = promptDeReveil(plan([lot(1), lot(2), lot(3), lot(4)]), [])
     expect(calme).toContain('But du plan : Refonte')
     expect(calme).not.toMatch(
-      /viennent de finir|Dépensé|Sous le but, d’après|Décisions notées par|relance-le avec/
+      /viennent de finir|Sous le but, d’après|Décisions notées par|relance-le avec/
     )
   })
 
@@ -448,27 +446,6 @@ describe('deux lots aux mêmes fichiers', () => {
     )
     expect(consigneDesVoisins(moi, [moi, voisin(2, 'en-cours'), voisin(3, 'a-faire')])).toMatch(
       /^Les lots 2 et 3 modifient aussi/
-    )
-  })
-})
-
-describe('la dépense du plan', () => {
-  it('compte chaque fil une fois, l’avant-import compris', () => {
-    const p = plan([lot(1, { fil: 'a' }), lot(2, { fil: 'a' }), lot(3, { fil: 'b' }), lot(4)])
-    const depense = (fil: string): number | undefined => ({ a: 2, 'conv-1': 5 })[fil]
-    expect(coutDuPlan(p, depense)).toEqual({ lotsUsd: 2, chefUsd: 5 })
-    expect(coutDuPlan(p, () => undefined)).toEqual({ lotsUsd: 0 })
-    const importe = { ...p, depenseAvantImport: { lotsUsd: 1, chefUsd: 3 } }
-    expect(coutDuPlan(importe, depense)).toEqual({ lotsUsd: 3, chefUsd: 8 })
-    expect(coutDuPlan(importe, () => undefined)).toEqual({ lotsUsd: 1, chefUsd: 3 })
-  })
-
-  it('s’écrit au centime sous dix dollars, au dollar à partir de dix', () => {
-    expect(texteCoutDuPlan({ lotsUsd: 9.994 })).toBe(
-      'Dépensé jusqu’ici : 9.99 $ dans les fils des lots.'
-    )
-    expect(texteCoutDuPlan({ lotsUsd: 10, chefUsd: 0 })).toBe(
-      'Dépensé jusqu’ici : 10 $ dans les fils des lots, plus 0.00 $ dans ton fil.'
     )
   })
 })

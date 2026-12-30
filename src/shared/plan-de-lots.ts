@@ -72,12 +72,6 @@ export {
   type PlanDansLaListe
 } from './plan-de-lots-contrats'
 export {
-  type CoutDuPlan,
-  type DepenseDuFil,
-  coutDuPlan,
-  texteCoutDuPlan
-} from './plan-de-lots-couts'
-export {
   reponseVisible,
   MARQUEUR_ATTENTE_CHEF,
   fichiersBloquesParLaBase,
