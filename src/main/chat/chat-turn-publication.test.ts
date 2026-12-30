@@ -2,6 +2,7 @@ import { controlesReussis } from './controles-de-publication.test-helpers'
 import { execFile } from 'node:child_process'
 import {
   appendFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,7 +13,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   COMMANDE_CONV_932,
   COMMANDE_CONV_933
@@ -22,7 +23,11 @@ import {
   type ConversationFileTrace
 } from '../activity/conversation-file-trace-spool'
 import { appendCallMutationTraces } from '../activity/trace-workspace-mutation'
-import { photographierDebutDeTour, publierTourDeChat } from './chat-turn-publication'
+import {
+  photographierDebutDeTour,
+  publierTourDeChat,
+  type ControlesDuTour
+} from './chat-turn-publication'
 import { exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
 import { claudeToolEvidenceKind } from '../providers/claude'
 import type { ExecutionEvidence } from '../providers/types'
@@ -37,12 +42,59 @@ import { racineDe } from '../store/worktree-manager.test-helpers'
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
 
 const run = promisify(execFile)
-const realGit: GitRunner = async (args, cwd) => (await run('git', args, { cwd })).stdout
+/** Copies de contrôle simulées : de simples dossiers, où git n'a rien à faire. */
+const copiesSimulees = new Set<string>()
+const realGit: GitRunner = async (args, cwd) =>
+  copiesSimulees.has(cwd) ? '' : (await run('git', args, { cwd })).stdout
 
 const dirs: string[] = []
 afterEach(() => {
+  copiesSimulees.clear()
   for (const d of dirs.splice(0)) supprimerArbre(d)
 })
+
+/**
+ * Contrôles simulés SANS vraie copie propre : personne ne la lit ici, et elle coûtait trois commandes git
+ * et un arbre à écrire puis effacer. Disque saturé, une commande passe de 0,1 à 10 s. La vraie copie est
+ * jouée par « vérification avant de pousser ».
+ */
+const controlesSansCopie = {
+  ...controlesReussis,
+  ouvrirCopie: async () => {
+    const chemin = mkdtempSync(join(tmpdir(), 'autowin-chat-controle-'))
+    dirs.push(chemin)
+    copiesSimulees.add(chemin)
+    return { chemin, fermer: async () => undefined }
+  }
+} satisfies ControlesDuTour
+
+/** Le dépôt et son distant, préparés UNE fois : chaque cas en reçoit une copie au lieu de neuf commandes git. */
+let modele = ''
+beforeAll(async () => {
+  modele = mkdtempSync(join(tmpdir(), 'autowin-chat-modele-'))
+  const repo = join(modele, 'work')
+  const remote = join(modele, 'remote.git')
+  mkdirSync(repo)
+  await run('git', ['init', '--template=', '--bare', remote])
+  await run('git', ['init', '--template=', '-b', 'travail'], { cwd: repo })
+  mkdirSync(join(repo, '.git', 'info'))
+  // Après un commit, git lance son entretien en arrière-plan : il tenait encore `maintenance.lock` quand
+  // le nettoyage effaçait le dossier (EBUSY, test rouge sans défaut).
+  const sansEntretien = '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n'
+  appendFileSync(join(remote, 'config'), `${sansEntretien}[receive]\n\tautogc = false\n`)
+  appendFileSync(
+    join(repo, '.git', 'config'),
+    `${sansEntretien}[user]\n\temail = t@t.t\n\tname = T\n`
+  )
+  writeFileSync(join(repo, 'base.txt'), 'base\n')
+  writeFileSync(join(repo, 'partage.ts'), 'export const partage = 0\n')
+  // Dépôt d'Autowin : la garde d'envoi ne laisse partir que celui-là.
+  writeFileSync(join(repo, 'package.json'), '{"name":"autowin-os"}\n')
+  await run('git', ['add', '-A'], { cwd: repo })
+  await run('git', ['commit', '-m', 'base'], { cwd: repo })
+  await run('git', ['push', remote, 'travail'], { cwd: repo })
+})
+afterAll(() => supprimerArbre(modele))
 
 /** Dépôt de travail sur la branche `travail` + un « distant » local (bare) pour observer le push. */
 async function depot(): Promise<{ repo: string; remote: string }> {
@@ -51,20 +103,27 @@ async function depot(): Promise<{ repo: string; remote: string }> {
   dirs.push(root)
   const repo = join(root, 'work')
   const remote = join(root, 'remote.git')
-  mkdirSync(repo)
-  await run('git', ['init', '--bare', remote])
-  await run('git', ['init', '-b', 'travail'], { cwd: repo })
-  await run('git', ['config', 'user.email', 't@t.t'], { cwd: repo })
-  await run('git', ['config', 'user.name', 'T'], { cwd: repo })
-  writeFileSync(join(repo, 'base.txt'), 'base\n')
-  writeFileSync(join(repo, 'partage.ts'), 'export const partage = 0\n')
-  // Dépôt d'Autowin : la garde d'envoi ne laisse partir que celui-là.
-  writeFileSync(join(repo, 'package.json'), '{"name":"autowin-os"}\n')
-  await run('git', ['add', '-A'], { cwd: repo })
-  await run('git', ['commit', '-m', 'base'], { cwd: repo })
+  cpSync(modele, root, { recursive: true })
+  // `remote add` + `push` : l'adresse, et la branche distante telle que l'envoi la laisse.
   await run('git', ['remote', 'add', 'origin', remote], { cwd: repo })
-  await run('git', ['push', 'origin', 'travail'], { cwd: repo })
+  await run('git', ['update-ref', 'refs/remotes/origin/travail', 'HEAD'], { cwd: repo })
   return { repo, remote }
+}
+
+/**
+ * La photo de début de tour, délai du produit figé. Il abandonne la photo après 5 s : deux commandes git
+ * ralenties par le poste suffisaient, et le tour n'avait alors « rien à publier ». Ce délai a son propre
+ * cas, « un git bloqué au départ ».
+ */
+async function photoDeDepart(
+  dossier: string
+): Promise<Awaited<ReturnType<typeof photographierDebutDeTour>>> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    return await photographierDebutDeTour(dossier, realGit, DEBUT)
+  } finally {
+    vi.useRealTimers()
+  }
 }
 
 const DEBUT = 1_000_000
@@ -103,11 +162,11 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     const { repo, remote } = await depot()
     // Travail d'un autre fil, en attente AVANT le tour : il ne doit pas partir.
     writeFileSync(join(repo, 'base.txt'), 'base\nautre fil\n')
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'mine.ts'), 'export const a = 1\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute la constante a',
@@ -139,11 +198,11 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
   it('titre le commit avec la 1re action de « ✅ Fait », pas la demande elliptique (conv-1069)', async () => {
     // L'entrée qui ferait échouer ce test si la correction était fausse : la demande « vazy ».
     const { repo } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'mine.ts'), 'export const a = 1\n')
 
     await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'vazy',
@@ -167,11 +226,11 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     // L'entrée qui ferait échouer ce test si la correction était fausse : le « ✅ Fait » anglais
     // « Created D:\…\mine.ts » — un titre encore recopié de la réponse commence par « Created ».
     const { repo } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'mine.ts'), 'export const a = 1\n')
 
     await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute la constante a au module',
@@ -197,10 +256,10 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
       enPlus: ConversationFileTrace[] = []
     ): ReturnType<typeof publierTourDeChat> => {
       const { repo } = await depot()
-      const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+      const debut = await photoDeDepart(repo)
       writeFileSync(join(repo, 'partage.ts'), 'export const partage = 1\n')
       return publierTourDeChat({
-        ...controlesReussis,
+        ...controlesSansCopie,
         conversationId: 'conv-A',
         turnId: 'tour-A-0001',
         request: 'modifie autre chose',
@@ -231,12 +290,12 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
 
   it('laisse en attente un fichier sans preuve par lignes quand un autre fil y a touché pendant le tour', async () => {
     const { repo, remote } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     const headAvant = (await run('git', ['rev-parse', 'HEAD'], { cwd: repo })).stdout
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 1\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -275,13 +334,13 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     const { repo, remote } = await depot()
     // Tour précédent : un module NON SUIVI, jamais commité.
     writeFileSync(join(repo, 'aide.ts'), 'export const aide = 2\n')
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     const headAvant = (await run('git', ['rev-parse', 'HEAD'], { cwd: repo })).stdout
     // Ce tour : un fichier qui l'importe, entièrement réclamé par le fil.
     writeFileSync(join(repo, 'mine.ts'), "import { aide } from './aide'\nexport const a = aide\n")
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'utilise aide',
@@ -311,7 +370,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
 
   it('publie ensemble un fichier et le module qu’il importe quand le tour a écrit les deux', async () => {
     const { repo, remote } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'aide.ts'), 'export const aide = 2\n')
     // Import d'un module SUIVI et propre (`partage.ts`) : il est dans le commit précédent.
     writeFileSync(
@@ -320,7 +379,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     )
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute aide',
@@ -372,7 +431,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     await vueCommitee(repo)
     // Tour précédent DU MÊME FIL : `vue.ts` réécrit par un script, aucune ligne réclamée.
     writeFileSync(join(repo, 'vue.ts'), 'export const vue = 1\n')
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     const headAvant = (await run('git', ['rev-parse', 'HEAD'], { cwd: repo })).stdout
     const distantAvant = await fichiersDuDernierCommitDistant(remote)
     // Ce tour : le script retouche `vue.ts`, le test est complété par l'outil d'édition.
@@ -380,7 +439,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     appendFileSync(join(repo, 'vue.cadrage.test.ts'), 'export const t1 = monter() === 2\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'garde le repli par conversation',
@@ -416,12 +475,12 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
   it('publie un test et le code qu’il atteint par un intermédiaire quand les deux partent', async () => {
     const { repo, remote } = await depot()
     await vueCommitee(repo)
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'vue.ts'), 'export const vue = 2\n')
     appendFileSync(join(repo, 'vue.cadrage.test.ts'), 'export const t1 = monter() === 2\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'garde le repli par conversation',
@@ -448,11 +507,11 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
   it('laisse en attente un fichier sans preuve par lignes déjà modifié avant le tour', async () => {
     const { repo } = await depot()
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 1\n')
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 2\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -473,7 +532,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     // tout ou rien : il est resté écarté tour après tour, sans que rien dise ce qui manquait.
     const { repo } = await depot()
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 0\nexport const b = 1\n')
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     const headAvant = (await run('git', ['rev-parse', 'HEAD'], { cwd: repo })).stdout
     writeFileSync(
       join(repo, 'partage.ts'),
@@ -481,7 +540,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     )
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute c et d',
@@ -506,14 +565,14 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     // Le rattrapage d'un fichier bloqué : réécrire avec l'outil d'édition ses lignes non réclamées.
     const { repo, remote } = await depot()
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 0\nexport const b = 1\n')
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(
       join(repo, 'partage.ts'),
       'export const partage = 0\nexport const b = 1\nexport const c = 2\n'
     )
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute c',
@@ -540,11 +599,11 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
 
   it('publie une édition en ligne de commande quand personne d’autre n’a touché au fichier', async () => {
     const { repo, remote } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 3\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -573,14 +632,14 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     // publication (10:32:31) : aucune trace concurrente, donc le repli publiait au nom
     // le travail. Le fichier prouvé par ses lignes, lui, part quand même.
     const { repo, remote } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     const headAvant = (await run('git', ['rev-parse', 'HEAD'], { cwd: repo })).stdout
     writeFileSync(join(repo, 'mesure.mts'), 'console.log("conv-B")\n')
     writeFileSync(join(repo, 'mine.ts'), 'export const a = 1\n')
     mkdirSync(join(repo, 'src'))
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'pourquoi ?',
@@ -612,11 +671,11 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     const ailleurs = mkdtempSync(join(tmpdir(), 'autowin-chat-pub-ailleurs-'))
     dirs.push(ailleurs)
     mkdirSync(join(ailleurs, '.git'))
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 4\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -638,12 +697,12 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     const { repo } = await depot()
     const horsDepot = mkdtempSync(join(tmpdir(), 'autowin-chat-pub-hors-depot-'))
     dirs.push(horsDepot)
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     const headAvant = (await run('git', ['rev-parse', 'HEAD'], { cwd: repo })).stdout
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 5\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'libère un peu ce pc',
@@ -662,12 +721,12 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
 
   it('ne rend aucun rapport et ne commite rien quand le tour n’a modifié aucun fichier', async () => {
     const { repo } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'autre.ts'), 'export const b = 2\n')
     const headAvant = (await run('git', ['rev-parse', 'HEAD'], { cwd: repo })).stdout
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'question',
@@ -695,7 +754,7 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
     })
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'x',
@@ -714,11 +773,11 @@ describe('enchaînement auto du chat — publication des fichiers du tour', () =
 
   it('reconnaît ses fichiers quand la trace porte le chemin réel et git un autre libellé', async () => {
     const { repo, remote } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'mine.ts'), 'export const c = 3\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'constante c',
@@ -752,7 +811,7 @@ describe('enchaînement auto du chat — vérification avant de pousser', () => 
     traces: ConversationFileTrace[]
   }> {
     const { repo, remote } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'mine.ts'), 'export const a = 1\n')
     const traces = [
       trace(repo, {
@@ -822,7 +881,7 @@ describe('enchaînement auto du chat — vérification avant de pousser', () => 
     const { repo, remote } = await depot()
     // Un autre fil a modifié `partage.ts` avant le tour : le tour y touche aussi, il reste en attente.
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 1\n')
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 2\n')
     writeFileSync(join(repo, 'mine.ts'), 'export const a = 1\n')
     const vu: { racine: string; mine: string; partage: string }[] = []
@@ -887,7 +946,7 @@ describe('enchaînement auto du chat — vérification avant de pousser', () => 
       return controlesReussis.verifierAvantPublication()
     })
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute a',
@@ -908,7 +967,7 @@ describe('enchaînement auto du chat — vérification avant de pousser', () => 
     const verifier = vi.fn(controlesReussis.verifierAvantPublication)
     const publier = (turnId: string): ReturnType<typeof publierTourDeChat> =>
       publierTourDeChat({
-        ...controlesReussis,
+        ...controlesSansCopie,
         conversationId: 'conv-A',
         turnId,
         request: 'ajoute a, sans push',
@@ -1082,7 +1141,7 @@ describe('enchaînement auto du chat — vérification avant de pousser', () => 
 
   it('n’appelle pas la vérification quand le tour n’a rien à publier', async () => {
     const { repo } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     const verifier = vi.fn()
 
     const report = await publierTourDeChat({
@@ -1161,7 +1220,7 @@ describe('enchaînement auto du chat — fichier nommé par une commande shell d
       "const GIT_LOURDS = [\n  'src/main/runs/run-autoclose.test.ts',\n  'src/main/orchestration/e2e-chaine*.test.ts'\n]\n"
     )
     await commit(repo, 'config')
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
 
     // Edit : l'inscription du test dans la configuration, lignes réclamées.
     const inscription = [
@@ -1198,7 +1257,7 @@ describe('enchaînement auto du chat — fichier nommé par une commande shell d
     expect(nommees).toMatchObject([{ paths: [TEST], nommeParCommande: true }])
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-932',
       turnId: TOUR_932,
       request: 'refuse tout push vers GitHub qui contient entreprise/',
@@ -1242,7 +1301,7 @@ describe('enchaînement auto du chat — fichier nommé par une commande shell d
       "import {\n  armerRelanceAutoMoteur,\n  relanceAutoMoteurPermise,\n  type ReglagesRelanceMoteur\n} from './relance-auto-moteur'\n"
     )
     await commit(repo, 'relance')
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
 
     // Edit : la fonction exportée sous son nouveau nom, ligne réclamée.
     const exporte = 'export function resumerErreurDeCompilation(erreur: string): string {'
@@ -1262,7 +1321,7 @@ describe('enchaînement auto du chat — fichier nommé par une commande shell d
     expect(nommees).toMatchObject([{ paths: [TEST], nommeParCommande: true }])
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-933',
       turnId: TOUR_933,
       request: "ca me met un bandeau que je comprend pas avec un pbm d'encodage du texte",
@@ -1291,11 +1350,11 @@ describe('enchaînement auto du chat — fichier nommé par une commande shell d
 
   it('reste écarté quand un AUTRE fil a aussi nommé le fichier dans une commande d’écriture', async () => {
     const { repo } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 5\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1320,11 +1379,11 @@ describe('enchaînement auto du chat — fichier nommé par une commande shell d
 
   it('reste écarté quand un autre fil a réclamé des lignes du fichier pendant le tour', async () => {
     const { repo } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 6\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1350,11 +1409,11 @@ describe('enchaînement auto du chat — fichier nommé par une commande shell d
 
   it('une commande d’un tour PRÉCÉDENT du fil ne prouve rien pour ce tour', async () => {
     const { repo } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 7\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1380,11 +1439,11 @@ describe('enchaînement auto du chat — fichier nommé par une commande shell d
   it('une commande d’écriture ne rattrape pas un fichier déjà modifié avant le tour', async () => {
     const { repo } = await depot()
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 8\n')
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 9\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1420,12 +1479,12 @@ describe('enchaînement auto du chat — fichier seulement VU changer par le tou
   it('conv-1578 : un passage écrit et tracé par un autre fil ne reste pas en attente pour ce fil', async () => {
     const { repo } = await depot()
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 1\n')
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     const headAvant = (await run('git', ['rev-parse', 'HEAD'], { cwd: repo })).stdout
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 2\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'quels sont les défauts ?',
@@ -1451,11 +1510,11 @@ describe('enchaînement auto du chat — fichier seulement VU changer par le tou
 
   it('le passage vu peut être la SUITE de plusieurs écritures de l’autre fil', async () => {
     const { repo } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 3\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'lis le code',
@@ -1480,11 +1539,11 @@ describe('enchaînement auto du chat — fichier seulement VU changer par le tou
 
   it('la marche tracée par un fil qui a seulement VU le fichier n’explique rien', async () => {
     const { repo } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 7\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1512,11 +1571,11 @@ describe('enchaînement auto du chat — fichier seulement VU changer par le tou
 
   it('un passage vu que l’autre fil n’explique pas reste en attente, comme avant', async () => {
     const { repo } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 4\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1543,11 +1602,11 @@ describe('enchaînement auto du chat — fichier seulement VU changer par le tou
 
   it('un autre fil qui a seulement VU le même passage n’en devient pas l’auteur', async () => {
     const { repo } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 5\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1566,11 +1625,11 @@ describe('enchaînement auto du chat — fichier seulement VU changer par le tou
 
   it('le fil qui a ÉCRIT le fichier (lignes) le garde, même si un autre fil a tracé le même passage', async () => {
     const { repo } = await depot()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'partage.ts'), 'export const partage = 6\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1652,6 +1711,31 @@ describe('fil passé en copie — la porte vers la branche locale, jamais une br
     }
   }
 
+  /**
+   * La branche avance sur le commit de la porte, sans plus. `WorktreeManager` y ajoute une cinquantaine
+   * de git (fusion, quarantaine, ménage) ; un poste chargé retient chacun jusqu'à 10 s, et le cas dépassait
+   * ses 60 s. La vraie publication reste jouée par « fin de tour : le travail entre dans la branche locale ».
+   */
+  function publicationLegere(
+    repo: string
+  ): NonNullable<Parameters<typeof publierTourDeChat>[0]['porte']>['publication'] {
+    const racine = mkdtempSync(join(tmpdir(), 'autowin-chat-legere-'))
+    dirs.push(racine)
+    const copie = join(racine, 'copie')
+    return {
+      ouvrir: async () => {
+        await realGit(['worktree', 'add', '--detach', copie, 'travail'], repo)
+        return copie
+      },
+      fermer: async (runId, publier) => {
+        if (!publier) return undefined
+        const publishedSha = (await realGit(['rev-parse', 'HEAD'], copie)).trim()
+        await realGit(['update-ref', 'refs/heads/travail', publishedSha], repo)
+        return { outcome: 'merged', agentId: runId, committed: true, publishedSha }
+      }
+    }
+  }
+
   /** Le runner réel, qui note chaque commande : un `push`, même refusé, se verrait ici. */
   function gitEspion(): { runGit: GitRunner; pushs: () => string[][] } {
     const commandes: string[][] = []
@@ -1672,12 +1756,12 @@ describe('fil passé en copie — la porte vers la branche locale, jamais une br
 
   it('fin de tour : le travail entre dans la branche locale par la porte, sans aucun git push', async () => {
     const { repo, copie, porte } = await filEnCopie()
-    const debut = await photographierDebutDeTour(copie, realGit, DEBUT)
+    const debut = await photoDeDepart(copie)
     writeFileSync(join(copie, 'mine.ts'), 'export const a = 1\n')
     const espion = gitEspion()
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute la constante a',
@@ -1708,11 +1792,11 @@ describe('fil passé en copie — la porte vers la branche locale, jamais une br
     appendFileSync(join(repo, '.git', 'info', 'exclude'), 'entreprise/\n')
     mkdirSync(join(repo, 'entreprise', 'acme'), { recursive: true })
     writeFileSync(join(repo, 'entreprise', 'acme', 'identite.json'), '{ pas du json')
-    const debut = await photographierDebutDeTour(copie, realGit, DEBUT)
+    const debut = await photoDeDepart(copie)
     writeFileSync(join(copie, 'mine.ts'), 'export const a = 1\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0002',
       request: 'ajoute la constante a',
@@ -1741,12 +1825,12 @@ describe('fil passé en copie — la porte vers la branche locale, jamais une br
     const { repo, copie, porte } = await filEnCopie()
     await run('git', ['update-ref', '-d', 'refs/autowin/base-de-fil/conv-A'], { cwd: repo })
     const avant = (await run('git', ['rev-parse', 'travail'], { cwd: repo })).stdout.trim()
-    const debut = await photographierDebutDeTour(copie, realGit, DEBUT)
+    const debut = await photoDeDepart(copie)
     writeFileSync(join(copie, 'mine.ts'), 'export const a = 1\n')
     const espion = gitEspion()
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute la constante a',
@@ -1775,12 +1859,12 @@ describe('fil passé en copie — la porte vers la branche locale, jamais une br
     const { repo, copie, porte } = await filEnCopie()
     // Laissé par un tour précédent du fil, dans SA copie : modifié avant ce tour.
     writeFileSync(join(copie, 'base.txt'), 'base\nd’un tour précédent\n')
-    const debut = await photographierDebutDeTour(copie, realGit, DEBUT)
+    const debut = await photoDeDepart(copie)
     writeFileSync(join(copie, 'partage.ts'), 'export const partage = 1\n')
     writeFileSync(join(copie, 'libre.txt'), 'écrit en ligne de commande\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'modifie partage',
@@ -1798,7 +1882,7 @@ describe('fil passé en copie — la porte vers la branche locale, jamais une br
           pathLineFingerprints: { 'partage.ts': lignes('export const partage = 1') }
         })
       ],
-      porte
+      porte: { ...porte, publication: publicationLegere(repo) }
     })
 
     expect(report?.exclus).toBeUndefined()
@@ -1814,11 +1898,11 @@ describe('fil passé en copie — la porte vers la branche locale, jamais une br
   // Le jumeau accepté : la porte branchée ne change rien au tour d'un fil resté dans le dossier partagé.
   it('le dossier partagé lui-même garde la publication d’avant, porte branchée ou non', async () => {
     const { repo, remote, porte } = await filEnCopie()
-    const debut = await photographierDebutDeTour(repo, realGit, DEBUT)
+    const debut = await photoDeDepart(repo)
     writeFileSync(join(repo, 'mine.ts'), 'export const a = 1\n')
 
     const report = await publierTourDeChat({
-      ...controlesReussis,
+      ...controlesSansCopie,
       conversationId: 'conv-A',
       turnId: 'tour-A-0001',
       request: 'ajoute la constante a',
@@ -1880,7 +1964,7 @@ describe('fil passé en copie de la racine unique — la porte par la primitive'
 
   it('fin de tour : le travail entre dans la branche, et le commit porte la ligne de porte', async () => {
     const { repo, copie, porte } = await filEnRacineUnique()
-    const debut = await photographierDebutDeTour(copie, realGit, DEBUT)
+    const debut = await photoDeDepart(copie)
     writeFileSync(join(copie, 'mine.ts'), 'export const a = 1\n')
 
     const report = await publierTourDeChat({
@@ -1954,7 +2038,7 @@ describe('fil passé en copie de la racine unique — la porte par la primitive'
   // le texte de conflit est celui de la passe, pas celui de la primitive.
   it('un conflit avec main nomme le fichier, et dit que rien n’est entré', async () => {
     const { repo, copie, porte } = await filEnRacineUniqueAvecFile()
-    const debut = await photographierDebutDeTour(copie, realGit, DEBUT)
+    const debut = await photoDeDepart(copie)
     writeFileSync(join(copie, 'mine.ts'), 'export const a = 1\n')
     writeFileSync(join(repo, 'mine.ts'), 'export const a = 2\n')
     await run('git', ['add', 'mine.ts'], { cwd: repo })
@@ -1986,7 +2070,7 @@ describe('fil passé en copie de la racine unique — la porte par la primitive'
   // un fichier visé modifié dans le dossier partagé relève du refus « modifie-non-commite » de la primitive : rien n’y est écrit.
   it('un fichier visé modifié dans le dossier partagé refuse le passage : rien n’y est écrit, la copie reste', async () => {
     const { repo, copie, porte } = await filEnRacineUniqueAvecFile()
-    const debut = await photographierDebutDeTour(copie, realGit, DEBUT)
+    const debut = await photoDeDepart(copie)
     writeFileSync(join(copie, 'mine.ts'), 'export const a = 1\n')
     writeFileSync(join(repo, 'mine.ts'), 'travail non commité d’un autre fil\n')
 

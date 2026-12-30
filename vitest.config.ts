@@ -168,6 +168,9 @@ const GIT_LOURDS = [
   // seul, le premier tombe a 20 s (2026-12-28). Les treize autres suites longues mesurees gardaient de la marge.
   'src/main/git/photo-du-code.test.ts',
   'src/main/chat/fin-de-tour.travail-separe.test.ts',
+  // De vrais dépôts et leurs envois dans chacun de ses 53 cas : un git passait de 0,1 s à 12 s parmi les tests
+  // unitaires, et un cas a dépassé ses 60 s.
+  'src/main/chat/chat-turn-publication.test.ts',
   // Copie propre de 4 000 fichiers ET une mesure de boucle en ms : seule, pour ne pas mesurer la
   // charge des autres workers (/gel conv-1118).
   'src/main/git/comparaison-a-la-base.sans-gel.test.ts'
