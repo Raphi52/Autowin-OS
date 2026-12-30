@@ -305,12 +305,17 @@ describe('lot vérifié mais bloqué par le travail non commité d’un autre fi
     await vi.waitFor(() => expect(b.lancements.filter((l) => l.fil === 'conv-1')).toHaveLength(2))
   })
 
-  it('aucun fil connu ne tient les fichiers : aucune demande, et le chef apprend qu’il faut les commiter', async () => {
+  it('aucun fil connu ne tient les fichiers : aucune demande, et le chef est chargé de les trier', async () => {
     const b = banc({ proprietaires: [] })
     await lotBloqueParLaBase(b)
     expect(b.ordres).toEqual([])
     expect(b.lot(1)?.etat).toBe('attend-publication')
-    expect(b.lot(1)?.raison).toMatch(/aucun fil connu/)
+    expect(b.lot(1)?.raison).toMatch(/aucun fil connu.*au chef de les trier/i)
+    // La consigne « dis-le à l'utilisateur » a fait reposer la même question pendant des heures.
+    const reveil = b.lancements.filter((l) => l.fil === 'conv-1').at(-1)?.prompt ?? ''
+    expect(reveil).toMatch(/c’est à toi de les trier dès ce tour/)
+    expect(reveil).toMatch(/question UNE fois/)
+    expect(reveil).not.toMatch(/ne tient les fichiers, dis-le à l’utilisateur/)
   })
 
   it('une demande de commit refusée ne casse pas la note du lot', async () => {

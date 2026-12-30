@@ -42,7 +42,7 @@ describe('raisonDAttenteDePublication : ce que l’utilisateur lit', () => {
       /Il partira seul dès qu’ils seront commités\. Commit demandé à conv-2, conv-3\.$/
     )
     expect(raisonDAttenteDePublication(['a.ts'], [])).toMatch(
-      / À commiter par l’utilisateur : aucun fil connu ne les tient\.$/
+      / Aucun fil connu ne les tient : au chef de les trier\.$/
     )
   })
 })

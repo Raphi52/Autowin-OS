@@ -140,7 +140,7 @@ export function raisonDAttenteDePublication(
       ? ''
       : fils.length
         ? ` Commit demandé à ${fils.join(', ')}.`
-        : ' À commiter par l’utilisateur : aucun fil connu ne les tient.'
+        : ' Aucun fil connu ne les tient : au chef de les trier.'
   const tete = `travail vérifié, pas encore publié : ${quoi} sans commit dans le dossier partagé. Il partira seul dès qu’ils seront commités.`
   return `${tete.slice(0, RAISON_MAX - suite.length)}${suite}`
 }
