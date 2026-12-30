@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { IssueDuTour, PlanDeLots } from '../../shared/plan-de-lots'
-import { CORRECTIONS_MAX } from '../../shared/plan-de-lots-correction'
+import {
+  CORRECTION_A_LIVRER_MS,
+  CORRECTIONS_MAX,
+  RAPPEL_DE_LIVRAISON_MS
+} from '../../shared/plan-de-lots-correction'
 import { ciblesNommees } from '../gardes/root-execution-contract'
 import { CoordinateurDesPlans, type DepsPlans } from './plans-de-lots-app'
 
@@ -165,6 +169,63 @@ describe('refus du juge final : les corrections ont une fin', () => {
     expect(b.plan().statut).toBe('bloque')
     expect(b.reveils).toHaveLength(1)
     expect(b.reveils[0]).toContain(`déjà fait corriger ${CORRECTIONS_MAX} fois`)
+  })
+
+  /*
+   * plan-b5c66240 et plan-39b038a7 (29 et 30/12/2026) : 845 et 537 min dans une seule correction, surtout
+   * en simulations, sans que rien ne l'arrête.
+   */
+  it('ordonne à une correction trop longue de livrer, même chef occupé, puis le rappelle', async () => {
+    let horloge = 1_000
+    const ordres: string[][] = []
+    const occupes = new Set<string>()
+    const b = banc({
+      maintenant: () => horloge,
+      tourActif: (fil) => occupes.has(fil),
+      ordonner: async (...o) => void ordres.push(o)
+    })
+    b.juger.mockResolvedValueOnce(refus)
+    await b.jusquAuJuge()
+    occupes.add('chef').add('fil-3')
+    const passe = async (ms: number): Promise<void> => {
+      horloge += ms
+      await b.coord.signalerLesLotsQuiTrainent()
+    }
+    await passe(CORRECTION_A_LIVRER_MS - 1)
+    expect(ordres).toEqual([])
+    await passe(1)
+    expect(ordres).toHaveLength(1)
+    expect(ordres[0].slice(0, 2)).toEqual(['chef', 'fil-3'])
+    expect(ordres[0][2]).toMatch(/depuis 60 min[\s\S]*Arrête tes simulations[\s\S]*écart/)
+    await passe(60_000)
+    expect(ordres).toHaveLength(1)
+    await passe(RAPPEL_DE_LIVRAISON_MS)
+    expect(ordres).toHaveLength(2)
+  })
+
+  it('un lot ordinaire, même long, ne reçoit aucun ordre de livrer', async () => {
+    let horloge = 1_000
+    const occupes = new Set<string>()
+    const ordonner = vi.fn(async () => undefined)
+    const b = banc({ maintenant: () => horloge, tourActif: (f) => occupes.has(f), ordonner })
+    await b.lancer()
+    occupes.add('fil-1').add('fil-2')
+    horloge += 10 * CORRECTION_A_LIVRER_MS
+    await b.coord.signalerLesLotsQuiTrainent()
+    expect(ordonner).not.toHaveBeenCalled()
+  })
+
+  it('après 2 h de corrections, un refus de plus revient au chef au lieu de relancer', async () => {
+    let horloge = 1_000
+    const b = banc({ maintenant: () => horloge })
+    b.juger.mockResolvedValue(refus)
+    await b.jusquAuJuge()
+    horloge += 2 * CORRECTION_A_LIVRER_MS
+    await b.fin(3)
+    expect(b.plan().lots).toHaveLength(3)
+    expect(b.plan().statut).toBe('bloque')
+    expect(b.reveils).toHaveLength(1)
+    expect(b.reveils[0]).toContain('accepter la valeur obtenue')
   })
 
   it('un plan accepté puis étendu retrouve tous ses essais', async () => {

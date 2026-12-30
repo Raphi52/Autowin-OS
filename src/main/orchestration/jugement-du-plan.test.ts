@@ -8,6 +8,7 @@ import {
   type PlanDeLots
 } from '../../shared/plan-de-lots'
 import { routeSkillRequest } from '../skills/skill-routing'
+import { objectionsNotees } from '../juge/objections-juge'
 import { tacheDeJugementDuPlan } from './jugement-du-plan'
 import { classifyMutationConfidence } from './task-mutation-classifier'
 
@@ -84,6 +85,15 @@ describe('demande de jugement du plan réuni', () => {
         ecart: l.rang === 1 ? 'Reste le mode hors ligne' : null
       }))
     )
+  })
+
+  it('un écart déjà rendu et une longue mesure ne relancent pas une correction', () => {
+    const tache = tacheDeJugementDuPlan(planReuni())
+    expect(tache).toMatch(/ne rejoue aucune commande de plus de 10 min/)
+    expect(tache).toMatch(/OK: hors run[^\n]*rendu en écart/)
+    const avis =
+      'DEFAUT: x\nOBJECTIONS:\n- OK: hors run — rythme visé 56 h, obtenu 16 h\n- MAJEUR: écran vide'
+    expect(objectionsNotees(avis)).toEqual(['écran vide'])
   })
 
   it('ne transforme ni un état « fait » ni un contrôle automatique en preuve ou avis du juge', () => {

@@ -405,7 +405,7 @@ export function promptDeReveil(
     return [
       ...entete,
       plan.correctionsDuJuge
-        ? `L’app a déjà fait corriger ${plan.correctionsDuJuge} fois les défauts du contrôle final, qui en relève encore. Ne relance pas un essai de plus sur la même voie. Vérifie ce qui reste, trouve pourquoi les corrections n’ont pas suffi, puis dis-le à l’utilisateur en langage simple : les défauts qui restent, leur effet pour lui, et une seule suite.`
+        ? `L’app a déjà fait corriger ${plan.correctionsDuJuge} fois les défauts du contrôle final, qui en relève encore. Ne relance pas un essai de plus sur la même voie. Vérifie ce qui reste, trouve pourquoi les corrections n’ont pas suffi, puis dis-le à l’utilisateur en langage simple : les défauts qui restent, leur effet pour lui, et une seule suite. Un chiffre visé et non atteint se présente comme un choix : accepter la valeur obtenue, ou changer la cible.`
         : 'L’app n’a pas pu lancer la correction toute seule. Vérifie les défauts signalés, puis ajoute un lot ciblé qui les corrige : le contrôle final repasse tout seul après lui. Si un défaut demande une décision de l’utilisateur, dis-lui lequel.'
     ].join('\n')
   if (avis?.etat === 'indisponible')
