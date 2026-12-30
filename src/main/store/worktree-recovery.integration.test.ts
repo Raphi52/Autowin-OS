@@ -783,11 +783,15 @@ describe('récupération des worktrees après redémarrage', () => {
 
   it('publie un travail malgré les traductions que Godot compile depuis leur .csv, et retient les autres', () => {
     // conv-565, 2026-12-29 : un lot fini bloqué par `traductions/interface.fr.translation`, refait par
-    // Godot à chaque import de `interface.csv`. Sans son .csv, rien ne prouve qu'il se refabrique.
+    // Godot à chaque import de `interface.csv`. Sans sa fiche `.import`, rien ne prouve qu'il se refabrique.
     const repo = tempRepo()
     writeFileSync(join(repo, '.gitignore'), '*.translation\n')
     writeFileSync(join(repo, 'interface.csv'), 'cle,fr\nA,avant\n')
-    git(repo, 'add', '.gitignore', 'interface.csv')
+    writeFileSync(
+      join(repo, 'interface.csv.import'),
+      'source_file="res://interface.csv"\ndest_files=["res://interface.fr.translation"]\n'
+    )
+    git(repo, 'add', '.gitignore', 'interface.csv', 'interface.csv.import')
     git(repo, 'commit', '-q', '-m', 'traductions')
     const current = manager(repo)
     const path = current.manager.acquire('run-godot')

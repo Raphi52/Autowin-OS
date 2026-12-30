@@ -1776,9 +1776,6 @@ function ignoresARetenir(out: string, repo: string, depot: string): string[] {
       /(?:^|\/)(?:\.eslintcache|\.DS_Store)$|\.tsbuildinfo$|_wpftmp\.(?:cs|vb|fs)proj$/.test(chemin)
     )
       return false
-    // Godot compile `<nom>.<langue>.translation` depuis `<nom>.csv`, et le refait à chaque import.
-    const sourceGodot = chemin.replace(/\.[^./]+\.translation$/, '.csv')
-    if (sourceGodot !== chemin && existsSync(join(repo, sourceGodot))) return false
     // Les mêmes octets que dans la base : retirer la copie ne perd rien. Mesuré le 2026-12-25 : un
     // lot Uniwork validé (DoD cochée, 256 min) bloqué par `frontend/next-env.d.ts`, que Next.js
     // régénère à l'identique. Un fichier modifié, ou absent de la base, bloque toujours.
