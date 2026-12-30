@@ -15,6 +15,7 @@ import { execFileHorsFil } from '../gel/execution-hors-fil'
 import { ouvrirCopieDeBase, type CopieDeBase } from '../git/comparaison-a-la-base'
 import { runDuCommit } from '../git/git-apres-fil'
 import type { VerificationAvantPublication } from '../runs/run-autoclose'
+import { ouvrirNodeDeLApp, type NodeDeLApp } from '../verify/node-de-l-app'
 import { declareVitest, projetsImbriques } from '../verify/projet-de-tests'
 import { testsCiblesDuProjet } from '../verify/tests-cibles-du-projet'
 import { sansSequencesAnsi } from '../../shared/ansi'
@@ -61,6 +62,11 @@ export interface ContexteDuPlan {
   chef?: string
   /** La suite de nuit joue ce projet en entier, et son dernier passage est vert (`laNuitTient`). */
   laNuitRattrape?: boolean
+  /**
+   * Le `node` qui joue les tests : celui de l'app, que ses tests visent. Celui du poste peut être plus
+   * ancien (v20 sans `node:sqlite`) et rendre rouges, avant et après le plan, des tests jamais vraiment joués.
+   */
+  nodeDeLApp?: () => NodeDeLApp | undefined
 }
 
 export interface SuiteEntiereDemandee {
@@ -136,7 +142,7 @@ export async function jouerLaSuiteComplete(
   entiere?: SuiteEntiereDemandee,
   /** Le fil d'un run : l'app commite un lot sous `agent <run>`, sans nommer son fil. */
   filDuRun: (run: string) => string | undefined = () => undefined,
-  { chef, laNuitRattrape = false }: ContexteDuPlan = {}
+  { chef, laNuitRattrape = false, nodeDeLApp = () => ouvrirNodeDeLApp() }: ContexteDuPlan = {}
 ): Promise<IssueDeSuiteComplete> {
   if (!repo) return { etat: 'sans-objet', detail: 'Le plan n’est rangé dans aucun projet.' }
   if (projetsAJouer(repo).length === 0)
@@ -148,7 +154,9 @@ export async function jouerLaSuiteComplete(
   } catch (e) {
     return indisponible(`copie propre de la branche réunie impossible : ${messageDe(e)}`)
   }
+  let node: NodeDeLApp | undefined
   try {
+    node = nodeDeLApp()
     const commit = await git(copie.chemin, 'rev-parse', 'HEAD')
     const projets = projetsAJouer(copie.chemin)
     if (projets.length === 0) return indisponible('la branche réunie ne déclare plus aucune suite')
@@ -170,7 +178,8 @@ export async function jouerLaSuiteComplete(
         creeLe,
         commit,
         duProjet,
-        laNuitRattrape
+        laNuitRattrape,
+        node
       )
       const duree = `Durée : ${minutes(Date.now() - debut)} min environ.`
       if (!vu.ok) return { ...vu.issue, detail: `${vu.issue.detail} ${duree}` }
@@ -184,6 +193,7 @@ export async function jouerLaSuiteComplete(
   } catch (e) {
     return indisponible(messageDe(e))
   } finally {
+    node?.fermer()
     await copie.fermer()
   }
 }
@@ -271,16 +281,20 @@ async function jouerUnProjet(
   creeLe: number,
   commit: string,
   portee: Portee,
-  laNuitRattrape: boolean
+  laNuitRattrape: boolean,
+  node: NodeDeLApp | undefined
 ): Promise<Projet> {
   const dossier = join(copie, projet)
+  const binDuDepot = join(repo, projet, 'node_modules', '.bin')
+  // Le même `node` joue le plan et le commit d'avant lui (`dejaRougesAvant`) : un rouge qui ne vient que
+  // du Node n'est jamais mis sur le compte du plan.
   const totalPour = (suites: readonly string[]): number =>
     suites.length ? PLAFOND_MAX_D_UNE_SELECTION_MS : PLAFOND_SUITE_COMPLETE_MS
   const mesurer = (suites: readonly string[]): Promise<MesureVerifiee> =>
     bus.mesurerAvecRapport(
       dossier,
       suites,
-      join(repo, projet, 'node_modules', '.bin'),
+      node ? [node.dossier, binDuDepot] : binDuDepot,
       undefined,
       bornes(totalPour(suites))
     )
@@ -294,14 +308,16 @@ async function jouerUnProjet(
   const selection = 'tests' in choix ? choix : undefined
   const aJouer = selection?.tests ?? []
   const limites = `Coupée seulement après ${minutes(SILENCE_MAX_MS)} min de silence ou ${minutes(totalPour(aJouer))} min en tout.`
-  // Ce que le juge doit savoir de ce qui a été joué : la sélection et ce qu'elle laisse, ou pourquoi tout.
+  // Ce que le juge doit savoir de ce qui a été joué : la sélection et ce qu'elle laisse, ou pourquoi tout,
+  // et sous quel Node.
   const etendue =
-    'tests' in choix
+    ('tests' in choix
       ? `${choix.tests.length} fichiers de test liés aux ${choix.fichiers} fichiers du plan ` +
         '(les siens et ceux qui en importent un directement, pas ceux qui ne l’atteignent que de proche en proche), ' +
         `pas la suite entière (${choix.total} fichiers de test). ${limites}` +
         (choix.sansTest.length ? ` Sans test lié : ${nommer(choix.sansTest)}${A_LA_NUIT}.` : '')
-      : `Suite entière : ${choix.suiteEntiere}. ${limites}`
+      : `Suite entière : ${choix.suiteEntiere}. ${limites}`) +
+    ` Joué sous ${node ? node.libelle : 'le node du poste'}.`
   const avecEtendue = (detail: string): string =>
     /[.!?]$/.test(detail) ? `${detail} ${etendue}` : `${detail}. ${etendue}`
   const rate = (etat: Rate['etat'], detail: string): Projet => ({

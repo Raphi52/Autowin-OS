@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppCommandBus } from '../commands/commands'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { ouvrirNodeDeLApp, type NodeDeLApp } from '../verify/node-de-l-app'
 import {
   jouerLaSuiteComplete,
   PLAFOND_MAX_D_UNE_SELECTION_MS,
@@ -87,6 +88,54 @@ describe('la suite complète, avec le vrai lanceur', () => {
       etat: 'rouge',
       detail: expect.stringMatching(/test_etat\.gd : casse/)
     })
+  })
+
+  it('joue les tests sous le Node de l’app, le dit au juge, puis range son lanceur', async () => {
+    const electron = join(
+      process.cwd(),
+      'node_modules',
+      'electron',
+      'dist',
+      process.platform === 'win32' ? 'electron.exe' : 'electron'
+    )
+    const repo = depot({
+      'package.json': JSON.stringify({ scripts: { test: 'node juge.mjs' } }),
+      'juge.mjs':
+        "if (!process.versions.electron) { console.log('ECHEC sous le node du poste ' + process.version); process.exit(1) }\n"
+    })
+    const ouverts: NodeDeLApp[] = []
+    const nodeDeLApp = (): NodeDeLApp | undefined => {
+      const node = ouvrirNodeDeLApp(electron, { ...process.versions, electron: '0.0.0-test' })
+      if (node) ouverts.push(node)
+      return node
+    }
+    const issue = await jouerLaSuiteComplete(
+      bus(repo),
+      repo,
+      Date.now(),
+      [],
+      undefined,
+      undefined,
+      { nodeDeLApp }
+    )
+    expect(issue).toMatchObject({ etat: 'verte', detail: expect.stringMatching(/de l’app/) })
+    expect(ouverts).toHaveLength(1)
+    expect(existsSync(ouverts[0].dossier)).toBe(false)
+  })
+
+  it('sans node de l’app, joue sous le node du poste et le dit au juge', async () => {
+    const repo = sansVitest('bon')
+    // Explicite : ce fichier peut lui-même tourner sous Electron, où le défaut ouvrirait le node de l’app.
+    const issue = await jouerLaSuiteComplete(
+      bus(repo),
+      repo,
+      Date.now(),
+      [],
+      undefined,
+      undefined,
+      { nodeDeLApp: () => undefined }
+    )
+    expect(issue).toMatchObject({ etat: 'verte', detail: expect.stringMatching(/node du poste/) })
   })
 
   it('un projet sans aucune suite déclarée est sans objet, et le dit', async () => {

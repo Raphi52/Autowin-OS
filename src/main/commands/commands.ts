@@ -1061,7 +1061,7 @@ export class AppCommandBus {
     workspaceRoot: string,
     cible: readonly string[],
     /** Binaires du dépôt mesuré (voir `spawnVerify`) ; défaut : ceux du dossier du tour. */
-    binDir?: string,
+    binDir?: string | readonly string[],
     /** Signal d'arrêt du tour : le Stop de l'utilisateur tue la mesure en cours. */
     signal?: AbortSignal,
     plafond?: verificationDuBus.PlafondParSilence,
@@ -1294,8 +1294,8 @@ export class AppCommandBus {
     label: string,
     onProgress?: (text: string) => void,
     signal?: AbortSignal,
-    /** Dossier des binaires à mettre en tête du PATH ; défaut : celui du dossier du tour. */
-    binDir?: string,
+    /** Dossiers des binaires à mettre en tête du PATH, dans l'ordre ; défaut : celui du dossier du tour. */
+    binDir?: string | readonly string[],
     plafondMs?: number | verificationDuBus.PlafondParSilence
   ): Promise<VerifyOutcome & { allowed: boolean; reason?: string }> {
     return verificationDuBus.spawnVerify(

@@ -429,8 +429,11 @@ export async function spawnVerify(
   label: string,
   onProgress?: (text: string) => void,
   signal?: AbortSignal,
-  /** Dossier des binaires à mettre en tête du PATH ; défaut : celui de `cwd`, sinon du dossier du tour. */
-  binDir?: string,
+  /**
+   * Dossiers des binaires à mettre en tête du PATH, dans l'ordre (le `node` de l'app avant ceux du dépôt,
+   * `node-de-l-app.ts`) ; défaut : celui de `cwd`, sinon du dossier du tour.
+   */
+  binDir?: string | readonly string[],
   /** Une durée fixe, ou un silence maximal borné par une durée totale. */
   plafond: number | PlafondParSilence = verifyTimeoutMs()
 ): Promise<VerifyOutcome & { allowed: boolean; reason?: string }> {
@@ -443,13 +446,15 @@ export async function spawnVerify(
       : bus.workspaceDuTour
         ? join(bus.workspaceDuTour, 'node_modules', '.bin')
         : undefined)
-  const env =
-    sharedBin && existsSync(sharedBin)
-      ? {
-          ...process.env,
-          PATH: `${sharedBin}${delimiter}${process.env.PATH ?? ''}`
-        }
-      : process.env
+  const enTete = (typeof sharedBin === 'string' ? [sharedBin] : (sharedBin ?? [])).filter(
+    (dossier) => existsSync(dossier)
+  )
+  const env = enTete.length
+    ? {
+        ...process.env,
+        PATH: [...enTete, process.env.PATH ?? ''].join(delimiter)
+      }
+    : process.env
   // Lue une fois par session (`chcp`, meme invocation `cmd.exe /c` que ci-dessous) ; hors Windows : UTF-8.
   const pageOem = await pageDeCodeConsole()
   return await new Promise((resolve) => {
