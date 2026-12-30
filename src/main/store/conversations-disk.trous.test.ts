@@ -507,6 +507,35 @@ describe('la construction de l’index de recherche qui échoue', () => {
   })
 })
 
+describe('la construction de l’index de recherche en plusieurs tranches', () => {
+  it('reprend où elle s’est arrêtée, et cède la main entre deux tranches', async () => {
+    // Une tranche s'arrête à 48 messages au plus : 200 en demandent plusieurs.
+    const messages = Array.from({ length: 200 }, (_, rang) => ({
+      role: 'user',
+      content: `message ${rang}`,
+      ts: rang
+    }))
+    const fils = [
+      { id: 'conv-1', title: 'essai', provider: 'claude', updatedAt: 1, messages }
+    ] as unknown as Conversation[]
+    let photos = 0
+    let pauses = 0
+    const recherche = new RechercheConversations({
+      filsSansTri: () => {
+        // Une construction recommencée à chaque tranche ne finirait jamais : elle s'arrête ici.
+        if (++photos > 1) throw new Error('construction recommencée')
+        return fils
+      },
+      listAvecTexte: () => fils,
+      compterTranche: () => void pauses++
+    })
+    await recherche.prechaufferIndex()
+    expect(recherche.indexPret()).toBe(true)
+    expect(photos).toBe(1)
+    expect(pauses).toBeGreaterThanOrEqual(4)
+  })
+})
+
 describe('une consigne envoyée pendant un tour, doublée sur le disque', () => {
   const lignesDe = (texte: string): unknown[] =>
     texte

@@ -364,6 +364,29 @@ function dansUnParagrapheDeLocalisation(texte: string, index: number): boolean {
 }
 
 /**
+ * Dans une demande de TESTS, la liste ouverte par « À couvrir : » nomme le code SURVEILLÉ : ce sont
+ * des tests qui sont à livrer, le code cité est juste et doit rester tel quel.
+ *
+ * Défaut vécu (2026-12-30, lot 22 d'un plan de tests) : « À couvrir, dans cet ordre : … 2) X.ts :
+ * 244, 254 ». Le contrôle final a exigé la modification de ces sources et refusé deux fois un
+ * travail qui ne devait livrer que des tests. Trois bornes gardent les vraies cibles : l'en-tête doit
+ * OUVRIR le paragraphe, le mot « test » doit le précéder ou y figurer, et un point de la liste qui
+ * porte un verbe de correction (« 2) corrige x.ts:30 ») reste exigé.
+ */
+const LISTE_A_COUVRIR = /^\s*(?:[-*>]\s*)?(?:\*\*)?(?:a\s+couvrir|to\s+cover)\b[^:\n]{0,60}:/i
+
+function dansUneListeDeCodeATester(texte: string, index: number): boolean {
+  const debutLigne = texte.lastIndexOf('\n', index - 1) + 1
+  const avant = texte.slice(0, index)
+  const paragraphe = avant.split(/\n[ \t]*\r?\n/).at(-1) ?? ''
+  return (
+    LISTE_A_COUVRIR.test(paragraphe) &&
+    /\btests?\b/i.test(avant) &&
+    !VERBE_DE_CORRECTION.test(texte.slice(debutLigne, index))
+  )
+}
+
+/**
  * « comme <Nom> (chemin:ligne) » : le chemin entre parenthèses situe le MODÈLE nommé juste avant.
  *
  * Défaut vécu (2026-12-10, conv-2440) : un fil chef refuse un lot en demandant « Mode et Message
@@ -572,6 +595,7 @@ export function ciblesNommees(
     if (MENTION_DE_REFERENCE.test(clauseAvantChemin(texte, index))) continue
     if (RENVOI_DE_LECTURE.test(clauseAvantChemin(texte, index))) continue
     if (dansUnParagrapheDeLocalisation(texte, index)) continue
+    if (dansUneListeDeCodeATester(texte, index)) continue
     if (MODELE_NOMME_EN_PARENTHESE.test(clauseAvantChemin(texte, index))) continue
     const avantParenthese = avantParentheseOuverte(texte, index)
     if (avantParenthese !== undefined && QUESTION_DE_LECTURE.test(avantParenthese)) continue
