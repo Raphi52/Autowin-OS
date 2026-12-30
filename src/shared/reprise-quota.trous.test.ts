@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { instantDeRetourAnnonce } from './reprise-quota'
+import {
+  coupuresParLimiteDeModele,
+  estMurDeQuota,
+  estUneRepriseApresQuota,
+  instantDeRetourAnnonce,
+  MARQUE_REPRISE_APRES_QUOTA,
+  modeleDeLaLimite,
+  tourDuFil
+} from './reprise-quota'
 
 /** Une heure de retour déjà atteinte ne se rend jamais : la reprise partirait aussitôt, dans le vide. */
 describe('instantDeRetourAnnonce : à la seconde près', () => {
@@ -55,5 +63,66 @@ describe('instantDeRetourAnnonce : à la seconde près', () => {
     ['resets Oct 31, 11pm', undefined]
   ])('« %s » lu à 11 h à Paris le 1er novembre', (texte, attendu) => {
     expect(lire(`${texte} (Europe/Paris)`, '2026-11-01T10:00:00Z')).toBe(attendu)
+  })
+})
+
+describe('textes absents, fuseau illisible, premier message', () => {
+  it('un texte absent n’est ni un mur, ni une limite de modèle, ni une reprise, ni une heure', () => {
+    for (const texte of [undefined, null, '']) {
+      expect(estMurDeQuota(texte)).toBe(false)
+      expect(modeleDeLaLimite(texte)).toBeUndefined()
+      expect(estUneRepriseApresQuota(texte)).toBe(false)
+      expect(instantDeRetourAnnonce(texte)).toBeUndefined()
+    }
+    expect(estUneRepriseApresQuota(`  ${MARQUE_REPRISE_APRES_QUOTA} suite`)).toBe(true)
+  })
+
+  it('un fuseau inconnu n’annonce aucune heure, plutôt qu’une fausse', () => {
+    const t = new Date('2026-11-01T10:00:00Z')
+    expect(instantDeRetourAnnonce('resets 6pm (Mars/Olympus)', t)).toBeUndefined()
+    expect(instantDeRetourAnnonce('resets 6pm (Europe/Paris)', t)).toBeDefined()
+    expect(instantDeRetourAnnonce('resets 6pm (Europe/Paris)', new Date(NaN))).toBeUndefined()
+  })
+
+  it('« resets in » sans durée lisible retombe sur l’heure écrite plus loin', () => {
+    const t = new Date('2026-11-01T10:00:00Z')
+    const lu = instantDeRetourAnnonce('resets in a while; resets 6pm (Europe/Paris)', t)
+    expect(lu && new Date(lu).toISOString()).toBe('2026-11-01T17:00:00.000Z')
+  })
+
+  it('tourDuFil saute les consignes ajoutées en cours de tour, jusqu’au premier message', () => {
+    const [premier, consigne, suivant]: { id: number; orientation?: boolean }[] = [
+      { id: 1 },
+      { id: 2, orientation: true },
+      { id: 3 }
+    ]
+    expect(tourDuFil([premier, consigne])).toBe(premier)
+    expect(tourDuFil([premier, suivant])).toBe(suivant)
+    expect(tourDuFil([consigne])).toBeUndefined()
+  })
+
+  it('les fils coupés se rangent par modèle épuisé ; ni un fil qui tourne, ni un tour réussi', () => {
+    const fil = (id: string, modele: string, lastAssistantStatus = 'failed'): never =>
+      ({
+        id,
+        lastAssistantStatus,
+        lastAssistantError: `You've reached your ${modele} limit`
+      }) as never
+    expect(
+      coupuresParLimiteDeModele(
+        [
+          fil('a', 'Fable 5'),
+          fil('b', 'Opus'),
+          fil('c', 'Fable 5'),
+          fil('d', 'Opus', 'completed'),
+          fil('e', 'Opus'),
+          fil('f', 'weekly')
+        ],
+        new Set(['e'])
+      )
+    ).toEqual([
+      { modele: 'Fable 5', ids: ['a', 'c'] },
+      { modele: 'Opus', ids: ['b'] }
+    ])
   })
 })

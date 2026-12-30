@@ -360,7 +360,10 @@ export function appendTurnEvent(
     // le MÊME `failed` (92 fois dans un seul journal, mesuré le 2026-09-12). Une clôture identique
     // déjà présente n'apporte aucune information : on la refuse au lieu de l'empiler.
     if (clotureDejaEcrite(path, horodate)) {
-      pending.set(path, lines.slice(0, -1))
+      // Un tampon vide laissé en place ferait passer ce journal pour « en cours d'écriture » : le
+      // ménage ne le supprimerait plus.
+      lines.pop()
+      if (lines.length === 0) pending.delete(path)
       if (process.env.VITEST || process.env.NODE_ENV === 'test') {
         throw new Error(
           `journal de tour : clôture « ${event.kind} » déjà écrite pour ce tour, seconde écriture refusée`

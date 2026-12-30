@@ -77,3 +77,47 @@ describe('creerReveilApresQuota : chaque départ automatique laisse sa raison au
     reveil.arreter()
   })
 })
+
+/** Le démarrage relance lui-même les murs déjà échus à son heure : le réveil ne doit pas les doubler. */
+describe('creerReveilApresQuota : partage avec le démarrage', () => {
+  const DEPART = Date.parse('2026-10-22T08:00:00Z')
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(DEPART)
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const departs = async (
+    mur: NonNullable<RunSuspenduParQuota['quotaWall']>,
+    compteLibre: boolean
+  ): Promise<number> => {
+    const relancer = vi.fn(async () => undefined)
+    const reveil = creerReveilApresQuota<RunSuspenduParQuota>({
+      demarrageMs: DEPART,
+      listerRunsReprenables: () => [{ runId: 'run-a', quotaWall: mur }],
+      publicationDejaProuvee: () => false,
+      actionDeReprise: () => 'relancer',
+      mettreEnFile: (tache) => tache(),
+      relancer,
+      ...(compteLibre ? { cibleLibre: async () => true } : {})
+    })
+    vi.setSystemTime(DEPART + 1)
+    reveil.replanifier()
+    await vi.advanceTimersByTimeAsync(3 * MARGE_APRES_RETOUR_MS)
+    reveil.replanifier()
+    await vi.advanceTimersByTimeAsync(0)
+    reveil.arreter()
+    return relancer.mock.calls.length
+  }
+
+  it('une heure de retour égale au démarrage lui appartient, une milliseconde après non', async () => {
+    expect(await departs({ decidedAt: DEPART - 1, resumeAfter: DEPART }, false)).toBe(0)
+    expect(await departs({ decidedAt: DEPART - 1, resumeAfter: DEPART + 1 }, false)).toBe(1)
+  })
+
+  it('un compte libre ne relance pas un mur échu ou posé au démarrage, seulement un plus récent', async () => {
+    expect(await departs({ decidedAt: DEPART - 1, resumeAfter: DEPART }, true)).toBe(0)
+    expect(await departs({ decidedAt: DEPART }, true)).toBe(0)
+    expect(await departs({ decidedAt: DEPART + 1 }, true)).toBe(1)
+  })
+})

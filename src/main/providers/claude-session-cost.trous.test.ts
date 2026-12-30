@@ -49,4 +49,12 @@ describe('coutDuTourDepuisCumul : un magasin abîmé ne fait jamais échouer le 
     expect(coutDuTourDepuisCumul('texte', 6, T, sansReprise)).toBe(6)
     expect(coutDuTourDepuisCumul('nulle', 6, T, sansReprise)).toBe(6)
   })
+
+  it('un compteur revenu à zéro repart de zéro ; un cumul négatif ne touche à rien', () => {
+    expect(coutDuTourDepuisCumul('s1', 3, T, sansReprise)).toBe(3)
+    expect(coutDuTourDepuisCumul('s1', -1, T, sansReprise)).toBe(-1)
+    expect(coutDuTourDepuisCumul('s1', 4, T, sansReprise)).toBe(1)
+    expect(coutDuTourDepuisCumul('s1', 0, T, sansReprise)).toBe(0)
+    expect(coutDuTourDepuisCumul('s1', 5, T, sansReprise)).toBe(5)
+  })
 })

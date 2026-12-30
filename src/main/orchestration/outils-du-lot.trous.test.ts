@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SendOptions, SendResult } from '../providers/types'
+import * as proprietaires from '../fichiers/proprietaire-fichier'
 import * as serveurs from '../skills/skill-node-mcp'
-import { registreAvecOutilsDuLot } from './outils-du-lot'
+import { lanceurDuLot, registreAvecOutilsDuLot } from './outils-du-lot'
 
 vi.mock('../skills/skill-node-mcp', { spy: true })
+vi.mock('../fichiers/proprietaire-fichier', { spy: true })
 
 const specs = [{ name: 'ecrire_a_un_fil', description: 'écrire', args: {} }]
 const build = {
@@ -57,5 +59,27 @@ describe('registreAvecOutilsDuLot : une panne des outils n’arrête jamais l’
     await expect(
       fetch(serveur.url, { method: 'POST', headers: serveur.headers, body: '{}' })
     ).rejects.toThrow()
+  })
+})
+
+describe('lanceurDuLot : à qui est ce fichier', () => {
+  it.each([
+    [new Error('git absent'), 'git absent'],
+    ['coupé', 'coupé']
+  ])('une lecture qui échoue (%s) est dite à l’étape, sans la casser', async (panne, dit) => {
+    vi.mocked(proprietaires.lireProprietairesDeFichiers).mockRejectedValueOnce(panne)
+    const lanceur = lanceurDuLot(
+      'conv-1',
+      {
+        estUnLot: () => true,
+        exec: async () => ({ ok: true }),
+        catalogue: () => [{ name: 'proprietaire_fichier', description: 'x', args: {} }]
+      },
+      'C:\\ws'
+    )!
+    expect(await lanceur.exec('proprietaire_fichier', { chemins: ['a.ts'] })).toEqual({
+      ok: false,
+      error: dit
+    })
   })
 })
