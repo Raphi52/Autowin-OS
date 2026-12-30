@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { creerPlan, lirePlanDeLots, type PlanDeLots } from './plan-de-lots'
+import { promptDeLenteur } from './plan-de-lots-messages'
 import {
   LOT_QUI_TRAINE_MS,
   lotsQuiTrainent,
@@ -51,10 +52,17 @@ describe('marquerLance : le temps de travail s’additionne d’un passage à l�
     expect(troisieme.toursLances).toBe(3)
   })
 
-  it('un lot rendu exactement à deux heures de travail est signalé, pas une milliseconde avant', () => {
+  it('un lot rendu exactement à une heure de travail est signalé, pas une milliseconde avant', () => {
     const p = marquerLance(plan(), 1, 'conv-10', 0)
-    expect(lotsQuiTrainent(p, LOT_QUI_TRAINE_MS - 1)).toEqual([])
+    expect(lotsQuiTrainent(p, 60 * 60_000 - 1)).toEqual([])
     expect(lotsQuiTrainent(p, LOT_QUI_TRAINE_MS).map((l) => l.rang)).toEqual([1])
+  })
+
+  it('des lots en file sur une base partagée : le chef cherche ce qui impose l’attente et lève la limite', () => {
+    const p = marquerLance(plan(), 1, 'conv-10', 0)
+    const texte = promptDeLenteur(p, [p.lots[0]], LOT_QUI_TRAINE_MS, [p])
+    expect(texte).toContain('au travail depuis 1 h 00')
+    expect(texte).toMatch(/un seul à la fois.*lève la limite maintenant/)
   })
 })
 

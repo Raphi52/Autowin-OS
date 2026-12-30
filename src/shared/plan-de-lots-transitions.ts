@@ -161,8 +161,11 @@ export function marquerLance(
   return { ...p, toursLances: plan.toursLances + 1 }
 }
 
-/** Un lot qui retient d'autres lots est signalé au chef à 2 h de travail, puis toutes les 2 h. */
-export const LOT_QUI_TRAINE_MS = 2 * 60 * 60_000
+/**
+ * Un lot qui retient d'autres lots est signalé au chef à 1 h de travail, puis toutes les heures. C'était
+ * 2 h : le 30/12/2026 (plan-502d009e), cinq lots en file depuis 10 h 25 n'ont été signalés qu'à midi.
+ */
+export const LOT_QUI_TRAINE_MS = 60 * 60_000
 
 /** Le temps de travail d'un lot en cours, passages précédents compris, sans l'attente entre deux. */
 export const travailDuLot = (lot: LotDuPlan, maintenant: number): number =>
@@ -207,7 +210,7 @@ export function lotsSurLesMemesFichiers(
     .filter((v) => v.communs.length > 0)
 }
 
-/** Les paliers de 2 h déjà franchis sont comptés d'un coup : un chef longtemps occupé n'a qu'un réveil. */
+/** Les paliers d'une heure déjà franchis sont comptés d'un coup : un chef longtemps occupé n'a qu'un réveil. */
 export function noterLenteur(plan: PlanDeLots, rang: number, maintenant: number): PlanDeLots {
   const lot = plan.lots.find((l) => l.rang === rang)
   if (lot?.passage === undefined) return plan
