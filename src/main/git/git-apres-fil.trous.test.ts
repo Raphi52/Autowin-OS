@@ -26,7 +26,14 @@ describe('la file des passes', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
-  function banc(sur: { issue?: IssueDePasse; amont?: string; trierSeul?: () => boolean } = {}) {
+  function banc(
+    sur: {
+      issue?: IssueDePasse
+      amont?: string
+      trierSeul?: () => boolean
+      travauxEncoreDehors?: () => Promise<ReadonlySet<string>>
+    } = {}
+  ) {
     const passes: Array<{ fil: string; passe: PasseGit; finir: (erreur?: Error) => void }> = []
     const occupes = new Set<string>()
     const annonces: Array<[string, string]> = []
@@ -50,7 +57,8 @@ describe('la file des passes', () => {
       contenusDuFil: () => annonces.map(([, contenu]) => contenu),
       noterTravauxTentes: (ids) => tentes.push([...ids]),
       journal: (message) => journal.push(message),
-      ...(sur.trierSeul ? { trierSeul } : {})
+      ...(sur.trierSeul ? { trierSeul } : {}),
+      ...(sur.travauxEncoreDehors ? { travauxEncoreDehors: sur.travauxEncoreDehors } : {})
     })
     const lances = (): string[] => passes.map(({ fil }) => fil)
     return { file, passes, lances, occupes, annonces, journal, tentes, trierSeul, commitsDepuis }
@@ -93,6 +101,52 @@ describe('la file des passes', () => {
     passes[1].finir()
     await calme(0)
     expect(lances()).toEqual(['X', 'A', 'B'])
+  })
+
+  describe('les travaux d’agents se relisent au départ de la passe', () => {
+    const travail = (agentId: string): { agentId: string; fichiers: string[] } => ({
+      agentId,
+      fichiers: [`${agentId}.ts`]
+    })
+
+    it('un travail entré dans la branche pendant l’attente ne part plus au tri', async () => {
+      let dehors = ['livre', 'reste']
+      const { file, passes, tentes } = banc({ travauxEncoreDehors: async () => new Set(dehors) })
+      file.ajouterTravaux('A', [travail('livre'), travail('reste')])
+      dehors = ['reste']
+      await calme()
+      expect(passes[0].passe.travaux).toEqual([travail('reste')])
+      expect(tentes).toEqual([['reste']])
+    })
+
+    it('tout est entré : aucune passe, et le fil suivant part', async () => {
+      const { file, lances, annonces } = banc({ travauxEncoreDehors: async () => new Set() })
+      file.ajouterTravaux('A', [travail('livre')])
+      file.ajouter('B', ['b.ts'])
+      await calme()
+      expect(lances()).toEqual(['B'])
+      expect(annonces).toEqual([])
+    })
+
+    it('tout est entré, mais des fichiers ou des commits attendent : la passe part pour eux', async () => {
+      const { file, passes } = banc({ travauxEncoreDehors: async () => new Set() })
+      file.ajouterTravaux('A', [travail('livre')])
+      file.ajouter('A', [], 'A', { commitsLocaux: true })
+      await calme()
+      expect(passes[0].passe).toMatchObject({ travaux: [], commitsLocaux: true })
+    })
+
+    it('une relecture impossible garde toute la liste', async () => {
+      const { file, passes, journal } = banc({
+        travauxEncoreDehors: async () => {
+          throw new Error('git verrouillé')
+        }
+      })
+      file.ajouterTravaux('A', [travail('un')])
+      await calme()
+      expect(passes[0].passe.travaux).toEqual([travail('un')])
+      expect(journal).toEqual(['travaux d’agents non relus pour A'])
+    })
   })
 
   it('une passe qui rate est journalisée, et la suivante part', async () => {
