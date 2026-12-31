@@ -1,8 +1,7 @@
-
 import { describe, expect, it, vi } from 'vitest'
+import { canauxDuTourEnCours } from './banc-des-canaux.test-helpers'
 import { enregistrerDirectiveDansLeFil } from './directive-dans-le-fil'
 import { ConversationStore } from '../store/conversations'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
 
 /**
  * DÉFAUT VÉCU (2026-09-01) : « j'ai répondu à un ask, ça a écrit le message, puis ça a
@@ -133,7 +132,6 @@ describe('une réponse injectée pendant un tour devient un VRAI message du fil'
     expect(broadcast).toHaveBeenCalledWith({ type: 'refresh', scope: 'chat', convId: conv.id })
   })
 
-
   /**
    * SUITE DIRECTE DU MEME MECANISME (2026-09-01). Ecrire l'orientation dans le fil a
    * casse le verrou du bloc `ask` : ce verrou lit « un message utilisateur existe-t-il apres ce
@@ -173,16 +171,20 @@ describe('une réponse injectée pendant un tour devient un VRAI message du fil'
     expect(broadcast).not.toHaveBeenCalled()
   })
 
-  it('le canal d’injection APPELLE cette écriture, après avoir accepté la directive', () => {
-    const source = sourceProcessPrincipal()
-    const debut = source.indexOf("'os:pilotChat:inject'")
-    const handler = source.slice(debut, source.indexOf('ipcMain.handle', debut + 10))
-    const accepte = handler.indexOf('pendingDirectives.set(conversationId, queued)')
-    const ecriture = handler.indexOf('enregistrerDirectiveDansLeFil(')
-    expect(accepte).toBeGreaterThanOrEqual(0)
-    expect(ecriture).toBeGreaterThan(accepte)
-    // Le renderer doit pouvoir savoir que le message existe : sans cet identifiant, il continue
-    // d'afficher son reçu et l'utilisateur voit DEUX fois le même texte.
-    expect(handler).toContain('return { ok: true, messageId }')
+  it('le canal d’injection écrit la directive acceptée, et rend l’identifiant de ce message', async () => {
+    const { conversations, fil, injecter, ouvrirUnTour, pendingDirectives } = canauxDuTourEnCours()
+    ouvrirUnTour()
+    const rendu = await injecter('Oui, corrige')
+    expect(pendingDirectives.get(fil)).toEqual(['Oui, corrige'])
+    const ecrit = conversations.get(fil)!.messages.find((m) => m.content === 'Oui, corrige')
+    expect(ecrit?.messageId).toBeTruthy()
+    // Sans cet identifiant, l'écran garde son reçu et l'utilisateur lit DEUX fois le même texte.
+    expect(rendu).toEqual({ ok: true, messageId: ecrit!.messageId })
+  })
+
+  it('une directive refusée n’écrit rien dans le fil', async () => {
+    const { injecter, textes } = canauxDuTourEnCours()
+    expect(await injecter('Oui, corrige')).toEqual({ ok: false, motif: 'hors-tour' })
+    expect(textes()).toEqual([])
   })
 })

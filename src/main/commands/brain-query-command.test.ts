@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   BRAIN_QUERY_MAX_CHARS,
   BRAIN_RESULT_CAP,
@@ -6,7 +6,14 @@ import {
   capBrainResult,
   decideBrainQuery
 } from './brain-query-command'
-import { sourceDuBus } from './source-du-bus.test-helpers'
+import { AppCommandBus } from './commands'
+import { retrieveBrainContext } from '../brain/brain-retrieval'
+
+// Aucun test ne part sur le réseau : seul l'appel au serveur est remplacé.
+vi.mock('../brain/brain-retrieval', async (importer) => ({
+  ...(await importer<typeof import('../brain/brain-retrieval')>()),
+  retrieveBrainContext: vi.fn()
+}))
 
 describe('decideBrainQuery — bornage de la question', () => {
   it('accepte et normalise une question utilisable', () => {
@@ -139,35 +146,37 @@ describe('buildBrainOutcome status', () => {
   )
 })
 
-/** Contrat de CABLAGE : une commande declaree mais jamais atteignable resterait du theatre. */
+/** CABLAGE : une commande declaree mais jamais atteignable resterait du theatre. */
 describe('cablage de brain_query', () => {
-  const commands = (): string => {
-    return sourceDuBus()
-  }
+  const conversations = { get: () => undefined, list: () => [] }
+  const bus = new AppCommandBus(
+    { executionWorkspace: process.cwd(), conversations } as never,
+    () => {}
+  )
+  beforeEach(() => {
+    vi.mocked(retrieveBrainContext).mockReset().mockResolvedValue({ context: '', status: 'empty' })
+  })
 
   it('est declaree au catalogue avec sa question, et annoncee en LECTURE SEULE', () => {
-    const source = commands()
-    // L'entrée entière, jusqu'à la suivante — pas une fenêtre de 600 caractères qu'une description
-    // plus longue fait déborder.
-    const debut = source.indexOf("name: 'brain_query'")
-    const spec = source.slice(debut, source.indexOf("name: '", debut + 1))
-    expect(spec).toContain('question')
-    expect(spec).toContain('readOnlyHint: true')
+    const spec = bus.catalog().find((commande) => commande.name === 'brain_query')
+    expect(Object.keys(spec?.args ?? {})).toContain('question')
+    expect(spec?.annotations?.readOnlyHint).toBe(true)
   })
 
-  it('passe par la decision bornee et le retriever reel', () => {
-    const source = commands()
-    expect(source).toContain('decideBrainQuery(')
-    expect(source).toContain("import { retrieveBrainContext } from '../brain/brain-retrieval'")
-    expect(source).toContain('this.retrieveBrain(')
-    expect(source).toContain('buildBrainOutcome(')
+  it('pose au vrai retriever la question BORNEE, et dit quand rien ne revient', async () => {
+    const question = `  Quelle   décision ? ${'x'.repeat(5_000)}`
+    const rendu = await bus.exec('brain_query', { question })
+    expect(retrieveBrainContext).toHaveBeenCalledOnce()
+    const demandee = vi.mocked(retrieveBrainContext).mock.calls[0][0]
+    expect(demandee).toMatch(/^Quelle décision \? x/)
+    expect(demandee).toHaveLength(BRAIN_QUERY_MAX_CHARS)
+    expect(rendu.data).toMatchObject({ found: false, status: 'empty' })
+    expect(rendu.data).toMatchObject({ note: expect.stringContaining('aucun savoir') })
   })
 
-  it('un refus n’appelle PAS le Brain', () => {
-    const source = commands()
-    const impl = source.slice(source.indexOf('async runBrainQuery('))
-    const refusal = impl.slice(0, impl.indexOf('this.retrieveBrain('))
-    expect(refusal).toContain('if (!decision.allowed)')
-    expect(refusal).not.toContain('await this.retrieveBrain')
+  it('un refus n’appelle PAS le Brain', async () => {
+    const rendu = await bus.exec('brain_query', { question: '   ' })
+    expect(rendu.data).toMatchObject({ allowed: false, status: 'not-requested' })
+    expect(retrieveBrainContext).not.toHaveBeenCalled()
   })
 })
