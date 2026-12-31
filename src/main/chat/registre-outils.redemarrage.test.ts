@@ -1,11 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AppCommandBus } from '../commands/commands'
 import { listNativeRegistry, setNativeEnablement } from '../app/native-registry'
 import { amorcerRegistreOutils } from './registre-outils'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import {
+  appels,
+  appelUnique,
+  auChargement,
+  lireLeCode
+} from '../app/structure-du-code.test-helpers'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 
 /**
  * UN OUTIL COUPÉ À L'ÉCRAN DOIT LE RESTER APRÈS UN REDÉMARRAGE.
@@ -35,7 +41,7 @@ describe('registre des outils : un interrupteur survit au redémarrage', () => {
   beforeEach(() => {
     base = mkdtempSync(join(tmpdir(), 'registre-outils-'))
   })
-  afterEach(() => rmSync(base, { recursive: true, force: true }))
+  afterEach(() => supprimerArbre(base))
 
   it('un outil coupé reste coupé ET listé à chaque redémarrage', () => {
     demarrer(base)
@@ -77,8 +83,11 @@ describe('registre des outils : un interrupteur survit au redémarrage', () => {
   })
 
   it('index.ts amorce par amorcerRegistreOutils, jamais depuis bus.catalog() filtré', () => {
-    const source = sourceProcessPrincipal()
-    expect(source).toMatch(/^amorcerRegistreOutils\(\)/m)
-    expect(source).not.toMatch(/seedRegistrySnapshot\(\{\s*tools:\s*bus\.catalog\(\)/)
+    const index = lireLeCode('src/main/index.ts')
+    const amorce = appelUnique(index, 'amorcerRegistreOutils')
+    expect(auChargement(amorce)).toBe(true)
+    // Un dossier en argument amorcerait un autre registre que celui de l'écran.
+    expect(amorce.arguments).toHaveLength(0)
+    expect(appels(index, 'seedRegistrySnapshot')).toEqual([])
   })
 })

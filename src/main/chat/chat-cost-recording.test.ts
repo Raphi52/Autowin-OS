@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { bancDuTour } from './banc-du-tour-de-chat.test-helpers'
+import type { DirectChatRecovery } from './run-pilot-chat'
+import type { PilotEvent } from '../agent-pilot/agent-pilot'
 import { CostAggregator } from '../dashboards/cost'
 import { ChatTurnCostRecorder } from './chat-cost-recording'
 
@@ -143,16 +146,58 @@ describe('cout des tours de chat — le budget voit enfin la depense du supervis
     expect(status.spentIsPartial).toBe(true)
   })
 
-  it('le pilote de chat CABLE bien le recorder sur os.cost', () => {
-    const tour = readFileSync(join(__dirname, 'run-pilot-chat.ts'), 'utf8')
-    expect(tour).toContain('new DepensesDuPilote({')
-    expect(tour).toContain('depenses.terminer(parole.usage)')
-    const source = readFileSync(join(__dirname, 'pilot-activite.ts'), 'utf8')
-    expect(source).toMatch(/new ChatTurnCostRecorder\(os\.cost\)/)
-    // Les DEUX chemins de persistance d'usage du tour doivent alimenter le collecteur.
-    expect(source.match(/chatCostRecorder\.record\(/g)?.length ?? 0).toBeGreaterThanOrEqual(2)
-    // Le tour repris compte son appel coupé sous sa propre clé, sinon son coût reste hors du ledger.
-    expect(source).toMatch(/appelId: recovery\.call\.token/)
+  it('un vrai tour de chat remonte sa dépense, mesurée par le superviseur ou par le modèle', async () => {
+    const mesureSuperviseur = {
+      calls: 1,
+      inputTokens: 1200,
+      outputTokens: 300,
+      knownCostUsd: 2.5,
+      unpricedCalls: 0
+    }
+    const supervise = bancDuTour({ usageSupervise: () => mesureSuperviseur })
+    await supervise.jouer('Relis', [
+      { kind: 'prompt-call', iteration: 0, status: 'completed' } as PilotEvent,
+      { kind: 'done', text: 'Fini.' }
+    ])
+    expect(supervise.cost.budgetStatus()).toMatchObject({ turns: 1, pricedSpendUsd: 2.5 })
+
+    // Sans mesure du superviseur, celle que le modèle joint à sa réponse fait foi.
+    const direct = bancDuTour()
+    await direct.jouer('Relis', [
+      { kind: 'done', text: 'Fini.', usage: { inputTokens: 10, outputTokens: 5, costUsd: 0.75 } }
+    ])
+    expect(direct.cost.budgetStatus()).toMatchObject({ turns: 1, pricedSpendUsd: 0.75 })
+  })
+
+  it('un tour repris compte son appel coupé une seule fois, à part de l’appel en cours', async () => {
+    const { conversations, fil, lancer, chat, cost } = bancDuTour()
+    const runtime = { provider: 'claude' }
+    conversations.beginTurn(fil, { content: 'Relis' }, { turnId: 'tour-coupe', runtime })
+    const recovery = {
+      turnId: 'tour-coupe',
+      call: { provider: 'claude', token: 'appel-coupe' },
+      providerCall: {
+        iteration: 0,
+        attempt: 1,
+        streamId: '0:0',
+        streamedPrefix: '',
+        result: { text: '', usage: { inputTokens: 5200, outputTokens: 150, costUsd: 16 } }
+      }
+    } as unknown as DirectChatRecovery
+    const messages = [{ role: 'user' as const, content: 'Relis' }]
+    const reprendre = () => lancer(undefined, messages, fil, undefined, recovery)
+    // L'app se ferme avant la fin : cette première reprise ne rend aucune réponse.
+    chat.mockResolvedValueOnce(undefined)
+    await reprendre()
+    expect(cost.budgetStatus().pricedSpendUsd).toBeCloseTo(16, 6)
+    // Seconde reprise du même appel : sa clé le reconnaît, et l'appel en cours s'ajoute.
+    chat.mockImplementationOnce(async (...appel) => {
+      const usage = { inputTokens: 100, outputTokens: 5, costUsd: 2.45 }
+      ;(appel[1] as (e: PilotEvent) => void)({ kind: 'done', text: 'Fini.', usage })
+    })
+    await reprendre()
+    expect(cost.budgetStatus().turns).toBe(1)
+    expect(cost.budgetStatus().pricedSpendUsd).toBeCloseTo(18.45, 6)
   })
 
   it("le role 'supervisor' apparait dans le journal de cout persiste", async () => {

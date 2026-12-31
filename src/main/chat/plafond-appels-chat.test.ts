@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { AutowinOS } from '../app/os'
+import { ExecutionSupervisor } from '../orchestration/execution-supervisor'
 import { DEFAULT_ORCHESTRATION_BUDGET } from '../orchestration/orchestration-budget'
 
 /**
@@ -36,11 +36,15 @@ describe('plafond d’appels d’un tour de chat', () => {
 })
 
 describe('le tour de chat consomme bien ce plafond, pas une constante', () => {
-  it('`os.ts` ne rabote plus le plafond du chat à une valeur câblée', () => {
-    // Contrat sur le source : la garantie vit dans une methode qui exige tout l'OS pour tourner.
-    // C'est la forme EXACTE qui a cause le defaut — la reintroduire recouperait les tours.
-    const source = new TextDecoder().decode(readFileSync(join(__dirname, '../app/os.ts')))
-    expect(source).not.toMatch(/Math\.min\(settings\.maxProviderCalls,\s*6\)/)
-    expect(source).toMatch(/settings\.maxChatProviderCalls/)
+  it('un vrai tour part avec ce plafond : ni raboté, ni remplacé par celui d’un régime', async () => {
+    const superviseur = new ExecutionSupervisor()
+    const os = Object.create(AutowinOS.prototype) as AutowinOS
+    Object.defineProperty(os, 'executionSupervisor', { value: superviseur })
+    const plafond = await os.runChatTurn(
+      'bonjour',
+      undefined,
+      async () => superviseur.currentQuote()?.limits.maxProviderCalls
+    )
+    expect(plafond).toBe(DEFAULT_ORCHESTRATION_BUDGET.maxChatProviderCalls)
   })
 })

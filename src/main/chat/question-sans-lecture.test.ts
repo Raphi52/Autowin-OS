@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sourceDuPilote } from '../agent-pilot/source-du-pilote.test-helpers'
+import { jouerLePilote, type Etape } from './banc-du-pilote.test-helpers'
 import {
   questionPoseeSansAvoirLu,
   statusEstUneLecture,
@@ -59,25 +59,19 @@ describe('une question posée sans avoir rien lu est relancée', () => {
  * AUCUN consommateur de production (voir `travauxNonLivres` dans `stopgate.ts`). Le test pur
  * ci-dessus passerait à l'identique si le garde n'était branché nulle part.
  */
+const ASK = {
+  texte: '<cmd>{"name":"ask","args":{"question":"Je corrige ?","options":["Oui","Non"]}}</cmd>'
+}
+const poser = (...appels: Etape[][]) =>
+  jouerLePilote({ demande: 'regarde src/a.ts puis dis-moi', appels })
+const relances = (envoi: string | undefined): number =>
+  (envoi ?? '').split(RELANCE_QUESTION_SANS_LECTURE).length - 1
+
 describe('le garde est réellement branché dans la boucle de tour', () => {
-  // Relances, envoi et commandes vivent dans agent-pilot/*.ts (lot 4).
-  const source = sourceDuPilote()
-
-  it('lève le drapeau quand l’action `ask` s’exécute', () => {
-    // Sans cette ligne, `questionPoseeCeTour` reste faux et le garde ne peut jamais mordre.
-    expect(source).toMatch(/token\.name === 'ask'\)\s*etat\.questionPoseeCeTour = true/)
-  })
-
-  it('appelle le garde et renvoie la relance à l’agent', () => {
-    expect(source).toMatch(
-      /questionPoseeSansAvoirLu\(etat\.questionPoseeCeTour,\s*etat\.anyReadExecuted\)/
-    )
-    // La relance rendue par le contrôle (agent-pilot/relances-du-tour.ts) ET son envoi par chat()
-    // (lot 4) : avant, une seule ligne `convo.push(RELANCE_QUESTION_SANS_LECTURE)`.
-    expect(source).toMatch(
-      /motif: 'question-sans-lecture',\s*consignes: \[RELANCE_QUESTION_SANS_LECTURE\]/
-    )
-    expect(source).toContain('convo.push(...relance.consignes)')
+  it('une question posée sans rien avoir lu renvoie la relance à l’agent', async () => {
+    const { envois } = await poser([ASK])
+    expect(relances(envois[0])).toBe(0)
+    expect(relances(envois[1])).toBe(1)
   })
 
   /*
@@ -86,14 +80,21 @@ describe('le garde est réellement branché dans la boucle de tour', () => {
    * de fichiers lus, et le garde mordait a chaque question — en ordonnant d'avancer sans demander,
    * donc en ecrasant la skill `draft` qui exige de faire choisir l'humain (2026-09-03).
    */
-  it('compte AUSSI les lectures natives, qui arrivent par le battement d’outil', () => {
-    // La commande ENTIERE (statusTarget) est jugée, pas le libellé coupé à 120 caractères.
-    expect(source).toMatch(/statutEntier = statutComplet\(chunk\.status, chunk\.statusTarget\)/)
-    expect(source).toMatch(/statusEstUneLecture\(statutEntier\)\)\s*etat\.anyReadExecuted = true/)
+  const longue = `N=${'a'.repeat(130)}; cat $N/journal.txt`
+  it.each<[string, Etape]>([
+    ['l’outil Read', { status: 'Read · src/a.ts' }],
+    [
+      'une commande dont le libellé est coupé avant sa lecture',
+      { status: `Bash · ${longue.slice(0, 120)}`, statusTarget: longue }
+    ]
+  ])('compte AUSSI une lecture native : %s', async (_cas, geste) => {
+    const { envois } = await poser([geste, ASK])
+    expect(envois).toHaveLength(1)
   })
 
-  it('ne relance QU’UNE FOIS — sinon un tour peut boucler en payant à chaque passage', () => {
-    expect(source).toContain('questionSansLectureRecoveryAvailable = false')
+  it('ne relance QU’UNE FOIS — sinon un tour peut boucler en payant à chaque passage', async () => {
+    const { envois } = await poser([ASK], [ASK], [ASK])
+    expect(relances(envois.at(-1))).toBe(1)
   })
 })
 
@@ -111,7 +112,9 @@ describe('une lecture NATIVE compte comme une lecture', () => {
     expect(statusEstUneLecture('Bash · sed -n 1,60p fichier.ts')).toBe(true)
     expect(statusEstUneLecture('Bash · grep -n motif src')).toBe(true)
     // Des chiffres lus sur l'API Azure DevOps via curl.
-    expect(statusEstUneLecture('Bash · curl -s https://dev.azure.com/x/_apis/git/pullrequests')).toBe(true)
+    expect(
+      statusEstUneLecture('Bash · curl -s https://dev.azure.com/x/_apis/git/pullrequests')
+    ).toBe(true)
   })
 
   /* La liste est FERMÉE : un `Bash` quelconque n'est pas une lecture, sinon le garde ne mord plus. */
@@ -133,12 +136,10 @@ describe('lecture Bash precedee de cd (conv-844, turn 852bb2fd-25e4-40dd-a959-57
   })
 })
 
-describe('une seule question affichee par tour (conv-844, turn 852bb2fd-25e4-40dd-a959-57d9337b084c)', () => {
-  it('agent-pilot ne remet pas une deuxieme carte ask dans le meme tour', async () => {
-    const src = sourceDuPilote()
-    expect(src).toMatch(
-      /token\.name === 'ask' && \(etat\.questionPoseeCeTour \|\| etat\.questionAfficheeSansClore\)\)[\s\S]{0,400}tokenIndex \+= 1\s*continue/
-    )
+describe('une seule question affichee par tour', () => {
+  it('une deuxieme question, dans la meme reponse ou apres la relance, ne part pas', async () => {
+    const { commandes } = await poser([ASK, ASK], [ASK])
+    expect(commandes().filter((nom) => nom === 'ask')).toHaveLength(1)
   })
 })
 

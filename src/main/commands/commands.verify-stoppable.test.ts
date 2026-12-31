@@ -1,7 +1,9 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { bancDuTour } from '../chat/banc-du-tour-de-chat.test-helpers'
+import type { PilotEvent } from '../agent-pilot/agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
 import { AppCommandBus } from './commands'
 
@@ -71,18 +73,28 @@ describe('verify — le Stop de l’utilisateur coupe la vérification lancée',
 })
 
 /**
- * CONTRAT DE SOURCE (meme idiome que run-pilot-chat.orientation.test.ts) — il ne prouve pas le
- * chemin de bout en bout. Un tour CLOS ne diffuse plus rien a l'ecran : sans ce garde, n'importe
- * quelle action encore vivante apres Stop (verify, edit_file, orchestrate) ressuscitait le tour.
+ * Un tour CLOS ne diffuse plus rien à l'écran : sans ce garde, n'importe quelle action encore vivante
+ * après Stop (verify, edit_file, orchestrate) ressuscitait le tour.
  */
-describe('un tour clos ne diffuse plus d’événement à l’écran (conv-978)', () => {
-  const source = readFileSync(join(__dirname, '../chat/run-pilot-chat.ts'), 'utf8')
-  it('le finally marque le tour clos', () => {
-    expect(source).toMatch(/\} finally \{\s*tourClos = true/)
-  })
-  it('la diffusion en direct est coupée une fois le tour clos', () => {
-    expect(source).toMatch(
-      /if \(tourClos\) return\s*emitToLiveWindows\(BrowserWindow\.getAllWindows\(\), 'pilot:event'/
-    )
+describe('un tour clos ne diffuse plus d’événement à l’écran', () => {
+  const battement: PilotEvent = { kind: 'action-progress', text: 'verify · 15 s' }
+
+  it.each([
+    ['réussi', undefined],
+    ['en échec', new Error('appel coupé')]
+  ])('tour %s : le battement arrivé après la fin est ignoré', async (_cas, erreur) => {
+    const { chat, lancer, fil, diffuses } = bancDuTour()
+    let emettre!: (evenement: PilotEvent) => void
+    chat.mockImplementationOnce(async (...appel) => {
+      emettre = appel[1] as typeof emettre
+      emettre(battement)
+      if (erreur) throw erreur
+      emettre({ kind: 'done', text: 'Fini.' })
+    })
+    const vus = (): number => diffuses().filter((e) => e.kind === 'action-progress').length
+    await lancer(undefined, [{ role: 'user', content: 'vérifie' }], fil)
+    expect(vus()).toBe(1)
+    emettre(battement)
+    expect(vus()).toBe(1)
   })
 })

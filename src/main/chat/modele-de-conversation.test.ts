@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { describe, expect, it, vi } from 'vitest'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ImportedModel } from '../modeles/models'
@@ -14,7 +14,25 @@ import {
   modeleSousAgentsDuTour,
   validerModeleDeConversation
 } from './modele-de-conversation'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { creerLeTourDuChat } from '../ipc/chat-tour'
+
+vi.mock('electron', () => ({
+  app: { getPath: () => '', isPackaged: false, getVersion: () => '0.0.0', on: vi.fn() },
+  Notification: class {},
+  BrowserWindow: class {},
+  ipcMain: { handle: vi.fn(), on: vi.fn() },
+  shell: {}
+}))
+// Git et la photo du dossier n'ont rien à dire du modèle.
+vi.mock('../git/photo-du-code', async (importer) => ({
+  ...(await importer<typeof import('../git/photo-du-code')>()),
+  photographierLeCode: async () => undefined
+}))
+vi.mock('../runs/run-autoclose', async (importer) => ({
+  ...(await importer<typeof import('../runs/run-autoclose')>()),
+  defaultGitRunner: async () => async () => ''
+}))
 
 /**
  * LE MODÈLE APPARTIENT À LA CONVERSATION (2026-10-11).
@@ -101,7 +119,7 @@ describe('ConversationStore — modèle par conversation', () => {
       expect(store.choisirModeleSousAgents('inconnu', modeleSousAgents)).toBeUndefined()
     } finally {
       await attendreEcrituresConversations()
-      rmSync(dossier, { recursive: true })
+      supprimerArbre(dossier)
     }
   })
 
@@ -168,20 +186,73 @@ describe('modeleSousAgentsDuTour', () => {
 
   it('signale un modèle retiré même si le modèle du chat reste disponible', () => {
     const retire = { ...modeleSousAgents, model: 'retiré' }
-    expect(modeleSousAgentsDuTour({ modeleChoisi, modeleSousAgents: retire }, catalogue))
-      .toMatchObject({ kind: 'indisponible', voulu: retire, motif: expect.stringContaining('retiré') })
+    expect(
+      modeleSousAgentsDuTour({ modeleChoisi, modeleSousAgents: retire }, catalogue)
+    ).toMatchObject({
+      kind: 'indisponible',
+      voulu: retire,
+      motif: expect.stringContaining('retiré')
+    })
   })
 })
 
-describe('câblage', () => {
-  const index = sourceProcessPrincipal()
+describe('le lancement d’un tour', () => {
+  /** Le vrai départ d'un tour dans un fil : le réglage remis au tour, et l'avis donné au fil. */
+  async function partir(
+    modeleChoisi?: { provider: string; model: string },
+    impose?: { provider: string; model: string }
+  ) {
+    const arret = new Error('arrêt du test')
+    // Le tour s'arrête à son départ : la suite (publication, relecture) ne lit pas le modèle.
+    const lancerTour = vi.fn(async (..._tour: unknown[]) => Promise.reject(arret))
+    const annoncer = vi.fn()
+    let decouvert = false
+    const { tourCompteDesReception } = creerLeTourDuChat(
+      {
+        os: {
+          autoCloseEnabled: () => false,
+          conversations: { get: () => ({ messages: [], modeleChoisi }) }
+        },
+        // Le catalogue n'est lisible qu'une fois découvert.
+        agentModelsReady: Promise.resolve().then(() => void (decouvert = true)),
+        get agentModels() {
+          return decouvert ? catalogue : []
+        },
+        dossierDuTour: () => 'depot',
+        activeChatTurns: { trackPreparation: (_fil: string, faire: () => unknown) => faire() },
+        broadcast: vi.fn()
+      } as never,
+      {
+        lancerTour,
+        avisAvantTour: { retenir: vi.fn(), liberer: vi.fn(), annoncer },
+        alignerDossierSurLaDemande: vi.fn(),
+        avertirDossierSansEffet: vi.fn(),
+        passerLeFilDansSaCopie: async () => 'rien',
+        rangerSurLePremierMessage: async () => undefined,
+        suiviDesPlans: {}
+      } as never
+    )
+    const demande = [{ role: 'user' as const, content: 'Corrige' }]
+    await expect(tourCompteDesReception(undefined, demande, 'fil', impose as never)).rejects.toBe(
+      arret
+    )
+    return { regle: lancerTour.mock.calls[0]![3], avis: annoncer.mock.calls }
+  }
+  const terra = { provider: 'codex', model: 'gpt-5.6-terra' }
+  const opus = { provider: 'claude', model: 'claude-opus-5-5' }
 
-  it('le lancement d’un tour applique le modèle de la conversation', () => {
-    const wrapper = index.slice(index.indexOf('const tourCompteDesReception: typeof lancerTour'))
-    // Jusqu'au VRAI départ du tour (le premier `lancerTour(...args)` est le cas sans conversation).
-    const corps = wrapper.slice(0, wrapper.indexOf('await lancerTour(...args)'))
-    expect(corps).toContain('modeleDuTour(')
-    // Un modèle imposé par l'appelant (reprise d'un tour) prime sur le choix du fil.
-    expect(corps).toMatch(/args\[3\] === undefined/)
+  it('applique le modèle du fil, sans rien imposer quand il n’en a pas', async () => {
+    expect(await partir(terra)).toEqual({ regle: { modeleDuFil: terra }, avis: [] })
+    expect(await partir()).toEqual({ regle: undefined, avis: [] })
+  })
+
+  it('un modèle imposé par l’appelant (reprise d’un tour) prime sur le choix du fil', async () => {
+    expect((await partir(terra, opus)).regle).toEqual(opus)
+  })
+
+  it('un modèle qui n’est plus servi laisse partir le tour, et le fil le dit', async () => {
+    const { regle, avis } = await partir({ ...terra, model: 'gpt-disparu' })
+    expect(regle).toBeUndefined()
+    expect(avis).toEqual([['fil', expect.stringContaining('gpt-disparu')]])
   })
 })

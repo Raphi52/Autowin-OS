@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { bancDuTour } from './banc-du-tour-de-chat.test-helpers'
 import { describeChatTurnFailure } from '../providers/provider-failure-diagnosis'
 
 /**
@@ -47,11 +48,13 @@ describe('échec du tour de chat direct (conv-5, tour d98b3e44-bc1c-4d37-8495-d6
     expect(bloc).toContain('white-space: pre-line')
   })
 
-  it('le chemin du chat direct appelle bien le diagnostic (contrat de source)', () => {
-    // Même idiome que `chat-ipc-contract.test.ts` : la source du tour de chat doit passer par
-    // `describeChatTurnFailure` dans son retour d'échec, sinon on retombe sur l'erreur brute.
-    const source = readFileSync(join(__dirname, 'run-pilot-chat.ts'), 'utf8')
-    expect(source).toContain('describeChatTurnFailure({')
-    expect(source).not.toMatch(/error:\s*e instanceof Error \? e\.message : String\(e\)/)
+  it('un tour de chat qui échoue rend l’incident, puis le geste de réparation', async () => {
+    const { chat, lancer, fil, conversations } = bancDuTour()
+    chat.mockRejectedValueOnce(new Error(REEL_CONV5))
+    const resultat = await lancer(undefined, [{ role: 'user', content: 'Relis le bilan' }], fil)
+    expect(resultat).toMatchObject({ ok: false, cancelled: false })
+    expect(resultat.error?.startsWith(REEL_CONV5)).toBe(true)
+    expect(resultat.error).toMatch(/→ .*illisible/)
+    expect(conversations.get(fil)?.messages.at(-1)?.status).toBe('failed')
   })
 })

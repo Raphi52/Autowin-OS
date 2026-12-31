@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { applyEdit, decideEdit, editDiff } from './edit-file-command'
-import { sourceDuBus } from './source-du-bus.test-helpers'
+import { AppCommandBus } from './commands'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 
 /**
  * TESTS DE REFUS D'ABORD — ce module est le seul de la journee qui donne le droit d'ECRIRE.
@@ -102,7 +106,11 @@ describe('decideEdit — FINS DE LIGNE Windows', () => {
 
   it('accepte un extrait multi-lignes ecrit en sauts simples', () => {
     const decision = decideEdit(
-      { path: 'a.ts', oldText: ['const a = 1', 'const b = 2'].join('\n'), newText: ['const a = 9', 'const b = 2'].join('\n') },
+      {
+        path: 'a.ts',
+        oldText: ['const a = 1', 'const b = 2'].join('\n'),
+        newText: ['const a = 9', 'const b = 2'].join('\n')
+      },
       WORKSPACE,
       file(contenuWindows)
     )
@@ -231,76 +239,76 @@ describe('applyEdit / editDiff', () => {
 })
 
 /**
- * Contrat de CABLAGE — ce point d'entree ECRIT sur disque : sa declaration doit dire la verite
- * (destructiveHint) et aucune ecriture ne doit pouvoir contourner la decision.
+ * CABLAGE — ce point d'entree ECRIT sur disque : sa declaration doit dire la verite
+ * (destructiveHint) et aucune ecriture ne doit pouvoir contourner la decision. Joue sur de vrais octets.
  */
 describe('cablage de edit_file', () => {
-  const commands = (): string => {
-    // FINS DE LIGNE NORMALISEES. Ces tests reperent des ancres qui contiennent des sauts de ligne
-    // ; sur une copie Windows (CRLF), `indexOf` ne trouvait rien, `slice(0, -1)` rendait tout le
-    // fichier et les assertions echouaient sur du code sain. Le defaut etait dans la LECTURE,
-    // pas dans `commands.ts` : on lit donc toujours en LF, comme le depot les stocke.
-    return sourceDuBus().replace(/\r\n/g, '\n')
+  /** Un fichier fait de ces octets, et l'édition jouée dessus. */
+  function surLeDisque(octets: Buffer | string, nom = 'module.cls') {
+    const dossier = mkdtempSync(join(tmpdir(), 'autowin-edit-file-'))
+    onTestFinished(() => supprimerArbre(dossier))
+    const chemin = join(dossier, nom)
+    writeFileSync(chemin, octets)
+    const broadcast = vi.fn()
+    const bus = new AppCommandBus({ executionWorkspace: dossier } as never, broadcast)
+    return {
+      broadcast,
+      editer: (oldText: string, newText: string, path = nom) =>
+        bus.runEditFile({ path, oldText, newText }, dossier),
+      lire: () => readFileSync(chemin)
+    }
   }
 
   it('est declaree DESTRUCTIVE (l’UI et l’agent doivent le savoir)', () => {
-    const source = commands()
-    const spec = source.slice(
-      source.indexOf("name: 'edit_file'"),
-      source.indexOf("name: 'edit_file'") + 800
+    const catalogue = new AppCommandBus({} as never, () => {}).catalog()
+    const spec = catalogue.find((commande) => commande.name === 'edit_file')
+    expect(spec?.annotations?.destructiveHint).toBe(true)
+    expect(Object.keys(spec?.args ?? {})).toEqual(
+      expect.arrayContaining(['path', 'oldText', 'newText'])
     )
-    expect(spec).toContain('destructiveHint: true')
-    expect(spec).toContain('oldText')
   })
 
-  /**
-   * Ce garde-fou s'ancrait sur `const content =`, une ligne du corps qui a DISPARU quand la lecture est
-   * passée par `readFileText` (préservation de l'encodage, 2026-08-07). `indexOf` rendait alors -1 et
-   * le découpage devenait faux : le test échouait sans que la PROPRIÉTÉ soit en cause.
-   *
-   * Il est donc réécrit SANS ANCRE, et plus strict qu'avant : on ne vérifie plus « pas d'écriture avant
-   * telle ligne », mais que TOUS les refus précèdent l'écriture. Un refus ne peut donc pas toucher le
-   * disque, quelle que soit la façon dont le corps évoluera.
-   */
-  it('AUCUNE ecriture avant la decision (un refus ne touche pas le disque)', () => {
-    const source = commands()
-    const impl = source.slice(source.indexOf('export function runEditFile('))
-    const body = impl.slice(0, impl.indexOf('return {\n    allowed: true'))
-    const write = body.indexOf('writeFileSync(')
-    expect(write, 'runEditFile doit bien écrire quelque part').toBeGreaterThan(-1)
-    expect(body.slice(0, write)).toContain('if (!decision.allowed) return')
-    // Aucun refus APRÈS l'écriture : sinon le disque serait déjà modifié au moment du refus.
-    expect(body.slice(write)).not.toContain('allowed: false')
+  it('remplace le seul extrait visé et rend un DIFF (le changement est visible, pas silencieux)', () => {
+    const { editer, lire } = surLeDisque('a = 1\nb = 1\n')
+    const rendu = editer('a = 1', 'a = 2')
+    expect(rendu).toMatchObject({ allowed: true, path: 'module.cls' })
+    expect(rendu.diff).toContain('- a = 1')
+    expect(rendu.diff).toContain('+ a = 2')
+    expect(lire().toString()).toBe('a = 2\nb = 1\n')
+  })
+
+  it.each([
+    ['texte introuvable', 'absent', 'x', 'module.cls'],
+    ['texte ambigu', '= 1', '= 2', 'module.cls'],
+    ['chemin qui sort du dossier', 'a = 1', 'a = 2', '../module.cls'],
+    ['caractère impossible à écrire', 'a = 1', 'a = 漢', 'module.cls']
+  ])('AUCUNE ecriture sur un refus : %s', (_cas, ancien, nouveau, chemin) => {
+    // Le « é » en un seul octet : le fichier n'est pas en UTF-8.
+    const octets = Buffer.from("a = 1 ' équipe\r\nb = 1\r\n", 'latin1')
+    const { editer, lire, broadcast } = surLeDisque(octets)
+    const rendu = editer(ancien, nouveau, chemin)
+    expect(rendu.allowed).toBe(false)
+    expect(rendu.reason).toBeTruthy()
+    expect(lire().equals(octets)).toBe(true)
+    expect(broadcast).not.toHaveBeenCalled()
   })
 
   /**
    * RÉGRESSION (2026-08-07). `runEditFile` lisait ET écrivait en `'utf8'` codé en dur. Sur un dépôt
    * VB6 (sources en mono-octet), la lecture rendait « l'<?>quipe » au lieu de « l'équipe » — donc
    * `oldText` ne correspondait JAMAIS — et la réécriture aurait remplacé chaque accent du fichier
-   * ENTIER par `EF BF BD`. Ce test empêche le retour d'un encodage figé.
+   * ENTIER par `EF BF BD`.
    */
-  it('ne fige AUCUN encodage : il préserve celui du fichier', () => {
-    const impl = commands().slice(commands().indexOf('export function runEditFile('))
-    const body = impl.slice(0, impl.indexOf('return {\n    allowed: true'))
-    expect(body).toContain('readFileText(')
-    expect(body).toContain('encodeFile(')
-    expect(body).toContain('unrepresentableCharacters(')
-    // La propriété porte sur le CODE. Les commentaires sont retirés : celui qui documente ce défaut
-    // cite forcément l'encodage figé, et le faisait échouer à tort.
-    const code = body.replace(/\/\/.*$/gm, '')
-    expect(code, 'un encodage figé est précisément le défaut corrigé').not.toContain("'utf8'")
-  })
-
-  it('passe par la decision pure et le remplacement unique', () => {
-    const source = commands()
-    expect(source).toContain('decideEdit(')
-    expect(source).toContain('applyEdit(')
-    expect(source).toContain('editDiff(')
-  })
-
-  it('rend un DIFF (le changement est visible, pas silencieux)', () => {
-    const impl = commands().slice(commands().indexOf('export function runEditFile('))
-    expect(impl).toContain('diff:')
+  it.each([
+    ['latin1', 'module.cls'],
+    ['utf8', 'module.ts']
+  ] as const)('préserve l’encodage du fichier : %s', (encodage, nom) => {
+    const { editer, lire } = surLeDisque(
+      Buffer.from('nom = "équipe"\r\nà garder\r\n', encodage),
+      nom
+    )
+    expect(editer('"équipe"', '"été"').allowed).toBe(true)
+    expect(lire().equals(Buffer.from('nom = "été"\r\nà garder\r\n', encodage))).toBe(true)
   })
 })
 

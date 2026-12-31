@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { argumentsDuPilote, bancDuTour } from './banc-du-tour-de-chat.test-helpers'
 import { AgentPilot } from '../agent-pilot/agent-pilot'
 import type { Message, SendOptions, SendResult } from '../providers/types'
 import { ConversationStore } from '../store/conversations'
@@ -196,10 +197,27 @@ describe('pièces jointes durables — du message d’origine au tour d’une br
     expect(recues.find((piece) => piece.kind === 'text')?.content).toBe(JOURNAL)
   })
 
-  it('est branché dans le tour de chat, à l’envoi comme à la relecture', () => {
-    const source = readFileSync(join(__dirname, 'run-pilot-chat.ts'), 'utf8')
-    expect(source).toContain('metasDurablesDesPieces(')
-    expect(source).toContain('piecesJointesPourLeModele(')
-    expect(source).not.toContain("if (kind !== 'image') return metadata")
+  it('le tour de chat garde les originaux à l’envoi et les relit au tour suivant', async () => {
+    const { lancer, chat, conversations, fil } = bancDuTour()
+    const demande = { role: 'user' as const, content: 'lis ces pièces', attachments: envoyees }
+    expect(await lancer(undefined, [demande], fil)).toMatchObject({ ok: true })
+    const stockees = conversations.get(fil)?.messages[0].attachments ?? []
+    expect(stockees.map((meta) => meta.artifact?.kind)).toEqual(['image', 'text', 'binary'])
+    expect(readFileSync(stockees[1]!.artifact!.path!, 'utf8')).toBe(JOURNAL)
+
+    // Au tour suivant, l'écran ne renvoie que le texte des anciens messages.
+    const suite = [
+      { role: 'user' as const, content: 'lis ces pièces' },
+      { role: 'assistant' as const, content: 'Fini.' },
+      { role: 'user' as const, content: 'corrige A' }
+    ]
+    expect(await lancer(undefined, suite, fil)).toMatchObject({ ok: true })
+    const { messages } = argumentsDuPilote(chat.mock.calls[1])
+    expect(messages[0].attachments).toMatchObject([
+      { name: 'maquette.png', kind: 'image', content: IMAGE },
+      { name: 'journal.log', kind: 'text', content: JOURNAL },
+      { name: 'spec.pdf', kind: 'file', content: PDF }
+    ])
+    expect(messages[2].attachments).toBeUndefined()
   })
 })

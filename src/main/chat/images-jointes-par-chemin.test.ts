@@ -1,10 +1,32 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppCommandBus } from '../commands/commands'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import { configureAutowinAppDataBase } from '../app/app-data'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { demarrerLesPlansEtLesTaches } from '../ipc/chat-plans-et-taches'
+import type { Attachment } from '../providers/types'
+import { ConversationStore } from '../store/conversations'
+import { TaskStore } from '../task-manager/task-store'
+import { ActiveChatTurns } from './active-chat-turns'
 import { imagesJointesParChemin } from './images-jointes-par-chemin'
+
+vi.mock('electron', () => ({
+  app: { getPath: () => 'profil', getAppPath: () => 'app', isPackaged: false, on: vi.fn() }
+}))
+vi.mock('../app/point-entree-local', () => ({
+  demarrerPointEntreeLocal: () => new Promise(() => undefined)
+}))
+// Leurs capacités ont leurs propres tests ; ici, elles armeraient des minuteries.
+vi.mock('../orchestration/plans-de-lots-app', async (importer) => ({
+  ...(await importer<typeof import('../orchestration/plans-de-lots-app')>()),
+  CoordinateurDesPlans: class {}
+}))
+vi.mock('./relance-taches-de-fond', async (importer) => ({
+  ...(await importer<typeof import('./relance-taches-de-fond')>()),
+  creerRelanceurSurDisque: () => ({})
+}))
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -18,7 +40,10 @@ beforeEach(() => {
   capture = join(dossier, 'capture.png')
   writeFileSync(capture, PNG)
 })
-afterEach(() => rmSync(dossier, { recursive: true, force: true }))
+afterEach(() => {
+  configureAutowinAppDataBase(undefined)
+  supprimerArbre(dossier)
+})
 
 /** Un bus dont le lanceur note ce qu'il reçoit. */
 function bus(): { b: AppCommandBus; lances: unknown[][] } {
@@ -93,14 +118,42 @@ describe('chat_send avec images', () => {
     expect(lances).toEqual([])
   })
 
-  it('câblage : l’image va du lanceur jusqu’au message du tour', () => {
-    const source = sourceProcessPrincipal()
-    expect(source).toMatch(
-      /bus\.lancerDansConversation = \(conversationId, prompt, binding, images\)/
+  it('le lanceur de l’app remet l’image au tour, et n’invente aucune pièce sans elle', async () => {
+    configureAutowinAppDataBase(dossier)
+    const activeChatTurns = new ActiveChatTurns()
+    activeChatTurns.departs.brancher(join(dossier, 'departs'))
+    const bus = { catalog: () => [] } as unknown as AppCommandBus
+    const runPilotChat = vi.fn(async (..._tour: unknown[]) => ({ ok: true, turnId: 'tour' }))
+    demarrerLesPlansEtLesTaches(
+      {
+        activeChatTurns,
+        appDataRoot: dossier,
+        broadcast: vi.fn(),
+        bus,
+        dossierDuTour: () => dossier,
+        scheduledTasks: new TaskStore(),
+        os: {
+          executionWorkspace: dossier,
+          conversations: new ConversationStore(() => 1),
+          setOutilsDuLot: vi.fn(),
+          executionSupervisor: { runOutsideCurrent: (faire: () => unknown) => faire() }
+        }
+      } as never,
+      {
+        reglageCopieParFil: () => join(dossier, 'copie-par-fil.json'),
+        runPilotChat,
+        suiviDesPlans: {},
+        relanceTachesDeFond: {},
+        reparationDuRefus: {},
+        annoncerDansLeFil: vi.fn()
+      } as never
     )
-    expect(source).toMatch(
-      /runPrompt\(\s*conversationId,\s*prompt,\s*binding,\s*undefined,\s*undefined,\s*images\s*\)/
-    )
-    expect(source).toMatch(/images\?\.length \? \{ attachments: \[\.\.\.images\] \} : \{\}/)
+    const images: Attachment[] = imagesJointesParChemin(capture)
+    await bus.lancerDansConversation!('fil', 'Regarde', undefined, images)
+    await bus.lancerDansConversation!('fil', 'Continue')
+    expect(runPilotChat.mock.calls.map((tour) => tour[1])).toEqual([
+      [{ role: 'user', content: 'Regarde', attachments: images }],
+      [{ role: 'user', content: 'Continue' }]
+    ])
   })
 })
