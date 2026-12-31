@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { scriptHookGardes } from '../../shared/garde-git-destructeur'
 import { refusReglageProd, refusSqlAgent } from '../prod/prod-run-guard'
+import { definirDossierModsAutowin, scriptDesGardesCourant } from '../providers/claude'
 
 /**
  * GARDE DU MOD AUTOWIN (plan-387b99e7, lot 4 — reprise du lot 1). `mods/autowin` est chargé par
@@ -20,11 +21,14 @@ import { refusReglageProd, refusSqlAgent } from '../prod/prod-run-guard'
 const MOD = 'D:\\SOurcees\\Autowin-OS\\mods\\autowin'
 const COPIE = 'D:\\SOurcees\\Autowin-OS\\.autowin-data\\worktrees\\abc\\agent__run-1'
 
-function hook(entree: Record<string, unknown>, run: boolean): string {
+const fabrique = scriptHookGardes as unknown as (...a: unknown[]) => string
+const GARDE = fabrique(refusReglageProd, refusSqlAgent, [], MOD)
+
+function hook(entree: Record<string, unknown>, run: boolean, garde = GARDE): string {
   const script = join(mkdtempSync(join(tmpdir(), 'garde-mod-')), 'garde.mjs')
-  const fabrique = scriptHookGardes as unknown as (...a: unknown[]) => string
-  writeFileSync(script, fabrique(refusReglageProd, refusSqlAgent, [], MOD), 'utf8')
-  const env: NodeJS.ProcessEnv = { ...process.env }
+  writeFileSync(script, garde, 'utf8')
+  // Le drapeau : sous l'Electron de l'app, `execPath` ouvrirait sinon une vraie fenêtre.
+  const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
   // Ce test tourne souvent DANS un run : sa propre variable ne doit pas fausser le cas « hors run ».
   delete env.AUTOWIN_HDESK_ID
   if (run) env.AUTOWIN_HDESK_ID = 'run-test-1'
@@ -73,9 +77,18 @@ describe('hook du CLI — un run n’écrit pas dans le mod Autowin du dépôt p
   })
 
   it('au site d’appel : la garde courante reçoit le dossier du mod chargé', () => {
-    expect(readFileSync(join(__dirname, '../providers/claude.ts'), 'utf8')).toMatch(
-      // `[,)]` : un argument peut suivre le dossier du mod (le fichier de rappels).
-      /scriptHookGardes\(\s*refusReglageProd,\s*refusSqlAgent,\s*basesNonProdDeclarees\(\),\s*dossierModsAutowin\s*[,)]/
-    )
+    const ecriture = {
+      tool_name: 'Write',
+      tool_input: { file_path: `${MOD}\\hooks\\regles.js`, content: 'x' }
+    }
+    try {
+      definirDossierModsAutowin(MOD)
+      expect(refuse(hook(ecriture, true, scriptDesGardesCourant()))).toBe(true)
+      // Jumeau : sans mod chargé, ce dossier n'a rien de protégé.
+      definirDossierModsAutowin(undefined)
+      expect(hook(ecriture, true, scriptDesGardesCourant())).toBe('')
+    } finally {
+      definirDossierModsAutowin(undefined)
+    }
   })
 })

@@ -668,3 +668,28 @@ describe('un test lancé par le lanceur de tests de Node est une VÉRIFICATION',
     expect(evidenceSatisfiesTask(tache, [edition, preuve])).toBe(true)
   })
 })
+
+/**
+ * Un lot prouvait ses 27 tests par `electron.exe node_modules/vitest/vitest.mjs run …`, le moteur de
+ * l'app : 9 lancements verts, tous classés `inspection`, et le contrôle final refusé deux fois.
+ */
+describe('vitest lancé par son fichier, sous Node ou sous l’Electron de l’app, est une VÉRIFICATION', () => {
+  it.each([
+    'export NO_COLOR=1\nELECTRON_RUN_AS_NODE=1 ELECTRON_NO_ASAR=1 ./node_modules/electron/dist/electron.exe node_modules/vitest/vitest.mjs run src/a.test.ts 2>&1 | tail -12; echo code ${PIPESTATUS[0]}',
+    'ELECTRON_RUN_AS_NODE=1 ./node_modules/electron/dist/electron.exe node_modules/vitest/vitest.mjs run src/a.test.ts',
+    'node node_modules/vitest/vitest.mjs run src/a.test.ts',
+    'node --max-old-space-size=4096 .\\node_modules\\vitest\\vitest.mjs run'
+  ])('reconnaît le test : %s', (commande) => {
+    expect(claudeToolEvidenceKind('Bash', commande)).toBe('verification')
+  })
+
+  it.each([
+    'ELECTRON_RUN_AS_NODE=1 ./node_modules/electron/dist/electron.exe scripts/relais.mjs',
+    './node_modules/electron/dist/electron.exe .',
+    'node scripts/relais.mjs node_modules/vitest/vitest.mjs',
+    'node scripts/mon-vitest.mjs',
+    'ls node_modules/vitest/vitest.mjs'
+  ])('ne prend pas pour un test : %s', (commande) => {
+    expect(claudeToolEvidenceKind('Bash', commande)).not.toBe('verification')
+  })
+})

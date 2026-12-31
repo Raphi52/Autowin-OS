@@ -271,7 +271,8 @@ const NODE_OPTION_A_VALEUR = new Set([
 
 /**
  * Node ne VÉRIFIE que s'il lance un oracle : son lanceur de tests intégré (`--test`), un fichier
- * dont le NOM dit test (`x.test.mjs`, `a.spec.ts`), ou `-e` (règle d'origine). Sans cette règle,
+ * dont le NOM dit test (`x.test.mjs`, `a.spec.ts`), le fichier de vitest (`vitest.mjs`), ou `-e`
+ * (règle d'origine). L'Electron de l'app suit la même règle : il sert de Node. Sans elle,
  * un lot prouvé par `node --test` (code 0) n'avait aucune preuve de vérification : contrôle final
  * rouge (« Échec déjà déclaré »). Un script quelconque (`relais.mjs`) reste hors de la table : il
  * peut écrire sans rien prouver.
@@ -286,7 +287,7 @@ function isNodeTest(args: string[]): boolean {
     }
     if (args[i].startsWith('-')) continue
     const nom = args[i].replace(/^.*[\\/]/, '').toLowerCase()
-    return /[._-](?:test|spec)\.[cm]?[jt]sx?$/.test(nom)
+    return nom === 'vitest.mjs' || /[._-](?:test|spec)\.[cm]?[jt]sx?$/.test(nom)
   }
   return false
 }
@@ -391,6 +392,8 @@ const VERIFYING: Record<string, Rule> = {
   dotnet: firstIs('test'),
   node: isNodeTest,
   'node.exe': isNodeTest,
+  electron: isNodeTest,
+  'electron.exe': isNodeTest,
   python: isPythonTest,
   python3: isPythonTest,
   'python.exe': isPythonTest,

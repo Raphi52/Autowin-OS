@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { sourceDuBus } from '../commands/source-du-bus.test-helpers'
+import { describe, expect, it, vi } from 'vitest'
+import { observeOutcomeLearning } from '../commands/apprentissage'
+import type { AppCommandBus } from '../commands/commands'
+import { attestJudgeApprovedLearning } from '../orchestration/orchestrator-contrats'
 import {
   createIndependentLearningAttestation,
   learningProposalAttestation,
@@ -68,19 +68,46 @@ describe('la portée d’une leçon a UNE seule définition', () => {
 })
 
 describe('les deux côtés appellent bien cette définition', () => {
-  const lire = (relatif: string): string => readFileSync(join(__dirname, '..', relatif), 'utf8')
+  const COPIE =
+    'C:/Travail/Autowin OS/.autowin-data/autowin-os/worktrees/68fe/agent__run-d66740cfa68e-1'
 
-  it('l’attestation ne calcule plus la portée depuis le dossier de travail', () => {
-    // L'entrée EXACTE qui a causé le défaut. La réintroduire re-viderait toutes les attestations,
-    // sans qu'aucun test de comportement ne le voie.
-    const orchestrateur = ['orchestration/orchestrator-contrats.ts', 'orchestration/orchestrator.ts', 'orchestration/orchestrator-run.ts', 'orchestration/orchestrator-parcours-glouton.ts', 'orchestration/orchestrator-parcours-sequentiel.ts'].map(lire).join(String.fromCharCode(10))
-    expect(orchestrateur).not.toMatch(/scope:.*workspaceSlug\(workspace\)/)
-    expect(orchestrateur).toContain('porteeDeLecon(')
-  })
+  it('la leçon attestée depuis la copie est reconnue par le consommateur, côté dépôt', async () => {
+    // L'entrée EXACTE qui a causé le défaut : une portée calculée sur le dossier de travail d'un des
+    // deux côtés viderait de nouveau toutes les attestations.
+    const reponse = `Fait.\nAUTOWIN_LESSON_V1: ${JSON.stringify({
+      outcome: 'success',
+      title: 'La portée décrit le projet',
+      body: 'Une portée par run ne serait relisible par personne.',
+      type: 'lesson',
+      scope: 'project',
+      tags: ['outcome-learning'],
+      confidence: 'high'
+    })}`
+    const attestations = attestJudgeApprovedLearning(reponse, true, 'run-1', 'juge', 'm', COPIE)
+    expect(attestations).toHaveLength(1)
 
-  it('le consommateur appelle la même définition', () => {
-    // Le consommateur vit dans commands/apprentissage.ts (lot 6) : famille du bus.
-    expect(sourceDuBus()).toContain('porteeDeLecon(')
+    const observer = vi.fn(async (_issue: { attestedProposalHashes: string[] }) => undefined)
+    await observeOutcomeLearning(
+      {
+        workspaceDuTour: 'C:/Travail/Autowin OS',
+        outcomeLearning: { reserveProposal: () => undefined, observeOutcome: observer }
+      } as unknown as AppCommandBus,
+      {
+        conversationId: 'conv-1',
+        turnId: 'tour-1',
+        runId: 'run-1',
+        resultText: reponse,
+        valid: true,
+        gateBlocked: false,
+        gateReasons: [],
+        reused: false,
+        evidence: [],
+        proposalAttestations: attestations
+      }
+    )
+    expect(observer.mock.calls.map(([issue]) => issue.attestedProposalHashes)).toEqual([
+      [attestations[0].proposalHash]
+    ])
   })
 })
 

@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { readFileSync, rmSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
 import type { ContenuNotification, NotificationAffichable } from './notification-fin-de-tour'
 import {
   actionDuFragment,
@@ -388,14 +390,32 @@ describe('la vraie fenêtre de la carte', () => {
   // `did-navigate-in-page`. Entrée qui ferait échouer ce test : revenir à `loadURL('data:…')`,
   // qui rendrait la carte entière inerte (ni ouvrir le fil, ni suite, ni croix).
   it('charge sa page depuis un FICHIER, jamais depuis une adresse data:', async () => {
-    const { readFileSync } = await import('node:fs')
-    const { join } = await import('node:path')
-    const source = readFileSync(
-      join(process.cwd(), 'src/main/app/notification-popup-fenetre.ts'),
-      'utf8'
-    )
-    expect(source).toMatch(/win\.loadFile\(fichier\)/u)
-    expect(source).not.toMatch(/loadURL\(\s*`data:/u)
+    const chargements: string[] = []
+    const inerte = (): void => undefined
+    vi.doMock('electron', () => ({
+      BrowserWindow: class {
+        webContents = { on: inerte, setWindowOpenHandler: inerte }
+        on = inerte
+        once = inerte
+        setBounds = inerte
+        isDestroyed = (): boolean => false
+        loadFile = async (chemin: string): Promise<void> => void chargements.push(chemin)
+        loadURL = async (adresse: string): Promise<void> => void chargements.push(adresse)
+      },
+      screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1032 } }) }
+    }))
+    try {
+      const { creerPopupsDeFinDeTour } = await import('./notification-popup-fenetre')
+      const secours = vi.fn()
+      creerPopupsDeFinDeTour({ secours }).fabriquer(PRETE).show()
+      expect(chargements).toHaveLength(1)
+      expect(isAbsolute(chargements[0])).toBe(true)
+      expect(readFileSync(chargements[0], 'utf8')).toContain('#ouvrir')
+      expect(secours).not.toHaveBeenCalled()
+    } finally {
+      vi.doUnmock('electron')
+      for (const page of chargements) rmSync(page, { force: true })
+    }
   })
 })
 

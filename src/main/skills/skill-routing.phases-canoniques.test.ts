@@ -1,5 +1,4 @@
-import { describe, expect, it } from 'vitest'
-import { sourceDuBus } from '../commands/source-du-bus.test-helpers'
+import { describe, expect, it, vi } from 'vitest'
 import { PIPELINE_PHASES } from '../../shared/pipeline-phases'
 import { routeSkillRequest } from './skill-routing'
 import { skillInstruction } from './skill-pipeline'
@@ -46,20 +45,17 @@ describe('aucune phase canonique n est inatteignable', () => {
 })
 
 describe('la liste des phases acceptees par le modele est DERIVEE, pas recopiee', () => {
-  it('ORCHESTRATE_PHASES se construit depuis PIPELINE_PHASES', () => {
-    // Lecture en fins de ligne NORMALISEES : l'ancre ci-dessous est une ligne vide, qui s'ecrit
-    // sur deux caracteres en CRLF. Sans ca, le decoupage rendait le fichier ENTIER et le test
-    // echouait sur du code parfaitement sain (copie Windows).
-    // La déclaration vit dans commands/orchestration-entrees.ts : on lit la famille.
-    const source = sourceDuBus()
-    const declaration = source.slice(source.indexOf('const ORCHESTRATE_PHASES'))
-    const corps = declaration.slice(0, declaration.indexOf('\n\n'))
-    expect(corps).toContain('PIPELINE_PHASES')
-    // La récidive est attrapée AVANT qu'elle ne divergе : une liste recopiée passe le jour où on
-    // l'écrit, et échoue silencieusement des semaines plus tard, à la phase suivante. C'est
-    // exactement ce qui s'est produit deux fois.
-    for (const phase of PIPELINE_PHASES) {
-      expect(corps).not.toContain(`'${phase}'`)
+  it('une phase ajoutée à la liste canonique est acceptée sans rien écrire ailleurs', async () => {
+    vi.resetModules()
+    vi.doMock('../../shared/pipeline-phases', async (reel) => ({
+      ...(await reel<typeof import('../../shared/pipeline-phases')>()),
+      PIPELINE_PHASES: [...PIPELINE_PHASES, 'phase-neuve']
+    }))
+    try {
+      const { ORCHESTRATE_PHASES } = await import('../commands/orchestration-entrees')
+      expect([...ORCHESTRATE_PHASES]).toEqual([...PIPELINE_PHASES, 'phase-neuve'])
+    } finally {
+      vi.doUnmock('../../shared/pipeline-phases')
     }
   })
 })

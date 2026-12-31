@@ -213,6 +213,12 @@ export function lecteurDeTests(): LecteurDeTests {
   const SCRIPT_DE_TEST = /^(?:test|typecheck|lint|check)(?::[\w:-]+)?$/u
   const LANCEURS_DIRECTS = new Set(['vitest', 'jest', 'pytest', 'mocha', 'tsc', 'eslint', 'ctest'])
 
+  /** `node …/vitest.mjs`, ou l'Electron de l'app qui sert de Node : le premier fichier donné est vitest. */
+  function lanceLeFichierDeVitest(mots: string[]): boolean {
+    if (!['node', 'electron'].includes(nu(mots[0]))) return false
+    return nu(mots.slice(1).find((mot) => !mot.startsWith('-'))) === 'vitest.mjs'
+  }
+
   /**
    * Le verbe lance-t-il un TEST, dont le code dit vert ou rouge ? Liste FERMÉE : un verbe inconnu ne
    * prouve rien. `npm run build` construit, `node -e` exécute n'importe quoi : ni l'un ni l'autre.
@@ -220,7 +226,7 @@ export function lecteurDeTests(): LecteurDeTests {
   function lanceUnTest(mots: string[]): boolean {
     const verbe = nu(mots[0])
     const args = mots.slice(1).map(nu)
-    if (LANCEURS_DIRECTS.has(verbe)) return true
+    if (LANCEURS_DIRECTS.has(verbe) || lanceLeFichierDeVitest(mots)) return true
     if (verbe === 'npm') {
       if (args[0] === 'test' || args[0] === 't') return true
       return (args[0] === 'run' || args[0] === 'run-script') && SCRIPT_DE_TEST.test(args[1] ?? '')
@@ -246,7 +252,7 @@ export function lecteurDeTests(): LecteurDeTests {
   /** vitest lancé DIRECTEMENT : son bilan dit son code. `npm test` joue aussi typage et lint ici. */
   function estVitest(mots: string[]): boolean {
     const verbe = nu(mots[0])
-    if (verbe === 'vitest') return true
+    if (verbe === 'vitest' || lanceLeFichierDeVitest(mots)) return true
     if (verbe !== 'npx') return false
     return nu(mots.slice(1).find((mot) => !mot.startsWith('-'))) === 'vitest'
   }

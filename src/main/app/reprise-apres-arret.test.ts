@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { argumentsDuPilote } from '../chat/tour-joue.test-helpers'
 import { buildTurnMessageBlocks, buildTurnMessages } from '../chat/chat-turn-messages'
 import {
   NOTE_REPRISE_APRES_ARRET,
@@ -102,15 +101,24 @@ describe('le message envoyé au modèle porte la note, juste avant la demande', 
   })
 })
 
-/**
- * Contrat de SOURCE (même idiome que run-pilot-chat.orientation.test.ts) : le renderer
- * n'envoie pas le statut d'un message, `run-pilot-chat.ts` le relit dans le store. Ne prouve pas
- * le chemin de bout en bout.
- */
+/** L'interface n'envoie pas le statut d'un message : un vrai tour de chat le relit dans le store. */
 describe('le drapeau arrete atteint le pilote', () => {
-  const source = readFileSync(join(__dirname, '../chat/run-pilot-chat.ts'), 'utf8')
-  it('relit le statut dans le store et pose le drapeau sur le message de l agent', () => {
-    expect(source).toMatch(/apparierAuStore\(/u)
-    expect(source).toMatch(/estUnTourArrete\(reponse\) \? \{ arrete: true \}/u)
+  it.each(['cancelled', 'completed'] as const)('dernière réponse « %s »', async (status) => {
+    const [historique] = await argumentsDuPilote('reprends', (conversations, id) => {
+      conversations.append(id, { role: 'user', content: 'lance le build' })
+      conversations.append(id, { role: 'assistant', content: 'Je lance…' })
+      const reponse = conversations.get(id)!.messages.at(-1)!
+      reponse.status = status
+    })
+    expect(historique).toMatchObject([
+      { role: 'user', content: 'lance le build' },
+      { role: 'assistant', content: 'Je lance…' },
+      { role: 'user', content: 'reprends' }
+    ])
+    expect((historique as Array<{ arrete?: boolean }>).map((m) => m.arrete === true)).toEqual([
+      false,
+      status === 'cancelled',
+      false
+    ])
   })
 })

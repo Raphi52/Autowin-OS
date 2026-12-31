@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { createHmac } from 'node:crypto'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -15,12 +16,13 @@ import {
   type RememberedFact
 } from './session-memory-echo'
 import { buildChatPilotagePrompt } from '../consignes/chat-pilotage-prompt'
-import { CATALOG } from '../commands/commands'
+import { AppCommandBus, CATALOG } from '../commands/commands'
 import { outilsDuChat } from '../chat/chat-mcp'
 import { outilsPublies } from '../skills/skill-node-mcp'
 import { buildTurnMessages } from '../chat/chat-turn-messages'
-import { sourceDuPilote } from '../agent-pilot/source-du-pilote.test-helpers'
-import { sourceDuBus } from '../commands/source-du-bus.test-helpers'
+import { systemeDuTour } from '../agent-pilot/systeme-du-tour'
+import { configureAutowinAppDataBase } from '../app/app-data'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 
 /**
  * ÉCHO DE MÉMOIRE — la moitié manquante de la mécanique de claude.exe.
@@ -311,16 +313,65 @@ describe('audit cycle 4 — les pertes silencieuses de l’écho', () => {
 })
 
 describe('câblage — l’écho est réellement alimenté et réellement relu', () => {
-  it('la commande remember alimente l’écho depuis le fait VALIDÉ, pas les args bruts', () => {
-    const source = sourceDuBus()
-    expect(source).toContain('noteRemembered')
-    // La garde a CHANGÉ au cycle 4 : `outcome.stored` perdait le fait quand le Brain ne répondait pas.
-    // La bonne condition est « le fait est RECEVABLE », l'état du dépôt voyageant avec lui.
-    expect(source).toMatch(/if \(outcome\.fact\)/)
-    expect(source).toContain('outcome.fact.body')
-    // Et surtout : plus jamais les arguments bruts.
-    expect(source).not.toMatch(/body: String\(a\.fact/)
-  })
+  it.each([
+    ['le Brain ne répond pas', ''],
+    ['le Brain accepte le dépôt', 'jeton']
+  ])(
+    'remember alimente l’écho depuis le fait VALIDÉ, pas les args bruts : %s',
+    async (_cas, jeton) => {
+      const racine = mkdtempSync(join(tmpdir(), 'autowin-echo-remember-'))
+      configureAutowinAppDataBase(racine)
+      // Un Brain muet ne fait pas perdre un fait RECEVABLE : il reste dans l'écho, avec son état.
+      vi.stubEnv('AUTOWIN_BRAIN_TOKEN', jeton)
+      vi.stubEnv('APPDATA', racine)
+      const context = 'C:/brain/inbox/fait.md'
+      const signature = createHmac('sha256', 'jeton')
+        .update(`autowin-brain\n1\n${context}`, 'utf8')
+        .digest('hex')
+      vi.stubGlobal('fetch', async () => {
+        if (!jeton) throw new Error('service arrêté')
+        return new Response(
+          JSON.stringify({ service: 'autowin-brain', protocol: 1, context, signature }),
+          { status: 200 }
+        )
+      })
+      try {
+        const bus = new AppCommandBus(
+          { roles: { getBinding: () => ({ model: 'test' }) } } as never,
+          () => undefined
+        )
+        const corps = 'Le contrôle passe sur la copie, jamais sur le dossier partagé.'
+        const args = {
+          title: 'Contrôle',
+          type: 'lesson',
+          scope: 'global',
+          source: 'session:essai-1'
+        }
+        await bus.exec(
+          'remember',
+          { ...args, fact: '', body: corps },
+          'conv-1',
+          undefined,
+          'tour-1'
+        )
+        expect(rememberedFacts('conv-1')).toEqual([
+          expect.objectContaining({
+            title: 'Contrôle',
+            body: corps,
+            state: jeton ? 'depose' : expect.stringMatching(/^(?:inconnu|local)$/u)
+          })
+        ])
+        // Jumeau : un fait refusé à la validation n'entre pas dans l'écho.
+        await bus.exec('remember', { ...args, fact: '' }, 'conv-2', undefined, 'tour-2')
+        expect(rememberedFacts('conv-2')).toEqual([])
+      } finally {
+        vi.unstubAllGlobals()
+        vi.unstubAllEnvs()
+        configureAutowinAppDataBase(undefined)
+        supprimerArbre(racine)
+      }
+    }
+  )
 
   it('le tour de chat PORTE réellement l’écho dans son message', () => {
     // Teste la SORTIE de l'assemblage, pas le texte du fichier : un test qui grep le source survit à un
@@ -368,16 +419,21 @@ describe('câblage — l’écho est réellement alimenté et réellement relu',
   })
 
   it('l’écho n’entre PAS dans le prompt système — le préfixe doit rester cachable', () => {
-    // agent-pilot.ts et ses modules agent-pilot/*.ts : les blocs vivent dans systeme-du-tour.ts.
-    const source = sourceDuPilote()
-    // Les blocs systeme sont une FONCTION du texte de pilotage depuis le 2026-10-28 (
-    // consigne courte quand les outils directs sont servis) ; tout systeme envoye passe par elle.
-    const debut = source.indexOf('const systemPartsAvec')
-    const fin = source.indexOf('const assemblerSysteme')
-    expect(debut).toBeGreaterThan(0)
-    expect(fin).toBeGreaterThan(debut)
-    const system = source.slice(debut, fin)
-    expect(system).not.toContain('memoryEcho')
+    const systemes = (): string[] => {
+      const tour = systemeDuTour({
+        sendLimits: undefined,
+        conversationId: 'conv-1',
+        catalog: CATALOG,
+        executionWorkspace: () => '',
+        projectContext: () => ''
+      })
+      // Les deux voies d'envoi : commandes en texte, ou servies en outils directs.
+      return [tour.system, tour.systemeAvecOutilsDirects(outilsDuChat(CATALOG)).system]
+    }
+    const sansEcho = systemes()
+    noteRemembered('conv-1', fait(1))
+    expect(sessionMemoryBlock(rememberedFacts('conv-1'))).toContain('Fait 1')
+    expect(systemes()).toEqual(sansEcho)
     expect(buildChatPilotagePrompt([])).not.toMatch(
       /CE QUE TU AS RETENU DANS CETTE CONVERSATION \(/
     )
