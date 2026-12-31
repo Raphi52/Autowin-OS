@@ -106,6 +106,7 @@ export {
   noterFinDeTour,
   marquerEchec,
   noterDemandeDeCommit,
+  noterTourDuChef,
   suivreLesPublications,
   interrompreAuDemarrage,
   RAISON_PAUSE_ABANDONNEE,

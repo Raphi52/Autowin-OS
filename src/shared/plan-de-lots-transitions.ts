@@ -154,6 +154,7 @@ export function marquerLance(
     etat: 'en-cours',
     fil,
     tour: undefined,
+    tourDuChef: undefined,
     agentAdopte: undefined,
     raison: undefined,
     rappelsAuChef: undefined,
@@ -235,6 +236,12 @@ export function noterTourDuLot(plan: PlanDeLots, rang: number, tour: string): Pl
   const lot = plan.lots.find((l) => l.rang === rang)
   if (!lot || lot.etat !== 'en-cours' || lot.tour) return plan
   return avecLot(plan, rang, { tour })
+}
+
+/** Le chef fait livrer autrement un lot qui attend sa publication : ce tour-là compte aussi. */
+export function noterTourDuChef(plan: PlanDeLots, rang: number, tour: string): PlanDeLots {
+  const lot = plan.lots.find((l) => l.rang === rang)
+  return lot?.etat === 'attend-publication' ? avecLot(plan, rang, { tourDuChef: tour }) : plan
 }
 
 /**
@@ -609,12 +616,15 @@ export function suivreLesPublications(
         (a) =>
           (a.agentId === envoi || retenus.includes(a.agentId)) &&
           RUN_PUBLIE.has(a.publication ?? '')
-      ) ?? publiePendantLeTour(duFil, lot.tour)
+      ) ??
+      publiePendantLeTour(duFil, lot.tour) ??
+      publiePendantLeTour(duFil, lot.tourDuChef)
     if (publie) {
       const resultat = resultatDePublication(publie.verdict)
       suivant = avecLot(suivant, lot.rang, {
         ...resultat,
         runsAPublier: undefined,
+        tourDuChef: undefined,
         fin: maintenant
       })
       publies.push(lot.rang)

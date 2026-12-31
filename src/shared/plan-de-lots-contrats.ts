@@ -193,6 +193,11 @@ export interface LotDuPlan {
    */
   runsAPublier?: string[]
   /**
+   * Lot qui attend sa publication : le dernier tour lancé dans son fil par un ordre du chef. Le travail
+   * qui en sort et qui entre vaut pour le lot, comme celui de `tour`.
+   */
+  tourDuChef?: string
+  /**
    * Après un redémarrage, la reprise du travail de ce lot attend dans la file des reprises, qui les
    * fait repartir une par une et chacune jusqu'à sa fin : RIEN ne tourne encore. Le lot est montré en
    * cours (« Reprendre » n'y lance pas un second agent), mais il se relance (`relancerLot`).

@@ -62,6 +62,7 @@ import {
   repriseAbandonnee as repriseAbandonneeDuPlan,
   repriseParOrdre,
   statutApresLancements,
+  noterTourDuChef,
   suivreLesPublications,
   validerLot
 } from '../../shared/plan-de-lots-transitions'
@@ -1048,7 +1049,11 @@ export class CoordinateurDesPlans {
         (l.etat === 'a-faire' && l.fin !== undefined))
     const plan = this.#plans.find((p) => p.chef === de && p.lots.some(reprenable))
     const lot = plan?.lots.find(reprenable)
-    if (!plan || !lot) return lancer(fil, prompt)
+    if (!plan || !lot) {
+      const r = await lancer(fil, prompt)
+      if (r.ok && r.turnId) this.#noterLaLivraisonOrdonnee(de, fil, r.turnId)
+      return r
+    }
     const relance = repriseParOrdre(plan, lot, prompt)
     if (!relance.ok)
       return { ok: false, error: `lot ${lot.rang} du plan ${plan.id} : ${relance.erreur}` }
@@ -1070,6 +1075,17 @@ export class CoordinateurDesPlans {
         return lotLance.modele ? lancer(fil, suite, lotLance.modele) : lancer(fil, suite)
       }
     )
+  }
+
+  /**
+   * Un lot qui attend sa publication ne se relance pas, mais son chef peut le faire livrer autrement
+   * (sans le fichier bloquant). Sans cette note, ce travail entrait et le plan l'attendait toujours.
+   */
+  #noterLaLivraisonOrdonnee(chef: string, fil: string, tour: string): void {
+    for (const plan of this.#plans.filter((p) => p.chef === chef)) {
+      const lot = plan.lots.find((l) => l.fil === fil && l.etat === 'attend-publication')
+      if (lot) this.#poser(noterTourDuChef(plan, lot.rang, tour))
+    }
   }
 
   /**

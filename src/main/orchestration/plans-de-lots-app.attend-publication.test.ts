@@ -251,6 +251,60 @@ describe('lot vérifié mais bloqué par le travail non commité d’un autre fi
     })
   })
 
+  /*
+   * LIVRÉ PAR UN AUTRE CHEMIN, SUR ORDRE DU CHEF (kaizen, conv-621, 2026-12-31). Le fichier bloquant ne
+   * se libérait pas : le chef a fait livrer le lot sans lui. Entré dans main à 17 h 47, ce travail venait
+   * d'un tour que le plan ne connaissait pas : dix lots l'attendaient encore à 18 h 38.
+   */
+  describe('le travail livré dans le tour ordonné par le chef', () => {
+    const livre = (champs: object = {}): never =>
+      ({
+        agentId: 'run-b',
+        conversationId: 'conv-100',
+        turnId: 'tour-ordre',
+        startedAtMs: 20,
+        publication: 'published',
+        verdict: 'green',
+        ...champs
+      }) as never
+    const ancien = {
+      agentId: 'run-a',
+      conversationId: 'conv-100',
+      turnId: 'tour-1',
+      publication: 'blocked',
+      verdict: 'green'
+    }
+    async function lotLivreSurOrdre(de: string): Promise<ReturnType<typeof banc>> {
+      const b = banc()
+      await lotBloqueParLaBase(b)
+      b.coord.surActiviteDesRuns([ancien])
+      await b.coord.lancerParOrdre(de, 'conv-100', 'Livre sans ce fichier.', async () => ({
+        ok: true,
+        turnId: 'tour-ordre'
+      }))
+      expect(b.lot(1)?.etat).toBe('attend-publication')
+      return b
+    }
+
+    it('fait passer le lot et libère la suite, même si l’ancienne livraison reste bloquée', async () => {
+      const b = await lotLivreSurOrdre('conv-1')
+      b.coord.surActiviteDesRuns([ancien, livre()])
+      await vi.waitFor(() => expect(b.lancements.map((l) => l.fil)).toContain('conv-101'))
+      expect(b.lot(1)?.etat).toBe('fait')
+    })
+
+    it.each([
+      ['l’ordre d’un fil qui n’est pas le chef', 'conv-1650', {}],
+      ['un tour que le chef n’a pas ordonné', 'conv-1', { turnId: 'tour-libre' }],
+      ['un travail pas encore entré', 'conv-1', { publication: 'integrating' }]
+    ])('%s ne fait pas passer le lot', async (_cas, de, champs) => {
+      const b = await lotLivreSurOrdre(de)
+      b.coord.surActiviteDesRuns([ancien, livre(champs)])
+      expect(b.lot(1)?.etat).toBe('attend-publication')
+      expect(b.lot(2)?.etat).toBe('a-faire')
+    })
+  })
+
   it('l’attente survit à un redémarrage : le run retenu est relu du disque et le plan reste en cours', async () => {
     const b = banc({ proprietaires: ['conv-1650'] })
     await lotBloqueParLaBase(b)
