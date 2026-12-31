@@ -265,16 +265,17 @@ describe('refus du juge final : les corrections ont une fin', () => {
     const b = banc()
     b.juger.mockResolvedValueOnce(refus)
     await b.jusquAuJuge()
-    await b.fin(3, { ok: false, erreur: 'erreur locale' })
+    await b.fin(3, { ok: false, annule: true, erreur: 'erreur locale' })
     expect(b.plan().statut).toBe('bloque')
     expect(b.juger).toHaveBeenCalledTimes(1)
     expect(b.reveils).toHaveLength(1)
   })
 
-  it('un juge indisponible ne lance aucune correction', async () => {
+  it('un juge indisponible est rappelé une fois, sans correction, puis le chef est prévenu', async () => {
     const b = banc()
-    b.juger.mockRejectedValueOnce(new Error('service hors ligne'))
+    b.juger.mockRejectedValue(new Error('service hors ligne'))
     await b.jusquAuJuge()
+    expect(b.juger).toHaveBeenCalledTimes(2)
     expect(b.plan().lots).toHaveLength(2)
     expect(b.reveils).toHaveLength(1)
     expect(b.annonces).toEqual([])

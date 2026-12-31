@@ -170,7 +170,7 @@ describe('jamais deux agents dans le même fil', () => {
     expect(b.plan.lots[0].etat).toBe('a-faire')
     // Une place se libère : le fil est toujours occupé, le lot attend encore.
     b.actifs.delete('conv-101')
-    await b.coord.surFinDeTour('conv-101', { ok: false, erreur: 'test rouge' })
+    await b.coord.surFinDeTour('conv-101', { ok: false, annule: true, erreur: 'test rouge' })
     expect(b.lancements).not.toContain('conv-100')
     b.actifs.delete('conv-100')
     await b.coord.surFinDeTour('conv-100', { ok: true })

@@ -1,3 +1,4 @@
+import '../fichiers/disque-en-memoire.test-helpers'
 import { spawn, type ChildProcess } from 'node:child_process'
 import {
   existsSync,
@@ -81,6 +82,11 @@ vi.mock('../activity/conv-activity', async (charger) => ({
   ...(await charger<typeof import('../activity/conv-activity')>()),
   appendConvActivity: vi.fn()
 }))
+// Sans double, chaque tour photographiait avec de vrais git le dépôt où la suite tourne.
+vi.mock('../git/git-read-main', async (charger) => ({
+  ...(await charger<typeof import('../git/git-read-main')>()),
+  readGitState: async () => ({ available: false, error: 'hors sujet ici' })
+}))
 vi.mock('../store/journal-saisie', () => ({ rattacherSaisieAuTour: vi.fn() }))
 vi.mock('../scout/scout-memoire', () => ({ noterChoixScout: vi.fn() }))
 
@@ -160,6 +166,13 @@ beforeEach(() => {
   const donnees = mkdtempSync(join(tmpdir(), 'aos-reprise-'))
   dossiers.push(donnees)
   configureAutowinAppDataBase(donnees)
+  // fix-ok: cause mesurée — chaque tour relisait les skills du dépôt et du poste, une quarantaine de
+  // fichiers : disque saturé, chaque lecture attend 10 s et le cas dépassait ses 20 s.
+  const skills = join(donnees, 'skills')
+  mkdirSync(join(skills, 'build'), { recursive: true })
+  writeFileSync(join(skills, 'build', 'SKILL.md'), '---\nname: build\n---\n')
+  vi.stubEnv('AUTOWIN_SKILLS_ROOT', skills)
+  vi.stubEnv('LOCALAPPDATA', donnees)
   configureClaudeActiveAccountId(() => 'A')
   vi.spyOn(console, 'info').mockImplementation(() => undefined)
 })
@@ -172,6 +185,7 @@ afterEach(async () => {
   await attendreFichier()
   await Promise.all(inventaires.splice(0))
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
   configureClaudeActiveAccountId(() => undefined)
   configureAutowinAppDataBase(undefined)
   for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true })
@@ -630,14 +644,11 @@ describe('reprise d’un tour de chat dont le compte s’est vidé pendant le re
     expect(appels[0].contenu).toContain('remember : fait')
     expect(app.exec).toHaveBeenCalledTimes(1)
     const textes = message.parts?.flatMap((part) => (part.kind === 'text' ? [part.text] : []))
-    // Un tour repris se ferme comme un autre : l'app ajoute à « ✅ Fait » la ligne de rendement de
-    // l'appel qui a fini le tour (`lignes-de-fin-de-tache.ts`), ici les 0,42 $ du relais.
+    // Un tour repris se ferme comme un autre : l'app ajoute à « ✅ Fait » la ligne de rendement
+    // (`lignes-de-fin-de-tache.ts`).
     const fait = '1. Module rangé, fichier a.ts modifié.'
     expect(textes).toEqual([
-      finir('Voilà la réponse.').replace(
-        fait,
-        `${fait}\n2. Rendement — 0,42 $ · moins d’une minute`
-      )
+      finir('Voilà la réponse.').replace(fait, `${fait}\n2. Rendement — moins d’une minute`)
     ])
   })
 

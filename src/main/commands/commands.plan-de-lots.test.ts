@@ -387,7 +387,7 @@ describe('plan_de_lots — découper pour juger tôt', () => {
       ]
     }
     await bus.exec('plan_de_lots', { plan: ordonne }, 'conv-A')
-    await coord.surFinDeTour('conv-L1', { ok: false, erreur: 'panne sous-agent' })
+    await coord.surFinDeTour('conv-L1', { ok: false, annule: true })
     const clos = await bus.exec(
       'plan_de_lots',
       {

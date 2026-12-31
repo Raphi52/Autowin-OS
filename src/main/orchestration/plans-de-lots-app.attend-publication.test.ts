@@ -468,7 +468,7 @@ describe('lot vérifié mais bloqué par le travail non commité d’un autre fi
     })
   })
 
-  it('un conflit de contenu (merge-failed) reste un échec : l’arbitrer revient à l’utilisateur', async () => {
+  it('un conflit de contenu (merge-failed) repart dans son fil, sans rien demander aux autres', async () => {
     const b = banc({ proprietaires: ['conv-1650'] })
     await b.coord.outil('conv-1', { plan: plan2 })
     await b.coord.surFinDeTour('conv-100', {
@@ -477,7 +477,7 @@ describe('lot vérifié mais bloqué par le travail non commité d’un autre fi
       echecOrchestration:
         'refusé par le contrôle final : blocage d’intégration: merge-failed — cause: la fusion dans la base a été refusée — fichiers en cause: src/main/providers/claude.ts'
     })
-    expect(b.lot(1)?.etat).toBe('echec')
+    expect(b.lot(1)).toMatchObject({ etat: 'en-cours', reparation: { essai: 1 } })
     expect(b.ordres).toEqual([])
   })
 })

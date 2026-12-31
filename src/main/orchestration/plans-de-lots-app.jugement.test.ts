@@ -58,7 +58,7 @@ function banc(extra: Partial<DepsPlans> = {}) {
 }
 
 describe('reprise et refus du jugement', () => {
-  it('un jugement interrompu au redémarrage reste bloqué et réveille une seule fois', async () => {
+  it('un jugement interrompu au redémarrage se refait seul, sans réveiller le chef', async () => {
     const b = banc()
     let debloquer!: () => void
     b.juger.mockImplementation(async () => {
@@ -80,12 +80,12 @@ describe('reprise et refus du jugement', () => {
     const reprise = new CoordinateurDesPlans(deps)
     debloquer()
     await fin
+    b.juger.mockImplementation(async () => accord)
     await reprise.lancerApresDemarrage()
     await new CoordinateurDesPlans(deps).lancerApresDemarrage()
-    expect(b.juger).toHaveBeenCalledTimes(1)
-    expect(reprise.plans()[0].statut).toBe('bloque')
-    expect(b.reveils).toHaveLength(1)
-    expect(b.reveils[0]).toMatch(/jugement final.*redémarrage/i)
+    expect(b.juger).toHaveBeenCalledTimes(2)
+    expect(reprise.plans()[0].statut).toBe('termine')
+    expect(b.reveils).toEqual([])
   })
 
   it.each([
@@ -176,7 +176,7 @@ describe('protections pendant le jugement', () => {
   it('un lot relancé au-delà de l’ancien plafond libère son dépendant, sans réveil de plus', async () => {
     const b = banc()
     await b.lancer(lies)
-    await b.fin(1, { ok: false, erreur: 'erreur locale' })
+    await b.fin(1, { ok: false, annule: true, erreur: 'erreur locale' })
     await b.coord.outil('chef', { action: 'relancer', lot: 1 })
     await b.coord.surFinDeTour('chef', { ok: true })
     // 2 tours pour 2 lots : un plafond donné à 2 arrêtait ici le plan, dépendant à faire.
@@ -327,8 +327,6 @@ describe('contrôles automatiques et jugement final du plan', () => {
     [{ ok: true, texte: 'Tests verts selon moi.' }, 'a-recevoir'],
     [{ ...preuve, texte: '⛔ Bloqué : j’attends la réponse du chef' }, 'attend-chef'],
     [{ ...preuve, texte: '⚠️ Non résolu : test rouge' }, 'echec'],
-    [{ ...preuve, echecOrchestration: 'preuve absente' }, 'echec'],
-    [{ ...preuve, ok: false, erreur: 'erreur du tour' }, 'echec'],
     [{ ...preuve, annule: true }, 'echec']
   ] as const)('garde la protection et réveille le chef pour %j', async (issue, etat) => {
     const b = banc()
@@ -342,7 +340,7 @@ describe('contrôles automatiques et jugement final du plan', () => {
   it('ne termine pas avec un échec isolé et juge après la validation manuelle', async () => {
     const b = banc()
     await b.lancer(paralleles)
-    await b.fin(1, { ok: false, erreur: 'échec local' })
+    await b.fin(1, { ok: false, annule: true, erreur: 'échec local' })
     await b.fin(2)
     expect(b.plan().statut).toBe('bloque')
     expect(b.reveils).toHaveLength(1)
@@ -464,7 +462,8 @@ describe('relecture finale en échec : renoncer ou refaire', () => {
     const departs = b.departs.length
     expect((await b.coord.refaireRelecture('chef', b.plan().id)).ok).toBe(true)
     await vi.waitFor(() => expect(b.plan().statut).toBe('termine'))
-    expect(juge).toHaveBeenCalledTimes(2)
+    // Deux essais de l'app sur le juge en panne, puis celui de l'utilisateur.
+    expect(juge).toHaveBeenCalledTimes(3)
     expect(b.departs).toHaveLength(departs)
     expect(b.plan().jugementFinal?.etat).toBe('accepte')
     expect(b.plan().lots).toHaveLength(2)

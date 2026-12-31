@@ -40,8 +40,6 @@ interface Rapport {
 }
 
 function apercu(banc: string, scenario?: unknown[]): { code: number | null; rapport: Rapport } {
-  const env = { ...process.env }
-  delete env.ELECTRON_RUN_AS_NODE
   const fichierScenario = join(sortie, `scenario-${Date.now()}-${Math.random()}.json`)
   if (scenario) writeFileSync(fichierScenario, JSON.stringify(scenario))
   const resultat = spawnSync(
@@ -57,7 +55,10 @@ function apercu(banc: string, scenario?: unknown[]): { code: number | null; rapp
       join(sortie, banc),
       ...(scenario ? ['--scenario', fichierScenario] : [])
     ],
-    { cwd: RACINE, encoding: 'utf8', env, timeout: 60_000 }
+    // Environnement herite tel quel : joue par l'Electron de l'app en mode Node, `process.execPath` sans
+    // ELECTRON_RUN_AS_NODE ouvrirait une vraie app, et sa boite d'erreur a l'ecran. L'apercu retire
+    // lui-meme cette variable avant de lancer son Electron.
+    { cwd: RACINE, encoding: 'utf8', timeout: 60_000 }
   )
   return { code: resultat.status, rapport: JSON.parse(resultat.stdout) as Rapport }
 }

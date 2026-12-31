@@ -29,6 +29,16 @@ describe('CONSTITUTION (source unique du soul)', () => {
     expect(Buffer.byteLength(CONSTITUTION, 'utf8')).toBeLessThanOrEqual(plafonds.constitution)
   })
 
+  it('impose de réparer un obstacle en chemin, et nomme les seuls motifs d’arrêt', () => {
+    expect(CONSTITUTION).toMatch(
+      /un obstacle en chemin \(test cassé, lint rouge\) se rend vert aussi, sans le déguiser/u
+    )
+    // Sans les motifs d'arrêt légitimes, la règle dirait « ne t'arrête jamais » et pousserait un agent
+    // à forcer une action destructrice.
+    expect(CONSTITUTION).toMatch(/destructrice ou irréversible/)
+    expect(CONSTITUTION).toMatch(/droit dont tu ne disposes pas/)
+  })
+
   it('looks beyond the immediate request instead of stopping at minimum compliance', () => {
     expect(CONSTITUTION).toContain("inférer la destination probable de l'utilisateur")
     expect(CONSTITUTION).toContain('regarder un à deux coups plus loin')

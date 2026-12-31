@@ -1,37 +1,25 @@
-// Les deux petites lignes qui ferment « ✅ Fait » : ce que grow a ajouté, ce que la tâche a coûté.
-// Écrites par l'app et non demandées au modèle : elles sont mesurées, toujours au même endroit, et
-// ne coûtent aucun appel.
+// Les deux petites lignes qui ferment « ✅ Fait » : ce que grow a ajouté, combien de temps la
+// tâche a pris. Écrites par l'app et non demandées au modèle : elles sont mesurées, toujours au même
+// endroit, et ne coûtent aucun appel. JAMAIS DE MONTANT : l'utilisateur n'en veut aucun dans un fil
+// (« ne me reparle plus jamais de ça », 2026-12-29) ; la mesure reste dans les relevés.
 import { markdownCodeLineProtection } from '../../shared/orchestration-outcome'
 import { defautDeCloture, rangsDeLaCloture } from '../../shared/rubriques-de-cloture'
 import { AUCUN_AJOUT } from './grow-avant-travail'
-import {
-  CONTEXTE_LONG,
-  EN_COULISSES,
-  TOUR_LONG_MIN,
-  couperAuMot,
-  dollars
-} from './rendement-fin-de-tache'
+import { CONTEXTE_LONG, EN_COULISSES, TOUR_LONG_MIN, couperAuMot } from './rendement-fin-de-tache'
 
 export interface MesureDuTour {
-  usd: number
   minutes: number
   contexte: number
-  /** Un travail lancé à part a son propre coût, absent de `usd`. */
-  executionLancee: boolean
 }
 
 /** `passage` : ce que le dernier passage de rendement a fait sans fil visible, dit une seule fois. */
 export function ligneDeRendement(mesure: MesureDuTour, passage?: string): string {
-  const { usd, minutes, contexte, executionLancee } = mesure
+  const { minutes, contexte } = mesure
   const alertes = [
     ...(minutes > TOUR_LONG_MIN ? [`plus de ${TOUR_LONG_MIN} min`] : []),
     ...(contexte >= CONTEXTE_LONG ? ['fil très long, chaque tour le relit'] : [])
   ]
   return `Rendement — ${[
-    // Zéro veut dire « non mesuré » par ce modèle IA, jamais « gratuit ».
-    usd > 0
-      ? `${dollars(usd)}${executionLancee ? ' hors exécution lancée' : ''}`
-      : 'coût non mesuré',
     minutes < 1 ? 'moins d’une minute' : `${Math.round(minutes)} min`,
     ...(alertes.length ? [`à surveiller : ${alertes.join(', ')}`] : []),
     ...(passage ? [`${EN_COULISSES}${passage}`] : [])
@@ -48,7 +36,9 @@ export function ligneDeGrow(retenu: string | undefined): string | undefined {
 const PUCE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?/u
 /** La ligne que la skill grow fait écrire au modèle, et elle seule : une phrase sur grow reste en place. */
 const GROW_DU_MODELE = /^[`*_]*Grow[`*_]*\s*(?:[—–-]|:)[\s*_]*(?:ajout\s*:|aucun)/iu
-const RENDEMENT_DE_L_APP = /^Rendement — (?:\d+,\d\d \$|coût non mesuré)/u
+/** Avec ou sans montant : les anciennes réponses d'un fil en portent un, que le modèle peut recopier. */
+const RENDEMENT_DE_L_APP =
+  /^Rendement — (?:\d+,\d\d \$|coût non mesuré|moins d’une minute|\d+ min)/u
 
 /**
  * Place les lignes à la fin de « ✅ Fait ». La ligne grow du modèle, où qu'il l'ait mise, y est
