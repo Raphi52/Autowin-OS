@@ -100,6 +100,25 @@ describe('WorktreeManager — un bureau SALI trie se tait, et ressort des qu’i
     expect(deLAutre.travauxNonPublies()).not.toContain('run-etranger-1')
   })
 
+  it('le menage qui commite un bureau trie garde le verdict sur ce commit', () => {
+    const { wm } = bureauSali()
+    wm.marquerTravailTrie('run-sali-1')
+
+    expect(wm.preserverEtLiberer('run-sali-1').outcome).toBe('preserve-et-libere')
+
+    expect(wm.travauxNonPublies()).not.toContain('run-sali-1')
+  })
+
+  it('un bureau trie puis RE-MODIFIE ressort apres le menage', () => {
+    const { wm, bureau } = bureauSali()
+    wm.marquerTravailTrie('run-sali-1')
+    writeFileSync(join(bureau, 'livrable.txt'), 'travail repris, plus complet\n')
+
+    expect(wm.preserverEtLiberer('run-sali-1').outcome).toBe('preserve-et-libere')
+
+    expect(wm.travauxNonPublies()).toContain('run-sali-1')
+  })
+
   it('oublier le verdict fait ressortir le bureau sali', () => {
     const { wm } = bureauSali()
     wm.marquerTravailTrie('run-sali-1')

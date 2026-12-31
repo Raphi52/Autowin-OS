@@ -195,6 +195,10 @@ function preparerLiberation(
   const branche = `autowin/recovery/${agentId}`
   const aDuTravail = this.unpublishedFiles(path).length > 0
   if (aDuTravail) {
+    // Lu avant le commit, qui vide le diff dont l'empreinte est faite.
+    const empreinteTriee = this.empreinteTravailTrie(agentId)
+    const dejaTrie =
+      empreinteTriee !== undefined && empreinteTriee === this.empreinteBureauSali(agentId)
     /*
      * `switch -C` DEPLACE la branche : meme ecrasement que `branch -f`, meme perte.
      *
@@ -220,6 +224,8 @@ function preparerLiberation(
     if (commit.code !== 0 && this.unpublishedFiles(path).length > 0) {
       return { outcome: 'refuse', detail: 'le travail n’a pas pu être préservé' }
     }
+    // Le même contenu, juste commité : sans ce report, un travail déjà trié repartait au tri.
+    if (dejaTrie) this.marquerTravailTrie(agentId)
   }
   /*
    * LE TRAVAIL DEJA COMMITTE, l'angle mort de `aDuTravail`.
