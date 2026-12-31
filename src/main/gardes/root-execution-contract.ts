@@ -144,6 +144,45 @@ function successfulEvidence(item: ExecutionEvidence): boolean {
 const COMMANDE_EXPLIQUEE =
   /\b(?:une?|les?|la|ce|cet|cette|ces|ils?|elles?|qui)\b(?:(?!\b(?:puis|ensuite|et|mais)\b)[^(),.;:\n]){0,80}?\b(?:fait|font|fera|feront|ferait|feraient|faisait|faisaient)\s+(?:re)?(?:lancer|jouer|tourner|executer|demarrer|partir)\b(?:(?!\b(?:puis|ensuite|et|mais)\b)[^(),.;:\n])*/g
 
+/** « Constat : », « **Constat (31/12)** : » en tête de ligne : le seul endroit où un récit se reconnaît. */
+const LIGNE_DE_CONSTAT =
+  /^([ \t>*_#-]*constats?\b[*_]*(?:[ \t]*\([^)\n]*\))?[*_]*[ \t]*:[*_]*)([^\n]*)/gmu
+
+/**
+ * « `npm run test:unit`, joué avec l'Electron de l'app, a été coupé » : la commande ouvre la phrase et en
+ * est le SUJET, son verbe dit au passé ce qui lui est arrivé. La liste des participes est fermée : « a été
+ * demandé », « n'a pas été lancé », « doit être joué » restent des exigences. Les accents sont lus, car
+ * sans eux « joué » se confond avec l'ordre « joue ».
+ */
+const COMMANDE_RACONTEE =
+  /((?:^|[.!?][*_]*\s)\s*(?:(?:la|cette) commande\s+)?)(?:`[^`\n]+`|(?:npx\s+)?(?:npm\s+(?:run\s+)?test[\w:-]*|vitest|pytest|dotnet\s+test))(?=(?:\s*,\s*(?:re)?(?:joué|lancé|exécuté)e?(?!\p{L})(?:[^,;:.\n]|\.(?=\S)){0,120},)?\s+(?:a|avait)\s+(?:(?:été\s+)?(?:coupé|interrompu|arrêté|tué|bloqué|joué|rejoué|lancé|relancé|exécuté)e?|échoué|planté|expiré|dépassé|duré|tourné)(?!\p{L}))/gu
+
+/**
+ * Un ordre qui reprend la commande racontée sans la renommer (« relance-la », « il faut la rejouer »,
+ * « elle doit passer », « corrige et relance »). Il rend le récit exigible : dans le doute, on exige.
+ */
+const ORDRE_SUR_LA_COMMANDE_RACONTEE =
+  /(?<!\p{L})(?:(?:re)?(?:lance|joue|fai[st]|exécute|teste|passe)[rzs]?-(?:le|la|les)|(?:la|le|les|à)\s+(?:re)?(?:lancer|jouer|faire|exécuter|passer)|(?:re)?(?:lance|joue|exécute)[rz]?\s+(?:toute\s+)?(?:la|cette)\s+(?:même\s+)?(?:suite|commande)|(?:et|puis|ensuite|[.;:,])\s*re(?:lance|joue|exécute)[rz]?(?=\s*(?:[.;:,!\n]|$|jusqu))|(?:il|elle)\s+doit)(?!\p{L})/u
+
+/**
+ * Retire de la demande les commandes qu'elle DÉCRIT sans les demander : l'effet d'un acteur
+ * (`COMMANDE_EXPLIQUEE`) ou un fait passé (`COMMANDE_RACONTEE`). Seule la mention décrite part, le reste de
+ * la phrase garde ses ordres.
+ */
+function sansCommandesDecrites(demande: string): string {
+  const texte = demande.normalize('NFC').toLowerCase()
+  const sansRecit = ORDRE_SUR_LA_COMMANDE_RACONTEE.test(texte)
+    ? texte
+    : texte.replace(
+        LIGNE_DE_CONSTAT,
+        (_ligne, titre: string, recit: string) => titre + recit.replace(COMMANDE_RACONTEE, '$1')
+      )
+  return sansRecit
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(COMMANDE_EXPLIQUEE, ' ')
+}
+
 function verificationTargetsRequest(task: string, item: ExecutionEvidence): boolean {
   if (item.kind !== 'verification' || !successfulEvidence(item) || (item.exitCode ?? 0) !== 0) {
     return false
@@ -151,11 +190,7 @@ function verificationTargetsRequest(task: string, item: ExecutionEvidence): bool
   // Seule la demande propre choisit la commande attendue : « vitest à côté de chaque .tsx », lu dans
   // le contexte commun d'un plan, faisait refuser `tests.ps1` (code 0, vitest compris) trois fois de
   // suite au lot 7 de plan-02e10bc4 (run-26218cd842c9-1, 2026-11-20).
-  const requested = demandePropre(task)
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .replace(COMMANDE_EXPLIQUEE, ' ')
+  const requested = sansCommandesDecrites(demandePropre(task))
   const observed = `${item.command ?? ''} ${item.summary ?? ''}`.toLowerCase()
   // Une commande INTERDITE (« pas npm test entier », « jamais npm test ») n'est pas demandée : même
   // lecture des négations que la DoD (`hasRequestedAction`). Avant, un simple `.test()` faisait de
