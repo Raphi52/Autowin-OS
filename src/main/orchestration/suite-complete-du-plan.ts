@@ -8,6 +8,7 @@ import type { PlafondParSilence } from '../commands/verification'
 import {
   decideVerifyCommand,
   echecsDuRapport,
+  ECRIT_AVANT_LA_COUPURE,
   lectureBruteDuRapport,
   verdictDifferentiel
 } from '../commands/verify-command'
@@ -614,10 +615,18 @@ async function dejaRougesAvant(
   }
 }
 
-/** Pourquoi une mesure n'a pas de code de sortie : la borne qui l'a coupée, sinon ce qui l'a empêchée. */
+/** Pourquoi une mesure n'a pas de code de sortie, et où la suite en était. Jamais relu comme un résultat. */
 function sansVerdict(m: MesureVerifiee): string {
+  if (!m.coupure)
+    return m.reason ?? `aucun code de sortie, ${finDeSortie(m.output) || 'aucune sortie'}`
+  const enCours = m.enCoursALaCoupure ?? []
+  // Sans le préambule du plafond, qui parle de la coupure et non de la suite. Absent : rien n'était écrit.
+  const debut = m.output.indexOf(ECRIT_AVANT_LA_COUPURE)
+  const ecrit = debut < 0 ? '' : finDeSortie(m.output.slice(debut + ECRIT_AVANT_LA_COUPURE.length))
   return (
-    m.coupure ?? m.reason ?? `aucun code de sortie, ${finDeSortie(m.output) || 'aucune sortie'}`
+    m.coupure +
+    (enCours.length ? `. Commencés et jamais finis : ${nommer(enCours)}` : '') +
+    (ecrit ? `. Dernières lignes avant la coupure : ${ecrit}` : '')
   )
 }
 
