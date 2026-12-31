@@ -263,7 +263,7 @@ describe('un service qui échoue ne casse ni le plan ni les lots voisins', () =>
     const b = ouvert(plan([enCours(1, 'conv-10')]), { activiteDesRuns: casse })
     b.coord.surActiviteDesRuns(null as never)
     await b.coord.surFinDeTour('conv-10', { ...bloque, echecOrchestration: 'test rouge' })
-    expect(b.coord.plans()[0].lots[0].etat).toBe('echec')
+    expect(b.coord.plans()[0].lots[0].reparation?.raison).toContain('test rouge')
     const attend = ouvert(plan([lot(1, { etat: 'attend-publication', fil: 'conv-10' })]))
     attend.coord.surActiviteDesRuns(null as never)
     expect(attend.notes).toEqual(['activité des runs non suivie'])
@@ -380,5 +380,34 @@ describe('un service qui échoue ne casse ni le plan ni les lots voisins', () =>
       'echec',
       'lot à branche : l’ouverture de sa copie n’est pas câblée ici.'
     ])
+  })
+})
+
+describe('un avis final rendu avant un redémarrage', () => {
+  const juge = (chefPrevenu?: true): PlanDeLots =>
+    ({
+      ...recu,
+      statut: 'bloque',
+      avertissements: [],
+      decisions: [],
+      lots: [{ ...recu.lots[0], etat: 'fait', apres: [] }],
+      jugementFinal: {
+        etat: 'refuse',
+        detail: 'il manque le menu',
+        ...(chefPrevenu ? { chefPrevenu } : {})
+      }
+    }) as unknown as PlanDeLots
+  const toursDuChef = async (plan: PlanDeLots): Promise<string[]> => {
+    const b = banc({
+      stockage: { lire: () => JSON.stringify({ plans: [plan] }), ecrire: () => undefined }
+    })
+    expect(b.lances).toEqual([])
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    return b.lances.map((l) => l.fil)
+  }
+
+  it('jamais annoncé, il réveille le chef à la fin de son prochain tour ; déjà annoncé, il se tait', async () => {
+    expect(await toursDuChef(juge())).toEqual(['conv-1'])
+    expect(await toursDuChef(juge(true))).toEqual([])
   })
 })

@@ -1,17 +1,10 @@
 import { execFile, execFileSync } from 'node:child_process'
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  utimesSync,
-  writeFileSync
-} from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { fusionnerLeTravailLocal, lireStatutZ, nomDeSauvegarde } from './fusion-locale-maj'
 import { applyUpdate, type GitRunner } from './git-update'
 
@@ -29,7 +22,7 @@ vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 })
 const execFileAsync = promisify(execFile)
 const dossiers: string[] = []
 afterEach(() => {
-  while (dossiers.length) rmSync(dossiers.pop()!, { recursive: true, force: true })
+  while (dossiers.length) supprimerArbre(dossiers.pop()!)
 })
 
 function git(cwd: string, ...args: string[]): string {
@@ -382,6 +375,163 @@ describe('un autre fil écrit pendant la mise à jour', () => {
     expect(lire(d, 'fichier.txt')).toBe('écrit par un autre fil\n')
     expect(git(d.clone, 'rev-parse', 'HEAD')).toBe(tete)
   })
+})
+
+it('un fichier devenu un lien dans la mise à jour : refus qui le nomme, la version locale reste', async () => {
+  const d = depot()
+  const lien = git(d.origine, 'rev-parse', 'HEAD:fichier.txt').trim()
+  git(d.origine, 'update-index', '--cacheinfo', `120000,${lien},fichier.txt`)
+  git(d.origine, 'commit', '-q', '-m', 'devient un lien')
+  git(d.clone, 'fetch', '-q')
+  const local = texte(avec(0, 'un local'), '\n')
+  writeFileSync(join(d.clone, 'fichier.txt'), local)
+  expect(
+    await fusionnerLeTravailLocal(vraiGit, d.clone, 'origin/main', 'fast-forward')
+  ).toMatchObject({
+    etat: 'refusee',
+    raison: expect.stringContaining('fichier.txt (lien ou sous-module)')
+  })
+  expect(lire(d, 'fichier.txt')).toBe(local)
+})
+
+/**
+ * Une commande git qui tombe, ou qui répond faux, à chaque étape : le travail local n'est jamais perdu.
+ * Avant la première écriture, c'est un refus et le dépôt ne bouge pas ; après, tout est remis et la copie nommée.
+ */
+describe('git tombe en route : rien ne se perd, et la cause est dite', () => {
+  type Panne = (args: string[], fois: number) => string | undefined
+  /** Le vrai git, sauf là où `panne` répond à sa place ou jette ; `fois` compte les appels de cette commande. */
+  function enPanne(panne: Panne): GitRunner {
+    const vus = new Map<string, number>()
+    return async (args, cwd, options) => {
+      const commande = args[0] === '--literal-pathspecs' ? args[1]! : args[0]!
+      const fois = (vus.get(commande) ?? 0) + 1
+      vus.set(commande, fois)
+      const reponse = panne([commande, ...args.slice(1)], fois)
+      return reponse === undefined ? vraiGit(args, cwd, options) : { stdout: reponse }
+    }
+  }
+  const tombe = (commande: string, a = 1): Panne => {
+    return ([nom], fois) => {
+      if (nom === commande && fois >= a) throw new Error(`${commande} en panne`)
+      return undefined
+    }
+  }
+  const muette =
+    (commande: string, a = 1, reponse = ''): Panne =>
+    ([nom], fois) =>
+      nom === commande && fois === a ? reponse : undefined
+
+  /** Un fichier préparé puis encore modifié, que l'équipe a aussi changé : les deux versions sont à garder. */
+  function preparer(): { d: Depot; etat: () => string[] } {
+    const d = depot()
+    equipe(d, { 'fichier.txt': texte(avec(4, 'cinq de l equipe'), '\n') })
+    git(d.clone, 'fetch', '-q')
+    writeFileSync(join(d.clone, 'fichier.txt'), texte(avec(0, 'un prepare'), '\n'))
+    git(d.clone, 'add', 'fichier.txt')
+    writeFileSync(
+      join(d.clone, 'fichier.txt'),
+      texte(avec(1, 'deux local', avec(0, 'un prepare')), '\n')
+    )
+    const etat = (): string[] => [
+      git(d.clone, 'rev-parse', 'HEAD'),
+      git(d.clone, 'ls-files', '-s'),
+      lire(d, 'fichier.txt')
+    ]
+    return { d, etat }
+  }
+  const fusionner = (d: Depot, panne: Panne): ReturnType<typeof fusionnerLeTravailLocal> =>
+    fusionnerLeTravailLocal(enPanne(panne), d.clone, 'origin/main', 'fast-forward')
+
+  it('avant la première écriture : refus avec sa cause, dépôt intact', async () => {
+    const { d, etat } = preparer()
+    const avant = etat()
+    const cas: [string, Panne, string][] = [
+      ['tête illisible', muette('rev-parse'), 'la tête locale ou la référence est illisible'],
+      ['référence illisible', muette('rev-parse', 2), 'la référence est illisible'],
+      ['arbre illisible', muette('rev-parse', 3), "l'arbre de la mise à jour est illisible"],
+      ['état illisible', tombe('status'), 'lecture du dépôt impossible (status en panne)'],
+      ['contenu illisible', muette('hash-object'), 'contenu des fichiers locaux est illisible'],
+      ['fusion en panne', tombe('merge-file'), 'fusion impossible pour fichier.txt'],
+      ['copie non écrite', tombe('commit-tree'), 'copie de secours impossible (commit-tree'],
+      ['copie sans nom libre', tombe('update-ref'), 'copie de secours impossible (aucun nom libre'],
+      ['copie relue vide', muette('ls-tree'), 'fichier.txt absent de la copie'],
+      ['copie sans la version préparée', muette('ls-tree', 2), 'version préparée de fichier.txt'],
+      ['relecture en panne', tombe('hash-object', 2), 'relecture avant écriture impossible'],
+      ['la tête bouge', muette('rev-parse', 5, 'f'.repeat(40)), 'HEAD a changé pendant'],
+      ['l’index bouge', muette('ls-files', 2), 'fichier.txt a changé pendant']
+    ]
+    for (const [nom, panne, raison] of cas) {
+      const issue = await fusionner(d, panne)
+      expect(issue, nom).toMatchObject({
+        etat: 'refusee',
+        raison: expect.stringContaining(raison)
+      })
+      expect(etat(), nom).toEqual(avant)
+    }
+  })
+
+  it('après la première écriture, sans avance : disque, index et tête remis tels quels', async () => {
+    const { d, etat } = preparer()
+    const avant = etat()
+    const cas: [string, Panne, string][] = [
+      ['remise sur HEAD', (args, n) => tombe('checkout-index')(args, n === 1 ? 1 : 0), 'checkout'],
+      ['HEAD non relu', muette('hash-object', 3, 'f'.repeat(40)), 'version de HEAD non relue'],
+      ['avance', tombe('merge'), 'avance de git']
+    ]
+    for (const [nom, panne, cause] of cas) {
+      const issue = await fusionner(d, panne)
+      expect(issue.etat, nom).toBe('echouee')
+      const { message } = issue as { message: string }
+      expect(message, nom).toContain(cause)
+      expect(message, nom).toContain("HEAD n'a pas bougé")
+      expect(message, nom).toMatch(/copie reste dans la branche sauvegarde\/maj-/)
+      expect(etat(), nom).toEqual(avant)
+    }
+  })
+
+  it.each<[string, Panne, string]>([
+    ['la version attendue manque', muette('ls-tree', 3), 'HEAD ne porte pas la version attendue'],
+    ['la fusion ne s’écrit pas', (a, n) => tombe('checkout-index')(a, n === 2 ? 1 : 0), 'en panne'],
+    ['la fusion ne se relit pas', muette('hash-object', 5, 'f'.repeat(40)), 'fusion non relue'],
+    ['l’index ne se relit pas', muette('ls-files', 3), 'fusion non relue sur fichier.txt']
+  ])(
+    'après l’avance, %s : la version locale revient, montrée comme modifiée',
+    async (_n, p, cause) => {
+      const { d } = preparer()
+      const local = lire(d, 'fichier.txt')
+      const issue = await fusionner(d, p)
+      expect(issue.etat).toBe('echouee')
+      const { message } = issue as { message: string }
+      expect(message).toContain(cause)
+      expect(message).toContain('HEAD a avancé')
+      expect(lire(d, 'fichier.txt')).toBe(local)
+      expect(git(d.clone, 'rev-parse', 'HEAD')).toBe(git(d.clone, 'rev-parse', 'origin/main'))
+      expect(git(d.clone, 'status', '--porcelain')).toBe(' M fichier.txt\n')
+    }
+  )
+
+  it.each<[string, Panne, string]>([
+    ['tombe', tombe('checkout-index'), 'checkout-index en panne'],
+    [
+      'se relit fausse',
+      (a, n) => muette('hash-object', 4)(a, n) ?? tombe('merge')(a, n),
+      'non relu'
+    ]
+  ])(
+    'la remise en place aussi %s : le message mène à la copie, qui a tout',
+    async (_nom, p, cause) => {
+      const { d } = preparer()
+      const local = lire(d, 'fichier.txt')
+      const issue = await fusionner(d, p)
+      const { message } = issue as { message: string }
+      expect(message).toContain('la remise en place de ton travail aussi')
+      expect(message).toContain(cause)
+      const [copie] = sauvegardes(d)
+      expect(git(d.clone, 'show', `${copie}:fichier.txt`)).toBe(local)
+      expect(git(d.clone, 'show', `${copie}^:fichier.txt`)).toBe(texte(avec(0, 'un prepare'), '\n'))
+    }
+  )
 })
 
 describe('lireStatutZ', () => {

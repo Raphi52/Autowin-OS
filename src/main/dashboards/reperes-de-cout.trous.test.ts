@@ -37,13 +37,12 @@ describe('repères de dépense d’un fil', () => {
 
   it('un montant absent ou illisible vaut zéro et n’abîme pas le total', () => {
     const r = avec({ costUsd: undefined }, { costUsd: Number.NaN }, { costUsd: 0.5 })
-    expect(r.depenseDuFil('conv-1')).toBe(0.5)
-    expect(avec({ costUsd: undefined }).depenseDuFil('conv-1')).toBe(0)
+    expect(r.reperes('conv-1').ceFil?.depenseUsd).toBe(0.5)
+    expect(avec({ costUsd: undefined }).reperes('conv-1').ceFil?.depenseUsd).toBe(0)
   })
 
   it('une ligne sans fil n’est rangée nulle part ; sans fil demandé, seule la légende sort', () => {
     const r = avec({ conversationId: undefined })
-    expect(r.depenseDuFil(undefined as never)).toBeUndefined()
     expect(Object.keys(r.reperes())).toEqual(['legende'])
     expect(Object.keys(r.reperes('inconnu'))).toEqual(['legende'])
   })

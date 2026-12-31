@@ -9,16 +9,18 @@ import {
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { avancerLaBaseDuFil, lireLaBaseDuFil } from '../git/photo-du-code'
 import {
+  arbreDeLaCopie,
   estUnPassageDePorte,
   garderLeTravailDuFil,
   type PublicationDUneCopie
 } from './garder-un-essai'
+import { defaultGitRunner, type GitRunner } from '../runs/run-autoclose'
 import { WorktreeManager } from '../store/worktree-manager'
 import { racineDe } from '../store/worktree-manager.test-helpers'
 
@@ -424,8 +426,38 @@ describe('la porte branchée dans le processus principal', () => {
     expect(debut).toBeGreaterThan(-1)
     expect(appel).toBeGreaterThan(debut)
     const cablage = source.slice(debut, appel + 400)
-    expect(cablage).toMatch(/const porte =\s*worktrees && depot\s*\?\s*\{\s*depot,\s*publication: \{/u)
+    expect(cablage).toMatch(
+      /const porte =\s*worktrees && depot\s*\?\s*\{\s*depot,\s*publication: \{/u
+    )
     expect(cablage).toContain('worktrees.endAsync(runId, { merge: publier })')
-    expect(cablage).toMatch(/await publierTourDeChat\(\{[^}]*\.\.\.\(porte \? \{ porte \} : \{\}\)/u)
+    expect(cablage).toMatch(
+      /await publierTourDeChat\(\{[^}]*\.\.\.\(porte \? \{ porte \} : \{\}\)/u
+    )
+  })
+})
+
+describe('arbreDeLaCopie — la copie jetable de l’index part toujours', () => {
+  // Sous l'Electron de l'app, `rmSync` récursif s'arrête en EPERM sur un fichier en lecture seule : la mesure,
+  // déjà faite, était perdue.
+  it('un fichier en lecture seule à côté de l’index n’empêche ni la mesure ni le ménage', async () => {
+    const depot = mkdtempSync(join(tmpdir(), 'autowin-index-jetable-'))
+    dossiers.push(depot)
+    await git(depot, 'init', '-b', 'main')
+    writeFileSync(join(depot, 'a.txt'), 'a\n')
+    const vraiGit = await defaultGitRunner()
+    let temporaire = ''
+    const gitQuiFige: GitRunner = async (args, cwd, options) => {
+      const index = options?.env?.GIT_INDEX_FILE
+      if (index && !temporaire) {
+        temporaire = dirname(index)
+        writeFileSync(join(temporaire, 'fige.txt'), 'x', { mode: 0o444 })
+      }
+      return vraiGit(args, cwd, options)
+    }
+
+    const arbre = await arbreDeLaCopie(depot, gitQuiFige)
+    expect((await git(depot, 'ls-tree', '--name-only', arbre)).trim()).toBe('a.txt')
+    expect(temporaire).toContain('autowin-ecart-')
+    expect(existsSync(temporaire)).toBe(false)
   })
 })

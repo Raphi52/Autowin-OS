@@ -113,7 +113,6 @@ export async function depotDuDossier(
 export interface DepsExport {
   fil: (id: string) => Conversation | undefined
   plans: () => readonly PlanDeLots[]
-  depenseDuFil: (fil: string) => number | undefined
   dossierDuFil: (fil: Conversation) => string | undefined
   git: GitDuPoste
   poste: string
@@ -135,11 +134,6 @@ export async function preparerExport(
   if (!chef) return { ok: false, raison: `fil chef ${plan?.chef} introuvable : rien à exporter.` }
   const dossier = deps.dossierDuFil(chef)
   const lu = dossier ? await depotDuDossier(dossier, deps.git) : undefined
-  const depenses: Record<string, number> = {}
-  for (const c of conversations) {
-    const usd = deps.depenseDuFil(c.id)
-    if (typeof usd === 'number' && Number.isFinite(usd) && usd > 0) depenses[c.id] = usd
-  }
   return {
     ok: true,
     plan,
@@ -149,7 +143,6 @@ export async function preparerExport(
       conversations,
       ...(plan ? { plan } : {}),
       ...(lu ? { dossier: lu.depot } : {}),
-      depenses,
       poste: deps.poste,
       maintenant: deps.maintenant()
     })
@@ -387,7 +380,6 @@ export function registerExportDeFilIpc(
         {
           fil: (f) => os.conversations.get(f),
           plans,
-          depenseDuFil: (f) => os.cost.depenseDuFil(f),
           dossierDuFil: (f) => dossierDuFilOuvertPar(f),
           git: gitDuPoste,
           poste: userInfo().username,

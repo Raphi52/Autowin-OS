@@ -55,8 +55,6 @@ export interface PaquetDeFil {
   dossier?: DepotDuPaquet
   conversations: Conversation[]
   plans: PlanDeLots[]
-  /** Dépense mesurée de chaque fil sur le poste d'export (USD). */
-  depenses: Record<string, number>
 }
 
 /** Les états d'un lot dont le travail n'est pas encore dans le dépôt partagé. */
@@ -91,7 +89,6 @@ export function construirePaquet(p: {
   conversations: readonly Conversation[]
   plan?: PlanDeLots
   dossier?: DepotDuPaquet
-  depenses: Record<string, number>
   poste: string
   maintenant: number
 }): PaquetDeFil {
@@ -103,8 +100,7 @@ export function construirePaquet(p: {
     depart: p.depart,
     ...(p.dossier ? { dossier: p.dossier } : {}),
     conversations: [...p.conversations],
-    plans: p.plan ? [p.plan] : [],
-    depenses: p.depenses
+    plans: p.plan ? [p.plan] : []
   }
 }
 
@@ -125,7 +121,7 @@ export function lirePaquet(
       ok: false,
       erreur: `fil exporté par une autre version d’Autowin (format ${String(brut.version)}, attendu ${VERSION_DU_PAQUET}) : mets ton Autowin à jour.`
     }
-  const { conversations, plans, depart, depenses } = brut
+  const { conversations, plans, depart } = brut
   if (!Array.isArray(conversations) || !conversations.length || !conversations.every(objet))
     return { ok: false, erreur: 'paquet sans fil lisible.' }
   if (!conversations.every((c) => typeof c.id === 'string' && Array.isArray(c.messages)))
@@ -136,13 +132,7 @@ export function lirePaquet(
     return { ok: false, erreur: 'le fil de départ manque au paquet.' }
   if (new Set(conversations.map((c) => c.id)).size !== conversations.length)
     return { ok: false, erreur: 'le paquet contient deux fois le même fil.' }
-  return {
-    ok: true,
-    paquet: {
-      ...(brut as unknown as PaquetDeFil),
-      depenses: objet(depenses) ? (depenses as Record<string, number>) : {}
-    }
-  }
+  return { ok: true, paquet: brut as unknown as PaquetDeFil }
 }
 
 /**
@@ -221,10 +211,6 @@ function planImporte(
 ): PlanDeLots {
   const plan = avecIdsRemplaces(source, ids)
   const filsIci = new Set(ids.values())
-  const filsSource = new Set(source.lots.map((l) => l.fil).filter((f): f is string => Boolean(f)))
-  let lotsUsd = source.depenseAvantImport?.lotsUsd ?? 0
-  for (const fil of filsSource) lotsUsd += paquet.depenses[fil] ?? 0
-  const chefUsd = (source.depenseAvantImport?.chefUsd ?? 0) + (paquet.depenses[source.chef] ?? 0)
   const origine = `importé du poste de ${paquet.poste} (export du ${date(paquet.exporteLe)})`
   const suite =
     'vérifie que ton dossier a le code du plan, puis reprends-le avec le bouton « Reprendre ».'
@@ -247,8 +233,7 @@ function planImporte(
         tour: undefined,
         raison: `en cours sur le poste de ${paquet.poste} à l’export : son travail non publié y est resté ; « Reprendre » le relance dans son fil.`
       }
-    }),
-    ...(lotsUsd > 0 || chefUsd > 0 ? { depenseAvantImport: { lotsUsd, chefUsd } } : {})
+    })
   }
 }
 

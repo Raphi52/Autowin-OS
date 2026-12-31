@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { supprimerArbre } from '../main/fichiers/fs-supprimer'
 import { refusGitDestructeur } from './garde-git-destructeur'
 import { sourceDuBus } from '../main/commands/source-du-bus.test-helpers'
 
@@ -136,7 +137,7 @@ describe('refusGitDestructeur', () => {
 describe('hook reel du CLI', () => {
   it('refuse aussi quand le dossier temporaire passe par un lien', async () => {
     const { spawnSync } = await import('node:child_process')
-    const { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } = await import('node:fs')
+    const { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } = await import('node:fs')
     const { tmpdir } = await import('node:os')
     const { scriptHookGardes } = await import('./garde-git-destructeur')
     const racine = mkdtempSync(join(tmpdir(), 'garde-lien-'))
@@ -154,7 +155,7 @@ describe('hook reel du CLI', () => {
       })
       expect(r.stdout).toContain('"permissionDecision":"deny"')
     } finally {
-      rmSync(racine, { recursive: true, force: true })
+      supprimerArbre(racine)
     }
   })
 

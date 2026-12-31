@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { afterAll, describe, expect, it, vi } from 'vitest'
+import { resoudreBash } from '../chat/relance-taches-de-fond'
+import { runtimeDuRelais } from '../runs/survivable-spawn'
 import { lireReglagesAttentes } from './reglages-attentes'
 import {
   creerSonde,
@@ -248,7 +250,14 @@ const BLOQUE = 'process.stdin.resume()'
 const TUYAU =
   's=String.fromCharCode(92);require("net").createServer().listen(s+s+"."+s+"pipe"+s+"sonde-"+process.pid)'
 
-const GIT_BASH = 'C:/Program Files/Git/bin/bash.exe'
+const GIT_BASH = resoudreBash()
+
+/**
+ * Un vrai `node.exe`. Quand l'app joue la suite, `process.execPath` est `electron.exe` : la sonde ne sait pas
+ * lire le programme d'une application et répond « inconnu », jamais « figé ». C'est voulu ; ce n'est pas ce
+ * que ces cas vérifient.
+ */
+const NODE = runtimeDuRelais()
 
 describe.runIf(process.platform === 'win32')('vrais processus', () => {
   const aArreter = new Set<number>()
@@ -301,10 +310,10 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
 
   it('figé, calcul muet et sleep : seul le premier est figé', { timeout: 120_000 }, async () => {
     const verdicts = await jugerLesVrais({
-      fige: [process.execPath, ['-e', BLOQUE]],
-      tuyau: [process.execPath, ['-e', TUYAU]],
-      pause: [process.execPath, ['-e', 'setTimeout(() => {}, Number(12e4))']],
-      calcul: [process.execPath, ['-e', 'for (const t = Date.now(); Date.now() - t < 12e4; );']],
+      fige: [NODE, ['-e', BLOQUE]],
+      tuyau: [NODE, ['-e', TUYAU]],
+      pause: [NODE, ['-e', 'setTimeout(() => {}, Number(12e4))']],
+      calcul: [NODE, ['-e', 'for (const t = Date.now(); Date.now() - t < 12e4; );']],
       sleep: ['powershell.exe', ['-NoProfile', '-Command', 'Start-Sleep -Seconds 120']]
     })
     expect(verdicts.fige).toMatchObject({
@@ -328,7 +337,7 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
     'mêmes verdicts sous Git Bash, qui détache ses enfants de leur parent Windows',
     { timeout: 120_000 },
     async () => {
-      const node = process.execPath.replaceAll('\\', '/')
+      const node = NODE.replaceAll('\\', '/')
       const verdicts = await jugerLesVrais({
         fige: [GIT_BASH, ['-c', `env "${node}" -e '${BLOQUE}' | cat; echo`]],
         perl: [GIT_BASH, ['-c', 'perl -e "sleep 120"; echo']],

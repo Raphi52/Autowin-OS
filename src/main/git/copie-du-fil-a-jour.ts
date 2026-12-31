@@ -170,9 +170,11 @@ export async function recalerLaBaseSurLaCopie(entree: {
       if ((erreur as { code?: unknown } | null)?.code === 1) return { fait: 'inchangee' }
       throw erreur
     }
+    // Lu avant les deux comparaisons : attendu entre elles, il laisserait la première échouer sans personne.
+    const arbre = await arbreDeLaCopie(copie, git)
     const [venusDeMain, changesDansLaCopie] = await Promise.all([
       fichiersChanges(git, copie, base, surMain),
-      fichiersChanges(git, copie, base, await arbreDeLaCopie(copie, git))
+      fichiersChanges(git, copie, base, arbre)
     ])
     const restes = [...venusDeMain].filter((chemin) => !changesDansLaCopie.has(chemin))
     if (restes.length > 0) {

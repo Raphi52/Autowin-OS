@@ -135,11 +135,6 @@ export const TEXTES_FR = {
   'corbeille.sansDate': 'date inconnue, gardée sans limite',
   'corbeille.illisibles': 'Illisibles, gardées sur le disque : {noms}',
   'corbeille.bouton': 'Corbeille : conversations supprimées depuis moins de 30 jours',
-  'corbeille.avis.un': '« {titre} » est dans la corbeille.',
-  'corbeille.avis.plusieurs': '{n} conversations sont dans la corbeille.',
-  'corbeille.avis.fermer': 'Fermer cet avis',
-  'corbeille.annuler': 'Annuler',
-  'corbeille.reessayer': 'Réessayer',
   'corbeille.echec.absent': 'Cette conversation n’est plus dans la corbeille.',
   'corbeille.echec.deja-present':
     'Cette conversation est déjà dans la liste : rien n’a été remplacé, la copie reste ici.',
@@ -906,11 +901,6 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'corbeille.sansDate': 'unknown date, kept without limit',
   'corbeille.illisibles': 'Unreadable, kept on disk: {noms}',
   'corbeille.bouton': 'Trash: conversations deleted in the last 30 days',
-  'corbeille.avis.un': '“{titre}” is in the trash.',
-  'corbeille.avis.plusieurs': '{n} conversations are in the trash.',
-  'corbeille.avis.fermer': 'Close this notice',
-  'corbeille.annuler': 'Undo',
-  'corbeille.reessayer': 'Retry',
   'corbeille.echec.absent': 'This conversation is no longer in the trash.',
   'corbeille.echec.deja-present':
     'This conversation is already in the list: nothing was replaced, the copy stays here.',

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
- * La corbeille des conversations à l'écran : « Annuler » juste après une suppression (un fil ou un
- * lot, brouillon compris), puis la carte Corbeille (restaurer, effacer pour de bon). La carte de
+ * La corbeille des conversations à l'écran : une suppression (un fil ou un lot) n'affiche aucun avis,
+ * la carte Corbeille restaure (brouillon compris) ou efface pour de bon. La carte de
  * suppression reste ouverte et dit pourquoi quand le fil n'a pas pu partir.
  */
 import { act } from 'react'
@@ -42,8 +42,6 @@ const cliquer = async (selecteur: string, texte?: string): Promise<void> => {
   await attendre()
 }
 const ligne = (id: string): string => `.conv-item[data-conversation-id="${id}"]`
-const avis = (): string | undefined =>
-  document.querySelector('[data-testid="corbeille-avis"]')?.textContent ?? undefined
 
 /** Une app qui tient sa liste et sa corbeille en mémoire. */
 function app(ids: string[], surcharge: Record<string, unknown> = {}) {
@@ -99,54 +97,24 @@ async function selectionner(ids: string[]): Promise<void> {
   await cliquer('.conv-bulk-del')
 }
 
-describe('« Annuler » juste après', () => {
-  it('rend le fil et son brouillon', async () => {
+describe('après une suppression', () => {
+  it('le fil part sans aucun avis à l’écran', async () => {
     const { api, liste } = app(['A', 'B'])
     harness = await mountChat(api)
-    await cliquer(`${ligne('A')} .conv-pick`)
-    await harness.type('un texte pas encore envoyé')
     await demanderSuppression('A')
     await cliquer('.delete-confirm-gel')
     expect(liste.has('A')).toBe(false)
     expect(document.querySelector('.delete-confirm-layer')).toBeNull()
-    expect(avis()).toContain('Conversation A')
-
-    await cliquer('[data-testid="corbeille-avis"] .btn', 'Annuler')
-    expect(api.conversationsRestaurer).toHaveBeenCalledTimes(1)
-    expect(document.querySelector(ligne('A'))).not.toBeNull()
-    expect(avis()).toBeUndefined()
-    // Il était affiché : il se rouvre, son texte dans la saisie.
-    expect(harness.textarea().value).toBe('un texte pas encore envoyé')
+    expect(document.body.textContent).not.toContain('dans la corbeille')
   })
 
-  it('rend un lot entier', async () => {
+  it('un lot part sans aucun avis à l’écran', async () => {
     const { api, liste } = app(['A', 'B', 'C'])
     harness = await mountChat(api)
     await selectionner(['A', 'B'])
     await cliquer('.delete-confirm-gel')
     expect([...liste.keys()]).toEqual(['C'])
-    expect(avis()).toContain('2 conversations')
-    await cliquer('[data-testid="corbeille-avis"] .btn')
-    expect([...liste.keys()].sort()).toEqual(['A', 'B', 'C'])
-  })
-
-  it('un refus s’affiche et l’avis reste', async () => {
-    const { api } = app(['A', 'B'], {
-      conversationsRestaurer: vi.fn(async () => ({ ok: false, raison: 'deja-present' }))
-    })
-    harness = await mountChat(api)
-    await demanderSuppression('A')
-    await cliquer('.delete-confirm-gel')
-    await cliquer('[data-testid="corbeille-avis"] .btn')
-    expect(avis()).toContain('déjà dans la liste')
-  })
-
-  it('un fil inconnu ne propose rien à annuler', async () => {
-    const { api } = app(['A', 'B'], { conversationsRemove: vi.fn(async () => false) })
-    harness = await mountChat(api)
-    await demanderSuppression('A')
-    await cliquer('.delete-confirm-gel')
-    expect(avis()).toBeUndefined()
+    expect(document.body.textContent).not.toContain('dans la corbeille')
   })
 })
 
@@ -160,10 +128,9 @@ describe('une suppression qui échoue', () => {
     await cliquer('.delete-confirm-gel')
     expect(trouver('.delete-confirm-layer').textContent).toContain('disque plein')
     expect(liste.has('A')).toBe(true)
-    expect(avis()).toBeUndefined()
   })
 
-  it('un lot à moitié parti nomme le fil resté et n’annule que les autres', async () => {
+  it('un lot à moitié parti nomme le fil resté', async () => {
     const { api } = app(['A', 'B', 'C'], {
       conversationsRemoveMany: vi.fn(async () => ({
         removed: ['A'],
@@ -175,8 +142,6 @@ describe('une suppression qui échoue', () => {
     await cliquer('.delete-confirm-gel')
     const carte = trouver('.delete-confirm-layer')
     expect(carte.querySelector('.c-danger')?.textContent).toContain('Conversation B (disque plein)')
-    await cliquer('[data-testid="corbeille-avis"] .btn')
-    expect(api.conversationsRestaurer.mock.calls).toEqual([['A']])
   })
 })
 
@@ -197,6 +162,19 @@ describe('la carte Corbeille', () => {
     expect(trouver('[data-testid="corbeille-carte"]').textContent).toContain(
       'La corbeille est vide'
     )
+  })
+
+  it('restaurer rend aussi le texte pas encore envoyé', async () => {
+    const { api } = app(['A', 'B'])
+    harness = await mountChat(api)
+    await cliquer(`${ligne('A')} .conv-pick`)
+    await harness.type('un texte pas encore envoyé')
+    await demanderSuppression('A')
+    await cliquer('.delete-confirm-gel')
+    await cliquer('[data-testid="conv-corbeille"]')
+    await cliquer('[data-testid="corbeille-restaurer"]')
+    await cliquer(`${ligne('A')} .conv-pick`)
+    expect(harness.textarea().value).toBe('un texte pas encore envoyé')
   })
 
   it('n’efface pour de bon qu’au second clic', async () => {

@@ -1,9 +1,17 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppCommandBus } from '../commands/commands'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { ouvrirNodeDeLApp, type NodeDeLApp } from '../verify/node-de-l-app'
 import {
@@ -759,6 +767,68 @@ const t = setInterval(() => {
         detail: expect.stringMatching(/coupée à la borne totale de 4 s/)
       })
       expect(issue.detail).not.toMatch(/après un silence/)
+    }
+  )
+
+  it.runIf(process.platform === 'win32')(
+    'une suite coupée cite ses dernières lignes, sans jamais les lire comme un vert ou un rouge',
+    async () => {
+      const issue = await jouer(
+        `console.log(' ✓ src/b.test.ts (3 tests)')
+console.log(' ❯ src/a.test.ts (2 tests | 1 failed)')
+console.log(' Tests  1 failed | 4 passed (5)')
+setInterval(() => {}, 1000)`,
+        { silence: 300, total: 100 }
+      )
+      expect(issue.etat).toBe('indisponible')
+      expect(issue.detail).toMatch(
+        /coupée après un silence de 3 s.*Dernières lignes avant la coupure : ✓ src\/b\.test\.ts \(3 tests\) \| ❯ src\/a\.test\.ts.* \| Tests {2}1 failed \| 4 passed \(5\)\./
+      )
+      // Le préambule du plafond parle de la coupure, pas de la suite.
+      expect(issue.detail).not.toMatch(/Ne relance pas/)
+    }
+  )
+
+  it.runIf(process.platform === 'win32')(
+    'une suite coupée nomme les fichiers commencés et jamais finis, avec le vrai vitest',
+    async () => {
+      const repo = depot({
+        'package.json': JSON.stringify({ type: 'module', scripts: { test: 'vitest run' } }),
+        '.gitignore': 'node_modules\n',
+        'src/a.ts': 'export const a = 1\n',
+        'src/fini.test.ts':
+          "import { it } from 'vitest'\nimport { a } from './a'\nit('finit', () => void a)\n",
+        'src/fige.test.ts':
+          "import { it } from 'vitest'\nimport { a } from './a'\nit('fige', () => new Promise(() => setInterval(() => a, 1000)), 0)\n"
+      })
+      ecrire(repo, { 'src/a.ts': 'export const a = 2\n' })
+      git(repo, 'commit', '-q', '-am', 'fix: le lot (conv-1)')
+      symlinkSync(join(process.cwd(), 'node_modules'), join(repo, 'node_modules'), 'junction')
+      const b = bus(repo)
+      const lancer = b.spawnVerify.bind(b)
+      // Coupée sur un fait, pas sur une durée : un fichier fini, l'autre commencé.
+      b.spawnVerify = async (argv, cwd, label, dire, _signal, binDir, plafond) => {
+        const suivi = argv
+          .find((a) => a.endsWith('suivi.mjs'))!
+          .slice('--reporter='.length)
+          .replace(/mjs$/, 'txt')
+        const coupe = new AbortController()
+        const enCours = lancer(argv, cwd, label, dire, coupe.signal, binDir, plafond)
+        await attendreQue(() => {
+          const lu = existsSync(suivi) ? readFileSync(suivi, 'utf8') : ''
+          return /^-.*fini\.test\.ts$/m.test(lu) && /^\+.*fige\.test\.ts$/m.test(lu)
+        })
+        coupe.abort()
+        return { ...(await enCours), coupure: 'coupée à la borne X' }
+      }
+      expect(
+        await jouerLaSuiteComplete(b, repo, Date.parse('2000-01-01'), ['conv-1'])
+      ).toMatchObject({
+        etat: 'indisponible',
+        detail: expect.stringMatching(
+          /coupée à la borne X\. Commencés et jamais finis : src\/fige\.test\.ts\./
+        )
+      })
     }
   )
 

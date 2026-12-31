@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import {
   doitIgnorerDefilementDeBascule,
   isChatNearBottom,
@@ -318,7 +319,7 @@ function FilDesMessagesRendu({
       {convLoad.status === 'error' && (
         <div className="conv-load-error" role="alert">
           <span className="conv-load-error-text">
-            {texteFil('fil.illisible', { erreur: convLoad.error ?? '' })}
+            <Glyphe>{texteFil('fil.illisible', { erreur: convLoad.error ?? '' })}</Glyphe>
           </span>
           {convLoad.target && (
             <button
@@ -326,7 +327,7 @@ function FilDesMessagesRendu({
               className="conv-load-retry"
               onClick={() => void dernieres.current.loadConv(convLoad.target as Conv)}
             >
-              {texteFil('fil.reessayer')}
+              <Glyphe>{texteFil('fil.reessayer')}</Glyphe>
             </button>
           )}
         </div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import { JarvisAnneau } from './JarvisAnneau'
 import type { ModeleDuFil } from './chat-view-types'
 import { sousAgentsDuFilNeuf } from './modele-sous-agents-memorise'
@@ -111,44 +112,48 @@ interface ApiJarvis {
  */
 function IconeMicro({ coupe }: { coupe: boolean }): React.JSX.Element {
   return (
-    <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false">
-      <g
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <rect x="9" y="2" width="6" height="11" rx="3" />
-        <path d="M5 11a7 7 0 0 0 14 0" />
-        <path d="M12 18v3" />
-        {coupe ? <path d="M4 3l16 18" /> : null}
-      </g>
-    </svg>
+    <IconeGeste nom={coupe ? 'micro-coupe' : 'micro'} taille={15}>
+      <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false">
+        <g
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <rect x="9" y="2" width="6" height="11" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0" />
+          <path d="M12 18v3" />
+          {coupe ? <path d="M4 3l16 18" /> : null}
+        </g>
+      </svg>
+    </IconeGeste>
   )
 }
 
 function IconeSon({ coupe }: { coupe: boolean }): React.JSX.Element {
   return (
-    <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false">
-      <g
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M4 9v6h4l5 4V5L8 9H4z" />
-        {coupe ? (
-          <path d="M17 9l5 6M22 9l-5 6" />
-        ) : (
-          <>
-            <path d="M17 9a4 4 0 0 1 0 6" />
-            <path d="M19.5 6.5a8 8 0 0 1 0 11" />
-          </>
-        )}
-      </g>
-    </svg>
+    <IconeGeste nom={coupe ? 'son-coupe' : 'son'} taille={15}>
+      <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false">
+        <g
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M4 9v6h4l5 4V5L8 9H4z" />
+          {coupe ? (
+            <path d="M17 9l5 6M22 9l-5 6" />
+          ) : (
+            <>
+              <path d="M17 9a4 4 0 0 1 0 6" />
+              <path d="M19.5 6.5a8 8 0 0 1 0 11" />
+            </>
+          )}
+        </g>
+      </svg>
+    </IconeGeste>
   )
 }
 
@@ -860,7 +865,7 @@ export function JarvisWidget(): React.JSX.Element {
             aria-pressed={commande}
             onClick={() => basculer('jarvis')}
           >
-            {commande ? t('jarvis.couper') : t('jarvis.activer')}
+            <Glyphe>{commande ? t('jarvis.couper') : t('jarvis.activer')}</Glyphe>
           </button>
           {/*
             LES DEUX SOURDINES, en petit, a cote de l'interrupteur : couper le micro (on n'est plus
@@ -894,13 +899,15 @@ export function JarvisWidget(): React.JSX.Element {
           basculer sur l'enregistrement ne doit toujours RIEN envoyer à Jarvis.
         */}
           <span className="jarvis__aide">
-            {!ecoute.active
-              ? t('micro.coupe')
-              : enregistre
-                ? t('jarvis.enregistrement', { nom: nomJarvis })
-                : ecoute.eveille
-                  ? t('jarvis.jeVousEcoute')
-                  : t('jarvis.dites', { nom: nomJarvis })}
+            <Glyphe>
+              {!ecoute.active
+                ? t('micro.coupe')
+                : enregistre
+                  ? t('jarvis.enregistrement', { nom: nomJarvis })
+                  : ecoute.eveille
+                    ? t('jarvis.jeVousEcoute')
+                    : t('jarvis.dites', { nom: nomJarvis })}
+            </Glyphe>
           </span>
         </div>
       </div>
@@ -1155,7 +1162,7 @@ export function JarvisWidget(): React.JSX.Element {
         <ul className="jarvis__flux" data-testid="jarvis-flux">
           {flux.map((evenement, index) => (
             <li key={`${evenement.conversationId}-${evenement.le}-${index}`}>
-              {evenement.genre === 'message' ? '＋' : '✓'} {evenement.titre}
+              <Glyphe>{evenement.genre === 'message' ? '＋' : '✓'}</Glyphe> {evenement.titre}
             </li>
           ))}
         </ul>

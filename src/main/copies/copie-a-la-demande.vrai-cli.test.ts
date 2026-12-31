@@ -6,12 +6,12 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { scriptHookGardes } from '../../shared/garde-git-destructeur'
 import { refusReglageProd } from '../prod/prod-run-guard'
 import {
@@ -49,7 +49,7 @@ async function tour(
 ) {
   // Préfixe des réglages d'agent : le nettoyeur de fin de suite l'épargne pendant qu'une autre suite tourne.
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'autowin-os-settings-')))
-  nettoyer.push(() => rmSync(dir, { recursive: true, force: true }))
+  nettoyer.push(() => supprimerArbre(dir))
   const depot = join(dir, 'depot')
   mkdirSync(join(depot, 'src'), { recursive: true })
   writeFileSync(join(depot, '.gitignore'), '.autowin-data/\n')

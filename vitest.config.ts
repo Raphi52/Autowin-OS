@@ -168,9 +168,20 @@ const GIT_LOURDS = [
   // seul, le premier tombe a 20 s (2026-12-28). Les treize autres suites longues mesurees gardaient de la marge.
   'src/main/git/photo-du-code.test.ts',
   'src/main/chat/fin-de-tour.travail-separe.test.ts',
+  // 1 436 commandes git pour ses six cas (2026-12-31), près de 240 chacun : un seul passage a pris de 194 à 537 s.
+  'src/main/chat/fin-de-tour.demande-finie.test.ts',
+  // Git y nomme les changements de trois cas, avec 20 s chacun ; ses autres cas sont en mémoire.
+  'src/main/verify/verify-bureau-isole.test.ts',
+  // De vrais dépôts et leurs envois dans chacun de ses 53 cas : un git passait de 0,1 s à 12 s parmi les tests
+  // unitaires, et un cas a dépassé ses 60 s.
+  'src/main/chat/chat-turn-publication.test.ts',
   // Copie propre de 4 000 fichiers ET une mesure de boucle en ms : seule, pour ne pas mesurer la
   // charge des autres workers (/gel conv-1118).
-  'src/main/git/comparaison-a-la-base.sans-gel.test.ts'
+  'src/main/git/comparaison-a-la-base.sans-gel.test.ts',
+  // Pas de git lourd ici, mais des processus figés exprès pendant deux minutes. Windows leur donne les tuyaux qu'un
+  // autre worker ouvre au même instant : son `execFileSync('git')` attend alors leur mort. Mesuré le 2026-12-31 :
+  // un cas de 1,6 s en a pris 47, la durée exacte de ce fichier joué à côté.
+  'src/main/attentes/sonde-processus.test.ts'
 ]
 
 export default defineConfig({

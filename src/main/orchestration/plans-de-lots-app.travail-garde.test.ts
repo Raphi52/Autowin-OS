@@ -60,10 +60,16 @@ describe('un lot refusé sur des tests rouges se corrige seul', () => {
     expect(duLot(envois)).toBe(5)
   })
 
-  it('contrôle négatif : un autre échec va au chef, et un plan arrêté ne repart pas', async () => {
-    const autre = await banc()
-    await autre.coord.surFinDeTour('conv-lot', { ok: false, erreur: 'panne de l’outil' })
-    expect(autre.envois.map((e) => e.fil)).toEqual(['conv-lot', 'conv-chef'])
+  it('contrôle négatif : un lot arrêté par l’utilisateur ou qui se dit bloqué va au chef ; un plan arrêté ne repart pas', async () => {
+    for (const issue of [
+      { ok: true, annule: true },
+      { ok: true, echecOrchestration: "arret demande par l'utilisateur (Stop du chat)" },
+      { ok: true, texte: '⛔ Bloqué : il manque l’accès au serveur' }
+    ]) {
+      const autre = await banc()
+      await autre.coord.surFinDeTour('conv-lot', issue)
+      expect(autre.envois.map((e) => e.fil)).toEqual(['conv-lot', 'conv-chef'])
+    }
     const arrete = await banc()
     arrete.coord.arreter('conv-chef', arrete.coord.plans()[0].id)
     await arrete.coord.surFinDeTour('conv-lot', rouge)
@@ -99,7 +105,6 @@ describe('relance d’un lot dont le premier essai n’est pas entré', () => {
     expect(envois[0].prompt).not.toContain('NE REPARS PAS DE ZÉRO')
     activites.push(conflit)
     await coord.surFinDeTour('conv-lot', { ok: false, erreur: 'conflit' })
-    await coord.outil('conv-chef', { action: 'relancer', lot: 1 })
     const relance = envois.filter((e) => e.fil === 'conv-lot').at(-1)!.prompt
     expect(relance).toContain('/build termine les échanges')
     expect(relance).toContain('NE REPARS PAS DE ZÉRO')

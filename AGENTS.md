@@ -37,6 +37,12 @@
   rattrapée une fois, 3 min après la réouverture de l'app.
 - La suite entière est refusée aux agents, sauf bornée à 2 min (`timeout 120 …`) ou demandée par
   l'utilisateur dans son dernier message (`src/shared/garde-suite-entiere-scout.ts`).
+- Un test qui crée de vrais dépôts git entre dans `GIT_LOURDS` (`vitest.config.ts`) : ce groupe se joue après les autres,
+  un fichier à la fois. Un `maxThreads` posé sur un groupe est ignoré par vitest 3.2.7 (`tests/git-lourds-en-serie.test.ts`).
+- Quels tests rougissent les contrôles, et pourquoi (instable, déjà rouge, dû au changement) :
+  `node scripts/alertes-des-tests.mjs --jours 7`, avec `--donnees` depuis une copie de travail.
+- Ce que les tests attrapent : `scripts/defauts-injectes.mjs` casse le code exprès, un défaut à la fois. Il modifie les
+  sources sur place et refuse le dossier partagé : une copie séparée, où rien d'autre ne tourne pendant ce temps.
 - Avant un envoi, l'app joue le typage et les seuls tests propres aux fichiers touchés (`x.test.ts`, `x.*.test.ts` ;
   au-delà de 20, `x.test.ts` seul) ;
   les fichiers sensibles (`envoiAllege` dans `package.json`) gardent tous les tests liés (`src/main/verify/envoi-allege.ts`).
@@ -70,6 +76,9 @@
   (`scripts/taille-des-textes.mjs`) ; dans un style React, écrire `calc(12px * var(--taille-texte, 1))`.
 - Réglages d'apparence (fond, panneaux, icônes, taille) : `src/renderer/src/apparence/` ; les couleurs
   de chaque fond : `scripts/theme-tableaux.mjs`.
+- Icône (dessin SVG, « × », « ▾ », émoji d'action) : `<IconeGeste nom="…">` ou `<Glyphe>`
+  (`src/renderer/src/apparence/icones.tsx`), pour suivre le jeu choisi ; en dur, elle est refusée par
+  `src/renderer/src/apparence/icones-partout.test.ts`.
 - Couleur qui doit rester fixe (décor 3D, papier) : commentaire `couleur-fixe: <raison>` sur sa ligne.
 
 ## Garde-fous — ils BLOQUENT vraiment
@@ -95,6 +104,9 @@
 - `scripts/appels-bloquants.mjs` : même cliquet pour `execFileSync`, `execSync` et `spawnSync` dans
   `src/main` hors tests (ils figent la fenêtre) — plafonds : `scripts/appels-bloquants.plancher.json`.
   À la place : `execFileHorsFil` (`src/main/gel/execution-hors-fil.ts`) avec un délai maximal.
+- `scripts/suppressions-recursives.mjs` : le commit et la suite refusent `rmSync` récursif dans `src/main`, et dans un
+  test qui crée un dépôt git ou un lien. Sous l'Electron de l'app, il échoue sur la lecture seule et vide la cible d'une
+  jonction. À la place : `supprimerArbre` ou `supprimerArbreAsync` (`src/main/fichiers/fs-supprimer.ts`).
 
 ## Règles du dépôt — refusées par le hook des agents (`src/shared/garde-git-destructeur.ts`)
 - Arrêt d'Electron/node PAR NOM, `git stash`, `reset --hard`, `checkout`/`restore` de tout l'arbre,

@@ -3,10 +3,11 @@
  * à la place du module natif. L'essai avec un vrai terminal, dans Electron, vit hors de cette suite :
  * il n'est pas rejouable ici, le paquet n'est pas installé avant le redémarrage.
  */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { arreterLesTravauxDuFil } from '../gardes/arret-avant-suppression'
 import {
   chargerNodePty,
@@ -27,7 +28,7 @@ const TAILLE = { colonnes: 80, lignes: 24 }
 const dossier = mkdtempSync(join(tmpdir(), 'terminal-integre-'))
 
 afterAll(() => {
-  rmSync(dossier, { recursive: true, force: true })
+  supprimerArbre(dossier)
 })
 
 class FauxPty implements PtyLocal {

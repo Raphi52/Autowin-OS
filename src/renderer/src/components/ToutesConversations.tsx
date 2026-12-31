@@ -1,3 +1,4 @@
+import { Glyphe } from '../apparence/icones'
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { formaterDate, formaterNombre } from '../langue'
 import {
@@ -140,7 +141,7 @@ export function ToutesConversations({
         </div>
         <div className="toutes-conv__groupe">
           <button type="button" aria-label={t('precedente')} onClick={() => reculer(1)}>
-            ‹
+            <Glyphe>‹</Glyphe>
           </button>
           <button
             type="button"
@@ -148,7 +149,7 @@ export function ToutesConversations({
             disabled={recul === 0}
             onClick={() => reculer(-1)}
           >
-            ›
+            <Glyphe>›</Glyphe>
           </button>
           <button type="button" disabled={recul === 0} onClick={() => setRecul(0)}>
             {t('maintenant')}

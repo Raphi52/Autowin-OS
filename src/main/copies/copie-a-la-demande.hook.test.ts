@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import {
   NOM_CONF_COPIE_A_LA_DEMANDE,
@@ -33,7 +34,7 @@ afterEach(() => {
 
 function banc(conversationId: string, salesAuDebut?: string[]) {
   const racine = realpathSync.native(mkdtempSync(join(tmpdir(), 'copie-demande-hook-')))
-  nettoyer.push(() => rmSync(racine, { recursive: true, force: true }))
+  nettoyer.push(() => supprimerArbre(racine))
   const depot = join(racine, 'depot')
   mkdirSync(join(depot, 'src'), { recursive: true })
   writeFileSync(join(depot, '.gitignore'), '.autowin-data/\n', 'utf8')
@@ -137,7 +138,7 @@ describe('l’app redémarre pendant le tour, le CLI continue', () => {
 
   it('le dossier du lancement est parti : rien n’est repris, la fiche s’efface', async () => {
     const b = await armerPuisRedemarrer('conv-parti')
-    rmSync(b.lancement, { recursive: true })
+    supprimerArbre(b.lancement)
     await b.app.reprendreCopieALaDemande({ conversationId: 'conv-parti', ouvrir: b.ouvrir })
     expect(b.app.copieALaDemandeInscrite('conv-parti')).toBe(false)
     expect(b.fiche()).toBe(false)

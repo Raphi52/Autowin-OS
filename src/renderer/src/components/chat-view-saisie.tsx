@@ -1,4 +1,5 @@
 import { memo, useRef } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { VueMesuree } from './VueMesuree'
 import { useTenirRefAJour } from './tenir-ref-a-jour'
 import { useTextesChatFil } from '../textes-ecrans/chat-fil'
@@ -221,7 +222,10 @@ function SaisieRendue({
                suivante. Ne bloque rien — la décision reste humaine. */
           friction ? (
             <div className="composer-friction" data-testid="friction-echecs-repetes" role="status">
-              <span aria-hidden="true">⚠</span> {friction.message}
+              <span aria-hidden="true">
+                <Glyphe>⚠</Glyphe>
+              </span>{' '}
+              {friction.message}
             </div>
           ) : null
         }
@@ -338,7 +342,7 @@ function SaisieRendue({
               title={texteFil('saisie.arreterReponse.titre')}
             >
               <span className="composer-btn-glyph" aria-hidden="true">
-                ■
+                <Glyphe>■</Glyphe>
               </span>
               <span className="composer-btn-label">
                 {/* « Stop » s'écrit pareil en anglais. */}

@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { DOSSIER_ENTREPRISE } from '../profil/identite-entreprise'
 
 /**
@@ -25,7 +26,7 @@ const ADRESSE_PUBLIQUE = 'https://github.com/exemple/public.git'
 
 const dossiers: string[] = []
 afterEach(() => {
-  for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true })
+  for (const d of dossiers.splice(0)) supprimerArbre(d)
 })
 
 /** Environnement neutre : ni signal d'agent, ni exception, ni dépôt git hérité du lanceur. */

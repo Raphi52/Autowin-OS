@@ -42,6 +42,7 @@
  * Le calcul (fils, étages, sous-lignes, largeur des colonnes) vit dans `carte-riviere.ts`.
  */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import type {
   CarteDesBesoins,
   DemandeDeLaCarte,
@@ -914,7 +915,7 @@ function FicheDeLaRiviere({
         aria-label={t('fiche.fermer')}
         onClick={fermer}
       >
-        ×
+        <Glyphe>×</Glyphe>
       </button>
       <b className="riviere-fiche-titre">{p.titre}</b>
       <span className="riviere-fiche-meta">

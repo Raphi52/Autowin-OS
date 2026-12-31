@@ -27,6 +27,7 @@
  * (`lireMessagePage`).
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { TYPE_MESSAGE_SCENE_3D } from '../../../shared/scene-3d'
 import { useTextesArtefactsEtBandeaux } from '../textes-ecrans/artefacts-et-bandeaux'
 import {
@@ -524,7 +525,7 @@ export function BlocHtmlInteractif({ html }: { html: string }): React.JSX.Elemen
                   aria-label={t('pageInteractive.fermerAlerte')}
                   onClick={() => setAvis((courants) => courants.filter((_, i) => i !== rang))}
                 >
-                  ×
+                  <Glyphe>×</Glyphe>
                 </button>
               )}
             </li>

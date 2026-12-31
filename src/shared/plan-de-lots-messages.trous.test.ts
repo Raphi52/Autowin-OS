@@ -6,7 +6,6 @@ import {
   fichiersCommuns,
   refusDAttenteSansMotif
 } from './plan-de-lots-enchainement'
-import { coutDuPlan, texteCoutDuPlan } from './plan-de-lots-couts'
 import { consigneDuTravailGarde, travailGardeDuFil } from './plan-de-lots-travail-garde'
 import {
   bilanDuPlan,
@@ -233,7 +232,7 @@ describe('les ordres envoyés aux fils', () => {
 })
 
 describe('le réveil du chef', () => {
-  it('nomme les lots finis qui existent, le but, les écarts, les décisions des lots et la dépense', () => {
+  it('nomme les lots finis qui existent, le but, les écarts et les décisions des lots, sans aucun montant', () => {
     const p = plan(
       [
         lot(1, { etat: 'fait', sousLeBut: 'sans le clair', fil: 'conv-2' }),
@@ -250,11 +249,10 @@ describe('le réveil du chef', () => {
         ]
       }
     )
-    const texte = promptDeReveil(p, [1, 2, 99], { lotsUsd: 1 })
+    const texte = promptDeReveil(p, [1, 2, 99])
     for (const attendu of [
       'finir : lot 1 « Lot 1 » : fait, fil conv-2 ; lot 2 « Lot 2 » : échec (rouge), fil ?.',
       'Statut du plan : en cours — lent.',
-      'Dépensé jusqu’ici : 1.00 $',
       'But du plan : But : un menu\ndétail',
       'Sous le but, d’après tes propres réceptions',
       'lot 1 « Lot 1 » : sans le clair',
@@ -264,12 +262,12 @@ describe('le réveil du chef', () => {
     ])
       expect(texte).toContain(attendu)
     expect(texte).not.toMatch(
-      /premier tiers|À RECEVOIR|maquette|attend sa publication|sans relance\. Rends/
+      /[Dd]épens|\$|premier tiers|À RECEVOIR|maquette|attend sa publication|sans relance\. Rends/
     )
     const calme = promptDeReveil(plan([lot(1), lot(2), lot(3), lot(4)]), [])
     expect(calme).toContain('But du plan : Refonte')
     expect(calme).not.toMatch(
-      /viennent de finir|Dépensé|Sous le but, d’après|Décisions notées par|relance-le avec/
+      /viennent de finir|Sous le but, d’après|Décisions notées par|relance-le avec/
     )
   })
 
@@ -366,6 +364,33 @@ describe('un lot qui traîne', () => {
   })
 })
 
+// plan-502d009e, 31/12/2026 : le chef a ordonné au lot 9 de livrer sans rejouer la démonstration ni
+// l'essai complet, « j'ajouterai un lot de finition ». Aucun lot n'existait : le contrôle final est parti
+// aussitôt et a refusé sur ces deux preuves.
+describe('faire livrer un lot qui traîne', () => {
+  const p = plan([
+    lot(1, { etat: 'en-cours', passage: 0, fil: 'conv-2', critere: 'Déroulé rejoué tel qu’écrit.' })
+  ])
+  const texte = promptDeLenteur(p, [p.lots[0]], HEURE, [p])
+
+  it('rappelle au chef le critère du lot, ou dit qu’il n’y en a pas', () => {
+    expect(texte).toContain('Critère du lot 1 : Déroulé rejoué tel qu’écrit.')
+    const sans = lot(1, { etat: 'en-cours', passage: 0, critere: undefined })
+    expect(promptDeLenteur(plan([sans]), [sans], HEURE, [])).toContain('aucun écrit, juge-le')
+  })
+
+  it('ne dispense d’aucune preuve du critère, et crée le lot du reste avant l’ordre', () => {
+    expect(texte).toMatch(/critère est déjà atteint sur le code d’aujourd’hui/)
+    expect(texte).toMatch(/ne le dispense jamais d’une preuve que son critère exige/)
+    expect(texte).toMatch(/plan_de_lots « ajouter ».*AVANT l’ordre/)
+  })
+
+  it('contrôle négatif : une mesure refaite pour rien se coupe toujours', () => {
+    expect(texte).toMatch(/recommence une mesure déjà faite sur ce même code/)
+    expect(texte).toMatch(/deux essais mesurés : ordonne-lui de livrer/)
+  })
+})
+
 describe('les réponses de l’outil', () => {
   it('décision : qui la reçoit, laquelle elle remplace', () => {
     expect(detailDeDecision('chef', [])).toContain('aucun lot en cours à prévenir')
@@ -452,24 +477,29 @@ describe('deux lots aux mêmes fichiers', () => {
   })
 })
 
-describe('la dépense du plan', () => {
-  it('compte chaque fil une fois, l’avant-import compris', () => {
-    const p = plan([lot(1, { fil: 'a' }), lot(2, { fil: 'a' }), lot(3, { fil: 'b' }), lot(4)])
-    const depense = (fil: string): number | undefined => ({ a: 2, 'conv-1': 5 })[fil]
-    expect(coutDuPlan(p, depense)).toEqual({ lotsUsd: 2, chefUsd: 5 })
-    expect(coutDuPlan(p, () => undefined)).toEqual({ lotsUsd: 0 })
-    const importe = { ...p, depenseAvantImport: { lotsUsd: 1, chefUsd: 3 } }
-    expect(coutDuPlan(importe, depense)).toEqual({ lotsUsd: 3, chefUsd: 8 })
-    expect(coutDuPlan(importe, () => undefined)).toEqual({ lotsUsd: 1, chefUsd: 3 })
+// plan-30d57fd7, 30/12/2026 : « deux phrases » donnait 18 lignes, et la même question revenait à
+// chaque réveil, parce que « 👉 Recommandé » se remplit toujours et qu'elle seule attendait l'utilisateur.
+describe('ce que l’utilisateur lit à un réveil qu’il n’a pas demandé', () => {
+  const p = plan([lot(1, { etat: 'en-cours', passage: 0, fil: 'conv-2' }), lot(2)])
+  const lenteur = promptDeLenteur(p, [p.lots[0]], HEURE, [p])
+
+  it('une réponse courte, rubriques de clôture comprises', () => {
+    expect(lenteur).toMatch(/deux phrases simples.*une seule ligne par rubrique de clôture/)
+    expect(promptDeReveil(p, [])).toMatch(/dix lignes au plus, rubriques de clôture comprises/)
   })
 
-  it('s’écrit au centime sous dix dollars, au dollar à partir de dix', () => {
-    expect(texteCoutDuPlan({ lotsUsd: 9.994 })).toBe(
-      'Dépensé jusqu’ici : 9.99 $ dans les fils des lots.'
-    )
-    expect(texteCoutDuPlan({ lotsUsd: 10, chefUsd: 0 })).toBe(
-      'Dépensé jusqu’ici : 10 $ dans les fils des lots, plus 0.00 $ dans ton fil.'
-    )
+  it('une question déjà posée ne revient pas, sauf au bilan de fin', () => {
+    for (const texte of [lenteur, promptDeReveil(p, [])]) {
+      expect(texte).toMatch(/déjà écrit dans ce fil et resté sans réponse ne se réécrit pas/)
+      expect(texte).toMatch(/une fois, avec `ask`/)
+    }
+    expect(promptDeReveil(p, [])).toMatch(/bilan assemblé.*questions restées sans réponse/)
+  })
+
+  it('les écarts déjà déclarés se redisent au bilan, pas à chaque réveil', () => {
+    const texte = promptDeReveil(plan([lot(1, { etat: 'fait', sousLeBut: 'x' }), lot(2)]), [])
+    expect(texte).toMatch(/Sous le but, d’après tes propres réceptions \(.*pas à chaque réveil\)/)
+    expect(texte).not.toContain('dans tout bilan')
   })
 })
 

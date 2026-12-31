@@ -13,7 +13,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cloreLesGestes, noterGesteEnDirect, suivreLesGestes } from '../activity/gestes-en-direct'
@@ -1056,14 +1056,16 @@ describe('ouvrir en plein tour — ce que le fil a écrit dans le dossier partag
     t: Temoin,
     salesAuDebut: readonly string[],
     /** Par défaut, ce fil est le seul actif : tout ce qui a changé est de lui. */
-    attribuer: DebutDuTour['attribuer'] = async (chemins) => ({ duFil: [...chemins], douteux: [] })
+    attribuer: DebutDuTour['attribuer'] = async (chemins) => ({ duFil: [...chemins], douteux: [] }),
+    runGit?: GitRunner
   ): Promise<{ chemin: string; repris: readonly string[]; sansAuteur?: readonly string[] }> {
     const resultat = await ouvrirLaCopieDeTache({
       dossierDeDonnees: t.donnees,
       depot: t.depot,
       tache: TACHE,
       sansDistant: true,
-      enPleinTour: { salesAuDebut, attribuer }
+      enPleinTour: { salesAuDebut, attribuer },
+      runGit
     })
     if (!resultat.ok) throw new Error(`ouverture refusée : ${resultat.raison}`)
     if (resultat.deja) return { chemin: resultat.chemin, repris: [] }
@@ -1087,6 +1089,28 @@ describe('ouvrir en plein tour — ce que le fil a écrit dans le dossier partag
     expect(await git(t.depot, 'show', 'HEAD:a.txt')).toBe('un\nPAR UN SCRIPT\ntrois\n')
     expect(await git(t.depot, 'show', 'HEAD:nouveau.txt')).toBe('créé avant la copie\n')
     expect(await git(t.depot, 'status', '--porcelain')).toBe('')
+  })
+
+  // Sous l'Electron de l'app, `rmSync` récursif s'arrête en EPERM sur un fichier en lecture seule : l'ouverture
+  // de la copie échouait à son ménage, sa base déjà calculée.
+  it('un fichier en lecture seule dans le dossier jetable de la base n’empêche ni l’ouverture ni le ménage', async () => {
+    const t = await temoin()
+    writeFileSync(join(t.depot, 'a.txt'), 'un\nPAR UN SCRIPT\ntrois\n')
+    const vraiGit = await defaultGitRunner()
+    let temporaire = ''
+    const gitQuiFige: GitRunner = async (args, cwd, options) => {
+      const index = options?.env?.GIT_INDEX_FILE
+      if (index?.includes('autowin-base-') && !temporaire) {
+        temporaire = dirname(index)
+        writeFileSync(join(temporaire, 'fige.txt'), 'x', { mode: 0o444 })
+      }
+      return vraiGit(args, cwd, options)
+    }
+
+    const { repris } = await ouvrirEnPleinTour(t, [], undefined, gitQuiFige)
+    expect(repris).toEqual(['a.txt'])
+    expect(temporaire).not.toBe('')
+    expect(existsSync(temporaire)).toBe(false)
   })
 
   it('un fichier déjà modifié au début du tour (le travail d’un autre) n’est pas repris, et reste hors du commit', async () => {

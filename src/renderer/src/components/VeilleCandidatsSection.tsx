@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import type { CandidatVeille, StatutMarquable } from '../../../main/veille/candidats'
 import type { StockVeille } from '../../../main/veille/candidats-store'
 import { trierParPertinence, type TriVeille } from './veille-tri'
@@ -151,7 +152,7 @@ function LigneCandidat({
           aria-expanded={deplie}
           title={deplie ? t('veille.replier') : t('veille.deplier')}
         >
-          {deplie ? '▾' : '▸'}
+          <Glyphe>{deplie ? '▾' : '▸'}</Glyphe>
         </button>
         <span className="veille-concurrent">{candidat.concurrent}</span>
         <span className="veille-date">{candidat.dateSource}</span>

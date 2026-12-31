@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { texteFil } from './chat-view-outils'
 import { useBarreSurUneLigne } from './barre-sur-une-ligne'
 import './BarreDuFil.css'
@@ -68,7 +69,7 @@ export function BarreDuFil({
           aria-expanded={listeTelOuverte}
           onClick={onBasculerListeTel}
         >
-          ☰
+          <Glyphe>☰</Glyphe>
         </button>
         <div className="barre-fil-tete">{tete}</div>
         {children}

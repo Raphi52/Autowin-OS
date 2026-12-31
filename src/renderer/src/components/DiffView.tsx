@@ -1,4 +1,5 @@
 import { Fragment, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { parseUnifiedDiff } from '../../../shared/git-read'
 import {
   cleEmplacement,
@@ -94,7 +95,7 @@ export function DiffView({
                       setBrouillon('')
                     }}
                   >
-                    +
+                    <Glyphe>+</Glyphe>
                   </button>
                 )}
                 <i className="diff-lineno" aria-hidden="true">
@@ -121,7 +122,7 @@ export function DiffView({
                       onRetirer(c.id)
                     }}
                   >
-                    ×
+                    <Glyphe>×</Glyphe>
                   </button>
                 )}
               </div>

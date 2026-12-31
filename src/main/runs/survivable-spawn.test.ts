@@ -14,12 +14,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { stdoutJournalPath, survivableExitCode } from './stdout-journal'
-import {
-  NOM_DU_PROGRAMME,
-  runtimeRelaisCourant,
-  spawnSurvivable,
-  usesWindowsSurvivalRelay
-} from './survivable-spawn'
+import { NOM_DU_PROGRAMME, spawnSurvivable, usesWindowsSurvivalRelay } from './survivable-spawn'
 
 /** Vrais processus : c'est la SURVIE qu'on veut prouver, pas notre idée de la survie. */
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
@@ -83,22 +78,21 @@ describe('lancement survivable — la sortie n’est pas perdue avec l’app', (
   it('transmet l’environnement demandé au VRAI processus, relais Windows compris (conv-528)', async () => {
     // Le relais Windows repartait de process.env et jetait input.env : un agent Codex orchestré ne
     // recevait donc jamais AUTOWIN_CONVERSATION_ID, et son bureau caché n'était relié à aucun fil.
+    //
+    // Le lecteur est l'interpréteur du système, jamais `process.execPath` : l'app joue ces tests sous son
+    // Electron, qui, privé de ELECTRON_RUN_AS_NODE, ouvre une vraie application et ne finit pas.
     const root = tempRoot()
-    const lecteur = join(root, 'lecteur.mjs')
-    writeFileSync(
-      lecteur,
-      `process.stdout.write(JSON.stringify({ fil: process.env.AUTOWIN_CONVERSATION_ID ?? null, relais: process.env.ELECTRON_RUN_AS_NODE ?? null }) + '\\n')\n`
-    )
+    const windows = process.platform === 'win32'
     const envSansRunAsNode: NodeJS.ProcessEnv = {
       ...process.env,
       AUTOWIN_CONVERSATION_ID: 'conv-88'
     }
     delete envSansRunAsNode.ELECTRON_RUN_AS_NODE
     const run = spawnSurvivable({
-      // Pas `process.execPath` : la suite de nuit tourne sous l'exécutable de l'app, qui sans ce drapeau
-      // ouvre une vraie app au lieu de jouer le script, et ne se ferme jamais.
-      bin: runtimeRelaisCourant(),
-      args: [lecteur],
+      bin: windows ? (process.env.COMSPEC ?? process.env.ComSpec ?? 'cmd.exe') : '/bin/sh',
+      args: windows
+        ? ['/d', '/c', 'set AUTOWIN_CONVERSATION_ID&set ELECTRON_RUN_AS_NODE']
+        : ['-c', "env | grep -E '^(AUTOWIN_CONVERSATION_ID|ELECTRON_RUN_AS_NODE)='"],
       journalRoot: root,
       runId: 'run-env',
       env: envSansRunAsNode
@@ -109,7 +103,9 @@ describe('lancement survivable — la sortie n’est pas perdue avec l’app', (
       pollMs: 20
     })
     run.release()
-    expect(JSON.parse(lines[0])).toEqual({ fil: 'conv-88', relais: null })
+    expect(lines.map((line) => line.trim()).filter(Boolean)).toEqual([
+      'AUTOWIN_CONVERSATION_ID=conv-88'
+    ])
   })
 
   it.runIf(process.platform === 'win32')(

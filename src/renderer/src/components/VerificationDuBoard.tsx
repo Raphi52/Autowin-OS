@@ -9,6 +9,7 @@
  *     qui dit le nombre — chaque envoi est un tour de modèle payé.
  */
 import React, { useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { langueCourante } from '../langue'
 import {
   traduireBoardEtMaintenance,
@@ -164,7 +165,7 @@ export function GestesDeVerification({
             void lancer()
           }}
         >
-          {envoi ? t('verif.envoi') : court ? t('verif.court') : t('verif.long')}
+          <Glyphe>{envoi ? t('verif.envoi') : court ? t('verif.court') : t('verif.long')}</Glyphe>
         </button>
       )}
       <button
@@ -177,7 +178,7 @@ export function GestesDeVerification({
           aLaMain()
         }}
       >
-        {court ? t('verif.mainCourt') : t('verif.mainLong')}
+        <Glyphe>{court ? t('verif.mainCourt') : t('verif.mainLong')}</Glyphe>
       </button>
       {refus && (
         <span className="riviere-verif-refus" role="alert">

@@ -10,6 +10,7 @@
  * (`ProjetsPartagesDuBoard`, passée en `children` : elle n'existe qu'une fois un dossier choisi).
  */
 import React, { useEffect, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import type { EtatDuDossierDuBoard } from '../../../shared/board-dossier'
 import { useTextesBoardEtMaintenance } from '../textes-ecrans/board-et-maintenance'
 import { useTextesBoardProjets } from '../textes-ecrans/board-projets'
@@ -61,7 +62,9 @@ export function RouageDuBoard({
         aria-label={t('rouage.titre')}
         data-testid="besoins-rouage-bouton"
       >
-        <span aria-hidden="true">⚙</span>
+        <span aria-hidden="true">
+          <Glyphe>⚙</Glyphe>
+        </span>
       </summary>
       <div className="besoins-rouage-menu" role="group" aria-label={t('rouage.titre')}>
         <button

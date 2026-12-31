@@ -2,15 +2,15 @@ import { texteFil } from './chat-view-outils'
 import { clampConversationPaneWidth, type OrchStep } from './chat-view-model'
 import type { Conv, RunEntry, ComposerDraft } from './chat-view-types'
 import type { OpenRunState } from './WorkflowsPanel'
-import type { FilSupprime } from './corbeille-du-chat'
+import type { BrouillonSupprime } from './corbeille-du-chat'
 
 // Fonctions extraites de ChatView.tsx telles quelles : chacune reçoit en premier argument les valeurs
 // du rendu qui l'appelle, que lui passe son relais (même nom) dans ChatView.
 /** Ce que les gestes de la liste des conversations (renommer, supprimer, sélection, largeur) lisent de ChatView. */
 export type GestesListeCtx = {
   activeId: string | null
-  /** Montre « Annuler » pour les fils qui viennent de partir à la corbeille. */
-  annoncerSuppression: (fils: FilSupprime[]) => void
+  /** Met de côté les brouillons des fils partis à la corbeille, que « Restaurer » rendra. */
+  garderBrouillons: (brouillons: readonly BrouillonSupprime[]) => void
   composerDraftsRef: React.RefObject<Map<string, ComposerDraft>>
   oublierBrouillons: (fils: readonly string[]) => void
   conversationsPaneWidth: number
@@ -74,19 +74,14 @@ export async function removeConv(ctx: GestesListeCtx, c: Conv): Promise<void> {
   setDeleteCandidate(c)
 }
 
-/** À lire AVANT la suppression : elle retire les brouillons, « Annuler » doit pouvoir les rendre. */
-function filsAAnnuler(
-  { activeId, composerDraftsRef }: GestesListeCtx,
-  fils: readonly Conv[]
-): FilSupprime[] {
-  return fils.map(({ id, title }) => {
+/** À lire AVANT la suppression : elle retire les brouillons du chat. */
+function brouillonsDesFils(
+  { composerDraftsRef }: GestesListeCtx,
+  ids: readonly string[]
+): BrouillonSupprime[] {
+  return ids.flatMap((id) => {
     const brouillon = composerDraftsRef.current.get(id)
-    return {
-      id,
-      titre: title,
-      ...(brouillon ? { brouillon } : {}),
-      ...(activeId === id ? { etaitOuvert: true } : {})
-    }
+    return brouillon ? [{ id, brouillon }] : []
   })
 }
 
@@ -103,7 +98,7 @@ export async function confirmRemoveConv(ctx: GestesListeCtx): Promise<void> {
   const c = deleteCandidate
   if (!c) return
   setBulkDeleteError(null)
-  const annulables = filsAAnnuler(ctx, [c])
+  const enAttente = brouillonsDesFils(ctx, [c.id])
   let removed: boolean
   try {
     removed = await window.api.conversationsRemove(c.id)
@@ -113,7 +108,7 @@ export async function confirmRemoveConv(ctx: GestesListeCtx): Promise<void> {
     return
   }
   setDeleteCandidate(null)
-  if (removed) ctx.annoncerSuppression(annulables)
+  if (removed) ctx.garderBrouillons(enAttente)
   composerDraftsRef.current.delete(c.id)
   ctx.oublierBrouillons([c.id])
   if (activeId === c.id) newConv()
@@ -153,16 +148,13 @@ export async function confirmBulkDelete(ctx: GestesListeCtx): Promise<void> {
   const ids = [...selectedConvIds]
   if (ids.length === 0) return
   setBulkDeleteError(null)
-  const annulables = filsAAnnuler(
-    ctx,
-    ctx.convs.filter((c) => selectedConvIds.has(c.id))
-  )
+  const enAttente = brouillonsDesFils(ctx, ids)
   try {
     const { removed, echecs } = await window.api.conversationsRemoveMany(ids)
     for (const id of removed) composerDraftsRef.current.delete(id)
     ctx.oublierBrouillons(removed)
     if (activeId && removed.includes(activeId)) newConv()
-    ctx.annoncerSuppression(annulables.filter(({ id }) => removed.includes(id)))
+    ctx.garderBrouillons(enAttente.filter(({ id }) => removed.includes(id)))
     if (echecs.length > 0) {
       // La carte reste sur les seuls fils qui n'ont pas pu partir, et les nomme.
       const titres = new Map(ctx.convs.map((c) => [c.id, c.title]))

@@ -124,7 +124,7 @@ describe('lignes de fin dans une réponse du chat', () => {
     const { fil, appels } = await jouer([REPONSE])
     expect(appels).toBe(1)
     expect(fil).toContain(
-      '1. Bouton corrigé.\n2. Grow — ajout : un test rejouable\n3. Rendement — 0,50 $ · moins d’une minute\n\n📍 Maintenant'
+      '1. Bouton corrigé.\n2. Grow — ajout : un test rejouable\n3. Rendement — moins d’une minute\n\n📍 Maintenant'
     )
   })
 

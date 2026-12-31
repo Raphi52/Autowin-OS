@@ -281,7 +281,7 @@ describe('CoordinateurDesPlans — 4 lots, 2 en parallèle', () => {
     const b = await demarre()
     b.actifs.add('conv-1')
     await b.coord.surFinDeTour('conv-100', { ok: true })
-    await b.coord.surFinDeTour('conv-101', { ok: false, erreur: 'tests rouges' })
+    await b.coord.surFinDeTour('conv-101', { ok: false, annule: true, erreur: 'tests rouges' })
     const reveils = (): number => b.lancements.filter((l) => l.fil === 'conv-1').length
     expect(reveils()).toBe(0)
     expect(b.journal()).toHaveLength(2)
@@ -290,7 +290,7 @@ describe('CoordinateurDesPlans — 4 lots, 2 en parallèle', () => {
     expect(reveils()).toBe(1)
     const reveil = b.lancements.filter((l) => l.fil === 'conv-1')[0].prompt
     expect(reveil).toMatch(/lot 1 « Écrans 1 » : à recevoir par le chef/)
-    expect(reveil).toMatch(/lot 2 « Écrans 2 » : échec \(tests rouges\)/)
+    expect(reveil).toMatch(/lot 2 « Écrans 2 » : échec \(tour arrêté avant la fin\)/)
     // Le réveil a fini sans recevoir le lot 1 : UN rappel, puis plus rien — pas de boucle.
     await b.coord.surFinDeTour('conv-1', { ok: true })
     expect(reveils()).toBe(2)
@@ -537,7 +537,11 @@ describe('CoordinateurDesPlans — 4 lots, 2 en parallèle', () => {
     })
     await b.coord.surFinDeTour('conv-1', { ok: true })
     expect(reveils()).toHaveLength(1)
-    await b.coord.surFinDeTour('conv-100', { ok: false, erreur: 'refusé par le contrôle final' })
+    await b.coord.surFinDeTour('conv-100', {
+      ok: false,
+      annule: true,
+      erreur: 'refusé par le contrôle final'
+    })
     expect(b.coord.plans()[0].lots[0].etat).toBe('echec')
     expect(reveils()).toHaveLength(2)
     expect(reveils()[1].prompt).toMatch(/lot 1 « Écrans 1 » : échec/)
@@ -605,9 +609,9 @@ describe('CoordinateurDesPlans — outil du chat et redémarrage', () => {
   it('l’outil dépose, rend l’état et relance un lot en échec', async () => {
     const b = banc()
     await b.coord.outil('conv-1', { plan: plan4 })
-    await b.coord.surFinDeTour('conv-100', { ok: false, erreur: 'build rouge' })
+    await b.coord.surFinDeTour('conv-100', { ok: false, annule: true, erreur: 'build rouge' })
     const etat = (await b.coord.outil('conv-1', { action: 'etat' })) as { tableau: string }
-    expect(etat.tableau).toMatch(/1\. Écrans 1 — échec \(build rouge\) — conv-100/)
+    expect(etat.tableau).toMatch(/1\. Écrans 1 — échec \(tour arrêté avant la fin\) — conv-100/)
     await b.coord.surFinDeTour('conv-1', { ok: true })
     await b.coord.outil('conv-1', { action: 'relancer', lot: 1 })
     // Deux lots tournent (2 et 3) : le lot relancé attend une place, il ne double pas le parallélisme.
@@ -737,7 +741,7 @@ describe('CoordinateurDesPlans — outil du chat et redémarrage', () => {
     const a = b.coord.deposer('conv-1', { ...plan4, lots: plan4.lots.slice(0, 2) })
     if (!a.ok) throw new Error(a.erreur)
     await b.coord.accepter('conv-1', a.plan.id)
-    await b.coord.surFinDeTour('conv-100', { ok: false, erreur: 'build rouge' })
+    await b.coord.surFinDeTour('conv-100', { ok: false, annule: true, erreur: 'build rouge' })
     await b.coord.surFinDeTour('conv-101', { ok: true })
     await b.coord.surFinDeTour('conv-1', { ok: true })
     // Quelqu'un tape pendant que le chef relance le lot 1.
@@ -760,7 +764,7 @@ describe('CoordinateurDesPlans — outil du chat et redémarrage', () => {
     const a = b.coord.deposer('conv-1', { ...plan4, lots: plan4.lots.slice(0, 2) })
     if (!a.ok) throw new Error(a.erreur)
     await b.coord.accepter('conv-1', a.plan.id)
-    await b.coord.surFinDeTour('conv-100', { ok: false, erreur: 'build rouge' })
+    await b.coord.surFinDeTour('conv-100', { ok: false, annule: true, erreur: 'build rouge' })
     await b.coord.surFinDeTour('conv-101', { ok: true })
     await recevoir(b, 2)
     await b.coord.surFinDeTour('conv-1', { ok: true })
@@ -781,7 +785,7 @@ describe('CoordinateurDesPlans — outil du chat et redémarrage', () => {
     const a = b.coord.deposer('conv-1', { ...plan4, lots: plan4.lots.slice(0, 2) })
     if (!a.ok) throw new Error(a.erreur)
     await b.coord.accepter('conv-1', a.plan.id)
-    await b.coord.surFinDeTour('conv-100', { ok: false, erreur: 'build rouge' })
+    await b.coord.surFinDeTour('conv-100', { ok: false, annule: true, erreur: 'build rouge' })
     await b.coord.surFinDeTour('conv-101', { ok: true })
     // Un tableau périmé ou un autre fil ne relance pas le lot d'un plan qui n'est pas le sien.
     const ailleurs = await b.coord.relancer('conv-2', 1, a.plan.id)
@@ -1203,7 +1207,7 @@ describe('CoordinateurDesPlans — décisions, ajouts, modèle et garde des lots
   it('l’ordre du chef à un lot relancé qui attend une place le reprend : en cours, suivi, sans second départ', async () => {
     const b = banc()
     await b.coord.outil('conv-1', { plan: plan2() })
-    await b.coord.surFinDeTour('conv-100', { ok: false, erreur: 'build rouge' })
+    await b.coord.surFinDeTour('conv-100', { ok: false, annule: true, erreur: 'build rouge' })
     // Le lot 2 a pris l'unique place ; le lot 1, relancé, attend.
     expect(b.coord.plans()[0].lots[1].etat).toBe('en-cours')
     await b.coord.relancer('conv-1', 1)
@@ -1328,7 +1332,7 @@ describe('CoordinateurDesPlans — décisions, ajouts, modèle et garde des lots
   }
   const enEchec = async (b: Banc): Promise<number> => {
     await b.coord.outil('conv-1', { plan: plan2({ parallele: 2 }) })
-    await b.coord.surFinDeTour('conv-100', { ok: false, erreur: 'build rouge' })
+    await b.coord.surFinDeTour('conv-100', { ok: false, annule: true, erreur: 'build rouge' })
     expect(b.coord.plans()[0].lots[0].etat).toBe('echec')
     return b.coord.plans()[0].toursLances
   }

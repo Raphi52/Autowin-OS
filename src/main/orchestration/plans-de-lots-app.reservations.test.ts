@@ -102,7 +102,7 @@ describe('réservations de fichiers d’un lot fini', () => {
   })
 
   it.each([
-    ['en échec', { ok: false, erreur: 'panne' }, 'echec'],
+    ['en échec', { ok: false, annule: true, erreur: 'panne' }, 'echec'],
     [
       'en attente de publication',
       {
@@ -123,7 +123,7 @@ describe('réservations de fichiers d’un lot fini', () => {
   it('un lot en échec validé par le chef cède ses fichiers', async () => {
     const b = await banc()
     refusReservationEdition('fil-1', readme)
-    await b.fin(1, { ok: false, erreur: 'panne' })
+    await b.fin(1, { ok: false, annule: true, erreur: 'panne' })
     await b.coord.outil('chef', { action: 'valider', lot: 1, ...reception })
     expect(refusReservationEdition('fil-2', readme)).toBeUndefined()
   })

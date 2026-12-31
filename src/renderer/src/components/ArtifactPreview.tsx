@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { IconeGeste } from '../apparence/icones'
 import type { ChatArtifact } from '../../../shared/artifacts'
 import { chatMediaUrl } from '../../../shared/chat-media'
 import {
@@ -20,20 +21,22 @@ import { Spinner } from './Spinner'
 /** Cadre photo (soleil + montagnes) : l'icône du rond de la capsule d'image, au trait de l'icône
  *  Raisonnement de ThinkingBlock.tsx (16 × 16, `currentColor`). */
 export const ICONE_IMAGE = (
-  <svg viewBox="0 0 16 16" focusable="false">
-    <rect
-      x="1.75"
-      y="2.75"
-      width="12.5"
-      height="10.5"
-      rx="1.75"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-    />
-    <circle cx="5.6" cy="6.2" r="1.35" fill="currentColor" />
-    <path d="M2.6 12.4 L6.4 8.6 L8.9 11 L10.9 9 L13.4 11.5 V12.4 Z" fill="currentColor" />
-  </svg>
+  <IconeGeste nom="image" taille={16}>
+    <svg viewBox="0 0 16 16" focusable="false">
+      <rect
+        x="1.75"
+        y="2.75"
+        width="12.5"
+        height="10.5"
+        rx="1.75"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <circle cx="5.6" cy="6.2" r="1.35" fill="currentColor" />
+      <path d="M2.6 12.4 L6.4 8.6 L8.9 11 L10.9 9 L13.4 11.5 V12.4 Z" fill="currentColor" />
+    </svg>
+  </IconeGeste>
 )
 
 function inlineText(artifact: ChatArtifact): string | undefined {
@@ -466,7 +469,9 @@ export function ArtifactPreview({
                 </span>
               )}
             </span>
-            <span className="anneau-chevron" aria-hidden="true" />
+            <span className="anneau-chevron" aria-hidden="true">
+              <IconeGeste nom="deplier" taille={12} />
+            </span>
           </span>
         </summary>
         {isExpanded && (

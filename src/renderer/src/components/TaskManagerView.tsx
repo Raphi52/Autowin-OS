@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import type { TaskManagerSection } from '../tabs'
 import type { ConversationSummary as StoreConversationSummary } from '../../../main/store/conversations'
 import { ViewTopBar } from './ViewTopBar'
@@ -888,7 +889,9 @@ export function TaskManagerView({
 
   // Détail + éditeur, partagés par les onglets Planification et Watchdog (même état, deux rendus).
   const scheduledTasks = splitByTrigger(snapshot.tasks).scheduled
-  const renderDetail = (selected: (typeof snapshot.tasks)[number] | undefined): React.JSX.Element => (
+  const renderDetail = (
+    selected: (typeof snapshot.tasks)[number] | undefined
+  ): React.JSX.Element => (
     <main className="task-manager-detail">
       {draft ? (
         <div className="task-manager-editor">
@@ -958,9 +961,7 @@ export function TaskManagerView({
                 value={draft.mode}
                 onChange={(event) =>
                   setDraft((current) =>
-                    current
-                      ? { ...current, mode: event.target.value as ExecutionMode }
-                      : current
+                    current ? { ...current, mode: event.target.value as ExecutionMode } : current
                   )
                 }
               >
@@ -987,8 +988,7 @@ export function TaskManagerView({
                                     ? {
                                         provider: selectableModels[0].provider,
                                         model: selectableModels[0].model,
-                                        reasoningEffort:
-                                          selectableModels[0].defaultReasoningEffort
+                                        reasoningEffort: selectableModels[0].defaultReasoningEffort
                                       }
                                     : {})
                                 }
@@ -1000,8 +1000,7 @@ export function TaskManagerView({
                                   ...(selectableModels[0]
                                     ? {
                                         model: selectableModels[0].model,
-                                        reasoningEffort:
-                                          selectableModels[0].defaultReasoningEffort
+                                        reasoningEffort: selectableModels[0].defaultReasoningEffort
                                       }
                                     : {})
                                 }
@@ -1011,10 +1010,7 @@ export function TaskManagerView({
                 }}
               >
                 <option value="existing">{t('vue.editeur.destinationExistante')}</option>
-                <option
-                  value="new"
-                  disabled={!modelCatalogReady || selectableModels.length === 0}
-                >
+                <option value="new" disabled={!modelCatalogReady || selectableModels.length === 0}>
                   {t('vue.editeur.destinationNouvelle')}
                 </option>
               </select>
@@ -1307,9 +1303,7 @@ export function TaskManagerView({
                   <input
                     type="date"
                     value={draft.schedule.endDate ?? ''}
-                    onChange={(event) =>
-                      setSchedule({ endDate: event.target.value || undefined })
-                    }
+                    onChange={(event) => setSchedule({ endDate: event.target.value || undefined })}
                   />
                 </label>
               </>
@@ -1334,9 +1328,7 @@ export function TaskManagerView({
             <button
               type="button"
               className="task-manager-primary"
-              disabled={
-                saving || !modelCatalogReady || !hasLoadedModel(draft.destination, models)
-              }
+              disabled={saving || !modelCatalogReady || !hasLoadedModel(draft.destination, models)}
               onClick={() => void save()}
             >
               {saving
@@ -1404,9 +1396,8 @@ export function TaskManagerView({
               <dt>{t('vue.destination')}</dt>
               <dd>
                 {selected.destination.kind === 'existing'
-                  ? (conversations.find(
-                      ({ id }) => id === selected.destination.conversationId
-                    )?.title ?? selected.destination.conversationId)
+                  ? (conversations.find(({ id }) => id === selected.destination.conversationId)
+                      ?.title ?? selected.destination.conversationId)
                   : selected.destination.conversationId
                     ? t('vue.detail.conversationDediee', { titre: selected.destination.title })
                     : t('vue.detail.nouvelleConversation', { titre: selected.destination.title })}
@@ -1646,7 +1637,9 @@ export function TaskManagerView({
         </div>
       ) : (
         <div className="task-manager-empty is-detail">
-          <span aria-hidden="true">◷</span>
+          <span aria-hidden="true">
+            <Glyphe>◷</Glyphe>
+          </span>
           <strong>{t('vue.vide.selection')}</strong>
           <p>{t('vue.vide.selectionDetail')}</p>
         </div>
@@ -1689,7 +1682,7 @@ export function TaskManagerView({
               disabled={loading}
               onClick={openCreate}
             >
-              {t('vue.nouvelleTache')}
+              <Glyphe>{t('vue.nouvelleTache')}</Glyphe>
             </button>
           </div>
         }
@@ -1697,35 +1690,41 @@ export function TaskManagerView({
 
       {sectionActive === 'watchdog' && (
         <div className="task-manager-watchdog-split">
-        <aside className="task-manager-watchdog-aside">
-        <WatchdogAgentsSection
-          tasks={snapshot.tasks satisfies WatchdogTaskLike[]}
-          occurrences={snapshot.occurrences satisfies WatchdogOccurrenceLike[]}
-          formatDateTime={formatDateTime}
-          onCreate={() => {
-            setEditingId(undefined)
-            setSelectedId(undefined)
-            setDraft({
-              ...defaultDraft(conversations, selectableModels[0]),
-              watchdog: { source: { ...DEFAULT_FILE_SOURCE }, guards: { ...DEFAULT_DRAFT_GUARDS } }
-            })
-          }}
-          // Chaque onglet gère ses propres règles : le détail et l'éditeur d'une règle de réveil
-          // s'ouvrent ici, sans basculer vers Planification (qui ne liste plus ces règles).
-          onSelect={(id) => setSelectedId(id)}
-          onConfigure={(id) => {
-            const task = snapshot.tasks.find((candidate) => candidate.id === id)
-            if (!task) return
-            setSelectedId(id)
-            openEdit(task)
-          }}
-        />
-        </aside>
-        {(draft || selected?.watchdog) && (
-          <div className="task-manager-layout is-single" data-testid="task-manager-watchdog-detail">
-            {renderDetail(selected?.watchdog ? selected : undefined)}
-          </div>
-        )}
+          <aside className="task-manager-watchdog-aside">
+            <WatchdogAgentsSection
+              tasks={snapshot.tasks satisfies WatchdogTaskLike[]}
+              occurrences={snapshot.occurrences satisfies WatchdogOccurrenceLike[]}
+              formatDateTime={formatDateTime}
+              onCreate={() => {
+                setEditingId(undefined)
+                setSelectedId(undefined)
+                setDraft({
+                  ...defaultDraft(conversations, selectableModels[0]),
+                  watchdog: {
+                    source: { ...DEFAULT_FILE_SOURCE },
+                    guards: { ...DEFAULT_DRAFT_GUARDS }
+                  }
+                })
+              }}
+              // Chaque onglet gère ses propres règles : le détail et l'éditeur d'une règle de réveil
+              // s'ouvrent ici, sans basculer vers Planification (qui ne liste plus ces règles).
+              onSelect={(id) => setSelectedId(id)}
+              onConfigure={(id) => {
+                const task = snapshot.tasks.find((candidate) => candidate.id === id)
+                if (!task) return
+                setSelectedId(id)
+                openEdit(task)
+              }}
+            />
+          </aside>
+          {(draft || selected?.watchdog) && (
+            <div
+              className="task-manager-layout is-single"
+              data-testid="task-manager-watchdog-detail"
+            >
+              {renderDetail(selected?.watchdog ? selected : undefined)}
+            </div>
+          )}
         </div>
       )}
 
@@ -1800,7 +1799,9 @@ export function TaskManagerView({
               </div>
             ) : scheduledTasks.length === 0 ? (
               <div className="task-manager-empty">
-                <span aria-hidden="true">◷</span>
+                <span aria-hidden="true">
+                  <Glyphe>◷</Glyphe>
+                </span>
                 <strong>{t('vue.liste.vide')}</strong>
                 <p>{t('vue.liste.videDetail')}</p>
                 <button type="button" disabled={loading} onClick={openCreate}>
@@ -1846,7 +1847,9 @@ export function TaskManagerView({
             </div>
             {visibleAlerts.length === 0 ? (
               <div className="task-manager-alert-empty">
-                <span>✓</span>
+                <span>
+                  <Glyphe>✓</Glyphe>
+                </span>
                 <p>{t('vue.alertes.vide')}</p>
               </div>
             ) : (

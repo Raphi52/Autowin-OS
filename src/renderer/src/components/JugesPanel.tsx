@@ -7,6 +7,8 @@ import React, {
   useRef,
   useState
 } from 'react'
+import { IconeGeste } from '../apparence/icones'
+import type { ObjetIcone } from '../apparence/dessins-icones'
 import { extraireVotesJuges, type StepDeRun, type VoteJuge } from './juges-votes'
 import {
   blocDesJuges,
@@ -75,64 +77,79 @@ function avecCode(texte: string): React.ReactNode {
   )
 }
 
+const OBJET_DU_VERDICT = {
+  encours: 'plein',
+  valide: 'valider',
+  defaut: 'fermer'
+} as const
+
 function IconeVerdict({ verdict }: { verdict: Verdict }): React.JSX.Element {
   return (
-    <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
-      {verdict === 'encours' ? (
-        <circle className="jpan-pouls" cx="6" cy="6" r="3" fill="currentColor" />
-      ) : verdict === 'valide' ? (
-        <path
-          d="M2.2 6.3 4.8 8.8 9.8 3.4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.9"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      ) : verdict === 'defaut' ? (
-        <path
-          d="M3 3l6 6M9 3l-6 6"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.9"
-          strokeLinecap="round"
-        />
-      ) : (
-        <path
-          d="M6 2.5v4.5M6 9.2v.3"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.9"
-          strokeLinecap="round"
-        />
-      )}
-    </svg>
+    <IconeGeste
+      nom={(OBJET_DU_VERDICT as Partial<Record<Verdict, ObjetIcone>>)[verdict] ?? 'alerte'}
+      taille={11}
+    >
+      <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+        {verdict === 'encours' ? (
+          <circle className="jpan-pouls" cx="6" cy="6" r="3" fill="currentColor" />
+        ) : verdict === 'valide' ? (
+          <path
+            d="M2.2 6.3 4.8 8.8 9.8 3.4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : verdict === 'defaut' ? (
+          <path
+            d="M3 3l6 6M9 3l-6 6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+          />
+        ) : (
+          <path
+            d="M6 2.5v4.5M6 9.2v.3"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+          />
+        )}
+      </svg>
+    </IconeGeste>
   )
 }
 
 const EPINGLE = (
-  <svg className="jpan-epingle" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
-    <path
-      d="M6 11s3.6-3.5 3.6-6.2A3.6 3.6 0 0 0 2.4 4.8C2.4 7.5 6 11 6 11z"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinejoin="round"
-    />
-    <circle cx="6" cy="4.9" r="1.2" fill="currentColor" />
-  </svg>
+  <IconeGeste nom="lieu" taille={12}>
+    <svg className="jpan-epingle" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+      <path
+        d="M6 11s3.6-3.5 3.6-6.2A3.6 3.6 0 0 0 2.4 4.8C2.4 7.5 6 11 6 11z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <circle cx="6" cy="4.9" r="1.2" fill="currentColor" />
+    </svg>
+  </IconeGeste>
 )
 const COCHE = (
-  <svg className="jpan-coche" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
-    <path
-      d="M2.2 6.3 4.8 8.8 9.8 3.4"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
+  <IconeGeste nom="valider" taille={12}>
+    <svg className="jpan-coche" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+      <path
+        d="M2.2 6.3 4.8 8.8 9.8 3.4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  </IconeGeste>
 )
 
 /** L'infobulle d'un état : à quel passage il se rapporte, en mots courants. */
@@ -373,16 +390,24 @@ function BlocJuges({ bloc, enCours, reparationEnCours }: BlocEnDirect): React.JS
             </span>
           )
         )}
-        <svg className="jpan-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-          <path
-            d="M3 4.5 6 7.5 9 4.5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <IconeGeste nom="deplier" taille={12}>
+          <svg
+            className="jpan-chevron"
+            viewBox="0 0 12 12"
+            width="12"
+            height="12"
+            aria-hidden="true"
+          >
+            <path
+              d="M3 4.5 6 7.5 9 4.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </IconeGeste>
       </button>
       {deplie && n > 0 && (
         <>

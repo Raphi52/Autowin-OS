@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import {
   callsLabel,
   formatDuration,
@@ -174,7 +175,12 @@ export function ConversationCostIndicator({
         })}
       >
         {summary.label}
-        {summary.rewritingContext ? <span className="conv-cost-flag"> ⚠</span> : null}
+        {summary.rewritingContext ? (
+          <span className="conv-cost-flag">
+            {' '}
+            <Glyphe>⚠</Glyphe>
+          </span>
+        ) : null}
       </button>
       {open && (
         <div className="conv-cost-panel fade-in" data-testid="conversation-cost-panel">

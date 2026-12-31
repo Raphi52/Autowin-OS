@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import {
   compterFilsNonLus,
   formatExchangeDate,
@@ -289,7 +290,7 @@ function EnTete({
         title={t('inter.retourTitre')}
         data-testid="home-inter-retour"
       >
-        {t('inter.precedent')}
+        <Glyphe>{t('inter.precedent')}</Glyphe>
       </button>
       <span className="home-inter__titre">
         <b title={titre}>{titre}</b>
@@ -401,7 +402,7 @@ function ListeContacts({
             </span>
             {fil.nonLus > 0 ? <span className="home-threads__tally">{fil.nonLus}</span> : null}
             <span className="home-threads__chevron" aria-hidden="true">
-              ›
+              <Glyphe>›</Glyphe>
             </span>
           </button>
           {/* Le switch est HORS du bouton d'ouverture : imbriqué dedans, le basculer ouvrirait
@@ -458,7 +459,7 @@ function EcranFils({
           title={t('inter.nouveauTitre', { adresse: contact.adresse })}
           data-testid="home-inter-nouveau"
         >
-          {t('inter.nouveauBouton')}
+          <Glyphe>{t('inter.nouveauBouton')}</Glyphe>
         </button>
       </div>
     ) : (
@@ -499,7 +500,7 @@ function EcranFils({
               </span>
               {fil.nonLus > 0 ? <span className="home-threads__tally">{fil.nonLus}</span> : null}
               <span className="home-threads__chevron" aria-hidden="true">
-                ›
+                <Glyphe>›</Glyphe>
               </span>
             </button>
           </li>
@@ -808,7 +809,7 @@ function EcranConversation({
                       disabled={envoiEnCours}
                       data-testid={`home-inter-reponse-piece-retirer-${index}`}
                     >
-                      ×
+                      <Glyphe>×</Glyphe>
                     </button>
                   </li>
                 ))}
@@ -1089,7 +1090,7 @@ function EcranNouveau({
                 disabled={envoiEnCours}
                 data-testid={`home-inter-nouveau-piece-retirer-${index}`}
               >
-                ×
+                <Glyphe>×</Glyphe>
               </button>
             </li>
           ))}
@@ -1175,6 +1176,7 @@ function Bulle({
             return (
               // Le nom seul ne fait pas une clé : deux pièces d'un même message peuvent le partager.
               <li className="home-chat__piece" key={`${index}-${piece.nom}`}>
+                <IconeGeste nom="joindre" />
                 {onOuvrirPiece ? (
                   <button
                     type="button"

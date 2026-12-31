@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { fichiersNonCommites, runVerifyAt } from './verification'
 import {
   fichiersCommitesHorsDeLaCopie,
@@ -79,7 +80,7 @@ function busDouble(fil: string): Parameters<typeof runVerifyAt>[0] {
 }
 
 afterEach(() => {
-  for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true })
+  for (const dossier of dossiers.splice(0)) supprimerArbre(dossier)
 })
 
 describe('verify — avis de portée quand le fil a un commit de retard sur main', () => {

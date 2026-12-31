@@ -1,4 +1,5 @@
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { useTextesChatFil } from '../textes-ecrans/chat-fil'
 import {
   effacerPeinture,
@@ -82,7 +83,7 @@ export function ChatFindBar({
   return (
     <div className="chat-find" data-testid="chat-find" role="search">
       <span className="chat-find-icone" aria-hidden="true">
-        ⌕
+        <Glyphe>⌕</Glyphe>
       </span>
       <input
         ref={champRef}
@@ -116,7 +117,7 @@ export function ChatFindBar({
         disabled={total === 0}
         onClick={() => parcourir(terme, -1, rang)}
       >
-        ↑
+        <Glyphe>↑</Glyphe>
       </button>
       <button
         type="button"
@@ -126,7 +127,7 @@ export function ChatFindBar({
         disabled={total === 0}
         onClick={() => parcourir(terme, 1, rang)}
       >
-        ↓
+        <Glyphe>↓</Glyphe>
       </button>
       <button
         type="button"
@@ -136,7 +137,7 @@ export function ChatFindBar({
         title={t('recherche.fermer.titre')}
         onClick={onFermer}
       >
-        ✕
+        <Glyphe>✕</Glyphe>
       </button>
     </div>
   )

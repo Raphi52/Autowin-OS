@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../src/main/fichiers/fs-supprimer.ts'
 import { commitRecopie, remplacerLigne } from './separation-commits-fautifs.mjs'
 
 const SCRIPT = resolve(import.meta.dirname, 'separation-commits-fautifs.mjs')
@@ -39,7 +40,7 @@ function poser(dossier, git, fichier, texte, message) {
 }
 
 afterEach(() => {
-  for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true })
+  for (const dossier of dossiers.splice(0)) supprimerArbre(dossier)
 })
 
 describe('remplacerLigne', () => {

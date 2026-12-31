@@ -287,7 +287,7 @@ export function decisionDePassage(
   return candidates[0] ? { type: 'pousser', ...candidates[0] } : undefined
 }
 
-export const dollars = (n: number): string => `${n.toFixed(2).replace('.', ',')} $`
+const dollars = (n: number): string => `${n.toFixed(2).replace('.', ',')} $`
 
 /** Écrit par l'app : l'en-tête le dit, et empêche ce message de valoir accord de l'utilisateur. */
 export function promptDePassage(decision: DecisionDePassage): string {

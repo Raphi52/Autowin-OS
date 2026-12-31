@@ -19,6 +19,7 @@ import {
   refuserLot,
   relancerLot,
   relireAuDemarrage,
+  reparerLot,
   reprendreLotEnAttente,
   reprendrePlan,
   repriseAbandonnee,
@@ -373,14 +374,14 @@ describe('après un redémarrage', () => {
     expect(p.avertissements).toEqual([])
   })
 
-  it('une relecture finale coupée devient indisponible ; un avis écrit reste', () => {
+  it('une relecture finale coupée se refait ; un avis écrit reste', () => {
     const avis = (jugementFinal: unknown, statut: PlanDeLots['statut'] = 'en-cours'): PlanDeLots =>
       interrompreAuDemarrage(
         lots([{ etat: 'fait' }], { jugementFinal: jugementFinal as never, statut })
       )
     expect(avis({ etat: 'en-cours', detail: '' })).toMatchObject({
-      statut: 'bloque',
-      jugementFinal: { etat: 'indisponible', detail: expect.stringMatching(/^Redémarrage pendant/) }
+      statut: 'en-cours',
+      jugementFinal: undefined
     })
     expect(avis({ etat: 'accepte', detail: ' ' }, 'termine')).toMatchObject({
       statut: 'bloque',
@@ -534,5 +535,25 @@ describe('valider et clore', () => {
   it('marquerEchec garde 300 caractères de la raison', () => {
     const p = marquerEchec(plan(), 1, 'r'.repeat(301), 5)
     expect(p.lots[0]).toMatchObject({ etat: 'echec', fin: 5, raison: 'r'.repeat(300) })
+  })
+})
+
+describe('reparerLot : l’échec qui l’a fait repartir reste noté', () => {
+  const repare = (change: Partial<PlanDeLots['lots'][number]>): unknown =>
+    reparerLot(avec(plan(), { etat: 'echec', fin: 5, ...change }), 1)?.lots[0]
+
+  it('avec sa raison, ou une raison vide quand l’échec n’en donnait pas ; jamais une raison inventée', () => {
+    expect(repare({ raison: 'git trop lent' })).toMatchObject({
+      etat: 'a-faire',
+      reparation: { essai: 1, raison: 'git trop lent' }
+    })
+    expect(repare({ raison: undefined })).toMatchObject({ reparation: { essai: 1, raison: '' } })
+    expect(repare({ raison: 'x', reparation: { essai: 1, raison: 'avant' } })).toMatchObject({
+      reparation: { essai: 2, raison: 'x' }
+    })
+  })
+
+  it('un lot qui n’est pas en échec ne repart pas', () => {
+    expect(repare({ etat: 'fait' })).toBeUndefined()
   })
 })

@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { configureAutowinAppDataBase, autowinAppDataRoot } from '../app/app-data'
 import { AppCommandBus } from './commands'
 import { confReservationFichiers } from '../providers/claude'
@@ -42,7 +43,7 @@ function osMinimal(executionWorkspace: string): any {
 const dossiers: string[] = []
 afterEach(() => {
   configureAutowinAppDataBase(undefined)
-  for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true })
+  for (const d of dossiers.splice(0)) supprimerArbre(d)
 })
 
 function banc() {

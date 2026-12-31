@@ -117,6 +117,9 @@ export function resteAvantPlafond(plafond: number, ecouleMs: number, sortie: str
  */
 export const VERIFY_PLAFOND_MARQUEUR = /arr[eê]t[eé]e apr[eè]s \d+ s \(plafond\)/i
 
+/** Ce qui suit ces mots, dans la sortie d'une suite coupée au plafond, est de la suite elle-même. */
+export const ECRIT_AVANT_LA_COUPURE = "Ce que la suite avait écrit avant d'être coupée :"
+
 export function verifyTimeoutOutcome(
   command: string,
   ms: number,
@@ -142,9 +145,7 @@ export function verifyTimeoutOutcome(
     exitCode: null,
     command,
     rougesAvantCoupure: testsNommesEnEchec(partiel),
-    output: acquis
-      ? `${plafond}${SAUT}${SAUT}Ce que la suite avait écrit avant d'être coupée :${SAUT}${acquis}`
-      : plafond
+    output: acquis ? `${plafond}${SAUT}${SAUT}${ECRIT_AVANT_LA_COUPURE}${SAUT}${acquis}` : plafond
   }
 }
 

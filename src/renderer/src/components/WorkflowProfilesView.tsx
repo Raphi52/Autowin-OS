@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { IconeGeste } from '../apparence/icones'
 import { formaterNombre, langueCourante } from '../langue'
 import { traduireAgentStudio, useTextesAgentStudio } from '../textes-ecrans/agent-studio'
 import { WorkflowGraphEditor } from './WorkflowGraphEditor'
@@ -36,6 +37,14 @@ interface ProfilesFile {
   activeId: string | null
 }
 
+/** Leur objet dans les autres jeux d'icônes. */
+const OBJETS_DU_JEU = {
+  import: 'importer',
+  export: 'exporter',
+  plus: 'plus',
+  poubelle: 'corbeille'
+} as const
+
 /**
  * Icônes en SVG inline : un glyphe typographique détourné (× ↥ ↩) dépend de la police installée et
  * s'aligne mal. Trait de 1,5 px, `currentColor`, 14 px — elles héritent donc de la couleur du bouton,
@@ -51,20 +60,22 @@ function Icone({ nom }: { nom: 'import' | 'export' | 'plus' | 'poubelle' }): Rea
     poubelle: 'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.2a1 1 0 0 0 1 .8h3.8a1 1 0 0 0 1-.8l.6-8.2'
   }
   return (
-    <svg
-      className="wf-icone"
-      viewBox="0 0 16 16"
-      width="14"
-      height="14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d={traces[nom]} />
-    </svg>
+    <IconeGeste nom={OBJETS_DU_JEU[nom]} taille={15}>
+      <svg
+        className="wf-icone"
+        viewBox="0 0 16 16"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d={traces[nom]} />
+      </svg>
+    </IconeGeste>
   )
 }
 
