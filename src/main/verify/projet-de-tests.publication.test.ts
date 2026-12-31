@@ -158,9 +158,11 @@ describe('un projet dont les tests ne sont pas à la racine', () => {
 })
 
 describe('un projet qui ne teste pas avec vitest', () => {
-  const avecSuite = (code: number): string =>
+  const avecSuite = (code: number, dit = ''): string =>
     depot({
-      'package.json': JSON.stringify({ scripts: { test: `node -e "process.exit(${code})"` } }),
+      'package.json': JSON.stringify({ scripts: { test: 'node suite.cjs' } }),
+      'suite.cjs': `console.log(${JSON.stringify(dit)})${SAUT}process.exitCode = ${code}${SAUT}`,
+      'tests/test_jeu.gd': `extends Node${SAUT}`,
       'jeu.gd': `extends Node${SAUT}`
     })
 
@@ -175,6 +177,21 @@ describe('un projet qui ne teste pas avec vitest', () => {
       statut: 'vert',
       commande: 'npm test',
       suiteDuProjet: true
+    })
+  })
+
+  // conv-603, 31/12/2026 : « code de sortie 1 » seul, trois refus de suite sans qu'un test soit nommé.
+  it('NOMME les tests que la suite dit rouges, et eux seuls', async () => {
+    const dit =
+      '  ok ROUGE vif\n  ROUGE tests/test_jeu.gd 2/3\n  ROUGE tests/absent.gd\nBANC : 1 raté.'
+    const repo = avecSuite(1, dit)
+    writeFileSync(join(repo, 'jeu.gd'), `extends Node2D${SAUT}`, 'utf8')
+
+    const preuves = await controler(repo, ['jeu.gd'])
+
+    expect(preuves.verification).toMatchObject({
+      statut: 'echec',
+      testsEnEchec: ['tests/test_jeu.gd']
     })
   })
 

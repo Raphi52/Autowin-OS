@@ -3,6 +3,10 @@ import type { AutoCloseReport } from '../runs/run-autoclose'
 /** Le motif d'un envoi laissé au tour plus récent : une attente, ni un refus à dire ni une réparation à lancer. */
 export const MOTIF_LAISSE_AU_SUIVANT = 'tour-plus-recent'
 
+export function laisseAuSuivant(detail: string): AutoCloseReport['project'] {
+  return { status: 'skipped', reason: MOTIF_LAISSE_AU_SUIVANT, detail }
+}
+
 /** Ce qu'un envoi laisse au tour suivant, tant que l'issue de celui-ci n'est pas connue. */
 export interface EnvoiLaisse {
   /** Aucun tour plus récent n'enverra : dire au fil que ce travail est resté dans sa copie. */

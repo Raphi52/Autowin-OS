@@ -150,6 +150,17 @@ async function testsDeCeQuiPart(
   return { portee: [...portee], sansTest, allege: allege !== undefined }
 }
 
+/**
+ * Les fichiers de test que la suite d'un projet dit rouges : une ligne « ROUGE », « FAIL » ou « FAILED », puis un
+ * fichier qui existe. Rendu en simple code de sortie, un rouge envoyait chaque réparation chercher à l'aveugle.
+ */
+function rougesDeLaSuite(sortie: string, repo: string): string[] {
+  const nommes = [
+    ...sansSequencesAnsi(sortie).matchAll(/^\s*(?:ROUGE|FAIL|FAILED)\s+([^\s:]+)/gmu)
+  ].map(([, fichier]) => fichier!)
+  return [...new Set(nommes)].filter((fichier) => existsSync(join(repo, fichier)))
+}
+
 /** La suite déclarée par un dépôt sans vitest ; `undefined` s'il n'en déclare pas. */
 async function suiteDuProjet(
   bus: AppCommandBus,
@@ -172,7 +183,7 @@ async function suiteDuProjet(
     statut: 'echec',
     commande: mesure.command,
     detail: `code de sortie ${mesure.exitCode}`,
-    testsEnEchec: []
+    testsEnEchec: rougesDeLaSuite(mesure.output, repo)
   }
 }
 

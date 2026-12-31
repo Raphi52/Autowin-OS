@@ -41,7 +41,7 @@ import { dossierDeCopieDeTache, racineDesCopiesDeTaches } from '../copies/chemin
 import { lireLaBaseDuFil, refDeDemandeFinie } from '../git/photo-du-code'
 import { recalerLaBaseSurLaCopie, type RecalageDeLaBase } from '../git/copie-du-fil-a-jour'
 import { memeCheminSurDisque } from '../fichiers/meme-chemin'
-import { MOTIF_LAISSE_AU_SUIVANT } from './relais-entre-tours'
+import { laisseAuSuivant } from './relais-entre-tours'
 import {
   NON_COMMITE_DANS_LE_PARTAGE,
   SUITE_QUAND_LA_PORTE_RETENTE_SEULE
@@ -1337,15 +1337,34 @@ async function passerLaPorteParLaPrimitive(
       error: error instanceof Error ? error.message : String(error)
     })
   }
-  if (controle.blocage)
-    return avecLaDemandeFinie(input, controle.blocage, copie, depot, dossierDeDonnees, runGit)
+  if (controle.blocage) {
+    const refus = await avecLaDemandeFinie(
+      input,
+      controle.blocage,
+      copie,
+      depot,
+      dossierDeDonnees,
+      runGit
+    )
+    // Ce rouge juge une copie que le tour plus récent continue de changer : son envoi la rejugera entière. Dit
+    // tout de suite, il renvoyait à l'utilisateur un refus déjà en réparation (conv-603, 31/12/2026).
+    const rouge = refus.project.status === 'skipped' && REFUS_ROUGES.has(refus.project.reason)
+    return rouge && input.tourPlusRecent?.()
+      ? {
+          ...refus,
+          project: laisseAuSuivant(
+            'Un tour plus récent de ce fil travaille encore : son envoi rejouera ces contrôles.'
+          )
+        }
+      : refus
+  }
   if (!issue.ok && issue.motif === 'copie-changee' && input.tourPlusRecent?.())
-    return rapport(input, {
-      status: 'skipped',
-      reason: MOTIF_LAISSE_AU_SUIVANT,
-      detail:
+    return rapport(
+      input,
+      laisseAuSuivant(
         'Un tour plus récent de ce fil a changé la copie : son envoi fera entrer tout le travail.'
-    })
+      )
+    )
   if (!issue.ok)
     return rapport(input, {
       status: 'skipped',

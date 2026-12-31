@@ -115,6 +115,8 @@ async function fin(
     apres?: boolean
     pendant?: () => void
     envoyerTour?: (fil: string, texte: string) => Promise<undefined>
+    /** Le tour finit autrement que par une réponse. */
+    issue?: { ok: false; cancelled?: boolean; error?: string }
     /** La réponse du tour et celle du chef, finies et rangées comme `beginTurn` le fait. */
     dit?: string
     chefDit?: string
@@ -214,7 +216,7 @@ async function fin(
   const deps = {
     lancerTour: async () => {
       options.pendant?.()
-      return { ok: true, turnId: 'tour', text: 'Publie tout' }
+      return { ok: true, turnId: 'tour', text: 'Publie tout', ...options.issue }
     },
     avisAvantTour: { retenir: vi.fn(), liberer: vi.fn() },
     alignerDossierSurLaDemande: vi.fn(),
@@ -581,6 +583,54 @@ describe('fin de tour réelle, Git simulé', () => {
       await new Promise((suite) => setTimeout(suite, 20))
       expect(doubles.direct).toHaveBeenCalledTimes(3)
       expect(envoyerTour).toHaveBeenCalledTimes(2)
+    })
+  })
+  // Vécu le 31/12/2026 (conv-603) : le programme du modèle s'est arrêté pendant la réparation 1/3. Rien n'est
+  // reparti, et l'utilisateur a dû redemander lui-même la suite.
+  describe('un tour de réparation tombé en panne', () => {
+    const PANNE = { ok: false as const, error: 'Le programme de Claude s’est arrêté.' }
+    const reparation = (rang: number): string =>
+      composerPromptDeReparation('Conflit avec main : src/facture.ts.', null, rang)
+    const tomber = async (
+      demande: string,
+      issue: { ok: false; cancelled?: boolean; error?: string }
+    ) => {
+      const envoyerTour = vi.fn<(fil: string, prompt: string) => Promise<undefined>>(
+        async () => undefined
+      )
+      const { append } = await fin({ avant: 'Corrige la facture', demande, issue, envoyerTour })
+      return { envoyerTour, append }
+    }
+
+    it('la suivante part seule, avec le rang d’après', async () => {
+      const { envoyerTour } = await tomber(reparation(1), PANNE)
+      await attendreQue(() => envoyerTour.mock.calls.length > 0)
+      expect(envoyerTour).toHaveBeenCalledExactlyOnceWith(
+        'fil',
+        expect.stringContaining(`(essai 2/${REPARATIONS_MAX})`)
+      )
+    })
+
+    it('la dernière n’en relance pas : le fil dit que le travail attend', async () => {
+      const { envoyerTour, append } = await tomber(reparation(REPARATIONS_MAX), PANNE)
+      await attendreQue(() => append.mock.calls.length > 0)
+      expect(append.mock.calls[0][1].content).toContain('Envoi en attente')
+      expect(envoyerTour).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['arrêtée par la personne', reparation(1), { ok: false as const, cancelled: true }],
+      [
+        'coupée par le quota, qui a sa propre reprise',
+        reparation(1),
+        { ok: false as const, error: 'You’ve hit your weekly limit · resets 5am' }
+      ],
+      ['d’un tour demandé par la personne', 'Corrige la facture', PANNE]
+    ])('%s : rien ne part', async (_cas, demande, issue) => {
+      const { envoyerTour, append } = await tomber(demande, issue)
+      await new Promise((suite) => setTimeout(suite, 50))
+      expect(envoyerTour).not.toHaveBeenCalled()
+      expect(append).not.toHaveBeenCalled()
     })
   })
   it('un nouvel essai refusé à son tour lance aussi la réparation', async () => {
