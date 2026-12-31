@@ -423,6 +423,23 @@ function dansUneListeDeCodeATester(texte: string, index: number): boolean {
 }
 
 /**
+ * Une liste ouverte par « Exemples : » illustre ce qui vient d'être dit : ses chemins montrent un
+ * usage, ils ne sont pas à modifier.
+ *
+ * Défaut vécu (2026-12-31, lot 31 d'un plan de tests) : la demande portait sur une aide commune,
+ * citée sans ligne, puis « Exemples : X.test.ts:74 et :106, Y.test.ts:53 » montrait qui s'en sert.
+ * Le contrôle final a exigé ces deux tests et arrêté deux fois un travail fait et prouvé. Deux bornes
+ * gardent les vraies cibles : la liste s'arrête à la fin de sa phrase, et un verbe de correction plus
+ * tôt dans la ligne la maintient (« Remplace les appels bloquants. Exemples : x.ts:12 »).
+ */
+const LISTE_D_EXEMPLES = /\b(?:exemples?|examples?)\s*:(?:(?![.!?]\s)[^\n])*$/i
+
+function dansUneListeDExemples(texte: string, index: number): boolean {
+  const ligne = texte.slice(texte.lastIndexOf('\n', index - 1) + 1, index)
+  return LISTE_D_EXEMPLES.test(ligne) && !VERBE_DE_CORRECTION.test(ligne)
+}
+
+/**
  * « comme <Nom> (chemin:ligne) » : le chemin entre parenthèses situe le MODÈLE nommé juste avant.
  *
  * Défaut vécu (2026-12-10, conv-2440) : un fil chef refuse un lot en demandant « Mode et Message
@@ -632,6 +649,7 @@ export function ciblesNommees(
     if (RENVOI_DE_LECTURE.test(clauseAvantChemin(texte, index))) continue
     if (dansUnParagrapheDeLocalisation(texte, index)) continue
     if (dansUneListeDeCodeATester(texte, index)) continue
+    if (dansUneListeDExemples(texte, index)) continue
     if (MODELE_NOMME_EN_PARENTHESE.test(clauseAvantChemin(texte, index))) continue
     const avantParenthese = avantParentheseOuverte(texte, index)
     if (avantParenthese !== undefined && QUESTION_DE_LECTURE.test(avantParenthese)) continue
