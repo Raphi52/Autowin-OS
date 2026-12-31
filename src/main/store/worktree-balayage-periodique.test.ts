@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { RunWorktreeCoordinator } from './run-worktree-coordinator'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import { menageDemarre } from '../ipc/banc-menage-du-chat.test-helpers'
+
+vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd() } }))
 
 /**
  * LE BALAYAGE NE TOURNAIT QU'AU DÉMARRAGE.
@@ -57,17 +59,15 @@ describe('balayage périodique des copies abandonnées', () => {
     await expect(coordinateur.balayerLesCopiesAbandonnees()).resolves.toEqual([])
   })
 
-  it('l’application ARME ce balayage sur un minuteur, et le déréférence', () => {
-    /*
-      Une capacité que rien n'appelle est du théâtre (leçon du 2026-08-08 : « exposé/testé ≠
-      intégré/alimenté »). On lit donc le câblage réel dans `index.ts`, pas une imitation.
-
-      `unref()` est asserté avec le reste : sans lui, un minuteur horaire retient la boucle
-      d'événements et l'application ne se ferme plus proprement — le motif déjà employé par le
-      minuteur kaizen juste à côté.
-    */
-    const source = sourceProcessPrincipal()
-    expect(source).toContain('balayerLesCopiesAbandonnees()')
-    expect(source).toContain('balayagePeriodiqueTimer.unref()')
+  it('l’application ARME ce balayage sur un minuteur, et le déréférence', async () => {
+    // Une capacité que rien n'appelle ne sert à rien : le ménage du chat est démarré comme dans l'app.
+    const balayerLesCopiesAbandonnees = vi.fn(async () => [])
+    const { minuteurs } = menageDemarre({ worktrees: { balayerLesCopiesAbandonnees } })
+    expect(balayerLesCopiesAbandonnees).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1_000)
+    expect(balayerLesCopiesAbandonnees).toHaveBeenCalledTimes(2)
+    // Un minuteur horaire référencé retiendrait la boucle : l'application ne se fermerait plus proprement.
+    expect(minuteurs.length).toBeGreaterThan(0)
+    expect(minuteurs.map((minuteur) => minuteur.hasRef())).toEqual(minuteurs.map(() => false))
   })
 })

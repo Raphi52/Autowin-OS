@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { dependancesDuRun, noyauReel } from '../app/os-reel.test-helpers'
 import { RunWorktreeCoordinator } from './run-worktree-coordinator'
-import type { RunWorktrees } from '../orchestration/orchestrator'
 
 /*
  * La porte « livraison par Git externe » de l'orchestrateur exige une copie SANS fichier. Elle lisait
@@ -55,12 +54,12 @@ describe('coordinateur — fichiers réellement changés dans la copie', () => {
     await expect(co.fichiersChangesDeLaCopie('run-1')).rejects.toThrow('copie illisible')
   })
 
-  it('le coordinateur remis à l’orchestrateur par os.ts porte bien la mesure', () => {
-    const mesure: RunWorktrees['fichiersChangesDeLaCopie'] =
-      coordinateur({}).fichiersChangesDeLaCopie
-    expect(typeof mesure).toBe('function')
-    const os = readFileSync(new URL('../app/os.ts', import.meta.url), 'utf8')
-    expect(os).toMatch(/readonly worktrees\?: RunWorktreeCoordinator/)
-    expect(os).toMatch(/worktrees: this\.worktrees/)
+  it('le coordinateur remis à l’orchestrateur par le noyau porte bien la mesure', () => {
+    const { os } = noyauReel({ depot: true })
+    const remis = dependancesDuRun(os).worktrees
+    expect(remis).toBeInstanceOf(RunWorktreeCoordinator)
+    expect(remis?.fichiersChangesDeLaCopie).toBeTypeOf('function')
+    // Sans dépôt git, aucun coordinateur : rien ne se mesure, et le noyau ne fait pas semblant.
+    expect(dependancesDuRun(noyauReel().os).worktrees).toBeUndefined()
   })
 })
