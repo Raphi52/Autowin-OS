@@ -346,6 +346,20 @@ describe('refusDansLeCodeDUnAutreDepot — le travail écrit ici doit pouvoir ê
     expect(juger('Edit', { file_path: CODE }, 'C:\\Users\\moi')).toMatch(/^Refusé/)
   })
 
+  // Poste saturé : `git check-ignore` a mis 11 s, le délai est de 5. Le refus renvoyait vers une
+  // commande qu'il refusait elle-même (conv-647).
+  it('git muet : la copie que le refus prescrit s’ouvre, le code reste refusé', () => {
+    const muette = { ...sonde, ignore: () => undefined }
+    const jugerMuet = (command) =>
+      refusDansLeCodeDUnAutreDepot(
+        { tool_name: 'Bash', tool_input: { command }, cwd: PROJET },
+        muette
+      )
+    const ouvrir = `git -C "${PARTAGE}" worktree add --detach "${PARTAGE}\\.autowin-tmp\\conv-1\\copie" HEAD`
+    expect(jugerMuet(ouvrir)).toBeUndefined()
+    expect(jugerMuet(`echo x > "${CODE}"`)).toMatch(/^Refusé/)
+  })
+
   it('passe : un fil du dépôt, ses copies (déjà jugées ailleurs), et tout ce que git ne suit pas', () => {
     for (const cwd of [PARTAGE, 'D:\\AutoWinOS\\src', COPIE])
       expect(juger('Edit', { file_path: CODE }, cwd)).toBeUndefined()

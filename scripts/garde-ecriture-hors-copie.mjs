@@ -853,6 +853,9 @@ export function refusEcritureHorsCopie(entree, sonde) {
   )
 }
 
+/** Hors du suivi de git (`.gitignore` d'Autowin) : rien de ce qui s'y écrit n'est à publier. */
+const DOSSIER_DES_COPIES_A_LA_MAIN = '.autowin-tmp'
+
 /**
  * UN FIL D'UN AUTRE PROJET N'ÉCRIT PAS DANS LE CODE DU DOSSIER PARTAGÉ D'AUTOWIN. La fin de son tour ne
  * publie que SON dossier (`dansLeDepot`, src/main/chat/chat-turn-publication.ts) : ce qu'il laisse ici n'est
@@ -874,9 +877,11 @@ export function refusDansLeCodeDUnAutreDepot(entree, sonde) {
     if (!depot || cle(depot.racine) !== cle(depot.principal)) continue
     const partage = depot.principal
     if (chezLui.includes(cle(partage)) || sous(cible, join(partage, DONNEES_APP))) continue
+    // Les copies que ce refus prescrit : reconnues sans git, qui peut dépasser son délai.
+    if (sous(cible, join(partage, DOSSIER_DES_COPIES_A_LA_MAIN))) continue
     if (!sonde.existe(join(partage, DONNEES_APP, DOSSIER_DES_DONNEES))) continue
     if (sonde.ignore?.(partage, cible) === true) continue
-    const copie = join(partage, '.autowin-tmp', '<id de ton fil>', 'copie')
+    const copie = join(partage, DOSSIER_DES_COPIES_A_LA_MAIN, '<id de ton fil>', 'copie')
     return (
       `Refusé : ton fil travaille dans ${appel.cwd}, et cette écriture viserait ${cible}, dans le dossier partagé ${partage} d'où tourne Autowin. ` +
       "La fin de ton tour ne publie que le dossier de ton fil : ce changement resterait ici non commité, et bloquerait l'envoi de tous les autres fils qui touchent ce fichier. " +
