@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { dossierModAutowin, envFiletElectronAgent, FILET_ELECTRON_AGENT } from './claude'
+import { runtimeRelaisCourant } from '../runs/survivable-spawn'
 
 /**
  * Conv-149 (2026-10-10) : un banc Electron lancé par un agent a ouvert sur l'écran de l'utilisateur
@@ -60,7 +61,8 @@ describe('envFiletElectronAgent', () => {
 describe('filet Electron — comportement réel', () => {
   it('node seul : aucun écouteur ajouté, un plantage reste un plantage', () => {
     const r = lancer(
-      process.execPath,
+      // Le vrai `node` : `process.execPath` est l'exécutable de l'app quand la suite de nuit joue ce test.
+      runtimeRelaisCourant(),
       ['-e', "console.log(process.listenerCount('uncaughtException'))"],
       {
         NODE_OPTIONS: filet

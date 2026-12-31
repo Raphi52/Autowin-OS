@@ -14,7 +14,12 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { stdoutJournalPath, survivableExitCode } from './stdout-journal'
-import { NOM_DU_PROGRAMME, spawnSurvivable, usesWindowsSurvivalRelay } from './survivable-spawn'
+import {
+  NOM_DU_PROGRAMME,
+  runtimeRelaisCourant,
+  spawnSurvivable,
+  usesWindowsSurvivalRelay
+} from './survivable-spawn'
 
 /** Vrais processus : c'est la SURVIE qu'on veut prouver, pas notre idée de la survie. */
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
@@ -90,7 +95,9 @@ describe('lancement survivable — la sortie n’est pas perdue avec l’app', (
     }
     delete envSansRunAsNode.ELECTRON_RUN_AS_NODE
     const run = spawnSurvivable({
-      bin: process.execPath,
+      // Pas `process.execPath` : la suite de nuit tourne sous l'exécutable de l'app, qui sans ce drapeau
+      // ouvre une vraie app au lieu de jouer le script, et ne se ferme jamais.
+      bin: runtimeRelaisCourant(),
       args: [lecteur],
       journalRoot: root,
       runId: 'run-env',

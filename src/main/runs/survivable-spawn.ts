@@ -112,6 +112,8 @@ public static class AutowinHiddenRunner {
   // tour derriere eux. Windows transmet cette classe reduite a tout ce que l'agent lance.
   const uint BELOW_NORMAL_PRIORITY_CLASS = 0x00004000;
   const uint STARTF_USESTDHANDLES = 0x00000100;
+  const uint EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
+  static readonly IntPtr PROC_THREAD_ATTRIBUTE_HANDLE_LIST = new IntPtr(0x00020002);
   const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
   const int JobObjectExtendedLimitInformation = 9;
   const int JobObjectCpuRateControlInformation = 15;
@@ -134,6 +136,8 @@ public static class AutowinHiddenRunner {
     public uint dwFlags; public short wShowWindow; public short cbReserved2;
     public IntPtr lpReserved2; public IntPtr hStdInput; public IntPtr hStdOutput; public IntPtr hStdError;
   }
+  [StructLayout(LayoutKind.Sequential)]
+  struct STARTUPINFOEX { public STARTUPINFO StartupInfo; public IntPtr lpAttributeList; }
   [StructLayout(LayoutKind.Sequential)]
   struct PROCESS_INFORMATION { public IntPtr hProcess; public IntPtr hThread; public uint dwProcessId; public uint dwThreadId; }
   [StructLayout(LayoutKind.Sequential)]
@@ -160,7 +164,10 @@ public static class AutowinHiddenRunner {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
   static extern bool CreateProcessW(string app, StringBuilder command, IntPtr processAttributes,
     IntPtr threadAttributes, bool inheritHandles, uint flags, IntPtr environment, string cwd,
-    ref STARTUPINFO startup, out PROCESS_INFORMATION process);
+    ref STARTUPINFOEX startup, out PROCESS_INFORMATION process);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool InitializeProcThreadAttributeList(IntPtr liste, int nombre, int options, ref IntPtr taille);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool UpdateProcThreadAttribute(IntPtr liste, uint options, IntPtr attribut, IntPtr valeur, IntPtr taille, IntPtr avant, IntPtr tailleRendue);
+  [DllImport("kernel32.dll")] static extern void DeleteProcThreadAttributeList(IntPtr liste);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr attributes, string name);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool inside);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint length);
@@ -223,22 +230,43 @@ public static class AutowinHiddenRunner {
     return groupe;
   }
 
+  // La commande n'herite que de ses entree, sortie et erreur. Sans cette liste, elle recevait aussi celles du
+  // lanceur et une copie que .NET en fait, sans les connaitre, et les passait a tout ce qu'elle lance : un
+  // programme laisse en fond tenait la sortie ouverte, et l'app attendait une commande finie.
+  static bool Creer(string executable, string command, uint flags, string cwd, STARTUPINFO startup,
+    out PROCESS_INFORMATION child, out int erreur) {
+    IntPtr taille = IntPtr.Zero;
+    InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref taille);
+    IntPtr liste = Marshal.AllocHGlobal(taille); IntPtr transmis = Marshal.AllocHGlobal(3 * IntPtr.Size);
+    bool prete = false;
+    try {
+      Marshal.Copy(new IntPtr[] { startup.hStdInput, startup.hStdOutput, startup.hStdError }, 0, transmis, 3);
+      prete = InitializeProcThreadAttributeList(liste, 1, 0, ref taille);
+      if (!prete || !UpdateProcThreadAttribute(liste, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, transmis,
+        new IntPtr(3 * IntPtr.Size), IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastWin32Error());
+      var etendu = new STARTUPINFOEX(); etendu.StartupInfo = startup; etendu.lpAttributeList = liste;
+      etendu.StartupInfo.cb = Marshal.SizeOf(etendu);
+      bool cree = CreateProcessW(executable, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, true,
+        flags | EXTENDED_STARTUPINFO_PRESENT, IntPtr.Zero, cwd, ref etendu, out child);
+      erreur = Marshal.GetLastWin32Error();
+      return cree;
+    } finally {
+      if (prete) DeleteProcThreadAttributeList(liste);
+      Marshal.FreeHGlobal(liste); Marshal.FreeHGlobal(transmis);
+    }
+  }
+
   // Windows refuse (erreur 5) un processus tenu par un autre job que ceux des membres presents. Or il ouvre
   // un job par lancement de l'app, et Node range ses enfants dans un job a lui, qui meurt avec lui : le
   // premier entre y attachait tout le groupe. Le processus nait donc hors de ces jobs, puis entre dans le
   // groupe avant d'avoir rien execute. Un job qui interdit d'en sortir (celui d'un agent) refuse la
   // creation : il y reste, et avec lui dans le groupe si l'agent y est.
   static IntPtr CreerDansLeGroupe(string executable, string command, uint flags, string cwd,
-    ref STARTUPINFO startup, out PROCESS_INFORMATION child) {
+    STARTUPINFO startup, out PROCESS_INFORMATION child) {
     flags |= CREATE_SUSPENDED | BELOW_NORMAL_PRIORITY_CLASS;
-    bool cree = CreateProcessW(executable, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, true,
-      flags | CREATE_BREAKAWAY_FROM_JOB, IntPtr.Zero, cwd, ref startup, out child);
-    int erreur = Marshal.GetLastWin32Error();
-    if (!cree && erreur == ERROR_ACCESS_DENIED) {
-      cree = CreateProcessW(executable, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, true,
-        flags, IntPtr.Zero, cwd, ref startup, out child);
-      erreur = Marshal.GetLastWin32Error();
-    }
+    int erreur;
+    bool cree = Creer(executable, command, flags | CREATE_BREAKAWAY_FROM_JOB, cwd, startup, out child, out erreur);
+    if (!cree && erreur == ERROR_ACCESS_DENIED) cree = Creer(executable, command, flags, cwd, startup, out child, out erreur);
     CloseHandle(startup.hStdInput); CloseHandle(startup.hStdOutput); CloseHandle(startup.hStdError);
     if (!cree) throw new Win32Exception(erreur);
     // Avant le job propre a la commande : Windows n'emboite que du plus large au plus etroit.
@@ -270,7 +298,7 @@ public static class AutowinHiddenRunner {
       startup.hStdError = InheritableHandle(diagnostic.SafeFileHandle.DangerousGetHandle());
       PROCESS_INFORMATION child;
       IntPtr groupe;
-      try { groupe = CreerDansLeGroupe(executable, command.ToString(), CREATE_NO_WINDOW, cwd, ref startup, out child); }
+      try { groupe = CreerDansLeGroupe(executable, command.ToString(), CREATE_NO_WINDOW, cwd, startup, out child); }
       catch { CloseHandle(job); throw; }
       try {
         if (!AssignProcessToJobObject(job, child.hProcess)) {
@@ -320,7 +348,7 @@ public static class AutowinHiddenRunner {
     startup.hStdOutput = InheritableHandle(GetStdHandle(-11));
     startup.hStdError = InheritableHandle(GetStdHandle(-12));
     PROCESS_INFORMATION child;
-    IntPtr groupe = CreerDansLeGroupe(null, ligne, 0, null, ref startup, out child);
+    IntPtr groupe = CreerDansLeGroupe(null, ligne, 0, null, startup, out child);
     if (!AssignProcessToJobObject(job, child.hProcess) || ResumeThread(child.hThread) == 0xFFFFFFFF) {
       int erreur = Marshal.GetLastWin32Error(); TerminateProcess(child.hProcess, 1); throw new Win32Exception(erreur);
     }
@@ -528,7 +556,7 @@ function windowsSurvivalRelayPaths(root: string): {
 } {
   const runtime = join(root, '.runtime')
   mkdirSync(runtime, { recursive: true })
-  const powershell = join(runtime, 'windows-survivable-runner-v16.ps1')
+  const powershell = join(runtime, 'windows-survivable-runner-v17.ps1')
   const node = join(runtime, 'windows-survivable-relay-v5.cjs')
   ecrireScriptRelaisSiAbsent(powershell, WINDOWS_SURVIVAL_RELAY)
   ecrireScriptRelaisSiAbsent(node, WINDOWS_SURVIVAL_NODE_RELAY)
