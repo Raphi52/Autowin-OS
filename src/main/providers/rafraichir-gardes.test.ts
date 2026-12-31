@@ -3,14 +3,16 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
-  rmSync,
   statSync,
   utimesSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import ts from 'typescript'
 import { afterEach, describe, expect, it } from 'vitest'
+import { appelUnique, lireLeCode, nomDe, option } from '../app/structure-du-code.test-helpers'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { NOM_SCRIPT_GARDE, rafraichirGardesDesAgents } from './rafraichir-gardes'
 
 /**
@@ -19,8 +21,8 @@ import { NOM_SCRIPT_GARDE, rafraichirGardesDesAgents } from './rafraichir-gardes
  * lancement et jamais réécrit.
  */
 const racines: string[] = []
-afterEach(() => {
-  for (const r of racines.splice(0)) rmSync(r, { recursive: true, force: true })
+afterEach(async () => {
+  for (const r of racines.splice(0)) await supprimerArbre(r)
 })
 const racine = (): string => {
   const r = mkdtempSync(join(tmpdir(), 'autowin-rafraichir-'))
@@ -92,14 +94,14 @@ describe('rafraichirGardesDesAgents', () => {
     })
   })
 
-  it('est appelé au démarrage de l’app avec le MÊME script que celui écrit au lancement d’un agent', async () => {
-    const src = (p: string): string => readFileSync(join(__dirname, p), 'utf8')
-    expect(src('./claude.ts')).toMatch(
-      // Ecriture asynchrone depuis le gel de 99 s du 2026-10-11 (claude.reglages-non-bloquants.test.ts).
-      /await writeFileAsync\(hookGarde, scriptDesGardesCourant\(\), 'utf8'\)/
-    )
-    expect(src('../index.ts')).toMatch(
-      /rafraichirGardesDesAgents\(\{ racine: tmpdir\(\), script: scriptDesGardesCourant\(\) \}\)/
-    )
+  // Le script écrit au lancement d'un agent : `src/main/providers/claude.controles-du-lancement.test.ts`.
+  it('l’app redonne au démarrage la garde courante, dans le dossier où les agents ont leurs réglages', () => {
+    const rafraichir = appelUnique(lireLeCode('src/main/index.ts'), 'rafraichirGardesDesAgents')
+    const valeur = (nom: string): string => {
+      const appel = option(rafraichir, nom)
+      return appel && ts.isCallExpression(appel) ? nomDe(appel.expression) : 'aucun appel'
+    }
+    expect(valeur('script')).toBe('scriptDesGardesCourant')
+    expect(valeur('racine')).toBe('tmpdir')
   })
 })

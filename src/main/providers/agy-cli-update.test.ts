@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { appelUnique, auChargement, lireLeCode } from '../app/structure-du-code.test-helpers'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { couperMiseAJourSpontaneeAgy, mettreAJourAgyCli } from './agy-cli-update'
 
 /**
@@ -18,11 +20,12 @@ describe('mise à jour du CLI Gemini (agy) sans fenêtre', () => {
     return join(dossier, 'agy-cli-update.json')
   }
   afterEach(() => {
-    for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true })
+    for (const dossier of dossiers.splice(0)) supprimerArbre(dossier)
   })
 
   it('coupe la mise à jour spontanée avec la seule valeur qu’agy reconnaît, et les enfants en héritent', () => {
-    const env: NodeJS.ProcessEnv = { ...process.env }
+    // Sous l'exécutable de l'app, sans ce réglage, `-p` ouvrirait une fenêtre Electron.
+    const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
     couperMiseAJourSpontaneeAgy(env)
 
     // `1` est IGNORÉ par agy 1.5.32 (fenêtre revenue pendant la mesure) : seul `true` coupe.
@@ -84,11 +87,12 @@ describe('mise à jour du CLI Gemini (agy) sans fenêtre', () => {
     ).resolves.toEqual({ outcome: 'failed', detail: 'hors ligne' })
   })
 
-  it('l’app la coupe AVANT de construire ce qui lance agy', () => {
-    const source = readFileSync(join(process.cwd(), 'src', 'main', 'index.ts'), 'utf8')
-    const coupure = source.indexOf('\ncouperMiseAJourSpontaneeAgy()')
-    expect(coupure).toBeGreaterThan(0)
-    expect(coupure).toBeLessThan(source.indexOf('\nconst os = new AutowinOS('))
-    expect(source).toContain('mettreAJourAgyCli(')
+  it('l’app la coupe au chargement, AVANT de construire ce qui lance agy, et la fait à sa place', () => {
+    const index = lireLeCode('src/main/index.ts')
+    const coupure = appelUnique(index, 'couperMiseAJourSpontaneeAgy')
+    const app = appelUnique(index, 'AutowinOS')
+    const relais = appelUnique(index, 'mettreAJourAgyCli')
+    for (const appel of [coupure, app, relais]) expect(auChargement(appel)).toBe(true)
+    expect(coupure.pos).toBeLessThan(app.pos)
   })
 })

@@ -26,6 +26,7 @@ vi.mock('node:fs', async (orig) => {
   }
 })
 
+import { jouerUnTour } from '../chat/tour-joue.test-helpers'
 import { TraceStore } from './trace-store'
 import type { TraceEventV1 } from './trace-event'
 
@@ -180,14 +181,12 @@ describe('TraceStore.preparerEcriture — ouverture du journal sans E/S bloquant
 })
 
 describe('câblage : le tour de chat prépare le journal avant son premier événement', () => {
-  it('le pilote prépare la trace avant nextSequence et la première demande', () => {
-    const tour = fs.readFileSync(join(process.cwd(), 'src/main/chat/run-pilot-chat.ts'), 'utf8')
-    expect(tour).toMatch(/trace\.commencer\(Boolean\(recovery\)\)\s+trace\.demande\(/)
-    const source = fs.readFileSync(join(process.cwd(), 'src/main/chat/pilot-activite.ts'), 'utf8')
-    const preparation = source.indexOf('void causalTrace.preparerEcriture(conversationId)')
-    const sequence = source.indexOf('causalTrace.nextSequence(conversationId) : 0')
-    expect(preparation).toBeGreaterThan(-1)
-    expect(sequence).toBeGreaterThan(preparation)
-    expect(source.indexOf('causalTrace.append(')).toBeGreaterThan(preparation)
+  it('un tour prépare la trace, puis la numérote, puis y écrit', async () => {
+    const { id, trace } = await jouerUnTour([{ kind: 'done', text: 'Bonjour.' }])
+    expect(trace[0]).toBe(`préparer ${id}`)
+    const numerotation = trace.indexOf(`numéroter ${id}`)
+    expect(numerotation).toBeGreaterThan(0)
+    expect(trace.indexOf(`écrire ${id}`)).toBeGreaterThan(numerotation)
+    expect(trace.filter((geste) => geste.startsWith('préparer'))).toHaveLength(1)
   })
 })

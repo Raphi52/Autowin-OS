@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { configureAutowinAppDataBase } from '../app/app-data'
 import { AgentPilot, type PilotEvent } from './agent-pilot'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { confReservationFichiers } from '../providers/claude'
 import type { Message, SendOptions, SendResult } from '../providers/types'
 
@@ -47,7 +48,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   configureAutowinAppDataBase(undefined)
-  if (racine) rmSync(racine, { recursive: true, force: true })
+  if (racine) supprimerArbre(racine)
 })
 
 const historique: Message[] = [{ role: 'user', content: 'corrige le bouton' }]
@@ -66,6 +67,7 @@ describe('le tour de chat nomme son fil pour la réservation des fichiers', () =
   })
 })
 
+// Le fichier écrit à côté du script de garde : `src/main/providers/claude.controles-du-lancement.test.ts`.
 describe('confReservationFichiers — ce que le hook lit à côté de son script', () => {
   it('le fil du chat, sinon celui du run (AUTOWIN_CONVERSATION_ID), et un registre unique', () => {
     expect(confReservationFichiers({ conversationId: 'conv-7' }, 'D:/donnees')).toEqual({
@@ -84,12 +86,5 @@ describe('confReservationFichiers — ce que le hook lit à côté de son script
 
   it('sans fil connu, pas de fichier : le hook ne réserve rien', () => {
     expect(confReservationFichiers({}, 'D:/donnees')).toBeUndefined()
-  })
-
-  it('claude.ts écrit reservation.json À CÔTÉ du script de hook, hors du bloc qui retire les réglages', () => {
-    const source = readFileSync(join(__dirname, '../providers/claude.ts'), 'utf8')
-    expect(source).toMatch(
-      /confReservationFichiers\(opts, autowinAppDataRoot\(\)\)[\s\S]{0,400}join\(settingsDir, 'reservation\.json'\)/
-    )
   })
 })

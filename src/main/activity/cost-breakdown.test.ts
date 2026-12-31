@@ -1,12 +1,21 @@
-import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { configureAutowinAppDataBase } from '../app/app-data'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { registerTracesIpc } from '../ipc/chat-traces'
+import { apiDeLInterface } from '../ipc/pont-relie.test-helpers'
+import { appendConvActivity } from './conv-activity'
 import {
   costSamplesFrom,
+  promptObservabilityRoot,
   summarizeCostSamples,
   type PromptCallRecord
 } from './prompt-observability'
+
+vi.mock('electron', async () => (await import('../ipc/pont-relie.test-helpers')).electronRelie())
+vi.mock('../ipc/ipc-senders', () => ({ assertTrustedRendererSender: vi.fn() }))
 
 /**
  * « Ou est passe l'argent ? » — la mesure qui rend le cout PILOTABLE.
@@ -36,28 +45,50 @@ const callFixture = (actor: string, costUsd: number, outputTokens: number): Prom
   }) as PromptCallRecord
 
 /**
- * Contrat IPC : la mesure doit etre ATTEIGNABLE depuis le renderer, sinon elle reste un module
- * jamais appele (facade). On verifie la chaine complete main -> preload -> types.
+ * La mesure doit etre ATTEIGNABLE depuis l'interface, sinon elle reste un module jamais appele : on
+ * appelle `window.api.costBreakdown` et on lit la reponse du vrai canal. Les types du pont, eux, sont
+ * tenus par le typage.
  */
-describe('os:costBreakdown — chaine IPC complete', () => {
-  const read = (p: string): string => readFileSync(join(__dirname, '..', '..', p), 'utf8')
+describe('os:costBreakdown — de l’interface aux deux journaux', () => {
+  let racine = ''
+  beforeEach(async () => {
+    racine = mkdtempSync(join(tmpdir(), 'cout-par-role-'))
+    configureAutowinAppDataBase(racine)
+    const journal = join(promptObservabilityRoot(), 'conv-75.jsonl')
+    mkdirSync(promptObservabilityRoot(), { recursive: true })
+    writeFileSync(journal, `${JSON.stringify(callFixture('orchestrator', 0.25, 10))}\n`)
+    // Les sous-agents les plus couteux n'existent que dans l'activite (2,83 $ vus pour ~20,70 $ reels).
+    appendConvActivity('conv-75', {
+      kind: 'exec',
+      label: 'sous-agent',
+      costUsd: 1,
+      usageCallId: 'z'
+    })
+    registerTracesIpc({ bus: {}, os: {} } as never)
+  })
+  afterEach(() => {
+    configureAutowinAppDataBase(undefined)
+    supprimerArbre(racine)
+  })
+  type Lignes = { key: string; calls: number; costUsd: number; cacheHitRatio: unknown }[]
+  const demander = async (dimension?: unknown): Promise<Lignes> =>
+    (await (
+      await apiDeLInterface()
+    ).costBreakdown!(dimension, 'conv-75')) as Lignes
 
-  it('le main enregistre le handler et borne la dimension recue', () => {
-    const main = sourceProcessPrincipal()
-    expect(main).toMatch(/ipcMain\.handle\(\s*'os:costBreakdown'/)
-    expect(main).toContain('summarizeCostSamples')
-    // Exigence RENFORCEE : le handler doit reconcilier les DEUX journaux, sinon il sous-estime
-    // le cout d'un facteur ~7 (mesure : 2,83 $ annonces contre ~20,70 $ reels).
-    expect(main).toContain('costSamplesFrom(')
-    expect(main).toContain('lireActiviteSansBloquer(')
-    // Une dimension arbitraire venue du renderer ne doit pas etre passee telle quelle.
-    expect(main).toContain('allowed.includes(')
+  it('reunit les deux journaux du fil', async () => {
+    const lignes = await demander('actor')
+    expect(lignes.reduce((total, l) => total + l.costUsd, 0)).toBeCloseTo(1.25)
+    expect(lignes.reduce((total, l) => total + l.calls, 0)).toBe(2)
+    for (const ligne of lignes) expect(ligne).toHaveProperty('cacheHitRatio')
   })
 
-  it('le preload l’expose et les types le declarent', () => {
-    expect(read('preload/index.ts')).toContain("ipcRenderer.invoke('os:costBreakdown'")
-    expect(read('preload/index.d.ts')).toContain('costBreakdown:')
-    expect(read('preload/index.d.ts')).toContain('cacheHitRatio')
+  it('range par la dimension demandee ; une dimension inconnue revient au role', async () => {
+    const parRole = await demander('actor')
+    expect(parRole.map((l) => l.key)).toContain('orchestrator')
+    expect((await demander('model')).map((l) => l.key)).toContain('claude-opus-5')
+    expect(await demander('response')).toEqual(parRole)
+    expect(await demander()).toEqual(parRole)
   })
 })
 

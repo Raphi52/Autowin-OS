@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { parseOrderedPilotTokens } from './agent-pilot'
+import { describe, expect, it, vi } from 'vitest'
+import type { Message, SendResult } from '../providers/types'
+import { AgentPilot, parseOrderedPilotTokens, type PilotEvent } from './agent-pilot'
 import { normaliserFermeturesCmd } from './jetons-de-commande'
-import { sourceDuPilote } from './source-du-pilote.test-helpers'
 
 /**
  * COMMANDE MALFORMÉE — plus jamais de perte silencieuse.
@@ -46,7 +46,9 @@ describe('parseOrderedPilotTokens — un bloc inexploitable est SIGNALÉ, jamais
 
   it('le texte AUTOUR du bloc cassé reste visible (rien n’est perdu pour l’utilisateur)', () => {
     const tokens = parseOrderedPilotTokens('Je navigue. <cmd>{cassé}</cmd> Voilà.')
-    const texts = tokens.filter((t) => t.kind === 'text').map((t) => (t.kind === 'text' ? t.text : ''))
+    const texts = tokens
+      .filter((t) => t.kind === 'text')
+      .map((t) => (t.kind === 'text' ? t.text : ''))
     expect(texts.join(' ')).toContain('Je navigue')
     expect(texts.join(' ')).toContain('Voilà')
   })
@@ -62,48 +64,72 @@ describe('parseOrderedPilotTokens — un bloc inexploitable est SIGNALÉ, jamais
   })
 
   it('mélange valide + cassé : la valide s’exécute, la cassée est signalée', () => {
-    const tokens = parseOrderedPilotTokens(
-      '<cmd>{"name":"get_state"}</cmd> puis <cmd>{oups}</cmd>'
-    )
+    const tokens = parseOrderedPilotTokens('<cmd>{"name":"get_state"}</cmd> puis <cmd>{oups}</cmd>')
     expect(tokens.filter((t) => t.kind === 'command')).toHaveLength(1)
     expect(tokens.filter((t) => t.kind === 'invalid')).toHaveLength(1)
   })
 })
 
 /**
- * Contrat de CABLAGE : le signalement doit atteindre l'utilisateur ET le modèle. Sans ces deux
- * chemins, le token « invalid » ne servirait à rien et le faux « c'est fait » resterait possible.
+ * Le signalement doit atteindre l'utilisateur ET le modèle : sans ces deux chemins, le token
+ * « invalid » ne servirait à rien et le faux « c'est fait » resterait possible.
  */
-describe('câblage — l’échec est visible ET corrigible', () => {
-  // L'exécution des `<cmd>` vit dans agent-pilot/execution-des-commandes.ts
-  // (lot 4) : on lit la famille du pilote.
-  const source = (): string => sourceDuPilote()
+describe('dans un tour joué — l’échec est visible ET corrigible', () => {
+  /** Le modèle rend `premiere`, puis conclut. */
+  async function jouer(premiere: string) {
+    const reponses = [premiere, 'C’est fait : l’état est nominal.']
+    const envois: Message[][] = []
+    const exec = vi.fn(async (nom: string) => ({ ok: true, data: nom }))
+    const pilote = new AgentPilot(
+      {
+        send: async (_p: string, messages: Message[]) => {
+          envois.push(messages)
+          return { text: reponses.shift() ?? 'Terminé.', sessionId: 'sess' } as SendResult
+        },
+        describePrompt: () => ({ provider: 'claude', messages: [], transport: 't' })
+      } as never,
+      { getBinding: () => ({ provider: 'claude', model: 'opus-5' }) } as never,
+      {
+        catalog: () => [{ name: 'get_state', args: {}, description: 'état' }],
+        snapshotForPrompt: async () => ({ tab: 'chat' }),
+        exec
+      } as never
+    )
+    const evenements: PilotEvent[] = []
+    await pilote.chat([{ role: 'user', content: 'lis l’état' }], (e) => evenements.push(e))
+    const echecs = evenements.filter((e) => e.kind === 'result' && e.ok === false)
+    const executees = exec.mock.calls.map(([nom]) => nom)
+    return { echecs, executees, rendu: JSON.stringify(envois.slice(1)) }
+  }
 
-  it('le parseur ne contient plus de catch VIDE', () => {
-    // Le parseur vit dans agent-pilot/jetons-de-commande.ts (lot 1) : on lit la
-    // famille, et la tranche s'arrête à la fin de la fonction, plus sur sa voisine d'avant.
-    const code = sourceDuPilote()
-    const debut = code.indexOf('export function parseOrderedPilotTokens')
-    const parser = code.slice(debut, code.indexOf('\n}\n', debut) + 2)
-    // Un catch qui ne fait rien = la perte silencieuse d'origine.
-    expect(parser).not.toMatch(/catch\s*\{\s*\/\*[^*]*\*\/\s*\}/)
-    expect(parser).toContain("kind: 'invalid'")
-  })
+  it.each([
+    ['seul', '<cmd>{oups}</cmd>', []],
+    [
+      'à côté d’une commande valide',
+      '<cmd>{"name":"get_state"}</cmd> puis <cmd>{oups}</cmd>',
+      ['get_state']
+    ]
+  ])(
+    'un bloc cassé %s : signalé en échec, rendu au modèle, rien d’exécuté pour lui',
+    async (_cas, reponse, attendues) => {
+      const { echecs, executees, rendu } = await jouer(reponse)
+      expect(echecs).toEqual([
+        expect.objectContaining({
+          name: 'commande illisible',
+          data: expect.stringContaining('aucune action')
+        })
+      ])
+      expect(executees).toEqual(attendues)
+      expect(rendu).toMatch(/AUCUNE action/)
+      expect(rendu).toContain('oups')
+    }
+  )
 
-  it('émet un résultat en ÉCHEC visible dans le fil', () => {
-    const code = source()
-    const branch = code.slice(code.indexOf("if (token.kind === 'invalid')"))
-    expect(branch).toContain("ok: false")
-    expect(branch).toContain('commande illisible')
-  })
-
-  it('réinjecte une demande de correction au modèle', () => {
-    const code = source()
-    const branch = code.slice(code.indexOf("if (token.kind === 'invalid')"))
-    expect(branch).toContain('results.push(')
-    expect(branch).toContain('AUCUNE action')
-    // Et surtout : rien n'est execute pour un bloc casse.
-    expect(branch.slice(0, branch.indexOf('continue'))).not.toContain('this.bus.exec(')
+  it('jumeau — une commande valide seule ne signale rien', async () => {
+    const { echecs, executees, rendu } = await jouer('<cmd>{"name":"get_state"}</cmd>')
+    expect(echecs).toEqual([])
+    expect(executees).toEqual(['get_state'])
+    expect(rendu).not.toMatch(/AUCUNE action/)
   })
 })
 
