@@ -1,7 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { NON_INTERACTIVE_ENV, claudeToolEvidenceKind } from '../providers/claude'
+import ts from 'typescript'
+import {
+  affectations,
+  analyser,
+  appels,
+  appelUnique,
+  evaluer,
+  lireLeCode,
+  nomDe,
+  option
+} from '../app/structure-du-code.test-helpers'
+import {
+  NON_INTERACTIVE_ENV,
+  claudeToolEvidenceKind,
+  environnementAgent
+} from '../providers/claude'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { backgroundSurvivalInvocationAsync } from '../runs/survivable-spawn'
 import { evidenceSatisfiesTask } from '../orchestration/orchestrator'
 import type { ExecutionEvidence } from '../providers/types'
 
@@ -300,11 +318,18 @@ describe('le shell du chat — connaissance conservée après l’ouverture du 2
     expect(NON_INTERACTIVE_ENV.GIT_CONFIG_VALUE_0).toBe('man')
   })
 
-  // Le premier étalement du bloc, commentaires sautés. Un retour à la ligne n'est pas une propriété.
-  const partDeLEnvHerite = (bloc: string): boolean =>
-    /envDuTour = environnementAgent\(\s*\{\s*(?:\/\/[^\n]*\s*)*\.\.\.\s*(?:process\.env|withClaudeAccountEnv\(\s*process\.env\s*(?=[,)]))(?![\w$.[])/.test(
-      bloc
-    )
+  /** Le premier élément de l'environnement EST l'hérité, nu ou réglé pour le compte ; rien d'autre. */
+  const partDeLEnvHerite = (code: ts.Node): boolean => {
+    const base = appelUnique(code, 'environnementAgent').arguments![0]!
+    const premier = ts.isObjectLiteralExpression(base) ? base.properties[0] : undefined
+    if (!premier || !ts.isSpreadAssignment(premier)) return false
+    const { expression } = premier
+    const depart =
+      ts.isCallExpression(expression) && nomDe(expression.expression) === 'withClaudeAccountEnv'
+        ? expression.arguments[0]!
+        : expression
+    return nomDe(depart) === 'process.env'
+  }
 
   it.each([
     ['nu', '...process.env,'],
@@ -312,7 +337,9 @@ describe('le shell du chat — connaissance conservée après l’ouverture du 2
     ['normalisé, appel coupé', '...withClaudeAccountEnv(\n  process.env,\n  compte()\n),'],
     ['après un commentaire', '// le compte\n...withClaudeAccountEnv(\n  process.env\n),']
   ])('accepte l’environnement hérité comme départ : %s', (_cas, depart) => {
-    expect(partDeLEnvHerite(`envDuTour = environnementAgent(\n{\n${depart}\n}`)).toBe(true)
+    expect(partDeLEnvHerite(analyser(`envDuTour = environnementAgent(\n{\n${depart}\n})`))).toBe(
+      true
+    )
   })
 
   it.each([
@@ -324,59 +351,53 @@ describe('le shell du chat — connaissance conservée après l’ouverture du 2
     ['une autre fonction', '...sansChemin(\n  process.env\n),'],
     ['l’hérité après autre chose', '...autreEnv,\n...process.env,']
   ])('refuse tout autre départ : %s', (_cas, depart) => {
-    expect(partDeLEnvHerite(`envDuTour = environnementAgent(\n{\n${depart}\n}`)).toBe(false)
+    expect(partDeLEnvHerite(analyser(`envDuTour = environnementAgent(\n{\n${depart}\n})`))).toBe(
+      false
+    )
   })
 
   it('applique réellement cet environnement au spawn (pas une constante morte)', () => {
-    const source = readFileSync(join(__dirname, '..', 'providers', 'claude.ts'), 'utf8')
-    // On assère la LIGNE de code, pas une mention : un commentaire citant la constante ferait
-    // passer un test qui ne prouve rien (erreur commise une première fois sur ce même fichier).
-    // L'objet env peut tenir sur PLUSIEURS lignes (il en porte trois depuis l'ajout du
-    // multi-comptes Claude) : on lit le BLOC entier, pas une ligne. Faire dépendre un garde de
-    // sécurité du formatage le rendait rouge sur un simple retour à la ligne, sans qu'aucune
-    // propriété n'ait bougé — et un garde qui crie à tort finit par ne plus être cru.
-    // fix-ok: b389b5fe a deplace l'objet `env: {` du spawn dans `environnementAgent(` — le
-    // repere litteral n'existait plus (indexOf = -1). On lit l'APPEL reel et la fonction.
-    // f8bd6612 (2026-10-21) calcule l'env UNE fois (`envDuTour`) et le passe au spawn ET
-    // au relais Windows : on lit cette affectation, puis on exige que le spawn l'utilise.
-    const start = source.indexOf('envDuTour = environnementAgent(')
-    expect(start).toBeGreaterThan(-1)
-    // (b) porte par la fonction : NON_INTERACTIVE_ENV etale EN DERNIER dans son retour.
-    expect(source).toMatch(/return \{\s*\.\.\.base,\s*\.\.\.\(agentEnv \?\? \{\}\),\s*\.\.\.NON_INTERACTIVE_ENV\s*\}/)
-    // Accolades COMPTÉES jusqu'à la fermeture correspondante. Une première version coupait au
-    // premier `}` suivant NON_INTERACTIVE_ENV : elle amputait tout ce qui venait après, si bien
-    // qu'un `...(invocation.env)` étalé APRÈS la constante — exactement la régression à empêcher —
-    // sortait vert. Vérifié en rejouant le garde sur une source volontairement fautive.
-    let depth = 0
-    let end = start
-    for (let index = source.indexOf('{', start); index < source.length; index += 1) {
-      if (source[index] === '{') depth += 1
-      else if (source[index] === '}') {
-        depth -= 1
-        if (depth === 0) {
-          end = index + 1
-          break
-        }
-      }
+    const claude = lireLeCode('src/main/providers/claude.ts')
+    // (a) l'env hérité est la BASE — sinon le fils perd PATH et consorts.
+    expect(partDeLEnvHerite(claude)).toBe(true)
+    // (b) le lancement reçoit cet environnement, ou celui du relais, qui en dérive.
+    const calcule = affectations(claude, 'envDuTour')
+    expect(calcule.map((a) => a.right)).toEqual([appelUnique(claude, 'environnementAgent')])
+    const remis = appels(claude, 'spawn')
+      .filter((lancement) => nomDe(lancement.arguments![0]!) === 'invocation.bin')
+      .map((lancement) => option(lancement, 'env'))
+    expect(remis.length).toBeGreaterThan(0)
+    for (const env of remis) {
+      const recu = (invocation: object): unknown =>
+        evaluer(env as ts.Expression, { invocation, envDuTour: 'du tour' })
+      expect(recu({})).toBe('du tour')
+      expect(recu({ env: 'du relais' })).toBe('du relais')
     }
-    const envBlock = source.slice(start, end)
-    // Ce qui est RÉELLEMENT protégé, et la façon de le vérifier sans dépendre du formatage :
-    //  (a) l'env hérité est la BASE — sinon le fils perd PATH et consorts ;
-    //  (b) NON_INTERACTIVE_ENV est le DERNIER élément avant l'accolade fermante — donc ni l'env
-    //      hérité ni celui de l'invocation ne peuvent réintroduire pager, aide ou invite.
-    // (b) s'exprime par la position, PAS par une liste de spreads : `...(invocation.env ?? {})`
-    // commence par une parenthèse et échappe à toute regex d'identifiant — une version
-    // intermédiaire de ce garde l'a appris en laissant passer, au vert, la régression même
-    // qu'il existe pour attraper.
-    // La base reste `process.env` — eventuellement NORMALISEE par `withClaudeAccountEnv`, qui
-    // pose ou RETIRE le seul CLAUDE_CONFIG_DIR (multi-comptes) et ne touche a rien d'autre.
-    // Ce n'est pas un desserrage : tout autre point de depart que l'env herite reste refuse.
-    expect(partDeLEnvHerite(envBlock)).toBe(true)
-    // Le spawn reçoit `envDuTour`, ou l'env du relais qui en DÉRIVE (étendu de son seul drapeau de
-    // lancement, que le relais retire avant de lancer le CLI).
-    expect(source).toContain('env: invocation.env ?? envDuTour,')
-    const relais = readFileSync(join(__dirname, '..', 'runs', 'survivable-spawn.ts'), 'utf8')
-    expect(relais).toMatch(/env: \{ \.\.\.baseEnv, ELECTRON_RUN_AS_NODE: '1' \}/)
+  })
+
+  it('ni l’environnement hérité ni celui du run ne rouvrent un pager ou une invite', () => {
+    const rouvert = Object.fromEntries(Object.keys(NON_INTERACTIVE_ENV).map((nom) => [nom, 'less']))
+    const env = environnementAgent({ PATH: 'x', ...rouvert }, { DU_RUN: '1', ...rouvert })
+    expect(env).toMatchObject({ PATH: 'x', DU_RUN: '1', ...NON_INTERACTIVE_ENV })
+  })
+
+  it('le relais Windows garde cet environnement, plus son seul drapeau de lancement', async () => {
+    const racine = mkdtempSync(join(tmpdir(), 'relais-env-'))
+    try {
+      const { env } = await backgroundSurvivalInvocationAsync(
+        'claude.exe',
+        [],
+        racine,
+        join(racine, 'agent.jsonl'),
+        '',
+        'win32',
+        undefined,
+        { ...NON_INTERACTIVE_ENV }
+      )
+      expect(env).toEqual({ ...NON_INTERACTIVE_ENV, ELECTRON_RUN_AS_NODE: '1' })
+    } finally {
+      supprimerArbre(racine)
+    }
   })
 })
 

@@ -36,10 +36,18 @@ describe('journal des saisies utilisateur', () => {
   // étaient deux lignes identiques — impossible de dire laquelle venait de la machine.
   it('écrit l’origine « mode-auto » d’un envoi automatique, et rien pour un texte tapé', async () => {
     await journaliserSaisie(
-      { conversationId: 'conv-113', texte: 'Reprends la mesure', voie: 'message', origine: 'mode-auto' },
+      {
+        conversationId: 'conv-113',
+        texte: 'Reprends la mesure',
+        voie: 'message',
+        origine: 'mode-auto'
+      },
       racine
     )
-    await journaliserSaisie({ conversationId: 'conv-113', texte: 'ou t’as mis le projet ?', voie: 'message' }, racine)
+    await journaliserSaisie(
+      { conversationId: 'conv-113', texte: 'ou t’as mis le projet ?', voie: 'message' },
+      racine
+    )
     const [auto, tape] = lire()
     expect(auto.origine).toBe('mode-auto')
     expect('origine' in tape).toBe(false)
@@ -63,7 +71,12 @@ describe('journal des saisies utilisateur', () => {
   })
 
   it('retrouve un texte injecté qui n’a jamais créé de tour', async () => {
-    expect(await journaliserSaisie({ conversationId: 'conv-30', texte: 'mon texte perdu', voie: 'orientation' }, racine)).toBe(true)
+    expect(
+      await journaliserSaisie(
+        { conversationId: 'conv-30', texte: 'mon texte perdu', voie: 'orientation' },
+        racine
+      )
+    ).toBe(true)
     const [entree] = lire()
     expect(entree.texte).toBe('mon texte perdu')
     expect(entree.conversationId).toBe('conv-30')
@@ -73,8 +86,14 @@ describe('journal des saisies utilisateur', () => {
 
   it('conserve TOUTES les saisies successives, sans en écraser aucune', async () => {
     const ecritures = [
-      journaliserSaisie({ conversationId: 'conv-30', texte: 'premier', voie: 'orientation' }, racine),
-      journaliserSaisie({ conversationId: 'conv-30', texte: 'deuxieme', voie: 'orientation' }, racine),
+      journaliserSaisie(
+        { conversationId: 'conv-30', texte: 'premier', voie: 'orientation' },
+        racine
+      ),
+      journaliserSaisie(
+        { conversationId: 'conv-30', texte: 'deuxieme', voie: 'orientation' },
+        racine
+      ),
       journaliserSaisie({ conversationId: 'conv-30', texte: 'troisieme', voie: 'message' }, racine)
     ]
     expect(await Promise.all(ecritures)).toEqual([true, true, true])
@@ -89,7 +108,9 @@ describe('journal des saisies utilisateur', () => {
   })
 
   it('ignore un texte vide — une trace sans contenu n’a rien sauvé', async () => {
-    expect(await journaliserSaisie({ conversationId: 'c', texte: '   ', voie: 'message' }, racine)).toBe(false)
+    expect(
+      await journaliserSaisie({ conversationId: 'c', texte: '   ', voie: 'message' }, racine)
+    ).toBe(false)
     expect(existsSync(journalSaisiePath(racine))).toBe(false)
   })
 
@@ -133,7 +154,10 @@ describe('journal des saisies — rattachement au tour', () => {
   it('ne rattache RIEN quand aucune saisie ne correspond (pas d alibi)', async () => {
     const racine = mkdtempSync(join(tmpdir(), 'saisie-tour-'))
     try {
-      await journaliserSaisie({ conversationId: 'c1', texte: 'autre chose', voie: 'message' }, racine)
+      await journaliserSaisie(
+        { conversationId: 'c1', texte: 'autre chose', voie: 'message' },
+        racine
+      )
       expect(await rattacherSaisieAuTour('c1', 'tour-1', 'repare les journaux', racine)).toBe(false)
       expect(saisieDuTour('c1', 'tour-1', racine)).toBeUndefined()
     } finally {
@@ -154,10 +178,7 @@ describe('journal des saisies — rattachement au tour', () => {
     }
   })
 
-  it('le tour de chat rattache reellement sa saisie', () => {
-    const source = readFileSync(join(__dirname, '..', 'chat', 'run-pilot-chat.ts'), 'utf8')
-    expect(source).toContain('rattacherSaisieAuTour(')
-  })
+  // Le tour de chat appelle bien ce rattachement : `chat/run-pilot-chat.test.ts`.
 })
 
 /**

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import ts from 'typescript'
+import { appelUnique, lireLeCode } from '../app/structure-du-code.test-helpers'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -125,10 +127,12 @@ describe('reglagesCliAutowin — garde Bash/Edit/Write en échec fermé', () => 
   })
 
   it('`send` passe par gardeNpmDuLancement avec le dossier de réglages du lancement', () => {
-    const source = readFileSync(join(__dirname, 'claude.ts'), 'utf8')
-    expect(source).toMatch(
-      /const reglages = reglagesCliAutowin\(\s*hookGarde,\s*await gardeNpmDuLancement\(settingsDir, modAutowin\)\s*\)/
-    )
+    const claude = lireLeCode('src/main/providers/claude.ts')
+    const garde = appelUnique(claude, 'gardeNpmDuLancement')
+    expect(garde.arguments!.map((a) => a.getText())).toEqual(['settingsDir', 'modAutowin'])
+    // Attendue, et remise à la place de la garde npm.
+    expect(ts.isAwaitExpression(garde.parent)).toBe(true)
+    expect(appelUnique(claude, 'reglagesCliAutowin').arguments![1]).toBe(garde.parent)
   })
 })
 

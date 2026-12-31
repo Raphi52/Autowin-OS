@@ -116,6 +116,13 @@ describe('edit_file — le Stop de l’utilisateur coupe la vérification automa
     const bus = busSur(repo)
     const controller = new AbortController()
     bus.signalDuTour = () => controller.signal
+    const lancer = bus.spawnVerify.bind(bus)
+    let lancees = 0
+    let rendues = 0
+    bus.spawnVerify = (...args) => {
+      lancees++
+      return lancer(...args).finally(() => rendues++)
+    }
 
     const promesse = bus.exec(
       'edit_file',
@@ -128,11 +135,17 @@ describe('edit_file — le Stop de l’utilisateur coupe la vérification automa
     )
     // Le Stop doit tomber PENDANT la verification : on attend que le runner ait vraiment demarre.
     await attendreQue(() => existsSync(temoin))
+    const lanceesAuStop = lancees
     controller.abort('user')
+    // « Tout de suite », sans chronomètre : le Stop rend la vérification lui-même, avant la fin du processus tué et
+    // avant toute minuterie. La suite (retirer la copie) ne dépend que du disque : aucune borne en secondes n'y tient.
+    await new Promise((suite) => setImmediate(suite))
+    expect(rendues).toBe(lanceesAuStop)
 
     const result = (await promesse) as { ok?: boolean; error?: string }
     // Le runner dort plus longtemps que la limite de ce test : revenir ne vient que de la mise a mort.
     expect(result.ok).toBe(false)
+    expect(lancees, 'aucune vérification relancée après le Stop').toBe(lanceesAuStop)
     expect(String(result.error)).toContain('arrêtée par l’utilisateur')
     // Rien n'est prouve, donc rien n'est publie : le depot garde son contenu d'origine.
     expect(readFileSync(join(repo, 'sujet.ts'), 'utf8')).toContain('number => 1')

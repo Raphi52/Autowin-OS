@@ -4,8 +4,15 @@
  * Canal : la variable AUTOWIN_CONVERSATION_ID posée dans l'environnement du processus de l'agent.
  */
 import { describe, expect, it } from 'vitest'
+import type ts from 'typescript'
+import {
+  appelUnique,
+  evaluer,
+  lireLeCode,
+  nomDonneA,
+  option
+} from '../app/structure-du-code.test-helpers'
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CostAggregator } from '../dashboards/cost'
 import { Orchestrator } from './orchestrator'
@@ -152,29 +159,21 @@ describe('le fil voyage aussi jusqu’à l’agent Codex', () => {
   })
 
   it('codex.ts remet cet environnement au lancement survivable', () => {
-    const src = readFileSync(join(process.cwd(), 'src', 'main', 'providers', 'codex.ts'), 'utf8')
-    const debut = src.indexOf('spawnSurvivable({')
-    expect(debut).toBeGreaterThanOrEqual(0)
-    // L'objet de l'appel, de son accolade ouvrante à sa fermante. Les commentaires ne comptent pas
-    // (un `env` commenté ne serait pas lancé), ni les retours à la ligne : une fenêtre de caractères
-    // bruts casse dès que l'appel s'allonge.
-    let profondeur = 0
-    let fin = -1
-    for (let i = debut; i < src.length && fin < 0; i++) {
-      if (src[i] === '{') profondeur++
-      else if (src[i] === '}' && --profondeur === 0) fin = i + 1
-    }
-    expect(fin).toBeGreaterThan(debut)
-    const appel = src
-      .slice(debut, fin)
-      .replace(/\/\/[^\n]*/g, '')
-      .replace(/\s+/g, ' ')
-    // L'environnement se calcule avant l'appel : la vérification des contrôles lit le même compte.
-    // Les deux maillons comptent, la constante sans son usage ne serait pas lancée.
-    expect(src.slice(0, debut)).toMatch(
-      /const env = environnementCodex\(process\.env, \{\s*\.\.\.execution\.agentEnv,/
-    )
-    expect(appel).toMatch(/env: \{ \.\.\.env,/)
+    const codex = lireLeCode('src/main/providers/codex.ts')
+    // Les deux maillons comptent : calculé sans être remis, l'environnement ne sert à rien.
+    const calcul = appelUnique(codex, 'environnementCodex')
+    const recu = evaluer(calcul.arguments![1]!, {
+      execution: { agentEnv: { AUTOWIN_CONVERSATION_ID: 'conv-77' } },
+      mcp: undefined
+    })
+    expect(recu).toMatchObject({ AUTOWIN_CONVERSATION_ID: 'conv-77' })
+    const remis = option(appelUnique(codex, 'spawnSurvivable'), 'env') as ts.Expression
+    const lance = evaluer(remis, {
+      [nomDonneA(calcul)]: { AUTOWIN_CONVERSATION_ID: 'conv-77' },
+      opts: {},
+      copieALaDemande: undefined
+    })
+    expect(lance).toMatchObject({ AUTOWIN_CONVERSATION_ID: 'conv-77' })
   })
 })
 

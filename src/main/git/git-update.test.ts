@@ -10,7 +10,6 @@ import {
   parseIncomingCommits,
   type GitRunner
 } from './git-update'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
 
 /** Clé exacte de la commande qui lit les commits entrants (cf. `readIncoming`). */
 const LOG_INCOMING =
@@ -681,28 +680,7 @@ describe('applyUpdate — jamais de mutation silencieuse dune branche', () => {
  * déclenchaient aucun bouton chez les collègues.
  */
 describe('le check de mise à jour vise le DÉPÔT, pas le dossier de lancement', () => {
-  const source = sourceProcessPrincipal()
-  const handlers = source.slice(
-    source.indexOf("ipcMain.handle('update:check'"),
-    source.indexOf("ipcMain.handle('update:apply'") + 900
-  )
-
-  it('passe le workspace canonique aux deux handlers', () => {
-    // Les deux passent par le suivi du processus principal (`suivi-maj.ts`, conv-178), qui appelle
-    // `checkForUpdate` / `applyUpdate` avec le dossier reçu ici.
-    expect(handlers).toContain('suiviMaj.verifier(os.executionWorkspace)')
-    expect(handlers).toContain('suiviMaj.appliquer(os.executionWorkspace')
-  })
-
-  it('n’utilise plus process.cwd() pour la mise à jour', () => {
-    // On écarte les lignes de commentaire : elles CITENT `process.cwd()` pour expliquer le défaut.
-    const code = handlers
-      .split('\n')
-      .filter((line) => !line.trim().startsWith('//'))
-      .join('\n')
-    expect(code).not.toContain('process.cwd()')
-  })
-
+  // Le dossier que les deux canaux remettent est joué par `ipc/chat-application.maj.test.ts`.
   it('une erreur de fetch reste silencieuse — d’où l’importance du bon dossier', () => {
     // Confirme le mécanisme du symptôme : hors dépôt, aucun signal n'atteint l'utilisateur.
     const throwing: GitRunner = async () => {

@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { appels, appelUnique, lireLeCode } from '../app/structure-du-code.test-helpers'
 import { resoudreBash } from '../chat/relance-taches-de-fond'
 import { DELAI_COMMANDE_MAX_MS, envDelaisCommandes } from './claude'
 
@@ -24,8 +25,11 @@ describe('délais d’une commande du terminal des agents Claude', () => {
   })
 
   it('est câblé dans l’environnement du CLI lancé, sans condition d’outil direct', () => {
-    const source = readFileSync(join(__dirname, 'claude.ts'), 'utf8')
-    expect(source).toMatch(/\n\s+\.\.\.envDelaisCommandes\(process\.env\),/)
+    const claude = lireLeCode('src/main/providers/claude.ts')
+    const [ajout] = appels(claude, 'envDelaisCommandes')
+    // Étalé tel quel, au premier niveau : une condition le laisserait absent d'une partie des lancements.
+    expect(ts.isSpreadAssignment(ajout!.parent)).toBe(true)
+    expect(ajout!.parent.parent.parent).toBe(appelUnique(claude, 'environnementAgent'))
   })
 })
 

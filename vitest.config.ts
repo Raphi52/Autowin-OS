@@ -1,6 +1,5 @@
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { defineConfig } from 'vitest/config'
+import { PROGRAMMES_DU_RELAIS, racineDonneesDuLancement } from './tests/racine-donnees'
 import SuitesLonguesDAbord from './tests/suites-longues-d-abord'
 
 /**
@@ -20,13 +19,13 @@ uns\conv-1` contenait 6 396 dossiers de run et
  * l'énumère.
  *
  * `app-data.ts` résout sa racine via `process.env.APPDATA`, donc la fixer ici couvre TOUS les stores de
- * TOUS les tests d'un coup : conversations, tâches planifiées, coûts, runs, traces. Chemin stable et non
- * aléatoire, pour qu'un test qui écrit puis relit fonctionne, et pour qu'on puisse le vider d'un geste.
+ * TOUS les tests d'un coup : conversations, tâches planifiées, coûts, runs, traces. Chemin fixe pendant tout le
+ * lancement, pour qu'un test qui écrit puis relit fonctionne, et propre à lui (`tests/racine-donnees.ts`).
  *
  * Si un test échoue à cause de ça, c'est un FINDING et non une régression : il dépendait des données
  * réelles du poste, donc il n'était pas reproductible ailleurs.
  */
-const RACINE_DONNEES_TESTS = join(tmpdir(), 'autowin-tests-appdata')
+const RACINE_DONNEES_TESTS = racineDonneesDuLancement()
 
 /**
  * Sur ce poste, un fichier remplacé par renommage peut attendre 10 à 21 s (Windows, mesuré le 2026-12-31 dans les
@@ -238,7 +237,7 @@ export default defineConfig({
       APPDATA: RACINE_DONNEES_TESTS,
       // Le programme qui lance les agents (survivable-spawn.ts) se compile une fois par racine de
       // journaux. Chaque test ouvre la sienne : sans dossier commun, chacun referait la compilation.
-      AUTOWIN_RELAIS_PROGRAMMES: join(RACINE_DONNEES_TESTS, 'programmes-du-relais'),
+      AUTOWIN_RELAIS_PROGRAMMES: PROGRAMMES_DU_RELAIS,
       // Un groupe à part, sans plafond : Windows refuse d'entrer dans celui des agents de l'app à une suite
       // lancée hors de lui, et ce refus remplissait un diagnostic que les tests attendent vide.
       AUTOWIN_PLAFOND_PROCESSEUR: `100:tests-${process.pid}`
@@ -253,11 +252,15 @@ export default defineConfig({
      * Gardes et cas limites : `tests/temp-cleanup.test.ts`.
      */
     // La place du poste d'abord : le nettoyage date alors ses dossiers du vrai départ, et elle est rendue après lui.
-    globalSetup: ['./tests/place-de-tests.ts', './tests/global-nettoyage-temp.ts'],
+    globalSetup: [
+      './tests/place-de-tests.ts',
+      './tests/global-nettoyage-temp.ts',
+      './tests/racine-donnees.ts'
+    ],
     /**
      * Voir `tests/reinit-couts-session.ts` : le magasin de cumuls de session CLI est persistant par
-     * conception, la racine de donnees des tests est stable — il doit donc etre vide avant chaque
-     * test, sinon le meme scenario rend un cout au premier passage et 0 au suivant.
+     * conception, et tous les fichiers d'un lancement ont la meme racine de donnees — il doit donc etre
+     * vide avant chaque test, sinon le meme scenario rend un cout dans un fichier et 0 au suivant.
      */
     setupFiles: ['./tests/reinit-couts-session.ts'],
     /*
