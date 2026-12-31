@@ -1,8 +1,11 @@
-import { execFileSync } from 'node:child_process'
+import '../fichiers/disque-en-memoire.test-helpers'
+import { execFile, execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { promisify } from 'node:util'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AppCommandBus } from '../commands/commands'
 import {
   copieCouvreLeDossier,
@@ -24,37 +27,92 @@ import { supprimerArbre } from '../fichiers/fs-supprimer'
  * une question que personne ne pose.
  */
 
-const aNettoyer: string[] = []
-afterEach(() => {
-  for (const chemin of aNettoyer.splice(0)) supprimerArbre(chemin)
+/**
+ * LE VRAI DISQUE N'EST TOUCHÉ QUE LÀ OÙ GIT TRAVAILLE. Un appel disque ou une commande git peut attendre
+ * 10 s quand le disque du poste se fige, et chaque cas en enchaînait une centaine : trois retenus suffisaient
+ * à dépasser ses 20 s. Un seul dépôt est donc préparé, en deux commandes, et ses copies liées sont extraites
+ * ensemble avant les cas : trois cas où git nomme les changements les reçoivent. Les autres dossiers viennent
+ * de `mkdtempSync`, en mémoire.
+ */
+// Hors de `mkdtempSync` : git ne voit pas le disque en mémoire. `git init` crée le dossier lui-même.
+const racineGit = join(tmpdir(), `aos-verify-git-${randomUUID()}`)
+/** Les deux commits, jamais extraits ici : les cas en reçoivent des copies liées (`copiesLiees`). */
+const depot = join(racineGit, 'depot')
+let commitDeBase = ''
+/** Un commit posé par-dessus la base : `a.ts` modifié, `engage.ts` ajouté, `parti.ts` retiré. */
+let commitLocal = ''
+
+const FICHIERS_DE_BASE = {
+  'package.json': JSON.stringify({ scripts: { 'test:unit': 'x' } }),
+  'src/a.ts': 'export const a = 1\n',
+  'src/parti.ts': 'export const parti = true\n'
+}
+
+function git(args: string[], input = ''): string {
+  return execFileSync('git', args, { encoding: 'utf8', input, windowsHide: true })
+}
+
+beforeAll(() => {
+  const ecrire = (chemin: string, contenu: string): string =>
+    `M 100644 inline ${chemin}\ndata ${Buffer.byteLength(contenu)}\n${contenu}\n`
+  const commit = (marque: number, changements: string[]): string =>
+    `commit refs/heads/essai\nmark :${marque}\ncommitter t <t@t.t> 0 +0000\ndata 0\n${changements.join('')}\n`
+  git(['init', '-q', '--template=', depot])
+  const shas = git(
+    ['-C', depot, 'fast-import', '--quiet'],
+    commit(
+      1,
+      Object.entries(FICHIERS_DE_BASE).map(([chemin, contenu]) => ecrire(chemin, contenu))
+    ) +
+      commit(2, [
+        ecrire('src/a.ts', 'export const a = 2 // commité localement\n'),
+        ecrire('src/engage.ts', 'export const engage = 1\n'),
+        'D src/parti.ts\n'
+      ]) +
+      'get-mark :1\nget-mark :2\n'
+  )
+  ;[commitDeBase, commitLocal] = shas.trim().split('\n')
+})
+afterAll(() => supprimerArbre(racineGit))
+
+/** Des dossiers git RÉELS et modifiables, un seul cas par dossier : c'est git qui nomme leurs changements. */
+const copiesLiees = {
+  enCours: join(racineGit, 'en-cours'),
+  commiteLocal: join(racineGit, 'commite-local'),
+  commiteCopie: join(racineGit, 'commite-copie'),
+  retabliLocal: join(racineGit, 'retabli-local'),
+  retabliCopie: join(racineGit, 'retabli-copie')
+}
+beforeAll(async () => {
+  await Promise.all(
+    Object.values(copiesLiees).map((dossier) =>
+      promisify(execFile)(
+        'git',
+        [
+          '-C',
+          depot,
+          // Les contenus se comparent au caractère près : l'extraction garde les fins de ligne.
+          '-c',
+          'core.autocrlf=false',
+          'worktree',
+          'add',
+          '-q',
+          '--detach',
+          dossier,
+          dossier === copiesLiees.commiteLocal ? commitLocal : commitDeBase
+        ],
+        { windowsHide: true }
+      )
+    )
+  )
 })
 
-function git(cwd: string, ...args: string[]): void {
-  execFileSync('git', args, { cwd, stdio: 'ignore', windowsHide: true })
-}
-
-/** Espace de travail RÉEL (dépôt git) : c'est git qui nomme les fichiers non committés. */
-function espaceDeTravail(): string {
-  const racine = mkdtempSync(join(tmpdir(), 'aos-verify-ws-'))
-  aNettoyer.push(racine)
-  writeFileSync(join(racine, 'package.json'), JSON.stringify({ scripts: { 'test:unit': 'x' } }))
-  mkdirSync(join(racine, 'src'), { recursive: true })
-  writeFileSync(join(racine, 'src', 'a.ts'), 'export const a = 1\n')
-  writeFileSync(join(racine, 'src', 'parti.ts'), 'export const parti = true\n')
-  git(racine, 'init')
-  git(racine, 'add', '.')
-  git(racine, '-c', 'user.email=t@t.t', '-c', 'user.name=t', 'commit', '-m', 'base', '--no-verify')
-  return racine
-}
-
-/** La copie telle qu'un `git worktree add` la rend : le COMMIT, sans le travail en cours. */
-function copieSurLeCommit(source: string): string {
+/** Les fichiers du commit de base, sans dépôt : ce que `verify` y change se lit fichier par fichier. */
+function copieSurLeCommit(): string {
   const copie = mkdtempSync(join(tmpdir(), 'aos-verify-copie-'))
-  aNettoyer.push(copie)
-  writeFileSync(join(copie, 'package.json'), readFileSync(join(source, 'package.json')))
-  mkdirSync(join(copie, 'src'), { recursive: true })
-  writeFileSync(join(copie, 'src', 'a.ts'), 'export const a = 1\n')
-  writeFileSync(join(copie, 'src', 'parti.ts'), 'export const parti = true\n')
+  mkdirSync(join(copie, 'src'))
+  for (const [chemin, contenu] of Object.entries(FICHIERS_DE_BASE))
+    writeFileSync(join(copie, chemin), contenu)
   return copie
 }
 
@@ -85,8 +143,8 @@ function busSur(
 
 describe('verify — la suite tourne dans une copie isolée, à l’état courant', () => {
   it('la commande part dans la COPIE, jamais dans le dossier partagé', async () => {
-    const workspace = espaceDeTravail()
-    const copie = copieSurLeCommit(workspace)
+    const workspace = copieSurLeCommit()
+    const copie = copieSurLeCommit()
     const { bus, dossiers } = busSur(workspace, copie)
 
     await bus.exec('verify', {}, 'conv-1')
@@ -96,8 +154,8 @@ describe('verify — la suite tourne dans une copie isolée, à l’état couran
   })
 
   it('la copie porte le travail NON COMMITTÉ : modifié, ajouté, supprimé', async () => {
-    const workspace = espaceDeTravail()
-    const copie = copieSurLeCommit(workspace)
+    const workspace = copiesLiees.enCours
+    const copie = copieSurLeCommit()
     // L'état courant : un fichier modifié, un fichier tout neuf dans un dossier neuf, un supprimé.
     writeFileSync(join(workspace, 'src', 'a.ts'), 'export const a = 2 // en cours\n')
     mkdirSync(join(workspace, 'src', 'neuf'), { recursive: true })
@@ -128,27 +186,9 @@ describe('verify — la suite tourne dans une copie isolée, à l’état couran
    * L'état courant, c'est le commit LOCAL plus le travail en cours : pas le commit de la copie.
    */
   it('la copie porte aussi ce qui est COMMITÉ localement après son propre commit', async () => {
-    const workspace = espaceDeTravail()
-    const parent = mkdtempSync(join(tmpdir(), 'aos-verify-wt-'))
-    aNettoyer.push(parent)
-    const copie = join(parent, 'copie')
+    const workspace = copiesLiees.commiteLocal
     // Une VRAIE copie git, née sur le commit d'avant, comme celle de `verify`.
-    git(workspace, 'worktree', 'add', '--detach', copie, 'HEAD')
-    writeFileSync(join(workspace, 'src', 'a.ts'), 'export const a = 2 // commité localement\n')
-    writeFileSync(join(workspace, 'src', 'engage.ts'), 'export const engage = 1\n')
-    rmSync(join(workspace, 'src', 'parti.ts'))
-    git(workspace, 'add', '-A')
-    git(
-      workspace,
-      '-c',
-      'user.email=t@t.t',
-      '-c',
-      'user.name=t',
-      'commit',
-      '-m',
-      'local',
-      '--no-verify'
-    )
+    const copie = copiesLiees.commiteCopie
     const { bus } = busSur(workspace, copie)
 
     await bus.exec('verify', {}, 'conv-1')
@@ -168,11 +208,8 @@ describe('verify — la suite tourne dans une copie isolée, à l’état couran
    * et un autre déjà rétabli, alors que `npm run typecheck:web` rendait 0 dans le vrai dépôt.
    */
   it('la copie oublie ce qui a été rétabli ou supprimé depuis la vérification d’avant', async () => {
-    const workspace = espaceDeTravail()
-    const parent = mkdtempSync(join(tmpdir(), 'aos-verify-wt-'))
-    aNettoyer.push(parent)
-    const copie = join(parent, 'copie')
-    git(workspace, 'worktree', 'add', '--detach', copie, 'HEAD')
+    const workspace = copiesLiees.retabliLocal
+    const copie = copiesLiees.retabliCopie
     writeFileSync(join(workspace, 'src', 'a.ts'), 'export const a = 2 // essai\n')
     writeFileSync(join(workspace, 'src', 'essai.test.ts'), 'export {}\n')
     const { bus } = busSur(workspace, copie)
@@ -189,7 +226,7 @@ describe('verify — la suite tourne dans une copie isolée, à l’état couran
   })
 
   it('sans isolation possible, le verdict le DIT au lieu de passer pour un verdict propre', async () => {
-    const workspace = espaceDeTravail()
+    const workspace = copieSurLeCommit()
     const { bus, dossiers } = busSur(workspace, undefined)
 
     // `exec` enveloppe le résultat : le verdict vit dans `data`.
@@ -206,8 +243,8 @@ describe('verify — la suite tourne dans une copie isolée, à l’état couran
    * L'écart grandit avec les commits distants : le gel aussi.
    */
   it('reporter beaucoup de fichiers laisse le processus principal tourner', async () => {
-    const workspace = espaceDeTravail()
-    const copie = copieSurLeCommit(workspace)
+    const workspace = copieSurLeCommit()
+    const copie = copieSurLeCommit()
     const chemins = Array.from({ length: 40 }, (_, i) => `src/f${i}.ts`)
     for (const chemin of chemins) writeFileSync(join(workspace, chemin), `export const c = 1\n`)
 
@@ -227,8 +264,8 @@ describe('verify — la suite tourne dans une copie isolée, à l’état couran
   })
 
   it('deux verify simultanés sur la même copie ne recopient pas les mêmes fichiers', async () => {
-    const workspace = espaceDeTravail()
-    const copie = copieSurLeCommit(workspace)
+    const workspace = copieSurLeCommit()
+    const copie = copieSurLeCommit()
     const chemins = Array.from({ length: 20 }, (_, i) => `src/g${i}.ts`)
     for (const chemin of chemins) writeFileSync(join(workspace, chemin), `export const g = 1\n`)
 
@@ -248,11 +285,13 @@ describe('verify — la suite tourne dans une copie isolée, à l’état couran
    * dépôt ouvert au démarrage (`os.ts`, `baseRepo`), pas de celui du fil.
    */
   it('un fil rangé sur un AUTRE dépôt est vérifié chez lui, jamais dans une copie de l’app', async () => {
-    const depotDeLApp = espaceDeTravail()
-    const copieDeLApp = copieSurLeCommit(depotDeLApp)
-    const depotDuFil = espaceDeTravail()
+    const depotDeLApp = copieSurLeCommit()
+    const copieDeLApp = copieSurLeCommit()
+    const depotDuFil = copieSurLeCommit()
     writeFileSync(join(depotDuFil, 'src', 'a.ts'), 'export const a = 2 // travail du fil\n')
     const { bus, dossiers } = busSur(depotDeLApp, copieDeLApp, depotDuFil)
+    // Nommé sans git : si `verify` se trompait de copie, ce fichier y serait bel et bien déposé.
+    bus.fichiersNonCommites = async (cwd) => (cwd === depotDuFil ? ['src/a.ts'] : [])
 
     const brut = (await bus.exec('verify', {}, 'conv-1')) as { data?: { output?: string } }
 
