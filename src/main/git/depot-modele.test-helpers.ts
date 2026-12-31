@@ -39,7 +39,8 @@ export function depotModele(construire: (racine: string) => void): (cible: strin
       }
       modele = racine
     }
-    cpSync(modele, cible, { recursive: true })
+    // Sous l'Electron de l'app, `cpSync` date sinon la copie de maintenant : git la croirait modifiée.
+    cpSync(modele, cible, { recursive: true, preserveTimestamps: true })
     daterLIndex(cible)
   }
 }
