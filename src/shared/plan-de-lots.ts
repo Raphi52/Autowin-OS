@@ -842,6 +842,7 @@ export function plansPourLaListe(plans: readonly PlanDeLots[]): PlanDansLaListe[
       sortie.push({
         id: plan.id,
         chef: plan.chef,
+        titre: plan.titre,
         total: plan.lots.length,
         actuel,
         lots,

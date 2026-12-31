@@ -3,7 +3,7 @@
  *
  * La scène (`ville-scene.ts`) dessine ; ce composant choisit le projet, la personne, le jour et la
  * demande regardés. Un animal est une demande du jour choisi,
- * aujourd'hui pour commencer. La liste des demandes dit la même chose que la 3D : elle sert de légende,
+ * aujourd'hui pour commencer ; un plan de lots, un gros panda qui réunit tous ses lots. La liste des demandes dit la même chose que la 3D : elle sert de légende,
  * et de chemin au clavier.
  */
 import {
@@ -42,6 +42,7 @@ import { useTextesVille, type CleVille } from '../textes-ecrans/ville'
 import { signalerSceneSousLaBarre } from '../theme-mode'
 import { dernierSigneDe, friseDesHeures } from './heures-de-ville'
 import { cleDuJour, joursDesDemandes, joursDeVille } from './jours-de-ville'
+import { plansEnVille, usePlansDeLots, type PlanEnVille } from './lots-de-ville'
 import { couleurDeLaDemande, partEcrite, pourcent, quartiersDeVille } from './plan-de-ville'
 import {
   abonnerAuDirect,
@@ -70,6 +71,14 @@ const FICHIERS_MONTRES = 12
 /** Tant que la frise n'est pas mesurée (un test, un écran caché), elle s'étale sur cette largeur. */
 const LARGEUR_SANS_MESURE = 1_000
 const VIDE: ProjetDeVille = { cle: '', nom: '', demandes: [] }
+
+interface LigneDeListe {
+  d: DemandeDeVille
+  cle: string
+  couleur: string
+  genre?: 'plan' | 'lot'
+  plan?: PlanEnVille
+}
 
 const pourCent = (part: number): string => `${(part * 100).toFixed(2)}%`
 
@@ -235,13 +244,32 @@ export default function VilleAccueil({
       .map((x, rang) => ({ d: x.d, cle: x.cle, couleur: couleurDeLaDemande(rang) }))
       .filter((x) => !personneLue || x.d.personne.cle === personneLue)
   }, [demandes, cles, jour, personneLue])
-  const choisieLue = duJour.some((x) => x.cle === choisie) ? choisie : null
+  const plansDeLots = usePlansDeLots(actif)
+  /** Les plans dont un lot est du jour, à la couleur de leur premier lot montré. */
+  const plans = useMemo(
+    () =>
+      plansEnVille(plansDeLots, demandes, cles, new Set(duJour.map((x) => x.cle))).map((plan) => ({
+        plan,
+        d: plan.d,
+        cle: plan.cle,
+        couleur: duJour.find((x) => plan.membres.has(x.cle))?.couleur ?? ''
+      })),
+    [plansDeLots, demandes, cles, duJour]
+  )
+  const montrables = useMemo(
+    (): { d: DemandeDeVille; cle: string; couleur: string; plan?: PlanEnVille }[] => [
+      ...duJour,
+      ...plans
+    ],
+    [duJour, plans]
+  )
+  const choisieLue = montrables.some((x) => x.cle === choisie) ? choisie : null
   const survolee = survol && 'demande' in survol ? survol.demande : designee
-  const montree = duJour.some((x) => x.cle === survolee) ? survolee : choisieLue
+  const montree = montrables.some((x) => x.cle === survolee) ? survolee : choisieLue
 
   const enScene = useMemo(
     (): DemandeEnScene[] =>
-      duJour.map(({ d, cle, couleur }) => {
+      montrables.map(({ d, cle, couleur, plan }) => {
         const auteur = d.collegue
           ? collegues.find((a) => a.collegue.poste.toLowerCase() === d.collegue?.toLowerCase())
               ?.collegue
@@ -251,22 +279,23 @@ export default function VilleAccueil({
           titre: d.titre,
           couleur,
           enCours: d.statut === 'en-cours',
-          animal: auteur?.animal ?? 'tanuki',
+          animal: plan ? 'panda' : (auteur?.animal ?? 'tanuki'),
+          ...(plan ? { membres: plan.membres } : {}),
           fichiers: new Map(
             d.fichiers.map((f) => [f.toLowerCase(), d.ecrites?.[f.toLowerCase()] ?? null])
           )
         }
       }),
-    [duJour, collegues, animal]
+    [montrables, collegues, animal]
   )
   const quartiers = useMemo(
     () =>
       quartiersDeVille(
         projet,
-        duJour.map((x) => x.d),
+        montrables.map((x) => x.d),
         { racine: t('ville.racine'), autres: t('ville.autres') }
       ),
-    [projet, duJour, t]
+    [projet, montrables, t]
   )
   const voisines = useMemo(
     () =>
@@ -464,8 +493,11 @@ export default function VilleAccueil({
     fichier: string
   ): { cle: string; titre: string; couleur: string; part: number | null }[] => {
     const total = projet.batiments?.[fichier]?.lignes
-    return duJour
-      .filter(({ d }) => d.fichiers.some((f) => f.toLowerCase() === fichier))
+    const touche = ({ d }: { d: DemandeDeVille }): boolean =>
+      d.fichiers.some((f) => f.toLowerCase() === fichier)
+    const lesSiennes = duJour.filter(touche)
+    // Écrit un autre jour par un lot du plan : seul le gros panda peut en répondre.
+    return (lesSiennes.length ? lesSiennes : plans.filter(touche))
       .map(({ d, cle, couleur }) => {
         const lignes = d.ecrites?.[fichier]?.reduce((s, n) => s + n, 0)
         const part = total && lignes !== undefined ? lignes / total : null
@@ -539,17 +571,112 @@ export default function VilleAccueil({
         auteurs: auteurs.slice(0, 3)
       }
     }
-    const x = duJour.find((y) => y.cle === survol.demande)
+    const x = montrables.find((y) => y.cle === survol.demande)
     if (!x) return null
     const signe = dernierSigneDe(x.d, lueLe)
     const vu = signe === undefined ? '' : t('ville.dernierSigne', { heure: heureDe(signe) })
     return { titre: x.d.titre, note: [vu, bilanDe(x.d)].filter(Boolean).join(' · '), auteurs: [] }
+  })()
+  /** La plus récente d'abord ; les lots d'un plan se suivent sous lui, à la place du dernier d'entre eux. */
+  const enListe = ((): LigneDeListe[] => {
+    const recentes = [...duJour].reverse()
+    const places = new Set<string>()
+    return recentes.flatMap((x): LigneDeListe[] => {
+      const groupe = plans.find((p) => p.plan.membres.has(x.cle))
+      if (!groupe) return [x]
+      if (places.has(groupe.cle)) return []
+      places.add(groupe.cle)
+      const siens = recentes.filter((y) => groupe.plan.membres.has(y.cle))
+      return [
+        { ...groupe, genre: 'plan' },
+        ...siens.map((y): LigneDeListe => ({ ...y, genre: 'lot' }))
+      ]
+    })
   })()
   const auTravail = duJour.filter(({ d }) => d.statut === 'en-cours').length
   const ecrits = new Set(duJour.flatMap(({ d }) => d.fichiers.map((f) => f.toLowerCase()))).size
   const dernierJour = jours.findLast((j) => j.demandes > 0)
   const dire = (moment: number, options: Intl.DateTimeFormatOptions): string =>
     formaterDate(moment, options)
+
+  /** Une demande de la liste, un plan de lots, ou l'un de ses lots, rangé sous lui. */
+  const ligne = ({ d, cle, couleur, genre, plan }: LigneDeListe): React.JSX.Element => {
+    // Un plan se regarde pour tout ce qu'il a touché : sa liste n'est pas coupée.
+    const montres = plan ? Infinity : FICHIERS_MONTRES
+    const ouverte = cle === choisieLue
+    return (
+      <li
+        key={cle}
+        ref={ouverte ? choisieRef : undefined}
+        data-ouverte={ouverte || undefined}
+        data-genre={genre}
+        onPointerEnter={() => setDesignee(cle)}
+        onPointerLeave={() => setDesignee(null)}
+      >
+        <button type="button" aria-expanded={ouverte} onClick={() => choisir(cle)}>
+          <i style={{ background: couleur }} data-statut={d.statut} />
+          <span className="ville__titre">{genre === 'lot' ? d.titreDuFil : d.titre}</span>
+          <span className="ville__detail">
+            {personnes.length > 1 ? `${nomDe(d)} · ` : ''}
+            {plan ? `${t('ville.lots', { n: plan.lots, total: plan.total })} · ` : ''}
+            {d.statut === 'refuse' ? (
+              <b>{t('statut.refuse')}</b>
+            ) : (
+              t(`statut.${d.statut}` as CleVille)
+            )}{' '}
+            ·{' '}
+            {d.fichiers.length > 1
+              ? t('ville.fichiers', { n: d.fichiers.length })
+              : t(d.fichiers.length ? 'ville.fichier' : 'ville.sansFichier')}
+          </span>
+        </button>
+        {ouverte ? (
+          <div className="ville__fiche">
+            <p>
+              {[
+                plan ? '' : d.titreDuFil,
+                d.debut ? formaterDate(d.debut, { dateStyle: 'medium', timeStyle: 'short' }) : ''
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+            {d.fichiers.length ? <p>{bilanDe(d)}</p> : null}
+            <ul>
+              {d.fichiers.slice(0, montres).map((f) => {
+                const part = partEcrite(
+                  {
+                    ...d,
+                    ecrites: Object.fromEntries(
+                      Object.entries(d.ecrites ?? {}).filter(([c]) => c === f.toLowerCase())
+                    )
+                  },
+                  projet.batiments
+                )
+                return (
+                  <li key={f}>
+                    <b>{part ? pourcent(part.lignes / part.total) : '?'}</b> {f}
+                  </li>
+                )
+              })}
+              {d.fichiers.length > montres ? (
+                <li>{t('ville.reste', { n: d.fichiers.length - montres })}</li>
+              ) : null}
+            </ul>
+            <button
+              type="button"
+              data-testid="ville-ouvrir-fil"
+              onClick={() => void ouvrirLeFil(d)}
+            >
+              {t('ville.ouvrirFil')}
+            </button>
+            <button type="button" onClick={() => setChoisie(null)}>
+              {t('ville.toutMontrer')}
+            </button>
+          </div>
+        ) : null}
+      </li>
+    )
+  }
 
   return (
     <div
@@ -667,79 +794,7 @@ export default function VilleAccueil({
               </p>
             ) : null}
             <ul className="ville__demandes" data-testid="ville-demandes">
-              {[...duJour].reverse().map(({ d, cle, couleur }) => {
-                const ouverte = cle === choisieLue
-                return (
-                  <li
-                    key={cle}
-                    ref={ouverte ? choisieRef : undefined}
-                    data-ouverte={ouverte || undefined}
-                    onPointerEnter={() => setDesignee(cle)}
-                    onPointerLeave={() => setDesignee(null)}
-                  >
-                    <button type="button" aria-expanded={ouverte} onClick={() => choisir(cle)}>
-                      <i style={{ background: couleur }} data-statut={d.statut} />
-                      <span className="ville__titre">{d.titre}</span>
-                      <span className="ville__detail">
-                        {personnes.length > 1 ? `${nomDe(d)} · ` : ''}
-                        {d.statut === 'refuse' ? (
-                          <b>{t('statut.refuse')}</b>
-                        ) : (
-                          t(`statut.${d.statut}` as CleVille)
-                        )}{' '}
-                        ·{' '}
-                        {d.fichiers.length > 1
-                          ? t('ville.fichiers', { n: d.fichiers.length })
-                          : t(d.fichiers.length ? 'ville.fichier' : 'ville.sansFichier')}
-                      </span>
-                    </button>
-                    {ouverte ? (
-                      <div className="ville__fiche">
-                        <p>
-                          {d.titreDuFil}
-                          {d.debut
-                            ? ` · ${formaterDate(d.debut, { dateStyle: 'medium', timeStyle: 'short' })}`
-                            : ''}
-                        </p>
-                        {d.fichiers.length ? <p>{bilanDe(d)}</p> : null}
-                        <ul>
-                          {d.fichiers.slice(0, FICHIERS_MONTRES).map((f) => {
-                            const part = partEcrite(
-                              {
-                                ...d,
-                                ecrites: Object.fromEntries(
-                                  Object.entries(d.ecrites ?? {}).filter(
-                                    ([c]) => c === f.toLowerCase()
-                                  )
-                                )
-                              },
-                              projet.batiments
-                            )
-                            return (
-                              <li key={f}>
-                                <b>{part ? pourcent(part.lignes / part.total) : '?'}</b> {f}
-                              </li>
-                            )
-                          })}
-                          {d.fichiers.length > FICHIERS_MONTRES ? (
-                            <li>{t('ville.reste', { n: d.fichiers.length - FICHIERS_MONTRES })}</li>
-                          ) : null}
-                        </ul>
-                        <button
-                          type="button"
-                          data-testid="ville-ouvrir-fil"
-                          onClick={() => void ouvrirLeFil(d)}
-                        >
-                          {t('ville.ouvrirFil')}
-                        </button>
-                        <button type="button" onClick={() => setChoisie(null)}>
-                          {t('ville.toutMontrer')}
-                        </button>
-                      </div>
-                    ) : null}
-                  </li>
-                )
-              })}
+              {enListe.map(ligne)}
             </ul>
           </>
         )}

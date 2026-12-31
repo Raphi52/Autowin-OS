@@ -479,12 +479,14 @@ export type ReponsePlansDeLots =
 /**
  * Un plan tel que la liste des conversations le range (geste « tous » du canal os:plansDeLots,
  * 2026-10-26) : son chef et le fil de chaque lot déjà ouvert, avec son rang et le nombre
- * total de lots. Sans les demandes ni les titres : jusqu'à 50 plans gardés de 20 lots, dont chaque
+ * total de lots. Sans les demandes ni les titres des lots : jusqu'à 50 plans gardés de 20 lots, dont chaque
  * demande pèse jusqu'à 4 000 caractères, n'ont pas à traverser le canal pour un rangement.
  */
 export interface PlanDansLaListe {
   id: string
   chef: string
+  /** Celui du plan : le gros panda de la ville le porte (`ville/lots-de-ville.ts`). */
+  titre: string
   /** Le « M » de « lot N/M » : tous les lots du plan, ouverts ou non. */
   total: number
   /**

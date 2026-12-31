@@ -1,6 +1,7 @@
 /**
  * LES NUAGES — un par quartier, et dessus les demandes du jour qui y ont le plus écrit : une par animal.
- * Celles qui n'ont touché aucun fichier partagent un nuage à part, au-dessus du sommet.
+ * Celles qui n'ont touché aucun fichier partagent un nuage à part, au-dessus du sommet. Le gros panda
+ * d'un plan de lots a le sien, plus haut : son travail couvre plusieurs quartiers.
  */
 import * as T from 'three'
 import type { AnimalAgent } from '../../../shared/quartier-presence'
@@ -16,7 +17,12 @@ export interface DemandeSurNuage {
   enCours: boolean
   animal: AnimalAgent
   fichiers: ReadonlyMap<string, readonly number[] | null>
+  /** Un plan de lots : les demandes qu'il réunit. */
+  membres?: ReadonlySet<string>
 }
+
+/** Le rang du nuage des plans de lots, à côté de ceux des quartiers. */
+export const NUAGE_DES_LOTS = -1
 
 /** Au-delà, l'app garderait des centaines de squelettes en mouvement. */
 export const ANIMAUX_MAX = 400
@@ -125,7 +131,7 @@ export interface SurNuage {
   rang: number
 }
 export interface Nuage {
-  /** `null` : les demandes sans fichier. */
+  /** `null` : les demandes sans fichier ; `NUAGE_DES_LOTS` : les plans de lots. */
   quartier: number | null
   groupe: T.Group
   masse: T.Mesh
@@ -145,6 +151,7 @@ function ancrage(
   const toits = maisons.filter((m) => m.quartier === quartier).map((m) => m.y + m.hauteur)
   const haut = (y: number): number => Math.max(y, ...toits.map((t) => t + 3.4))
   const seul = !plan.terrasses.some((p) => p.quartier === 1)
+  if (quartier === NUAGE_DES_LOTS) return { base: vecteur(0, seul ? 30 : 28, -6), echelle: 2.6 }
   if (quartier === null) return { base: vecteur(0, seul ? 24 : 22, -6), echelle: 1.2 }
   if (quartier === 0) return { base: vecteur(seul ? 0 : -13.4, haut(18.8), -1), echelle: 1.35 }
   if (quartier === 1) return { base: vecteur(12.6, haut(18.6), -1), echelle: 1.35 }
@@ -182,7 +189,7 @@ export class Nuages {
     const parNuage = new Map<number | null, DemandeSurNuage[]>()
     const montrees = demandes.slice(-ANIMAUX_MAX)
     for (const d of montrees) {
-      const q = quartierPrincipal(d.fichiers, quartierDe)
+      const q = d.membres ? NUAGE_DES_LOTS : quartierPrincipal(d.fichiers, quartierDe)
       parNuage.set(q, [...(parNuage.get(q) ?? []), d])
     }
     const prevus = [...parNuage].map(([quartier, siennes]) => ({
@@ -223,10 +230,13 @@ export class Nuages {
       siennes.forEach((d, i) => this.asseoir(d, nuage, formation, i))
     }
     for (const espece of new Set(montrees.map((d) => d.animal)))
-      this.reunir(
-        this.animaux.filter((x) => x.d.animal === espece),
-        montrees.length > FINS_MAX
-      )
+      for (const gros of [false, true]) {
+        const siens = this.animaux.filter(
+          (x) => x.d.animal === espece && Boolean(x.d.membres) === gros
+        )
+        // Un gros panda se voit de près, même dans une foule.
+        if (siens.length) this.reunir(siens, !gros && montrees.length > FINS_MAX)
+      }
     return true
   }
 
@@ -297,6 +307,7 @@ export class Nuages {
       n.groupe.position.y = n.base.y + (immobile ? 0 : Math.sin(s * 0.7 + n.phase) * 0.18)
     const tours = Math.ceil(this.animaux.length / POSES_PAR_IMAGE)
     this.tour += 1
+    const membres = this.animaux.find((x) => x.d.cle === montree)?.d.membres
     this.animaux.forEach((x, i) => {
       const { animal, groupe, place } = x
       if (!animal) return
@@ -339,7 +350,8 @@ export class Nuages {
       x.cap += Math.atan2(Math.sin(vers), Math.cos(vers)) * k
       groupe.rotation.y = x.cap
       groupe.position.y = place.y + (elu && !immobile ? Math.abs(Math.sin(s * 5)) * 0.12 : 0)
-      animal.pale += (Number(montree !== null && !elu) - animal.pale) * k
+      const enRetrait = montree !== null && !elu && !membres?.has(x.d.cle)
+      animal.pale += (Number(enRetrait) - animal.pale) * k
       groupe.scale.setScalar(groupe.scale.x + ((elu ? 1.28 : 1) - groupe.scale.x) * k)
     })
   }
