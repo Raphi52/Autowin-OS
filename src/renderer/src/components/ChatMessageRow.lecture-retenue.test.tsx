@@ -127,6 +127,16 @@ describe('ligne « Lecture retenue » dans le fil', () => {
     expect(tour.querySelector('.msg-turn [data-testid="lecture-retenue"]')).toBeNull()
   })
 
+  it('ne fait pas disparaître le bloc du tour quand elle arrive avant le modèle (conv-631)', async () => {
+    const avant = await rendre([], false)
+    expect(avant.querySelector('.thinking-block')).not.toBeNull()
+    const apres = await rendre([lecture], false)
+    expect(apres.querySelector('[data-testid="lecture-retenue"]')).not.toBeNull()
+    expect(apres.querySelector('.thinking-block'), 'le tour attend encore').not.toBeNull()
+    // Témoin : tour coupé sans que le modèle ait rien fait, il n'y a rien à montrer.
+    expect((await rendre([lecture])).querySelector('.thinking-block')).toBeNull()
+  })
+
   it('n’est jamais prise pour la réponse d’un tour qui n’a rien écrit d’autre', async () => {
     const tour = await rendre([
       lecture,

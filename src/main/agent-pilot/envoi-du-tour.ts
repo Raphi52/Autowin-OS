@@ -29,6 +29,7 @@ import type { Cible } from '../providers/bascule-auto'
 import { evidenceDeLErreur } from '../providers/evidence-portee-par-erreur'
 import type { Message, PromptEnvelope, SendOptions, SendResult } from '../providers/types'
 import { captureSaufAnnulation, fichiersEcritsDuProjet } from './aides-du-tour'
+import { direLaPhotoLongue } from './attente-de-la-photo'
 import { rappelDuTourCoupe, reprendreLesCommandes } from './appel-coupe'
 import type { ContexteDuTour } from './contexte-du-tour'
 import { ajouterLaDepense } from './etat-du-tour'
@@ -246,6 +247,7 @@ export async function appelDuModele(
   const iter = iterationDuTour({ i, recoveredHere, etat, emit })
   if (iter.successfulStreamedPrefix)
     iter.fluxAffichesCetteIteration.add(`${i}:${iter.successfulAttempt}`)
+  const direLAttente = (text: string): void => emit({ kind: 'provider-status', iteration: i, text })
   etat.gesteDansLAppel = false
   etat.texteDepuisLeDernierGeste = ''
   // Etat des outils directs pour CETTE iteration (partage entre ses tentatives d'envoi).
@@ -369,7 +371,7 @@ export async function appelDuModele(
       departDeLaPhoto = Date.now()
       etatAvantEnvoi =
         conversationId && workspaceDuTour
-          ? await captureSaufAnnulation(workspaceDuTour, signal)
+          ? await direLaPhotoLongue(captureSaufAnnulation(workspaceDuTour, signal), direLAttente)
           : undefined
     }
     /*
@@ -657,7 +659,7 @@ export async function appelDuModele(
       evidence: preuves
     })
     const etatApres = etatAvantEnvoi
-      ? await captureSaufAnnulation(workspaceDuTour, signal)
+      ? await direLaPhotoLongue(captureSaufAnnulation(workspaceDuTour, signal), direLAttente)
       : undefined
     if (etatAvantEnvoi) {
       const changes = [...(etatApres ?? [])]

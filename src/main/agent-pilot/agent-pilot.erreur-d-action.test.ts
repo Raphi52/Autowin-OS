@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AgentPilot, type PilotEvent } from './agent-pilot'
 import type { PromptSnapshot } from '../commands/commands'
+import { estLigneDAttente } from '../../shared/attente-du-tour'
 
 /**
  * LE MESSAGE D'ERREUR D'UNE ACTION ROUGE ATTEINT LE FIL — (2026-10-19) : « quand y a une
@@ -56,6 +57,8 @@ describe('pilote — la ligne d’erreur d’une action rouge part au fil', () =
     const relayees = events
       .filter((e) => e.kind === 'provider-status')
       .map((e) => (e as { text: string }).text)
+      // Sur un poste chargé, la photo du dossier dure et s'annonce : ce n'est pas le sujet ici.
+      .filter((ligne) => !estLigneDAttente(ligne))
     expect(relayees).toEqual(statuts)
   })
 })

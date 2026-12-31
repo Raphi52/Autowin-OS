@@ -19,6 +19,7 @@ import type {
   SendResult,
   StreamChunk
 } from '../providers/types'
+import { estLigneDAttente } from '../../shared/attente-du-tour'
 
 /**
  * LE CHOIX DE COMPTE D'UN FIL NE BOUGE JAMAIS TOUT SEUL.
@@ -140,7 +141,9 @@ describe('chat() — fil au compte choisi', () => {
     )
     const evenements: PilotEvent[] = []
     const avis = (): string[] =>
-      evenements.flatMap((e) => (e.kind === 'provider-status' && e.text ? [e.text] : []))
+      evenements.flatMap((e) =>
+        e.kind === 'provider-status' && e.text && !estLigneDAttente(e.text) ? [e.text] : []
+      )
     const jouer = (...tours: string[]): Promise<void> =>
       pilote.chat(fil(...tours), (e) => evenements.push(e), undefined, 1, 'conv-Q')
 

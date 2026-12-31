@@ -57,7 +57,7 @@ import type { SelectionAPlanifier } from '../../../shared/plan-de-lots'
 import { SuiviReparation } from './SuiviReparation'
 import type { SuiviReparation as Suivi } from './chat-message-keys'
 import { porteLAvisDuReglage, proposeDePublier } from '../../../shared/echec-publication'
-import { ceQuiAEteCompris } from '../../../shared/lecture-retenue'
+import { ceQuiAEteCompris, FLUX_LECTURE_RETENUE } from '../../../shared/lecture-retenue'
 import { Spinner } from './Spinner'
 import { ThinkingBlock } from './ThinkingBlock'
 import { LookDecodeBlock } from './LookDecodeBlock'
@@ -709,6 +709,10 @@ const LigneDuFil = memo(
     const estLaLigneDeComprehension = (bloc: ChatRenderBlock): boolean =>
       bloc.kind === 'text' && bloc.lectureRetenue === true
     const lignesDeComprehension = blocsParElement.flat().filter(estLaLigneDeComprehension)
+    // Cette ligne arrive avant le modèle : seule, elle ne dit pas que le tour a commencé à répondre.
+    const rienDuModele = message.parts.every(
+      (part) => part.kind === 'text' && part.streamId === FLUX_LECTURE_RETENUE
+    )
     const debut = message.debutDuTour
     // Une colonne d'heures n'a de sens que si le tour a ete enregistre AVEC elles : un texte ou une
     // action date. Les images ont toujours eu leur heure : sur un tour d'avant le rail, elles seules
@@ -912,7 +916,7 @@ const LigneDuFil = memo(
         {(message.reasoning ||
           message.providerStatusLog?.length ||
           message.providerStatus ||
-          (!message.done && message.parts.length === 0)) &&
+          (!message.done && rienDuModele)) &&
           noeud(
             'tour',
             'tour',

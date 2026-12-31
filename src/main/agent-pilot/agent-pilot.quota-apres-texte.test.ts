@@ -23,6 +23,7 @@ import type {
   SendResult,
   StreamChunk
 } from '../providers/types'
+import { estLigneDAttente } from '../../shared/attente-du-tour'
 
 /**
  * UN TOUR DE CHAT NE S'ARRÊTE PLUS POUR UN QUOTA TANT QU'UN COMPTE PEUT PRENDRE LA SUITE.
@@ -217,7 +218,9 @@ const parcours = ({ appels }: Banc): string[] =>
   appels.map(({ fournisseur, compte: id }) => `${fournisseur}/${id}`)
 /** Les lignes d'information du fil, celles que l'utilisateur lit. */
 const avis = (evenements: PilotEvent[]): string[] =>
-  evenements.flatMap((e) => (e.kind === 'provider-status' && e.text ? [e.text] : []))
+  evenements.flatMap((e) =>
+    e.kind === 'provider-status' && e.text && !estLigneDAttente(e.text) ? [e.text] : []
+  )
 const texteFinal = (evenements: PilotEvent[]): string | undefined =>
   evenements.find((e) => e.kind === 'done')?.text
 
