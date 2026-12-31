@@ -1686,6 +1686,7 @@ describe('plansPourLaListe — le geste « tous » du canal os:plansDeLots (conv
       {
         id: 'plan-1',
         chef: 'conv-1',
+        titre: 'Plan de 3 lots',
         total: 3,
         actuel: true,
         lots: [
@@ -1715,9 +1716,9 @@ describe('plansPourLaListe — le geste « tous » du canal os:plansDeLots (conv
     ])
   })
 
-  it('ne transporte ni demande ni titre : seulement de quoi ranger la liste', () => {
+  it('ne transporte que le titre du plan, ni demande ni titre de lot', () => {
     const [plan] = plansPourLaListe([lancerCeQuiPart(planAccepte({ lots: [lot(1), lot(2)] }))])
-    expect(Object.keys(plan).sort()).toEqual(['actuel', 'chef', 'id', 'lots', 'total'])
+    expect(Object.keys(plan).sort()).toEqual(['actuel', 'chef', 'id', 'lots', 'titre', 'total'])
     expect(Object.keys(plan.lots[0]).sort()).toEqual(['fil', 'rang'])
   })
 
@@ -1744,6 +1745,7 @@ describe('plansPourLaListe — le geste « tous » du canal os:plansDeLots (conv
       {
         id: 'plan-1',
         chef: 'conv-1',
+        titre: 'Plan de 3 lots',
         total: 3,
         actuel: true,
         lots: [
@@ -1769,6 +1771,7 @@ describe('plansPourLaListe — le geste « tous » du canal os:plansDeLots (conv
       {
         id: 'plan-2',
         chef: 'conv-2',
+        titre: 'Plan de 2 lots',
         total: 2,
         actuel: true,
         lots: [],

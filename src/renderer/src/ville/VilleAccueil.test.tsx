@@ -311,6 +311,76 @@ describe('le mode Ville', () => {
     expect(tanukis()).toHaveLength(4)
   })
 
+  describe('un plan de lots', () => {
+    const lot = (id: string, d: Partial<DemandeDeVille>): DemandeDeVille =>
+      demande(id, { titreDuFil: `Lot ${id}`, ...d })
+    beforeEach(() => {
+      const projet = {
+        ...VILLE.projets[0],
+        demandes: [
+          lot('veille', { debut: midi(HIER, 0), fichiers: ['src/veille.ts'] }),
+          lot('l1', { debut: aujourdhui(1) }),
+          demande('seule', { debut: aujourdhui(2) }),
+          lot('l2', { debut: aujourdhui(3), fichiers: ['src/b.ts'], statut: 'en-cours' })
+        ]
+      }
+      Object.assign(window.api, {
+        ville: vi.fn(async () => ({ projets: [projet], fils: {} })),
+        plansDeLots: vi.fn(async () => ({
+          ok: true,
+          plans: [
+            {
+              id: 'p1',
+              chef: 'chef',
+              titre: 'Refonte',
+              total: 4,
+              actuel: true,
+              lots: ['veille', 'l1', 'l2'].map((fil, i) => ({ rang: i + 1, fil }))
+            }
+          ]
+        }))
+      })
+    })
+
+    it('a son gros panda, qui réunit ce que tous ses lots ont touché', async () => {
+      await monter()
+      const [panda, ...autres] = [...scene.demandes.mock.lastCall![0]].reverse()
+      expect(panda).toMatchObject({ titre: 'Refonte', animal: 'panda', enCours: true })
+      expect(panda.membres.size).toBe(3)
+      expect([...panda.fichiers.keys()]).toEqual(['src/veille.ts', 'src/a.ts', 'src/b.ts'])
+      expect(autres.map((d: { titre: string }) => d.titre)).toEqual([
+        'Demande l2',
+        'Demande seule',
+        'Demande l1'
+      ])
+      expect(autres.every((d: object) => !('membres' in d))).toBe(true)
+    })
+
+    it('range ses lots sous lui, montre tous ses fichiers et ouvre le fil chef', async () => {
+      await monter()
+      expect(lignes().map((l) => l.querySelector('.ville__titre')?.textContent)).toEqual([
+        'Refonte',
+        'Lot l2',
+        'Lot l1',
+        'Demande seule'
+      ])
+      expect(lignes()[0].textContent).toContain('3 lots sur 4')
+      await act(async () => lignes()[0].click())
+      expect(allumee()).toBe('Refonte')
+      expect(hote.querySelectorAll('.ville__fiche li')).toHaveLength(3)
+      await act(async () => trouver('ville-ouvrir-fil').click())
+      expect(ouvrir).toHaveBeenCalledWith('chef')
+    })
+
+    it('un clic sur lui l’allume, un clic sur l’un de ses lots n’allume que ce lot', async () => {
+      await monter()
+      await cliquer({ demande: 'plan/p1' })
+      expect(allumee()).toBe('Refonte')
+      await act(async () => lignes()[2].click())
+      expect(allumee()).toBe('l1')
+    })
+  })
+
   it('« Revoir le jour » passe d’une demande à la suivante, puis s’arrête', async () => {
     await monter()
     vi.useFakeTimers()
