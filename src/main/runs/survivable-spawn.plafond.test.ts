@@ -122,6 +122,35 @@ it.runIf(process.platform === 'win32')(
 )
 
 /**
+ * FINIE, ELLE REND SA SORTIE, même si elle laisse un programme en fond. Ce programme héritait des sorties
+ * du lanceur : la suite de nuit, terminée, a passé pour muette et a été coupée 15 min plus tard, verdict perdu.
+ */
+it.runIf(process.platform === 'win32')(
+  'une commande finie rend la main sans attendre le programme qu’elle laisse en fond',
+  async () => {
+    const { racine, programme, script } = await preparer(`test-${process.pid}-fond`)
+    const laisserEnFond = `require('node:child_process').spawn(process.execPath, ${JSON.stringify([script, 'fond'])}, { detached: true, stdio: 'ignore', windowsHide: true }).unref();process.stdout.write('fini')`
+    let rendue = false
+    const commande = sortieDe(programme, ['--plafond', process.execPath, '-e', laisserEnFond]).then(
+      (issue) => {
+        rendue = true
+        return issue
+      }
+    )
+    try {
+      await attendreQue(() => existsSync(join(racine, 'fond.pid')))
+      await attendreQue(() => rendue)
+      expect(existsSync(join(racine, 'fond.fini'))).toBe(false)
+      expect(await commande).toEqual({ sortie: 'fini', code: 0 })
+    } finally {
+      writeFileSync(join(racine, 'fin'), '')
+      await commande
+      await attendreQue(() => existsSync(join(racine, 'fond.fini')))
+    }
+  }
+)
+
+/**
  * CHAQUE LANCEMENT ENTRE DANS LE GROUPE, D'OÙ QU'IL VIENNE. Windows refuse (erreur 5) un processus tenu
  * par un autre job que ceux des membres présents. Or Node range ses enfants dans un job à lui, et
  * Windows ouvre un job (0x800, sortie permise) à chaque ouverture de l'app : les contrôles, puis les
@@ -182,6 +211,8 @@ const pid = join(__dirname, process.argv[2])
 fs.writeFileSync(pid + '.brouillon', String(process.pid))
 fs.renameSync(pid + '.brouillon', pid + '.pid')
 setInterval(() => {
+  // Dossier retiré par un test en échec : ne pas lui survivre.
+  if (!fs.existsSync(__filename)) process.exit(1)
   if (!fs.existsSync(join(__dirname, 'fin'))) return
   fs.writeFileSync(pid + '.fini', '')
   process.exit(0)
