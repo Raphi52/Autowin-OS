@@ -6,7 +6,7 @@ import type * as Empreintes from './worktree-manager-empreintes'
  * (`scripts/defauts-injectes.mjs`) passaient aux bornes de la mémoire courte et au départ du sondage de fond.
  */
 
-const sondes = vi.hoisted(() => ({ fond: vi.fn(), bloquante: vi.fn() }))
+const sondes = vi.hoisted(() => ({ fond: vi.fn(), bloquante: vi.fn(), systeme: 'win32' }))
 vi.mock('../gel/execution-hors-fil', () => ({ execFileHorsFil: sondes.fond }))
 vi.mock('node:child_process', async (original) => ({
   ...(await original<typeof import('node:child_process')>()),
@@ -14,7 +14,7 @@ vi.mock('node:child_process', async (original) => ({
 }))
 vi.mock('node:os', async (original) => ({
   ...(await original<typeof import('node:os')>()),
-  platform: () => 'win32'
+  platform: () => sondes.systeme
 }))
 
 const PID = 424_242
@@ -26,6 +26,7 @@ let module: typeof Empreintes
 beforeEach(async () => {
   // Un module neuf par cas : l'autorisation de bloquer et les sondages en vol y restent, sinon.
   vi.resetModules()
+  sondes.systeme = 'win32'
   sondes.fond.mockReset().mockResolvedValue({ stdout: '', stderr: '' })
   sondes.bloquante.mockReset().mockReturnValue('')
   module = await import('./worktree-manager-empreintes')
@@ -167,5 +168,88 @@ describe('qui sonde, et comment', () => {
     module.autoriserSondageBloquant()
     expect(module.empreinteConnue(PID)).toBe('638|C:\\outil.exe')
     expect(sondes.fond).not.toHaveBeenCalled()
+  })
+})
+
+describe('lire la réponse du système — une ligne abîmée ne donne jamais d’empreinte', () => {
+  const [A, B, C] = [PID, PID + 1, PID + 2]
+  /** Un numéro que personne n'a demandé, une ligne sans numéro, une ligne vide : rien n'en sort. */
+  const reponse = (sep: string): string =>
+    [
+      '',
+      `${A}${sep}lundi${sep}a.exe`,
+      `${sep}orpheline`,
+      `x${sep}y`,
+      `9${sep}z`,
+      `${B}${sep}`
+    ].join('\r\n')
+  const connues = (): unknown[] => [A, B, C].map((pid) => module.empreinteConnue(pid))
+  const rendu = async (): Promise<void> => {
+    await new Promise((fin) => setImmediate(fin))
+  }
+
+  it.each([
+    ['win32', '|', 'lundi|a.exe', 'powershell.exe'],
+    ['darwin', ' ', 'lundi a.exe', 'ps']
+  ])('en fond, sous %s', async (os, sep, attendue, commande) => {
+    systeme()
+    sondes.systeme = os
+    sondes.fond.mockResolvedValue({ stdout: reponse(sep), stderr: '' })
+    module.prechargerEmpreintesProcessus([A, B, C])
+    // Une seconde demande pendant la première ne relance rien.
+    module.prechargerEmpreintesProcessus([A, B, C])
+    await rendu()
+    expect(connues()).toEqual([attendue, null, null])
+    expect(sondes.fond).toHaveBeenCalledTimes(1)
+    expect(sondes.fond.mock.calls[0]![0]).toBe(commande)
+    // Une fois lue puis expirée, elle se relit : le sondage n'est plus « en vol ».
+    module.empreinteConnue(A, () => Date.now() + 2 * MEMOIRE_MS)
+    expect(sondes.fond).toHaveBeenCalledTimes(2)
+  })
+
+  it('une sonde en échec garde ce qu’elle a lu ; un lancement impossible libère les numéros', async () => {
+    systeme()
+    sondes.fond.mockRejectedValueOnce(Object.assign(new Error('délai'), { stdout: `${A}|lue` }))
+    module.prechargerEmpreintesProcessus([A])
+    await rendu()
+    expect(module.empreinteConnue(A)).toBe('lue')
+    module.oublierEmpreintesProcessus()
+    sondes.fond.mockImplementationOnce(() => {
+      throw new Error('lancement impossible')
+    })
+    module.prechargerEmpreintesProcessus([A])
+    expect(sondes.fond).toHaveBeenCalledTimes(2)
+    expect(module.empreinteConnue(A)).toBeNull()
+    expect(sondes.fond).toHaveBeenCalledTimes(2)
+    module.empreinteConnue(A, () => Date.now() + 2 * MEMOIRE_MS)
+    expect(sondes.fond).toHaveBeenCalledTimes(3)
+  })
+
+  it('en bloquant : un seul programme pour tous, ou un par numéro hors de Windows', () => {
+    systeme()
+    module.autoriserSondageBloquant()
+    sondes.bloquante.mockReturnValue(reponse('|'))
+    module.prechargerEmpreintesProcessus([A, B, C])
+    expect(connues()).toEqual(['lundi|a.exe', null, null])
+    expect(sondes.bloquante).toHaveBeenCalledTimes(1)
+    module.oublierEmpreintesProcessus()
+    sondes.systeme = 'darwin'
+    sondes.bloquante.mockClear().mockReturnValue(' lundi a \n')
+    module.prechargerEmpreintesProcessus([A, B])
+    expect([A, B].map((pid) => module.empreinteConnue(pid))).toEqual(['lundi a', 'lundi a'])
+    expect(sondes.bloquante.mock.calls.map(([commande]) => commande)).toEqual(['ps', 'ps'])
+  })
+
+  it('en bloquant, un numéro seul : la bonne commande ; une sonde qui tombe vaut « non lue »', () => {
+    systeme()
+    module.autoriserSondageBloquant()
+    sondes.bloquante.mockReturnValue('lundi|a\n')
+    expect(module.empreinteConnue(A)).toBe('lundi|a')
+    expect(sondes.bloquante.mock.calls[0]![0]).toBe('powershell.exe')
+    module.oublierEmpreintesProcessus()
+    sondes.bloquante.mockImplementation(() => {
+      throw new Error('délai')
+    })
+    expect(module.empreinteConnue(A)).toBeNull()
   })
 })

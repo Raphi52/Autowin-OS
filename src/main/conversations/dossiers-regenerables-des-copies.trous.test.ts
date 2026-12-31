@@ -2,12 +2,24 @@ import '../fichiers/disque-en-memoire.test-helpers'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DOSSIERS_REGENERABLES,
   viderLesDossiersRegenerables
 } from './dossiers-regenerables-des-copies'
 import { CALME_AVANT_MENAGE_MS } from './menage-des-copies-de-fil'
+
+const suppressions = vi.hoisted(() => [] as string[])
+vi.mock('../fichiers/fs-supprimer', async (vrai) => {
+  const reel = await vrai<typeof import('../fichiers/fs-supprimer')>()
+  return {
+    ...reel,
+    supprimerArbreAsync: (chemin: string) => {
+      suppressions.push(chemin)
+      return reel.supprimerArbreAsync(chemin)
+    }
+  }
+})
 
 /**
  * Ce que le ménage des dossiers compilés garde, efface et rapporte, sans git ni vrai disque
@@ -299,5 +311,25 @@ describe('une copie d’exécution', () => {
     )
     expect(await passeDe(deConv9)).toBeUndefined()
     expect(await passeDe(fiche({}))).toBeUndefined()
+  })
+})
+
+describe('une suppression peut être coupée à tout moment', () => {
+  it('le dossier quitte donc sa place avant d’être vidé, et la retenue se vide sur place', async () => {
+    const b = banc()
+    const copie = b.copie('conv-7')
+    const retenue = join(copie, RETENUE)
+    ecrire(join(retenue, 'out-1', 'reste.js'), '12')
+    suppressions.length = 0
+    const bilan = await b.passe()
+    expect(bilan.echecs).toEqual([])
+    expect(suppressions).toHaveLength(DOSSIERS_REGENERABLES.length + 1)
+    // Un tour qui démarre pendant l’effacement ne doit jamais trouver un `out/` à moitié vide.
+    for (const dossier of DOSSIERS_REGENERABLES)
+      expect(suppressions).not.toContain(join(copie, dossier))
+    expect(suppressions.filter((chemin) => dirname(chemin) === retenue)).toHaveLength(
+      DOSSIERS_REGENERABLES.length
+    )
+    expect(suppressions.at(-1)).toBe(retenue)
   })
 })

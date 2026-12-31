@@ -102,6 +102,16 @@ describe('titreDeCommitAuto', () => {
     ).toBe('feat(ChatComposer): enleve le bord blanc dans les coins (conv-1068)')
   })
 
+  it('trois mots suffisent à nommer un changement ; deux restent une relance', () => {
+    const fichiers = ['src/main/git/a.ts']
+    expect(titreDeCommitAuto({ id: 'conv-4', demande: 'ajoute un bouton', fichiers })).toBe(
+      'feat(a): ajoute un bouton (conv-4)'
+    )
+    expect(titreDeCommitAuto({ id: 'conv-4', demande: 'corriges tout', fichiers })).toBe(
+      'feat(a): modifie a.ts (conv-4)'
+    )
+  })
+
   it('REPLI : demande elliptique et aucun « ✅ Fait » → l’ancien format, rien d’inventé', () => {
     expect(titreDeCommitAuto({ id: 'conv-1062', demande: 'corriges tout' })).toBe(
       'auto(conv-1062): corriges tout'
@@ -465,5 +475,80 @@ describe('phrase trop longue : coupée à la fin d’une phrase ou d’une propo
     ).toBe(
       'fix(ChatView): Corrigé ChatView.tsx pour conserver le trio du deuxième /council (conv-2902)'
     )
+  })
+})
+
+describe('titreDeCommitAuto — aux limites exactes', () => {
+  const phraseDe = (entree: Partial<Parameters<typeof titreDeCommitAuto>[0]>): string => {
+    const titre = titreDeCommitAuto({ id: 'c', demande: 'go', zoneParDefaut: 'z', ...entree })
+    return /^\w+\([^)]*\): (.*) \(c\)$/u.exec(titre)?.[1] ?? titre
+  }
+  /** Une demande qui nomme un changement, complétée d'une seule traite jusqu'à `longueur`. */
+  const demandeDe = (longueur: number, fin = 'x'): string =>
+    'ajoute un bouton '.padEnd(longueur, fin)
+
+  it('72 caractères tiennent entiers, même s’ils contiennent une fin de proposition', () => {
+    const juste = `ajoute le bouton de partage, ${'x'.repeat(43)}`
+    expect(juste).toHaveLength(72)
+    expect(phraseDe({ demande: juste })).toBe(juste)
+    expect(phraseDe({ demande: `${juste}x` })).toBe('ajoute le bouton de partage')
+  })
+
+  it('une coupe de 72 caractères est gardée, à la fin de la phrase comme de la proposition', () => {
+    expect(phraseDe({ demande: `${demandeDe(72)}. Et le reste suit` })).toBe(demandeDe(72))
+    const proposition = `ajoute un bouton, puis ${'x'.repeat(49)}`
+    expect(proposition).toHaveLength(72)
+    expect(phraseDe({ demande: `${proposition}, encore autre chose` })).toBe(proposition)
+  })
+
+  it('une coupe de 20 caractères dit quelque chose, une de 19 non', () => {
+    const suite = 'y'.repeat(80)
+    for (const limite of ['. ', ', ']) {
+      expect(phraseDe({ demande: `${demandeDe(20)}${limite}${suite}` })).toBe(demandeDe(20))
+      expect(phraseDe({ demande: `${demandeDe(19)}${limite}${suite}` })).toMatch(/y…$/u)
+    }
+    // Sans aucune limite, un mot entier n'est gardé seul qu'au-delà de 20 caractères.
+    expect(phraseDe({ demande: `${demandeDe(20)} ${suite}` })).toMatch(/xxx y+…$/u)
+    expect(phraseDe({ demande: `${demandeDe(21)} ${suite}` })).toBe(`${demandeDe(21)}…`)
+  })
+
+  it('la liste des fichiers : trois noms, puis le compte des autres, au singulier et au pluriel', () => {
+    const fichiers = ['s/a.ts', 's/b.ts', 's/c.ts', 's/d.ts', 's/e.ts']
+    expect(phraseDe({ fichiers: fichiers.slice(0, 3) })).toBe('modifie a.ts, b.ts, c.ts')
+    expect(phraseDe({ fichiers: fichiers.slice(0, 4) })).toBe('modifie a.ts, b.ts, c.ts et 1 autre')
+    expect(phraseDe({ fichiers })).toBe('modifie a.ts, b.ts, c.ts et 2 autres')
+  })
+
+  it('les tests sont comptés à part, sauf quand rien d’autre ne part', () => {
+    expect(phraseDe({ fichiers: ['s/a.ts'] })).toBe('modifie a.ts')
+    expect(phraseDe({ fichiers: ['s/a.test.ts'] })).toBe('modifie a.test.ts')
+    expect(phraseDe({ fichiers: ['s/a.ts', 's/a.test.ts'] })).toBe(
+      'modifie a.ts et 1 fichier de test'
+    )
+    expect(phraseDe({ fichiers: ['s/a.ts', 's/a.test.ts', 's/b.test.ts'] })).toBe(
+      'modifie a.ts et 2 fichiers de test'
+    )
+  })
+
+  it('une liste trop longue perd les tests, puis les noms', () => {
+    const nom = (longueur: number): string => `${'n'.repeat(longueur - 3)}.ts`
+    const [tests, sansTests] = [' et 1 fichier de test', 'modifie ']
+    const place = 72 - sansTests.length
+    const avec = nom(place - tests.length)
+    expect(phraseDe({ fichiers: [avec, 'a.test.ts'] })).toBe(`${sansTests}${avec}${tests}`)
+    expect(phraseDe({ fichiers: [`n${avec}`, 'a.test.ts'] })).toBe(`${sansTests}n${avec}`)
+    expect(phraseDe({ fichiers: [nom(place)] })).toBe(`${sansTests}${nom(place)}`)
+    expect(phraseDe({ fichiers: [nom(place), 'a.test.ts'] })).toBe(`${sansTests}${nom(place)}`)
+    expect(phraseDe({ fichiers: [nom(place + 1), 'a.test.ts'] })).toBe('modifie 1 fichier')
+    expect(phraseDe({ fichiers: [nom(place), 'b.ts'] })).toBe('modifie 2 fichiers')
+    const essai = `${'n'.repeat(80)}.test.ts`
+    expect(phraseDe({ fichiers: [essai] })).toBe('modifie 1 fichier')
+  })
+
+  it('sans dossier commun, la zone est le premier fichier ; sans demande, le repli', () => {
+    expect(titreDeCommitAuto({ id: 'c', demande: 'go', fichiers: ['x/a.ts', 'y/b.ts'] })).toBe(
+      'feat(a): modifie a.ts, b.ts (c)'
+    )
+    expect(titreDeCommitAuto({ id: 'c', demande: ' ' })).toBe('auto(c): travail du chat')
   })
 })

@@ -58,6 +58,7 @@ vi.mock('../store/dependances-copie-agent', () => ({
 }))
 
 import {
+  appliquerLeTour,
   balayerCopiesDeBaseOrphelines,
   comparerALaBase,
   ouvrirCopieDeBase,
@@ -151,6 +152,19 @@ describe('ouvrir et fermer la copie du dernier commit', () => {
     expect(alertes).toHaveLength(2)
     expect(alertes[0]).toContain('jonction tenue')
     expect(alertes[1]).toContain('registre verrouillé')
+  })
+})
+
+describe('poser les fichiers du tour sur la copie', () => {
+  it('un fichier neuf crée ses dossiers, un fichier supprimé disparaît, le reste ne bouge pas', () => {
+    const copie = join(racine, 'copie')
+    ecrire(repo, 'neuf/profond/a.ts', 'du tour')
+    ecrire(copie, 'parti.ts')
+    ecrire(copie, 'intact.ts')
+    appliquerLeTour(repo, copie, ['neuf/profond/a.ts', 'parti.ts', 'jamais-vu.ts'])
+    expect(readFileSync(join(copie, 'neuf/profond/a.ts'), 'utf8')).toBe('du tour')
+    expect(existsSync(join(copie, 'parti.ts'))).toBe(false)
+    expect(existsSync(join(copie, 'intact.ts'))).toBe(true)
   })
 })
 

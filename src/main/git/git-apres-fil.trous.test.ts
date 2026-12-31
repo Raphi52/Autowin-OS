@@ -121,7 +121,7 @@ describe('la file des passes', () => {
   })
 
   it('un fil reparti pendant la passe d’un autre garde tout ce qu’il attendait', async () => {
-    const { file, lances, passes, occupes, tentes } = banc()
+    const { file, lances, passes, occupes, tentes, journal } = banc()
     const travail: TravailDAgent = { agentId: 'run-1', fichiers: ['r.ts'] }
     file.ajouter('X', ['x.ts'])
     await calme()
@@ -133,6 +133,7 @@ describe('la file des passes', () => {
     await calme(0)
     expect(lances()).toEqual(['X'])
     expect(tentes).toEqual([])
+    expect(journal.join()).toContain('A a repris')
     occupes.clear()
     await calme()
     expect(passes[1].passe).toEqual({

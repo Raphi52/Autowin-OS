@@ -340,11 +340,12 @@ export function runEnLectureSeule(phases: readonly { phase: string }[]): boolean
  * Le numero de ligne est le discriminant, pas la mention : une reference documentaire, un exemple,
  * un `.test.ts` cite en passant n'en portent pas. Sens d'erreur IMPOSE : faux negatif tolere, faux
  * positif JAMAIS — un faux blocage rendrait l'app inutilisable.
+ * Le numero doit etre ENTIER : dans « x.ts : 0e08269e », le 0 ouvre un identifiant, pas une ligne.
  */
 const EXTENSIONS_CIBLE =
   'ts|tsx|js|jsx|mjs|cjs|json|md|ps1|psm1|py|cs|sql|css|scss|html|yml|yaml|sh|rs|go|java|xml'
 const CIBLE_ANCREE = new RegExp(
-  `((?:[\\w.@~-]+[/\\\\])+[\\w.@-]+\\.(?:${EXTENSIONS_CIBLE}))\\s*:\\s*(\\d{1,6})(?!\\d)`,
+  `((?:[\\w.@~-]+[/\\\\])+[\\w.@-]+\\.(?:${EXTENSIONS_CIBLE}))\\s*:\\s*(\\d{1,6})(?!\\w)`,
   'gu'
 )
 /**

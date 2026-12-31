@@ -326,11 +326,12 @@ const hookPasse = (): { dossier: string; indexTree: string; worktreeTree: string
   return { dossier, indexTree, worktreeTree }
 }
 const FICHIERS = ['a.txt', 'neuf.txt']
+/** Sans `publiee`, comme l'appelle une publication réussie : la branche compte alors pour publiée. */
 const compenser = (
   dossier: string,
-  publiee = true
+  ...publiee: [boolean?]
 ): ReturnType<typeof moteur.compensatePostHookChange> =>
-  moteur.compensatePostHookChange(AGENT, dossier, FICHIERS, shaBase, shaPublie, BRANCHE, publiee)
+  moteur.compensatePostHookChange(AGENT, dossier, FICHIERS, shaBase, shaPublie, BRANCHE, ...publiee)
 const planDuHook = (dossier: string): PublicationCompensationPlan =>
   moteur.compensationPlanFromHooks(AGENT, dossier, FICHIERS, shaBase, shaPublie, BRANCHE)!
 

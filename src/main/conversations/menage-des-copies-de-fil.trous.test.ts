@@ -38,6 +38,16 @@ vi.mock('../store/historique-cli-copie', async (vrai) => ({
   rangerHistoriqueCliDUneCopie: historique.ranger
 }))
 
+const modules = vi.hoisted(() => ({ refus: undefined as string | undefined }))
+vi.mock('../store/dependances-copie-agent', async (vrai) => {
+  const reel = await vrai<typeof import('../store/dependances-copie-agent')>()
+  return {
+    ...reel,
+    delierLesDependances: (copie: string) =>
+      modules.refus ? { fait: 'echec', raison: modules.refus } : reel.delierLesDependances(copie)
+  }
+})
+
 const { PREFIXE_EN_CREATION, PREFIXE_ENTREE_EN_ATTENTE } = await import('../copies/copie-de-tache')
 const { racineDesCopiesDeTaches } = await import('../copies/chemins-de-copies')
 const menage = await import('./menage-des-copies-de-fil')
@@ -46,6 +56,7 @@ const {
   CALME_AVANT_MENAGE_MS,
   PREFIXE_A_SUPPRIMER,
   decisionPourLaCopie,
+  menageDesCopiesDeFil,
   menageDesCopiesDeTaches,
   ouvertureSurLeDisque
 } = menage
@@ -426,5 +437,56 @@ describe('un travail en attente d’entrer', () => {
     expect(await b.passe({ preparerReprise: preparer })).toEqual({ ...VIDE, echecs: [refus] })
     expect(copies.retirer).not.toHaveBeenCalled()
     expect(existsSync(b.chemin('conv-1'))).toBe(true)
+  })
+})
+
+describe('le retrait d’une copie de fil finie', () => {
+  const passe = (): {
+    copie: string
+    decrochee: string
+    bilan: ReturnType<typeof menageDesCopiesDeFil>
+  } => {
+    const racine = mkdtempSync(join(tmpdir(), 'autowin-retrait-'))
+    racines.push(racine)
+    const copie = join(racine, 'copies-de-fil', 'conv-9')
+    mkdirSync(join(copie, '.git'), { recursive: true })
+    writeFileSync(join(copie, 'a.txt'), 'a')
+    const bilan = menageDesCopiesDeFil({
+      dossierDesRetours: join(racine, 'absent'),
+      dossierDesCopiesDeFil: join(racine, 'copies-de-fil'),
+      depot: racine,
+      lireFils: () => [
+        { id: 'conv-9', updatedAt: 0, projectPath: copie, copieDuFil: { chemin: copie } }
+      ],
+      tourEnCours: () => false,
+      decrocher: () => undefined,
+      maintenant: () => MAINTENANT,
+      racinesHistoriqueCli: () => [],
+      runGit: async () => 'a'.repeat(40)
+    })
+    return {
+      copie,
+      decrochee: join(racine, 'copies-de-fil', `${PREFIXE_A_SUPPRIMER}conv-9`),
+      bilan
+    }
+  }
+
+  // Effacer l’arbre avec sa jonction viderait les modules du dépôt, partagés par toutes les copies.
+  it('n’efface rien si la jonction des modules n’a pas pu être retirée, et le dit', async () => {
+    modules.refus = 'jonction tenue'
+    const { decrochee, bilan } = passe()
+    expect(await bilan).toEqual({
+      supprimees: [],
+      gardees: [],
+      echecs: [{ chemin: decrochee, raison: 'jonction des modules : jonction tenue' }]
+    })
+    expect(existsSync(join(decrochee, 'a.txt'))).toBe(true)
+  })
+
+  it('l’efface une fois la jonction partie', async () => {
+    modules.refus = undefined
+    const { copie, decrochee, bilan } = passe()
+    expect(await bilan).toEqual({ supprimees: [copie], gardees: [], echecs: [] })
+    expect(existsSync(decrochee)).toBe(false)
   })
 })

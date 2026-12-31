@@ -1,3 +1,7 @@
+import '../fichiers/disque-en-memoire.test-helpers'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { reprisesDePublication } from '../verify/controles-de-publication'
 import {
@@ -6,6 +10,7 @@ import {
   redacteurDeCommit,
   refusDAppartenance,
   titreDuModele,
+  vuSeulementEtRefuse,
   type DepsDesCommitsLocaux,
   type DepsSansTour
 } from './git-apres-fil-sans-tour'
@@ -202,6 +207,14 @@ describe('publierSansTour', () => {
     expect(issue.publie).toBe(true)
     expect(commiter.mock.calls[0]![0]).toBe('chore(publication): travail terminé du fil (conv-1)')
     expect(issue.notes[0]).toContain('quota')
+
+    // Hors format : la note cite ce que le modèle a répondu, sinon la panne reste sans cause.
+    const bavard = deps({ rediger: async () => ' Voici le message demandé ' })
+    const horsFormat = await publierSansTour(bavard.d, passe)
+    expect(horsFormat.publie).toBe(true)
+    expect(horsFormat.notes[0]).toContain('réponse hors format (« Voici le message demandé »)')
+    // Jumeau : un titre conforme part sans aucune note.
+    expect((await publierSansTour(deps().d, passe)).notes).toEqual([])
   })
 
   it('un fichier déjà commité n’a plus rien à publier', async () => {
@@ -714,5 +727,148 @@ describe('redacteurDeCommit — le modèle des sous-agents', () => {
       reasoningEffort: 'low',
       toolProfile: 'sans-outil'
     })
+  })
+})
+
+describe('ce que la publication sans tour rend compte', () => {
+  const lesProprietaires = (fichiers: ProprietaireDeFichier[]) => ({
+    fichiers,
+    copiesDeRunLues: 0,
+    copiesDeRunIllisibles: 0,
+    copiesDeFilLues: 0,
+    copiesDeFilIllisibles: 0
+  })
+
+  it('un fichier seulement vu part encore si personne d’autre ne travaille', () => {
+    const lien = {
+      conversation: 'conv-1',
+      le: '1',
+      toi: true,
+      diffInchange: true,
+      vuSeulement: true as const
+    }
+    const vu = fichier({ fils: [lien] })
+    const fils = new Set(['conv-1'])
+    expect(vuSeulementEtRefuse(vu, fils)).toBe(false)
+    expect(vuSeulementEtRefuse(vu, fils, true)).toBe(true)
+  })
+
+  it('un titre de 100 caractères passe, un de 101 non', () => {
+    const titre = 'fix(chat): '.padEnd(100, 'x')
+    expect(titreDuModele(titre)).toBe(titre)
+    expect(titreDuModele(`${titre}x`)).toBeUndefined()
+  })
+
+  it('les propriétaires se lisent par paquets de 50, sans paquet vide', async () => {
+    const paquets: number[] = []
+    const lire = async (chemins: readonly string[]) => {
+      paquets.push(chemins.length)
+      return lesProprietaires([])
+    }
+    const liste = (n: number): string[] => Array.from({ length: n }, (_, i) => `f${i}.ts`)
+    await publierSansTour(deps({ proprietaires: lire }).d, { ...passe, fichiers: liste(50) })
+    await publierSansTour(deps({ proprietaires: lire }).d, { ...passe, fichiers: liste(51) })
+    expect(paquets).toEqual([50, 50, 1])
+  })
+
+  it('le petit modèle lit le début des fichiers neufs, et sait lesquels sont illisibles', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'sans-tour-'))
+    writeFileSync(join(repo, 'neuf.ts'), 'contenu neuf')
+    const { d, rediger } = deps({ repo, runGit: async () => '' })
+    await publierSansTour(d, { ...passe, fichiers: ['neuf.ts', 'parti.ts'] })
+    const charge = rediger.mock.calls[0]![0]
+    expect(charge).toContain('--- nouveau fichier neuf.ts\ncontenu neuf')
+    expect(charge).toContain('--- nouveau fichier parti.ts\n(illisible)')
+  })
+
+  it('une charge de 12 000 caractères part entière, au-delà elle est coupée et le dit', async () => {
+    const entete = 'Fichiers : src/a.ts\n\n'
+    const chargePour = async (longueur: number): Promise<string> => {
+      const { d, rediger } = deps({
+        runGit: async (args) =>
+          args[0] === 'ls-files'
+            ? 'src/a.ts\n'
+            : args[0] === 'diff'
+              ? 'd'.repeat(longueur - entete.length)
+              : ''
+      })
+      await publierSansTour(d, passe)
+      return rediger.mock.calls[0]![0]
+    }
+    expect(await chargePour(12_000)).toHaveLength(12_000)
+    const coupee = await chargePour(12_001)
+    expect(coupee.slice(12_000)).toBe('\n… (coupé)')
+  })
+
+  it.each<[string, Awaited<ReturnType<DepsSansTour['commiter']>>, object]>([
+    [
+      'poussé sur une autre branche',
+      {
+        status: 'pushed',
+        branch: 'auto/x',
+        files: 1,
+        mode: 'pr',
+        directRefused: 'branche protégée'
+      },
+      {
+        publie: true,
+        notes: ['poussé sur la branche auto/x, pas sur la branche courante (branche protégée)'],
+        aTrier: []
+      }
+    ],
+    [
+      'commité sans envoi',
+      { status: 'committed', files: 1 },
+      {
+        publie: false,
+        notes: ['commit local seulement : rien n’est parti vers le distant'],
+        aTrier: []
+      }
+    ],
+    [
+      'en erreur',
+      { status: 'failed', error: 'index verrouillé' },
+      { publie: false, notes: [], aTrier: ['commit impossible : index verrouillé'] }
+    ]
+  ])('un envoi %s se dit tel quel', async (_cas, resultat, attendu) => {
+    const { d } = deps({ commiter: async () => resultat })
+    expect(await publierSansTour(d, passe)).toMatchObject(attendu)
+  })
+
+  it('un contenu changé pendant les contrôles ne part pas, et la raison est dite', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'sans-tour-'))
+    let tete = 'aaa'
+    const { d, commiter } = deps({
+      repo,
+      runGit: async (args) => (args[0] === 'rev-parse' ? tete : ''),
+      rediger: async () => {
+        tete = 'bbb'
+        return 'fix(chat): x'
+      }
+    })
+    const issue = await publierSansTour(d, passe)
+    expect(issue.aTrier).toEqual(['Le contenu a changé depuis les contrôles.'])
+    expect(commiter).not.toHaveBeenCalled()
+  })
+
+  it('la panne du petit modèle est signalée et remonte ; une réponse sans texte est vide', async () => {
+    const alerte = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const redacteur = (send: () => Promise<unknown>) =>
+      redacteurDeCommit({
+        registry: { send } as never,
+        roles: { getBinding: () => ({ provider: 'claude', model: 'm' }) },
+        cost: { add: vi.fn() } as never
+      })
+    try {
+      const enPanne = redacteur(async () => Promise.reject(new Error('quota épuisé')))
+      await expect(enPanne('charge')).rejects.toThrow('quota épuisé')
+      expect(alerte.mock.calls.flat().join(' ')).toContain(
+        'messageDeCommit abandonné : quota épuisé'
+      )
+      const muet = redacteur(async () => ({ provider: 'claude', model: 'm' }))
+      expect(await muet('charge')).toBe('')
+    } finally {
+      alerte.mockRestore()
+    }
   })
 })

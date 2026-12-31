@@ -1,3 +1,4 @@
+import '../fichiers/disque-en-memoire.test-helpers' // en premier : un disque figé 20 s faisait expirer ces tests
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
