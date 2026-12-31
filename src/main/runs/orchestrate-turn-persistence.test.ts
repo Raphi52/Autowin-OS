@@ -1,8 +1,25 @@
-
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ConversationStore } from '../store/conversations'
 import { createOrchestrateTurnPersistence } from './orchestrate-turn-persistence'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import type ts from 'typescript'
+import {
+  appels,
+  declaration,
+  evaluer,
+  lireLeCode,
+  nomDe,
+  option
+} from '../app/structure-du-code.test-helpers'
+import { bancLancementDirect } from '../ipc/banc-lancement-direct.test-helpers'
+
+const ipc = vi.hoisted(() => ({ canaux: new Map<string, (...args: never[]) => unknown>() }))
+vi.mock('electron', () => ({
+  app: { getPath: () => process.cwd(), isPackaged: false, getVersion: () => '0.0.0', on: vi.fn() },
+  BrowserWindow: { getAllWindows: () => [] },
+  ipcMain: { handle: (canal: string, f: () => unknown) => ipc.canaux.set(canal, f) },
+  shell: {}
+}))
+vi.mock('../ipc/ipc-senders', () => ({ assertTrustedRendererSender: vi.fn() }))
 
 function storeWithConversation(): { store: ConversationStore; id: string } {
   const store = new ConversationStore(() => 1)
@@ -335,46 +352,66 @@ describe('persistance du tour pour le run direct os:orchestrate', () => {
     expect(fermetures).toBe(0)
   })
 
-  it('chaque tour ouvert par index.ts recharge la liste à sa fermeture', () => {
-    const source = sourceProcessPrincipal()
-    const appels = source.split('createOrchestrateTurnPersistence({').slice(1)
-    // Les trois endroits connus le 2026-10-13 : run direct, publication déjà acquise, rattachement.
-    expect(appels.length).toBeGreaterThanOrEqual(3)
-    for (const appel of appels) {
-      // Les options = jusqu'à l'accolade qui ferme l'objet ouvert par `({` (comptage, pas une
-      // recherche du premier `})` : l'option `journal` contient elle-même un `})`).
-      let profondeur = 1
-      let fin = 0
-      while (profondeur > 0 && fin < appel.length) {
-        if (appel[fin] === '{') profondeur++
-        if (appel[fin] === '}') profondeur--
-        fin++
-      }
-      const options = appel.slice(0, fin)
-      expect(options).toMatch(
-        /onClosed:\s*\(\)\s*=>\s*broadcast\(\{\s*type:\s*'refresh',\s*scope:\s*'conversations'\s*\}\)/
-      )
-      // Branchement seulement (le comportement est prouvé plus haut) : le rattachement, qui peut
-      // ouvrir un NOUVEAU tour, doit nommer le tour d'origine pour le fermer.
-      if (/resumeExisting:\s*liveReattachment\.resumeExisting/.test(options)) {
-        expect(options).toMatch(/supersededTurnId:\s*tourDOrigine/)
-        expect(options).toMatch(/journalSuperseded:/)
-      }
+  // `index.ts` démarre l'application dès qu'on l'importe : ses options sont prises dans son code et jouées.
+  it('chaque tour ouvert au démarrage recharge la liste à sa fermeture', () => {
+    const index = lireLeCode('src/main/index.ts')
+    const tours = appels(index, 'createOrchestrateTurnPersistence')
+    // Publication déjà acquise, et rattachement.
+    expect(tours.length).toBeGreaterThanOrEqual(2)
+    for (const tour of tours) {
+      const broadcast = vi.fn()
+      ;(evaluer(option(tour, 'onClosed') as ts.Expression, { broadcast }) as () => void)()
+      expect(broadcast.mock.calls).toEqual([[{ type: 'refresh', scope: 'conversations' }]])
     }
-    expect(source).toMatch(
-      /resumeExisting:\s*liveReattachment\.resumeExisting,\s*supersededTurnId:\s*tourDOrigine/
+  })
+
+  it('le rattachement ferme le tour d’origine, sauf s’il appartient à une reprise du chat', () => {
+    const index = lireLeCode('src/main/index.ts')
+    // Le seul qui peut ouvrir un NOUVEAU tour : il nomme celui qu'il remplace.
+    const tours = appels(index, 'createOrchestrateTurnPersistence').filter((appel) =>
+      option(appel, 'supersededTurnId')
     )
-    // Le tour d'origine possédé par une reprise d'appel chat est exclu AVANT d'être nommé.
-    expect(source).toMatch(
-      /const tourDOrigine =\s*resumableRun\.turnId && !appelChatReprisPourTour\(conversationId, resumableRun\.turnId\)/
+    expect(tours).toHaveLength(1)
+    const lire = (nom: string, valeurs: Record<string, unknown>): unknown =>
+      evaluer(option(tours[0]!, nom) as ts.Expression, valeurs)
+    for (const resumeExisting of [true, false])
+      expect(lire('resumeExisting', { liveReattachment: { resumeExisting } })).toBe(resumeExisting)
+
+    const nom = nomDe(option(tours[0]!, 'supersededTurnId') as ts.Expression)
+    const remplace = (turnId: string | undefined, reprisParLeChat: boolean): unknown =>
+      evaluer(declaration(index, nom), {
+        resumableRun: { turnId },
+        appelChatReprisPourTour: () => reprisParLeChat
+      })
+    expect(remplace('tour-origine', false)).toBe('tour-origine')
+    expect(remplace('tour-origine', true)).toBeUndefined()
+    expect(remplace(undefined, false)).toBeUndefined()
+
+    const appendTurnEvent = vi.fn()
+    const journal = lire('journalSuperseded', {
+      appendTurnEvent,
+      turnJournalRoot: 'racine',
+      conversationId: 'fil',
+      [nom]: 'tour-origine'
+    }) as (evenement: unknown) => void
+    journal({ kind: 'interrupted' })
+    expect(appendTurnEvent.mock.calls).toEqual([
+      ['racine', 'fil', 'tour-origine', { kind: 'interrupted' }]
+    ])
+  })
+
+  // `hydrate` ne remplit jamais sa liste d'appels pour un tour qui est aussi un point de reprise de run.
+  it('un tour appartient au chat si le JOURNAL de ce tour le dit', () => {
+    const recoverableChatProviderCallForTurn = vi.fn((_racine, _fil, tour) =>
+      tour === 'repris' ? {} : undefined
     )
-    // Et la question est posée au JOURNAL du tour, pas à `appelsChatReconnusAuChargement` : hydrate
-    // ne remplit jamais cette Map pour un tour qui est aussi un checkpoint de run (court-circuit).
-    const predicat = source.slice(source.indexOf('const appelChatReprisPourTour'))
-    const corps = predicat.slice(0, predicat.indexOf('const resumableTurnIds'))
-    expect(corps.length).toBeGreaterThan(0)
-    expect(corps).toMatch(/recoverableChatProviderCallForTurn\(turnJournalRoot, conversationId, turnId\)/)
-    expect(corps).not.toMatch(/appelsChatReconnusAuChargement/)
+    const repris = evaluer(
+      declaration(lireLeCode('src/main/index.ts'), 'appelChatReprisPourTour'),
+      { recoverableChatProviderCallForTurn, turnJournalRoot: 'racine' }
+    ) as (fil: string, tour: string) => boolean
+    expect(repris('fil', 'repris')).toBe(true)
+    expect(repris('fil', 'autre')).toBe(false)
+    expect(recoverableChatProviderCallForTurn).toHaveBeenCalledWith('racine', 'fil', 'repris')
   })
 
   it('reste totalement inerte pour un run autonome (aucune conversation ciblée)', () => {
@@ -391,42 +428,65 @@ describe('persistance du tour pour le run direct os:orchestrate', () => {
     expect(store.get(id)!.messages).toHaveLength(0)
   })
 
-  it('le handler os:orchestrate câble bien cette persistance (ouverture, étapes, terminal)', () => {
-    const source = sourceProcessPrincipal()
-    const start = source.indexOf("ipcMain.handle('os:orchestrate'")
-    expect(start, 'handler os:orchestrate introuvable').toBeGreaterThan(-1)
-    // Borne = le PROCHAIN handler, quel qu'il soit. Ancrer sur un voisin NOMME
-    // (`os:behaviourComposition`) etait un faux vert en attente : le jour ou ce voisin est renomme ou
-    // deplace, `indexOf` rend -1, `slice(start, -1)` avale TOUT LE RESTE du fichier, et les assertions
-    // passent en trouvant ces chaines ailleurs — le cablage ne serait plus verifie du tout.
-    const next = source.indexOf('ipcMain.handle(', start + 20)
-    // Contrôle négatif joué : commenter les 4 appels laissait le test VERT (les chaînes
-    // survivaient dans le commentaire). On retire donc les lignes de commentaire avant d'asserter,
-    // sinon l'oracle certifie du code mort.
-    const handler = source
-      .slice(start, next > -1 ? next : undefined)
-      .split('\n')
-      .filter((line) => !line.trim().startsWith('//'))
-      .join('\n')
-    expect(handler).toContain('createOrchestrateTurnPersistence(')
-    expect(handler).toContain('durableTurn.begin(')
-    expect(handler).toContain('durableTurn.step(step)')
-    expect(handler).toContain('...(step.artifacts ?? [])')
-    expect(handler).toContain('materializeChatArtifact(')
-    expect(handler).toContain('durableTurn.artifact(stored)')
-    // Le handler ne persiste plus `result` brut mais `delivered` (= result + apprentissage), et
-    // rend LA MEME valeur au renderer. Asserter le nom de variable suivait un renommage sans rien
-    // garantir ; on asserte donc la PROPRIETE qui compte : ce qui est persiste est ce qui est livre.
-    const succeed = /durableTurn\.succeed\((\w+)\)/.exec(handler)
-    expect(succeed, 'durableTurn.succeed introuvable').not.toBeNull()
-    const afterSucceed = handler.slice(handler.indexOf(succeed![0]))
-    expect(afterSucceed).toMatch(
-      /broadcast\(\{\s*type:\s*'refresh',\s*scope:\s*'chat',\s*convId:\s*conversationId\s*\}\)[\s\S]*return \{ ok: true, result:/
-    )
-    expect(handler).toContain(`return { ok: true, result: ${succeed![1]} }`)
-    expect(handler).toContain('durableTurn.fail(error, aborted)')
-    expect(handler).toContain('persistRunLifecycle(lifecycle')
-    expect(handler).toMatch(/persistOrchestrationPhaseStart\(\s*phase,/)
-    expect(handler).toContain('runId: currentRunId')
+  describe('le lancement direct écrit son tour dans le fil', () => {
+    const etape = {
+      step: 'exec',
+      role: 'subagent',
+      detail: 'phase build',
+      artifacts: [
+        {
+          id: 'image-1',
+          name: 'resultat.png',
+          mimeType: 'image/png',
+          kind: 'image',
+          size: 4,
+          createdAt: 1,
+          encoding: 'base64',
+          content: 'iVBORw==',
+          source: { provider: 'codex' }
+        }
+      ]
+    }
+
+    it('livré : la demande, l’étape, son image rangée sur le disque, et ce qui est rendu à l’écran', async () => {
+      const banc = bancLancementDirect(ipc.canaux, { etapes: [etape] })
+      const rendu = await banc.lancer('reprendre la tâche X')
+      const [demande, reponse] = banc.messages()
+      expect(demande.content).toBe('reprendre la tâche X')
+      expect(reponse.status).toBe('completed')
+      expect(reponse.content).toContain('livraison finale')
+      expect(rendu).toMatchObject({ ok: true, result: { result: 'livraison finale' } })
+      const parts = reponse.parts ?? []
+      expect(parts.filter((p) => p.kind === 'action')).toHaveLength(1)
+      // Rangée sur le disque, sans son contenu : la copie d'origine peut disparaître.
+      const image = parts.find((p) => p.kind === 'artifact')
+      expect(image).toMatchObject({ artifact: { id: 'image-1', path: expect.any(String) } })
+      expect(banc.broadcast).toHaveBeenCalledWith({
+        type: 'refresh',
+        scope: 'chat',
+        convId: banc.fil
+      })
+      expect(banc.broadcast).toHaveBeenCalledWith({ type: 'refresh', scope: 'conversations' })
+    })
+
+    it('la trace du run porte son début d’étape et sa clôture, sous son identifiant', async () => {
+      const banc = bancLancementDirect(ipc.canaux, { etapes: [etape], runId: 'run-trace' })
+      await banc.lancer('reprendre la tâche X')
+      const lignes = banc.trace().map((e) => JSON.stringify(e))
+      expect(lignes.some((l) => l.includes('run-trace') && l.includes('green'))).toBe(true)
+      expect(lignes.some((l) => l.includes('run-trace') && l.includes('essai-1'))).toBe(true)
+    })
+
+    it('en échec ou arrêté : le fil le dit, l’écran reçoit la même erreur', async () => {
+      const panne = bancLancementDirect(ipc.canaux, { erreur: 'provider indisponible' })
+      expect(await panne.lancer('t')).toMatchObject({ ok: false, error: 'provider indisponible' })
+      expect(panne.messages()[1]).toMatchObject({
+        status: 'failed',
+        error: 'provider indisponible'
+      })
+      const arret = bancLancementDirect(ipc.canaux, { erreur: 'coupé', arrete: true })
+      expect(await arret.lancer('t')).toMatchObject({ ok: false, aborted: true })
+      expect(arret.messages()[1]!.status).toBe('cancelled')
+    })
   })
 })

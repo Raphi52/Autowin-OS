@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { dependancesDuRun, noyauReel } from '../app/os-reel.test-helpers'
 import { agentVerdict, resumeActionFor } from './run-reattach'
 import { defaultProcessIdentity, oublierEmpreintesProcessus } from '../store/worktree-manager'
 
@@ -107,20 +107,15 @@ describe('la garde de vivacité a besoin de l’empreinte pour garder quoi que c
  * réel n'était pas dans cette fonction : il était dans la DÉPENDANCE NON BRANCHÉE qui l'empêchait de
  * recevoir une empreinte en production.
  *
- * C'est donc le branchement qu'il faut garder. Assertion sur la source, faute d'oracle plus proche :
- * instancier un `AutowinOS` complet ferait entrer registre, rôles et worktrees dans un test unitaire.
- * Elle est volontairement étroite — elle échoue si la dépendance disparaît, et rien d'autre.
+ * C'est donc le branchement qu'il faut garder : le vrai noyau est monté, et la sonde qu'il remet à
+ * l'orchestrateur doit reconnaître un processus bien vivant, celui du test.
  */
 describe('câblage — l’orchestrateur capture bien l’empreinte au lancement', () => {
-  const source = readFileSync('src/main/app/os.ts', 'utf8')
-
-  it('les dépendances de l’orchestrateur incluent `processIdentity`', () => {
-    expect(source).toMatch(/processIdentity:\s*defaultProcessIdentity/)
-  })
-
-  it('et la sonde est bien importée, pas seulement nommée', () => {
-    expect(source).toMatch(
-      /import\s*\{[^}]*defaultProcessIdentity[^}]*\}\s*from\s*'\.\.\/store\/worktree-manager'/
-    )
+  it('la sonde remise à l’orchestrateur rend l’empreinte d’un processus vivant', () => {
+    const sonde = dependancesDuRun(noyauReel().os).processIdentity
+    // L'empreinte du poste est lue d'avance : la relire lancerait un PowerShell, hors sujet ici.
+    oublierEmpreintesProcessus()
+    defaultProcessIdentity(process.pid, () => 'empreinte-de-ce-processus')
+    expect(sonde?.(process.pid)).toBe('empreinte-de-ce-processus')
   })
 })

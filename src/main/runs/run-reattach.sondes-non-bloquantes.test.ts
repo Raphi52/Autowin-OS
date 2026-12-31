@@ -12,9 +12,12 @@ vi.mock('node:fs', async (orig) => {
 })
 
 import { writeSurvivableExit } from './stdout-journal'
+import type { OrchestrationRunState } from './orchestration-state'
+import { jouerLaRepriseAuDemarrage } from './reprise-au-demarrage.test-helpers'
 import {
   releverDatesDesJournaux,
   resumeActionFor,
+  runJournalProgressMark,
   sonderJournauxDuRun,
   waitUntilRunCanResume,
   type ResumeAction
@@ -139,21 +142,54 @@ describe('waitUntilRunCanResume — sondes asynchrones ATTENDUES', () => {
 })
 
 describe('câblage : les boucles de rattachement d’index.ts relèvent le disque sans bloquer', () => {
-  const source = fs.readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
-  const appels = source
-    .split('waitUntilRunCanResume(')
-    .slice(1)
-    .map((appel) => appel.slice(0, appel.indexOf('.then(')))
-
-  it('les deux boucles (run rattaché et doublon) sont trouvées', () => {
-    expect(appels.length).toBe(2)
-  })
-
-  it.each([0, 1])('boucle %i : relevés asynchrones, aucune sonde synchrone', (i) => {
-    const corps = appels[i]!.replace(/\/\/.*$/gm, '')
-    expect(corps).toContain('await sonderJournauxDuRun(latest)')
-    expect(corps).toContain('sonde.exitCodeOf')
-    expect(corps).toContain('runJournalProgressMark(latest, await releverDatesDesJournaux(latest))')
-    expect(corps).not.toContain('persistedJournalLastWriteMs')
+  it.each([
+    ['run rattaché', undefined],
+    ['doublon', { kind: 'superseded-duplicate', electedRunId: 'run-elu', decidedAt: 1 } as const]
+  ])('%s : relevés asynchrones, aucune sonde synchrone', async (_cas, resumeDisposition) => {
+    const root = fs.mkdtempSync(join(tmpdir(), 'boucle-journaux-'))
+    try {
+      const journal = join(root, 'agent.stdout.jsonl')
+      fs.writeFileSync(journal, '{}\n', 'utf8')
+      const run: OrchestrationRunState = {
+        runId: 'run-1',
+        task: 'tâche',
+        phaseOutputs: [],
+        startedAt: 1,
+        updatedAt: 1,
+        agents: [{ token: 'a', pid: 1, identity: 'sig', active: true, journalPath: journal }],
+        ...(resumeDisposition ? { resumeDisposition } : {})
+      }
+      const releve: unknown[] = []
+      // Le premier regard, au démarrage, trouve un agent au travail ; les suivants sont ceux de la boucle.
+      const agir = vi.fn(resumeActionFor).mockReturnValueOnce('rattacher')
+      const { attente } = await jouerLaRepriseAuDemarrage([run], {
+        action: 'rattacher',
+        fin: async (sonder, _pause, _plafond, avancement) => {
+          vi.mocked(fs.statSync).mockClear()
+          vi.mocked(fs.readFileSync).mockClear()
+          releve.push(await sonder(), await avancement(), lecturesBloquantesDe([root]))
+          writeSurvivableExit(journal, 1)
+          releve.push(await sonder())
+          return 'ignorer'
+        },
+        valeurs: {
+          resumeActionFor: agir,
+          defaultProcessIdentity: () => undefined,
+          sonderJournauxDuRun,
+          releverDatesDesJournaux,
+          runJournalProgressMark
+        }
+      })
+      expect(attente).toHaveBeenCalledTimes(1)
+      const [avantLeRecu, marque, bloquantes, avecLeRecu] = releve
+      // Mort sans reçu, puis avec : la boucle décide d'après ce qu'elle a relevé.
+      expect([avantLeRecu, avecLeRecu]).toEqual(['bloquer', 'relancer'])
+      expect(marque).toBe(fs.statSync(journal).mtimeMs)
+      expect(bloquantes).toEqual([])
+      // La date du journal arrive bien à la décision, pas seulement le reçu.
+      expect(agir.mock.calls.at(-1)?.[3]?.(journal)).toBe(marque)
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
   })
 })

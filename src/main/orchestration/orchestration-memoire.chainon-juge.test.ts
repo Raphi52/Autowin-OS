@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { memoireDesRunsPrecedents, phasesAvecJuge } from './orchestration-memoire'
 import { populateConvRunSections } from '../runs/conv-runs'
-import { sourceDuBus } from '../commands/source-du-bus.test-helpers'
+import { bancOrchestrate } from '../commands/banc-orchestrate.test-helpers'
 
 /**
  * LE CHAÎNON MANQUANT (2026-08-25).
@@ -54,7 +54,10 @@ describe('chaînon juge → RUN.md → mémoire inter-runs', () => {
 
     await populateConvRunSections(
       chemin,
-      phasesAvecJuge([{ phase: 'build', text: '## Défauts\n- un défaut noté par le build' }], VERDICT)
+      phasesAvecJuge(
+        [{ phase: 'build', text: '## Défauts\n- un défaut noté par le build' }],
+        VERDICT
+      )
     )
 
     const md = readFileSync(chemin, 'utf8')
@@ -75,7 +78,10 @@ describe('chaînon juge → RUN.md → mémoire inter-runs', () => {
     const root = mkdtempSync(join(tmpdir(), 'memoire-juge-vide-'))
     const chemin = ecrisRun(root, 'conv-1405', 'run-b-workspace', 'run sans juge')
 
-    await populateConvRunSections(chemin, phasesAvecJuge([{ phase: 'build', text: 'travail' }], '   '))
+    await populateConvRunSections(
+      chemin,
+      phasesAvecJuge([{ phase: 'build', text: 'travail' }], '   ')
+    )
 
     expect(readFileSync(chemin, 'utf8')).not.toContain('### phase judge')
     expect(memoireDesRunsPrecedents(root, 'conv-1405')).toHaveLength(0)
@@ -92,8 +98,14 @@ describe('chaînon juge → RUN.md → mémoire inter-runs', () => {
     expect(phases.filter((p) => p.phase === 'judge')).toHaveLength(1)
   })
 
-  it('le câblage réel passe le verdict à populateConvRunSections (pas seulement le helper)', () => {
-    const source = sourceDuBus()
-    expect(source).toMatch(/populateConvRunSections\(\s*runPath,\s*phasesAvecJuge\(/)
+  it('un run lancé depuis le chat écrit le verdict du juge dans son RUN.md, et rien sans verdict', async () => {
+    const phaseOutputs = [{ phase: 'build', text: 'travail' }]
+    const juge = await bancOrchestrate({ issue: { phaseOutputs, judgeText: VERDICT } }).lancer()
+    expect(juge.runMd).toContain('### phase judge')
+    expect(juge.runMd).toContain('la preuve de rendu UI manque, aucune capture relue')
+
+    const sansJuge = await bancOrchestrate({ issue: { phaseOutputs } }).lancer()
+    expect(sansJuge.runMd).toContain('### phase build')
+    expect(sansJuge.runMd).not.toContain('### phase judge')
   })
 })

@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { noyauReel } from '../app/os-reel.test-helpers'
 import { INTERVALLE_BALAYAGE_MS } from './repechage-automatique'
+import { ReconciliationDesCopies } from './run-worktree-reconciliation'
 import { RunWorktreeCoordinator, type RunWorktreeCoordinatorDeps } from './run-worktree-coordinator'
 
 /**
@@ -83,11 +83,27 @@ describe('instance de test isolée — aucune récupération sur le dépôt part
     expect(balayage).toHaveBeenCalled()
   })
 
-  it('os.ts branche bien le réglage sur le mode de lancement réel', () => {
-    const source = readFileSync(join(__dirname, '../app/os.ts'), 'utf8')
-    expect(source).toMatch(
-      // `app?.isPackaged === true` : hors d'Electron (bancs e2e), `app` n'existe pas.
-      /sansRecuperation:\s*resolveAutomationInstanceMode\(\s*process\.argv,\s*process\.env,\s*app\?\.isPackaged === true\s*\)\s*\.isolated/
-    )
+  it.each([
+    ['lancée comme instance de test', '--isolated-test-instance', 0],
+    ['lancée normalement', '--autre-option', 1]
+  ])('l’app %s : départs de la récupération et du balayage', (_titre, option, departs) => {
+    vi.useRealTimers()
+    const recensement = vi
+      .spyOn(ReconciliationDesCopies.prototype, 'demarrer')
+      .mockReturnValue(undefined as never)
+    const balayage = vi
+      .spyOn(RunWorktreeCoordinator.prototype, 'demarrerLeBalayageAutomatique' as never)
+      .mockReturnValue(undefined as never)
+    const arguments_ = process.argv
+    process.argv = [...arguments_, option]
+    vi.stubEnv('AUTOWIN_ISOLATED_TEST_INSTANCE', '')
+    try {
+      expect(noyauReel({ depot: true }).os.worktrees).toBeInstanceOf(RunWorktreeCoordinator)
+    } finally {
+      process.argv = arguments_
+      vi.unstubAllEnvs()
+    }
+    expect(recensement).toHaveBeenCalledTimes(departs)
+    expect(balayage).toHaveBeenCalledTimes(departs)
   })
 })

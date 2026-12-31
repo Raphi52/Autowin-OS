@@ -19,8 +19,30 @@ import {
   type GitRunner
 } from './run-autoclose'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
-import { sourceDuBus } from '../commands/source-du-bus.test-helpers'
+import { observeOutcomeLearning } from '../commands/apprentissage'
 import { avertissementDePublication } from '../../shared/echec-publication'
+
+/** Les leçons déposées : le service du Brain n'est jamais joint depuis un test. */
+const brain = vi.hoisted(() => ({ faits: [] as string[] }))
+vi.mock('../brain/brain-remember', async (original) => ({
+  ...(await original<typeof import('../brain/brain-remember')>()),
+  rememberFact: async ({ fact }: { fact: string }) => {
+    brain.faits.push(fact)
+    return { stored: true }
+  }
+}))
+/** Le vrai lanceur de commandes, que seul le test des fenêtres remplace. */
+const execution = vi.hoisted(() => ({
+  espion: undefined as typeof import('../gel/execution-hors-fil').execFileHorsFil | undefined
+}))
+vi.mock('../gel/execution-hors-fil', async (original) => {
+  const reel = await original<typeof import('../gel/execution-hors-fil')>()
+  return {
+    ...reel,
+    execFileHorsFil: (...args: Parameters<typeof reel.execFileHorsFil>) =>
+      (execution.espion ?? reel.execFileHorsFil)(...args)
+  }
+})
 
 /** Vrais dépôts git en tmp : sous charge parallèle, le budget vitest par défaut (5 s) est trop court. */
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
@@ -64,14 +86,25 @@ describe('acquittement de publication projet', () => {
 })
 
 describe('defaultGitRunner — processus invisible', () => {
-  it('masque les commandes Git non interactives sous Windows', () => {
-    const source = readFileSync(join(__dirname, 'run-autoclose.ts'), 'utf8')
-    const runner = source.slice(
-      source.indexOf('async function defaultGitRunner'),
-      source.indexOf('export interface AutoCloseReport')
-    )
-
-    expect(runner).toContain('windowsHide: true')
+  it('chaque commande Git part sans ouvrir de fenêtre, envoi vers un distant compris', async () => {
+    const lancees: Array<{ args: readonly string[]; cachee: unknown }> = []
+    execution.espion = (async (
+      _exe: string,
+      args: readonly string[],
+      options?: { windowsHide?: boolean }
+    ) => {
+      lancees.push({ args, cachee: options?.windowsHide })
+      return { stdout: '', stderr: '' }
+    }) as never
+    try {
+      const git = await defaultGitRunner()
+      await git(['status', '--porcelain'], 'C:/depot')
+      await git(['push', 'origin', 'main'], 'C:/depot')
+    } finally {
+      execution.espion = undefined
+    }
+    expect(lancees.map((l) => l.args[0])).toEqual(['status', 'remote', 'push'])
+    expect(lancees.map((l) => l.cachee)).toEqual([true, true, true])
   })
 })
 
@@ -352,7 +385,10 @@ describe('périmètre du run (ce qui traînait AVANT n’est pas publié)', () =
     writeFileSync(join(repo, 'du-run.ts'), 'export const y = 2\n')
     await realGit(['add', '--', 'du-run.ts'], repo)
     await realGit(['commit', '-m', 'agent run-77-1'], repo)
-    writeFileSync(join(brain, 'du-run.md'), '# produit par le run\n\nProvenance Autowin (v1):\n- run: run-77\n')
+    writeFileSync(
+      join(brain, 'du-run.md'),
+      '# produit par le run\n\nProvenance Autowin (v1):\n- run: run-77\n'
+    )
 
     const report = await closeGreenRunOnDisk({
       runId: 'run-77',
@@ -426,7 +462,9 @@ describe('périmètre du run (ce qui traînait AVANT n’est pas publié)', () =
     const sujets = await realGit(['log', '--format=%s'], repo)
     expect(sujets).not.toMatch(/^auto\(/m)
     expect(sujets).not.toMatch(/\(run-77\)$/m)
-    expect(await realGit(['status', '--porcelain', '--', 'travail-d-une-autre-conv.ts'], repo)).toMatch(/^\?\?/)
+    expect(
+      await realGit(['status', '--porcelain', '--', 'travail-d-une-autre-conv.ts'], repo)
+    ).toMatch(/^\?\?/)
     // Brain : la leçon du run part, la note de l'autre fil reste où elle est, non commitée.
     expect(report.brain).toMatchObject({ status: 'pushed', files: 1 })
     const commiteBrain = await realGit(['show', '--name-only', '--format=', 'HEAD'], brain)
@@ -818,17 +856,44 @@ describe('dossier NON SUIVI (le cas Brain : notes déposées dans inbox/)', () =
 
 describe('provenance d’une note Brain de run', () => {
   it('ligne exacte : `run-7` ne vaut pas pour `run-77`, fins de ligne Windows acceptées', () => {
-    expect(porteLaProvenanceDuRun('x\nProvenance Autowin (v1):\n- run: run-77\n', 'run-77')).toBe(true)
-    expect(porteLaProvenanceDuRun('Provenance Autowin (v1):\r\n- run: run-77\r\n', 'run-77')).toBe(true)
+    expect(porteLaProvenanceDuRun('x\nProvenance Autowin (v1):\n- run: run-77\n', 'run-77')).toBe(
+      true
+    )
+    expect(porteLaProvenanceDuRun('Provenance Autowin (v1):\r\n- run: run-77\r\n', 'run-77')).toBe(
+      true
+    )
     expect(porteLaProvenanceDuRun('- run: run-77\n', 'run-7')).toBe(false)
     expect(porteLaProvenanceDuRun('- run: run-7\n', 'run-77')).toBe(false)
     expect(porteLaProvenanceDuRun('voir - run: run-77 ailleurs', 'run-77')).toBe(false)
   })
 
-  it('le dépôt des leçons d’un run écrit bien cette ligne (sinon plus aucune note de run ne partirait)', () => {
-    // Le dépôt des leçons vit dans commands/apprentissage.ts (lot 6) : on lit la famille du bus.
-    const source = sourceDuBus()
-    expect(source).toContain('Provenance Autowin (v1):\\n- run: ${input.runId}\\n')
+  it('le dépôt des leçons d’un run écrit bien cette ligne (sinon plus aucune note de run ne partirait)', async () => {
+    const observer = observeOutcomeLearning as (bus: unknown, input: unknown) => Promise<unknown>
+    await observer(
+      {
+        workspaceDuTour: 'C:/projet',
+        outcomeLearning: {
+          reserveProposal: () => () => undefined,
+          recordProposal: () => undefined,
+          observeOutcome: async () => undefined
+        }
+      },
+      {
+        conversationId: 'conv-lecon',
+        turnId: 'tour-lecon',
+        runId: 'run-77',
+        resultText:
+          'AUTOWIN_LESSON_V1: {"outcome":"success","title":"Audit des textes","body":"Le seuil est de 8 caractères.","type":"lesson","scope":"project","tags":["langue"],"confidence":"medium"}',
+        valid: true,
+        gateBlocked: false,
+        gateReasons: [],
+        reused: false,
+        evidence: []
+      }
+    )
+    expect(brain.faits).toHaveLength(1)
+    expect(porteLaProvenanceDuRun(brain.faits[0]!, 'run-77')).toBe(true)
+    expect(porteLaProvenanceDuRun(brain.faits[0]!, 'run-7')).toBe(false)
   })
 })
 
@@ -871,7 +936,14 @@ describe('enchaînement générique : push direct si le dépôt l’accepte, sin
     const { repo, remote } = await repoWithRemote()
     writeFileSync(join(repo, 'a.ts'), 'a\n')
     const openPr = vi.fn(async () => 'PR 1')
-    const res = await autoCloseRun({ repo, branch: 'auto/r1', message: 'm', runGit: realGit, direct: true, openPr })
+    const res = await autoCloseRun({
+      repo,
+      branch: 'auto/r1',
+      message: 'm',
+      runGit: realGit,
+      direct: true,
+      openPr
+    })
     expect(res).toMatchObject({ status: 'pushed', branch: 'travail', mode: 'direct' })
     expect(openPr).not.toHaveBeenCalled()
     expect((await run('git', ['branch'], { cwd: remote })).stdout).not.toContain('auto/r1')
@@ -887,21 +959,45 @@ describe('enchaînement générique : push direct si le dépôt l’accepte, sin
     )
     writeFileSync(join(repo, 'b.ts'), 'b\n')
     const openPr = vi.fn(async () => 'PR 7')
-    const res = await autoCloseRun({ repo, branch: 'auto/r2', message: 'titre', runGit: realGit, direct: true, openPr })
+    const res = await autoCloseRun({
+      repo,
+      branch: 'auto/r2',
+      message: 'titre',
+      runGit: realGit,
+      direct: true,
+      openPr
+    })
     expect(res).toMatchObject({ status: 'pushed', branch: 'auto/r2', mode: 'pr', pr: 'PR 7' })
-    expect(openPr).toHaveBeenCalledWith(expect.objectContaining({ head: 'auto/r2', base: 'travail', title: 'titre' }))
+    expect(openPr).toHaveBeenCalledWith(
+      expect.objectContaining({ head: 'auto/r2', base: 'travail', title: 'titre' })
+    )
     expect((await run('git', ['branch'], { cwd: remote })).stdout).toContain('auto/r2')
   })
 
   it('PR impossible : la branche reste poussée et le motif est rapporté', async () => {
     const { repo, remote } = await repoWithRemote()
-    writeFileSync(join(remote, 'hooks', 'pre-receive'), '#!/bin/sh\nread o n r\n[ "$r" = refs/heads/travail ] && exit 1\nexit 0\n', { mode: 0o755 })
+    writeFileSync(
+      join(remote, 'hooks', 'pre-receive'),
+      '#!/bin/sh\nread o n r\n[ "$r" = refs/heads/travail ] && exit 1\nexit 0\n',
+      { mode: 0o755 }
+    )
     writeFileSync(join(repo, 'c.ts'), 'c\n')
     const res = await autoCloseRun({
-      repo, branch: 'auto/r3', message: 'm', runGit: realGit, direct: true,
-      openPr: async () => { throw new Error('gh absent') }
+      repo,
+      branch: 'auto/r3',
+      message: 'm',
+      runGit: realGit,
+      direct: true,
+      openPr: async () => {
+        throw new Error('gh absent')
+      }
     })
-    expect(res).toMatchObject({ status: 'pushed', branch: 'auto/r3', mode: 'pr', prError: 'gh absent' })
+    expect(res).toMatchObject({
+      status: 'pushed',
+      branch: 'auto/r3',
+      mode: 'pr',
+      prError: 'gh absent'
+    })
   })
 
   // Choix utilisateur (24/09/2026) : la règle dépend du dépôt (certains dépôts exigent une PR), mais

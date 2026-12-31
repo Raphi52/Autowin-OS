@@ -1,17 +1,12 @@
 import { execFile } from 'node:child_process'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync
-} from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AutowinOS } from '../app/os'
+import { noyauReel } from '../app/os-reel.test-helpers'
+import type { publierTourDeChat } from '../chat/chat-turn-publication'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { avancerLaBaseDuFil, lireLaBaseDuFil } from '../git/photo-du-code'
 import {
@@ -21,8 +16,47 @@ import {
   type PublicationDUneCopie
 } from './garder-un-essai'
 import { defaultGitRunner, type GitRunner } from '../runs/run-autoclose'
+import type { RunWorktreeCoordinatorDeps } from '../store/run-worktree-coordinator'
 import { WorktreeManager } from '../store/worktree-manager'
 import { racineDe } from '../store/worktree-manager.test-helpers'
+
+/** Ce que le noyau branche : rappels du gestionnaire de copies, envois et fins de tour demandés. */
+const branchement = vi.hoisted(() => ({
+  coordinateur: undefined as RunWorktreeCoordinatorDeps | undefined,
+  envois: [] as string[],
+  fins: [] as Array<Parameters<typeof publierTourDeChat>[0]>
+}))
+vi.mock('../store/run-worktree-coordinator', async (original) => {
+  const reel = await original<typeof import('../store/run-worktree-coordinator')>()
+  return {
+    ...reel,
+    RunWorktreeCoordinator: class extends reel.RunWorktreeCoordinator {
+      constructor(deps: RunWorktreeCoordinatorDeps) {
+        super(deps)
+        branchement.coordinateur = deps
+      }
+    }
+  }
+})
+vi.mock('../runs/run-autoclose', async (original) => ({
+  ...(await original<typeof import('../runs/run-autoclose')>()),
+  closeGreenRunOnDisk: async ({ runId }: { runId: string }) => {
+    branchement.envois.push(runId)
+    return {
+      runId,
+      branch: 'main',
+      project: { status: 'pushed', branch: 'main', files: 1 },
+      at: ''
+    }
+  }
+}))
+vi.mock('../chat/chat-turn-publication', async (original) => ({
+  ...(await original<typeof import('../chat/chat-turn-publication')>()),
+  publierTourDeChat: async (input: Parameters<typeof publierTourDeChat>[0]) => {
+    branchement.fins.push(input)
+    return undefined
+  }
+}))
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
 
@@ -395,44 +429,84 @@ describe('garderLeTravailDuFil — la porte d’un fil en copie vers main', () =
 })
 
 /**
- * LE BRANCHEMENT DANS LE PROCESSUS PRINCIPAL, lu dans son code (le constructeur de l'app ne se joue
- * pas en test). Mesuré : une copie publiée par `endAsync({ merge: true })` appelle
- * `onRecoveredPublication`, qui pousse main vers le distant quand l'enchaînement auto est allumé.
- * Une garde par lecture de source prouve seulement que le câblage n'est pas ABSENT.
+ * LE BRANCHEMENT DANS LE PROCESSUS PRINCIPAL, joué sur le vrai noyau. Mesuré : une copie publiée par
+ * `endAsync({ merge: true })` appelle `onRecoveredPublication`, qui pousse main vers le distant quand
+ * l'enchaînement auto est allumé.
  */
 describe('la porte branchée dans le processus principal', () => {
-  const source = ((): string => {
-    const racine = join(process.cwd(), 'src', 'main')
-    for (const nom of readdirSync(racine, { recursive: true, encoding: 'utf8' })) {
-      if (!nom.endsWith('.ts') || nom.endsWith('.test.ts')) continue
-      const texte = readFileSync(join(racine, nom), 'utf8')
-      if (texte.includes('onRecoveredPublication: async')) return texte
-    }
-    return ''
-  })()
+  /** Un noyau qui a l'accord de publier, et un fil dont l'utilisateur a demandé quelque chose. */
+  const noyau = (): { os: AutowinOS; fil: string; travail: string } => {
+    branchement.envois.length = 0
+    branchement.fins.length = 0
+    const { os, travail } = noyauReel({ depot: true })
+    os.setAutoClose(true)
+    os.setGitApresFil(true)
+    const fil = os.conversations.create({ title: 'A', provider: 'claude' }).id
+    os.conversations.append(fil, { role: 'user', content: 'corrige le bouton' })
+    return { os, fil, travail }
+  }
 
-  it('la publication d’un passage de porte n’enchaîne aucun envoi vers le distant', () => {
-    const rappel = source.slice(source.indexOf('onRecoveredPublication: async'))
-    const garde = rappel.indexOf('!estUnPassageDePorte(publication.runId)')
-    expect(garde).toBeGreaterThan(-1)
-    expect(garde).toBeLessThan(rappel.indexOf('closeGreenRunOnDisk('))
+  it.each([
+    ['un passage de porte n’enchaîne aucun envoi vers le distant', 'porte-conv-1-abc', []],
+    ['la publication d’un run récupéré garde son envoi', 'run-1', ['run-1']]
+  ])('%s', async (_titre, runId, envois) => {
+    const { fil } = noyau()
+    const sha = 'a'.repeat(40)
+    // Pas de commit à lire derrière ce sha : seul l'envoi, décidé avant, est regardé.
+    await Promise.resolve(
+      branchement.coordinateur?.onRecoveredPublication?.({
+        runId,
+        conversationId: fil,
+        baseSha: sha,
+        agentSha: sha,
+        causalWatchPaths: []
+      })
+    ).catch(() => undefined)
+    expect(branchement.envois).toEqual(envois)
   })
 
-  // Depuis b239e04c7 (copie quittée par un fil), la porte est montée UNE fois avant l'appel, puis
-  // donnée à la fin de tour ET à la copie quittée : on lit de sa construction jusqu'à l'appel.
-  it('la fin de tour du chat reçoit la porte, montée sur la publication d’une copie', () => {
-    const debut = source.indexOf('const porte =')
-    const appel = source.indexOf('await publierTourDeChat({', debut)
-    expect(debut).toBeGreaterThan(-1)
-    expect(appel).toBeGreaterThan(debut)
-    const cablage = source.slice(debut, appel + 400)
-    expect(cablage).toMatch(
-      /const porte =\s*worktrees && depot\s*\?\s*\{\s*depot,\s*publication: \{/u
+  it('la fin de tour du chat reçoit la porte, montée sur la publication d’une copie', async () => {
+    const { os, fil, travail } = noyau()
+    const ouvrir = vi.spyOn(os.worktrees!, 'beginAsync').mockResolvedValue('/copie')
+    const fermer = vi.spyOn(os.worktrees!, 'endAsync').mockResolvedValue(undefined)
+    await os.publishChatTurn({
+      conversationId: fil,
+      turnId: 'tour-1',
+      request: 'corrige le bouton',
+      debut: { startedAt: 1, repo: travail, dirty: [] }
+    })
+    const porte = branchement.fins[0]?.porte
+    expect(porte?.depot).toBe(travail)
+    await porte!.publication.ouvrir('porte-1')
+    expect(ouvrir).toHaveBeenCalledWith(
+      'porte-1',
+      expect.any(String),
+      true,
+      expect.objectContaining({ conversationId: fil })
     )
-    expect(cablage).toContain('worktrees.endAsync(runId, { merge: publier })')
-    expect(cablage).toMatch(
-      /await publierTourDeChat\(\{[^}]*\.\.\.\(porte \? \{ porte \} : \{\}\)/u
-    )
+    await porte!.publication.fermer('porte-1', true)
+    await porte!.publication.fermer('porte-2', false)
+    expect(fermer.mock.calls).toEqual([
+      ['porte-1', { merge: true }],
+      ['porte-2', { merge: false }]
+    ])
+  })
+
+  it('sans dépôt git, aucune porte n’est promise à la fin de tour', async () => {
+    branchement.fins.length = 0
+    const { os, travail } = noyauReel()
+    os.setAutoClose(true)
+    os.setGitApresFil(true)
+    const fil = os.conversations.create({ title: 'A', provider: 'claude' }).id
+    os.conversations.append(fil, { role: 'user', content: 'corrige le bouton' })
+    await os.publishChatTurn({
+      conversationId: fil,
+      turnId: 'tour-1',
+      request: 'corrige le bouton',
+      debut: { startedAt: 1, repo: travail, dirty: [] }
+    })
+    expect(branchement.fins).toHaveLength(1)
+    expect(branchement.fins[0]?.porte).toBeUndefined()
   })
 })
 

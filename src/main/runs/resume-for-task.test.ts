@@ -1,14 +1,23 @@
-import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   normalizeTaskKey,
   pickResumeForTask,
   type OrchestrationRunState
 } from './orchestration-state'
 import { MARQUEUR_CIBLE_CONTEXTUALISEE } from '../../shared/relance-sans-objet'
-import { sourceDuBus } from '../commands/source-du-bus.test-helpers'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import { bancOrchestrate, FIL, TACHE } from '../commands/banc-orchestrate.test-helpers'
+import { bancLancementDirect } from '../ipc/banc-lancement-direct.test-helpers'
+import { noyauReel } from '../app/os-reel.test-helpers'
+import { Orchestrator } from '../orchestration/orchestrator'
+
+const ipc = vi.hoisted(() => ({ canaux: new Map<string, (...args: never[]) => unknown>() }))
+vi.mock('electron', () => ({
+  app: { getPath: () => process.cwd(), isPackaged: false, getVersion: () => '0.0.0', on: vi.fn() },
+  BrowserWindow: { getAllWindows: () => [] },
+  ipcMain: { handle: (canal: string, f: () => unknown) => ipc.canaux.set(canal, f) },
+  shell: {}
+}))
+vi.mock('../ipc/ipc-senders', () => ({ assertTrustedRendererSender: vi.fn() }))
 
 /**
  * REPRENDRE SANS REPAYER.
@@ -193,51 +202,85 @@ describe('pickResumeForTask — « reprend » compare aussi la tâche délégué
   })
 })
 
+/** L'acquis qu'un run interrompu a laissé, et l'instantané des rôles figé avant de chercher. */
+const ACQUIS = state({ runId: 'run-interrompu', phaseOutputs: [{ phase: 'frame', text: 'cadré' }] })
+const ROLES = { roles: { orchestrator: { provider: 'claude' } } }
+const noyauAvecAcquis = () => ({
+  captureOrchestrationRuntime: vi.fn(() => ROLES),
+  resumableOrchestrationForTask: vi.fn((..._recherche: unknown[]) => ACQUIS),
+  forgetResumableOrchestration: vi.fn()
+})
+
 /**
- * CÂBLAGE — le défaut n'était pas l'absence de mécanisme, c'était que la commande du chat appelait
- * `runTask` en s'arrêtant à 6 arguments : `resumeOutputs` ET `conversationId` étaient omis.
+ * LE CHAT REPREND — le défaut n'était pas l'absence de mécanisme, c'était que la commande du chat appelait
+ * `runTask` en s'arrêtant à 6 arguments : l'acquis ET la conversation étaient omis.
  */
-describe('câblage — la commande du chat reprend et rattache la conversation', () => {
-  const source = sourceDuBus()
-  const osSource = readFileSync(join(__dirname, '../app/os.ts'), 'utf8')
+describe('la commande du chat reprend et rattache la conversation', () => {
+  const jouer = async (runId: string) => {
+    const noyau = noyauAvecAcquis()
+    const banc = bancOrchestrate({ os: noyau, clore: { runId, status: 'green' } })
+    return { noyau, banc, moteur: (await banc.lancer()).moteur }
+  }
 
-  it('elle cherche un acquis pour CETTE tâche et CETTE conversation', () => {
-    expect(source).toMatch(
-      /resumableOrchestrationForTask\?\.\(\s*task,\s*convId,\s*Date\.now\(\),\s*bindingOverride,\s*runtimeSnapshot\s*\)/
+  it('elle cherche un acquis pour CETTE tâche et CETTE conversation', async () => {
+    const { noyau } = await jouer('run-neuf')
+    const [tache, fil, maintenant, , instantane] =
+      noyau.resumableOrchestrationForTask.mock.calls[0]!
+    expect([tache, fil]).toEqual([TACHE, FIL])
+    expect(Math.abs(Date.now() - Number(maintenant))).toBeLessThan(600_000)
+    expect(instantane).toBe(ROLES)
+  })
+
+  it('elle remet au moteur l’acquis, son identité, la conversation et le même instantané', async () => {
+    const { moteur } = await jouer('run-neuf')
+    expect(moteur[6]).toEqual(ACQUIS.phaseOutputs)
+    expect(moteur[7]).toBe(FIL)
+    expect(moteur[12]).toMatchObject({ runId: ACQUIS.runId })
+    expect(moteur[14]).toBe(ROLES)
+  })
+
+  it('elle OUBLIE l’acquis repris par un autre run, et le DIT dans le fil', async () => {
+    const { noyau, banc } = await jouer('run-neuf')
+    expect(noyau.forgetResumableOrchestration.mock.calls).toEqual([[ACQUIS.runId]])
+    // Sauter des phases payées n'est jamais silencieux.
+    const etapes = banc.evenements.flatMap((e) => (e.step?.detail ? [e.step.detail] : []))
+    expect(etapes).toContainEqual(expect.stringMatching(/reprise.*frame/))
+  })
+
+  it('elle garde le point de reprise réécrit sous la même identité de run', async () => {
+    const { noyau } = await jouer(ACQUIS.runId)
+    expect(noyau.forgetResumableOrchestration).not.toHaveBeenCalled()
+  })
+})
+
+describe('le noyau rouvre la même copie de travail', () => {
+  afterEach(() => void vi.restoreAllMocks())
+
+  it('l’identité du run interrompu arrive jusqu’à l’orchestrateur', async () => {
+    const run = vi.spyOn(Orchestrator.prototype, 'run').mockResolvedValue({
+      result: '',
+      gateBlocked: false,
+      phaseOutputs: []
+    } as never)
+    const { os } = noyauReel()
+    await os.runTask('explique le module')
+    await os.runTask(
+      'explique le module',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      ACQUIS.phaseOutputs,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { runId: ACQUIS.runId }
     )
-  })
-
-  it('elle passe l’acquis À runTask (sinon la recherche ne sert à rien)', () => {
-    expect(source).toContain('resumeOutputs,')
-  })
-
-  it('elle transmet aussi le runId acquis pour rouvrir le même worktree', () => {
-    expect(osSource).toContain('resumeRunId: resumeControl?.runId')
-  })
-
-  it('elle passe enfin `conversationId` — il manquait aussi', () => {
-    // Délimite l'appel par sa PARENTHÈSE fermante, pas par un budget de caractères : un budget cassait
-    // dès qu'une ligne était ajoutée dans le corps de l'appel (arrivé en ajoutant `durationMs`).
-    // Le cas `orchestrate` vit dans commands/orchestration.ts, sorti du bus : `bus.` et un cran de
-    // retrait de moins (lot 2).
-    const start = source.indexOf('const r = await bus.os.runTask(')
-    expect(start).toBeGreaterThan(0)
-    const call = source.slice(start, source.indexOf('\n        )', start))
-    expect(call).toContain('convId')
-    expect(call).toContain('resumeOutputs')
-    expect(call).toContain('runtimeSnapshot')
-  })
-
-  it('elle OUBLIE l’acquis repris (sinon il serait rejoué à chaque relance)', () => {
-    expect(source).toContain('bus.os.forgetResumableOrchestration(resumable.runId)')
-  })
-
-  it('elle ne supprime pas le checkpoint réécrit sous la même identité de run', () => {
-    expect(source).toContain('currentRunId !== resumable.runId')
-  })
-
-  it('la réutilisation est VISIBLE : sauter des phases payées n’est jamais silencieux', () => {
-    expect(source).toContain('reprise : phases deja acquises reutilisees')
+    const repris = run.mock.calls.map((appel) => appel.at(-1) as { resumeRunId?: string })
+    expect(repris.map((options) => options.resumeRunId)).toEqual([undefined, ACQUIS.runId])
   })
 })
 
@@ -246,35 +289,36 @@ describe('câblage — la commande du chat reprend et rattache la conversation',
  * fabriquer dans le fil un message que l'utilisateur n'a jamais tapé. Ce chemin-là repartait de zéro
  * — la recherche d'acquis n'existait que côté chat, donc reprendre repayait tout.
  */
-describe('câblage — le chemin DIRECT reprend lui aussi', () => {
-  const source = sourceProcessPrincipal()
-  const handler = source.slice(source.indexOf("ipcMain.handle('os:orchestrate',"))
+describe('le chemin DIRECT reprend lui aussi', () => {
+  const jouer = async (runId: string) => {
+    const noyau = noyauAvecAcquis()
+    const banc = bancLancementDirect(ipc.canaux, { os: noyau, runId })
+    await banc.lancer('ajouter un module de durée')
+    return { noyau, banc, moteur: banc.runTask.mock.calls[0]! }
+  }
 
-  it('il cherche un acquis pour cette tâche et cette conversation', () => {
-    expect(handler).toContain('os.resumableOrchestrationForTask?.(')
-    expect(handler).toContain('runtimeSnapshot')
+  it('il cherche un acquis pour cette tâche et cette conversation', async () => {
+    const { noyau, banc } = await jouer('run-neuf')
+    const recherche = noyau.resumableOrchestrationForTask.mock.calls[0]!
+    expect(recherche.slice(0, 2)).toEqual(['ajouter un module de durée', banc.fil])
+    expect(recherche[4]).toBe(ROLES)
   })
 
-  it('il passe l’acquis ET la conversation à runTask', () => {
-    const call = handler.slice(
-      handler.indexOf('const result = await os.runTask('),
-      handler.indexOf('\n      )')
-    )
-    expect(call).toContain('resumedAcquis?.phaseOutputs')
-    expect(call).toContain('conversationId')
-    // Le snapshot du démarrage reste le 15ᵉ argument ; le dossier du fil s'ajoute en 18ᵉ, après deux
-    // emplacements vides. Ce qui compte : le snapshot est transmis tel quel, jamais recapturé.
-    expect(call).toMatch(
-      /,\s*runtimeSnapshot,\s*undefined,\s*undefined,\s*(\/\/[^\n]*\n\s*)*\{ workspace: dossierDuTour\(conversationId\) \}\s*$/
-    )
-    expect(call).not.toContain('captureOrchestrationRuntime')
+  it('il remet au moteur l’acquis, la conversation, l’instantané du départ et le dossier du fil', async () => {
+    const { noyau, banc, moteur } = await jouer('run-neuf')
+    expect(moteur[6]).toEqual(ACQUIS.phaseOutputs)
+    expect(moteur[7]).toBe(banc.fil)
+    expect(moteur[12]).toMatchObject({ runId: ACQUIS.runId })
+    expect(moteur[14]).toBe(ROLES)
+    // Transmis tel quel, jamais recapturé.
+    expect(noyau.captureOrchestrationRuntime).toHaveBeenCalledTimes(1)
+    expect(moteur[17]).toMatchObject({ workspace: banc.dossier })
   })
 
-  it('il OUBLIE l’acquis repris (sinon rejoué à chaque relance)', () => {
-    expect(handler).toContain('os.forgetResumableOrchestration(resumedAcquis.runId)')
-  })
-
-  it('il conserve le checkpoint courant quand la reprise garde le même runId', () => {
-    expect(handler).toContain('currentRunId !== resumedAcquis.runId')
+  it('il OUBLIE l’acquis repris par un autre run, et garde celui réécrit sous la même identité', async () => {
+    const autre = await jouer('run-neuf')
+    expect(autre.noyau.forgetResumableOrchestration.mock.calls).toEqual([[ACQUIS.runId]])
+    const meme = await jouer(ACQUIS.runId)
+    expect(meme.noyau.forgetResumableOrchestration).not.toHaveBeenCalled()
   })
 })

@@ -1,15 +1,6 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { appelUnique, evaluer, lireLeCode } from '../app/structure-du-code.test-helpers'
 import { donneesDuWorker, optionsDuGestionnaireDuWorker } from './worktree-operation-protocol'
-
-/*
- * Le worker ne relit pas la racine lui-même : il bâtit son gestionnaire par la fonction testée ci-dessus.
- * Le texte est lu, pas importé : le worker s'exécute dans un Worker et exige `parentPort`.
- */
-const sourceDuWorker = readFileSync(
-  new URL('./worktree-operation-worker.ts', import.meta.url),
-  'utf8'
-)
 
 describe('données transmises au worker d’opérations', () => {
   it('lui transmet la racine unique : c’est le worker qui crée la copie pendant la préparation', () => {
@@ -38,9 +29,22 @@ describe('données transmises au worker d’opérations', () => {
   })
 
   it('le worker bâtit son gestionnaire par cette fonction : la racine ne se perd pas en chemin', () => {
-    // fix-ok: la fonction des options du worker est la seule voie vers le gestionnaire ; le worker qui assemblerait ses options à part pourrait oublier la racine unique.
-    expect(sourceDuWorker).toContain('new WorktreeManager(optionsDuGestionnaireDuWorker(')
-    expect(sourceDuWorker).not.toMatch(/new WorktreeManager\(\{/)
+    // Le worker exige `parentPort` et ne s'importe pas : ce qu'il remet à son gestionnaire est joué.
+    const construction = appelUnique(
+      lireLeCode('src/main/store/worktree-operation-worker.ts'),
+      'WorktreeManager'
+    )
+    const donnees = donneesDuWorker({
+      baseRepo: 'C:/depot-temoin',
+      worktreeRoot: 'C:/data/worktrees/depot',
+      racineCopiesDeTaches: 'C:/data/copies-de-taches',
+      requireCanonicalRemote: true
+    })
+    const recues = evaluer(construction.arguments![0]!, {
+      optionsDuGestionnaireDuWorker,
+      workerData: donnees
+    })
+    expect(recues).toEqual(optionsDuGestionnaireDuWorker(donnees))
   })
 
   it('sans racine unique, refuse de fabriquer les données du worker : aucune copie sous l’ancien dossier', () => {

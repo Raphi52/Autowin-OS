@@ -125,6 +125,21 @@ export function nomDonneA(noeud: ts.Node): string {
   throw new Error(`aucun nom ne reçoit : ${noeud.getText().slice(0, 80)}`)
 }
 
+/** Ce que `nom` désigne ici, valeur déclarée ou fonction, à jouer par `evaluer`. */
+export function declaration(racine: ts.Node, nom: string): ts.Expression {
+  const trouvees = chercher(
+    racine,
+    (noeud): noeud is ts.VariableDeclaration | ts.FunctionDeclaration =>
+      (ts.isVariableDeclaration(noeud) || ts.isFunctionDeclaration(noeud)) &&
+      noeud.name?.getText() === nom
+  )
+  const [seule] = trouvees
+  const valeur = seule && (ts.isVariableDeclaration(seule) ? seule.initializer : seule)
+  if (trouvees.length !== 1 || !valeur)
+    throw new Error(`${nom} : ${trouvees.length} déclaration(s), une seule attendue`)
+  return valeur as ts.Expression
+}
+
 /** Un nom sans valeur donnée : présent, appelable, vrai. */
 const PRESENT: unknown = new Proxy(() => undefined, {
   get: (_cible, cle) => (cle === Symbol.toPrimitive ? () => 'présent' : PRESENT),
