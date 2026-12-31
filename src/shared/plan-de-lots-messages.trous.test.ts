@@ -364,6 +364,33 @@ describe('un lot qui traîne', () => {
   })
 })
 
+// plan-502d009e, 31/12/2026 : le chef a ordonné au lot 9 de livrer sans rejouer la démonstration ni
+// l'essai complet, « j'ajouterai un lot de finition ». Aucun lot n'existait : le contrôle final est parti
+// aussitôt et a refusé sur ces deux preuves.
+describe('faire livrer un lot qui traîne', () => {
+  const p = plan([
+    lot(1, { etat: 'en-cours', passage: 0, fil: 'conv-2', critere: 'Déroulé rejoué tel qu’écrit.' })
+  ])
+  const texte = promptDeLenteur(p, [p.lots[0]], HEURE, [p])
+
+  it('rappelle au chef le critère du lot, ou dit qu’il n’y en a pas', () => {
+    expect(texte).toContain('Critère du lot 1 : Déroulé rejoué tel qu’écrit.')
+    const sans = lot(1, { etat: 'en-cours', passage: 0, critere: undefined })
+    expect(promptDeLenteur(plan([sans]), [sans], HEURE, [])).toContain('aucun écrit, juge-le')
+  })
+
+  it('ne dispense d’aucune preuve du critère, et crée le lot du reste avant l’ordre', () => {
+    expect(texte).toMatch(/critère est déjà atteint sur le code d’aujourd’hui/)
+    expect(texte).toMatch(/ne le dispense jamais d’une preuve que son critère exige/)
+    expect(texte).toMatch(/plan_de_lots « ajouter ».*AVANT l’ordre/)
+  })
+
+  it('contrôle négatif : une mesure refaite pour rien se coupe toujours', () => {
+    expect(texte).toMatch(/recommence une mesure déjà faite sur ce même code/)
+    expect(texte).toMatch(/deux essais mesurés : ordonne-lui de livrer/)
+  })
+})
+
 describe('les réponses de l’outil', () => {
   it('décision : qui la reçoit, laquelle elle remplace', () => {
     expect(detailDeDecision('chef', [])).toContain('aucun lot en cours à prévenir')
