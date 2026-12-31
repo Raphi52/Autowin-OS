@@ -1,17 +1,20 @@
+import '../fichiers/disque-en-memoire.test-helpers'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { AutowinOS } from './os'
 import { saveOrchestrationState } from '../runs/orchestration-state'
 import type { OrchestrationRunState } from '../runs/orchestration-state'
 
 /**
- * LA REPRISE VUE DEPUIS `os.ts`, SUR DE VRAIS FICHIERS.
+ * LA REPRISE VUE DEPUIS `os.ts`, SUR DE VRAIS ÉTATS ENREGISTRÉS ET UN VRAI DÉPÔT.
  *
  * Les regles de decision sont testees seules (`acquired-analysis.test.ts`, `think-briefing.test.ts`) ;
- * ce fichier teste le BRANCHEMENT : les etats lus sur le disque, le `git diff` reel des fichiers que
+ * ce fichier teste le BRANCHEMENT : les etats relus de leur dossier (en memoire), le `git diff` reel des fichiers que
  * le briefing cite, et le run vivant d'un tour (2026-09-30 : run-3180eec71b06-1 repris au
  * redemarrage, puis run-66d6d5bdfc5a-1 lance sur le MEME tour et `think` repaye 1,94 $).
  */
@@ -67,39 +70,61 @@ describe('le run vivant d’un tour (os.liveOrchestrationForTurn)', () => {
 })
 
 describe('reprise du briefing think (os.acquiredAnalysisForConversation)', () => {
-  const git = (cwd: string, ...args: string[]): string =>
-    execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], {
-      cwd,
-      encoding: 'utf8'
-    }).trim()
+  /**
+   * Un seul vrai dépôt, jamais modifié par les cas : trois commits préparés en trois commandes git, dont le
+   * dernier est extrait. Chaque cas choisit le commit que son briefing a lu. Un dépôt par cas en demandait
+   * cinq de plus, et chacune peut attendre 10 s quand le disque du poste se fige.
+   */
+  // Hors de `mkdtempSync` : git ne voit pas le disque en mémoire. `git init` crée le dossier lui-même.
+  const depot = join(tmpdir(), `autowin-reprise-depot-${randomUUID()}`)
+  let avantLeFichierCite = ''
+  let avantLAutreFichier = ''
+  beforeAll(() => {
+    const git = (args: string[], input = ''): string =>
+      execFileSync('git', args, { encoding: 'utf8', input, windowsHide: true })
+    const commit = (marque: number, fichiers: Record<string, string>): string =>
+      [
+        'commit refs/heads/main',
+        `mark :${marque}`,
+        'committer t <t@t> 0 +0000',
+        'data 0',
+        ...Object.entries(fichiers).flatMap(([chemin, contenu]) => [
+          `M 100644 inline ${chemin}`,
+          `data ${contenu.length}`,
+          contenu
+        ]),
+        ''
+      ].join('\n')
+    git(['init', '-q', '--template=', '-b', 'main', depot])
+    const shas = git(
+      ['-C', depot, 'fast-import', '--quiet'],
+      commit(1, { 'src/cite.ts': 'export const a = 1', 'src/autre.ts': 'export const b = 1' }) +
+        commit(2, { 'src/cite.ts': 'export const a = 2' }) +
+        commit(3, { 'src/autre.ts': 'export const b = 2' }) +
+        'get-mark :1\nget-mark :2\n'
+    )
+    ;[avantLeFichierCite, avantLAutreFichier] = shas.trim().split('\n')
+    git(['-C', depot, 'reset', '-q', '--hard'])
+  })
+  afterAll(() => supprimerArbre(depot))
 
-  function depotAvecBriefing(): { depot: string; racine: string; sha: string } {
-    const depot = temporaire('depot-')
-    mkdirSync(join(depot, 'src'))
-    writeFileSync(join(depot, 'src', 'cite.ts'), 'export const a = 1\n')
-    writeFileSync(join(depot, 'src', 'autre.ts'), 'export const b = 1\n')
-    git(depot, 'init', '-q')
-    git(depot, 'add', '.')
-    git(depot, 'commit', '-q', '-m', 'base')
-    const sha = git(depot, 'rev-parse', 'HEAD')
+  function etatsAvecBriefing(codeSha: string): string {
     const racine = temporaire('etats-')
     saveOrchestrationState(
       racine,
       etat({
         runId: 'run-3180',
         phaseOutputs: [
-          { phase: 'think', text: '## Localisation\n- `src/cite.ts:1` lecture', codeSha: sha },
+          { phase: 'think', text: '## Localisation\n- `src/cite.ts:1` lecture', codeSha },
           { phase: 'frame', text: 'cadre' }
         ]
       })
     )
-    return { depot, racine, sha }
+    return racine
   }
 
   it('reprend think pour le même tour quand aucun fichier cité n’a changé', async () => {
-    const { depot, racine } = depotAvecBriefing()
-    writeFileSync(join(depot, 'src', 'autre.ts'), 'export const b = 2\n')
-    git(depot, 'commit', '-qam', 'fichier non cite')
+    const racine = etatsAvecBriefing(avantLAutreFichier)
 
     const acquis = await osSur(racine).acquiredAnalysisForConversation(
       'Dépôt : D:\\AutoWinOS. Traite ENSEMBLE ces 8 candidats',
@@ -112,9 +137,7 @@ describe('reprise du briefing think (os.acquiredAnalysisForConversation)', () =>
   })
 
   it('rejoue think quand un fichier cité a changé depuis le commit du briefing', async () => {
-    const { depot, racine } = depotAvecBriefing()
-    writeFileSync(join(depot, 'src', 'cite.ts'), 'export const a = 2\n')
-    git(depot, 'commit', '-qam', 'fichier cite modifie')
+    const racine = etatsAvecBriefing(avantLeFichierCite)
 
     const acquis = await osSur(racine).acquiredAnalysisForConversation(
       'Traite ENSEMBLE ces 8 candidats',
@@ -127,12 +150,12 @@ describe('reprise du briefing think (os.acquiredAnalysisForConversation)', () =>
   })
 
   it('rejoue think quand git ne peut pas répondre (dossier hors dépôt)', async () => {
-    const { racine } = depotAvecBriefing()
+    const racine = etatsAvecBriefing(avantLAutreFichier)
     const acquis = await osSur(racine).acquiredAnalysisForConversation(
       'Traite ENSEMBLE ces 8 candidats',
       'conv-890',
       Date.now(),
-      { turnId: 'tour-386f', workspace: temporaire('hors-depot-') }
+      { turnId: 'tour-386f', workspace: tmpdir() }
     )
 
     expect(acquis.map((o) => o.phase)).toEqual(['frame'])
