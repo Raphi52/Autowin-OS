@@ -2006,11 +2006,58 @@ describe('AppCommandBus command execution policy', () => {
     )
 
     expect(result).toMatchObject({ ok: true })
-    expect(JSON.stringify(result)).toContain('30a1b368')
+    expect(result.data).toMatchObject({ valid: true, result: expect.stringContaining('30a1b368') })
     // AUCUN provider repaye, et le checkpoint perime est retire.
     expect(runTask).not.toHaveBeenCalled()
     expect(forget).toHaveBeenCalledWith('run-publie')
   })
+
+  it.each([
+    ['complete', true],
+    ['integrating', false]
+  ])(
+    'reprise refusee pour « publication %s » sans preuve dans l inventaire : reussite = %s',
+    async (etat, reussi) => {
+      // Au redemarrage, l'inventaire des copies ne porte pas encore la preuve : seul le refus la dit.
+      // Rendu en echec, il repeignait la fiche en rouge et faisait relancer un lot deja entre.
+      const os = fakeOs()
+      const forget = vi.fn()
+      const diffusions: Array<Record<string, unknown>> = []
+      os.resumableOrchestrationForTask = () => ({
+        runId: 'run-publie',
+        task: `/build corriger le module deja publie ${etat}`,
+        conversationId: 'conv-1',
+        phaseOutputs: [{ phase: 'build', text: 'chantier livré' }],
+        startedAt: 1,
+        updatedAt: 2
+      })
+      os.forgetResumableOrchestration = forget
+      os.getWorktreeActivity = () => ({ agents: [] })
+      os.runTask = async () => {
+        throw new Error(
+          `Reprise du worktree refusée pour run-publie : publication ${etat} déjà engagée.`
+        )
+      }
+
+      const result = await new AppCommandBus(os, (event) =>
+        diffusions.push(event as Record<string, unknown>)
+      ).exec('orchestrate', { task: `/build corriger le module deja publie ${etat}` }, 'conv-1')
+
+      expect(result).toMatchObject({ ok: reussi })
+      if (reussi) {
+        expect(result.data).toMatchObject({
+          valid: true,
+          result: expect.stringContaining('Publication Git déjà acquise')
+        })
+      }
+      expect(forget).toHaveBeenCalledTimes(reussi ? 1 : 0)
+      const fin = diffusions.find((event) => event.type === 'orchestrate-end')
+      expect(fin).toMatchObject({ status: reussi ? 'green' : 'red' })
+      expect(readFileSync(fin?.runPath as string, 'utf8')).toMatch(
+        reussi ? /^status: green$/m : /^status: red$/m
+      )
+    }
+  )
 
   it("conserve le checkpoint si la reprise est refusee avant d'entrer dans l'orchestrateur", async () => {
     const os = fakeOs()

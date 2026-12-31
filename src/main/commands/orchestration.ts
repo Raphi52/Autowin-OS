@@ -20,6 +20,7 @@ import type { OrchestrationStep } from '../orchestration/orchestrator'
 import { battementDOrchestration, VERIFY_BATTEMENT_MS, bornerLigneDeVie, EN_REFLEXION } from '../verify/verify-battement'
 import { defaultProcessIdentity } from '../store/worktree-manager'
 import { publishedWorktreeProofForResume } from '../runs/startup-resume-publication'
+import { classifierRefusDeReprise } from '../runs/resume-refusal'
 import type { RunLifecycleEvent } from '../../shared/run-execution'
 import { persistOrchestrationStep, persistOrchestrationPhaseStart, persistRunLifecycle } from '../activity/orchestration-observability'
 import { appendNativeTrace } from '../activity/native-trace-spool'
@@ -178,6 +179,30 @@ export async function executerOrchestration(
       // Un battement ne doit JAMAIS retenir la fermeture du process : le timer suit le run.
       battementOrchestration?.unref?.()
       bus.claimOrchestration(convId, orchestrationRank, abortController)
+      let repriseEnCours: string | undefined
+      // Rendu à plat, comme l'issue d'un run : le tour lit `result` et `valid` au premier niveau.
+      const conclureDejaPublie = async (
+        runId: string,
+        preuve: { publication: string; publishedSha?: string }
+      ): Promise<Record<string, unknown>> => {
+        const sha = preuve.publishedSha ? ` (commit ${preuve.publishedSha.slice(0, 8)})` : ''
+        const result =
+          `Publication Git déjà acquise${sha} : le travail de ce checkpoint est déjà entré. ` +
+          `Reprise annulée sans nouvel appel provider.`
+        bus.os.forgetResumableOrchestration?.(runId)
+        if (runPath) await closeConvRun(runPath, 'green', result)
+        bus.broadcast({ type: 'orchestrate-end', convId, runPath, status: 'green' })
+        bus.broadcast({ type: 'refresh', scope: 'workflows' })
+        return {
+          status: 'succeeded',
+          valid: true,
+          gateBlocked: false,
+          result,
+          runId,
+          runPath,
+          ...preuve
+        }
+      }
       try {
         await bus.os.waitUntilReady?.()
         const capture = bus.os.captureOrchestrationRuntime?.()
@@ -228,24 +253,14 @@ export async function executerOrchestration(
         // checkpoint encore présent a été refusée (« publication complete déjà engagée ») et ce
         // refus marquait le TOUR ENTIER failed : une réussite à 10 $ affichée comme un échec.
         // Le démarrage clôt déjà ce cas en succès ; le chemin du chat fait désormais pareil.
+        repriseEnCours = resumable?.runId
         if (resumable) {
           const activity = bus.os.getWorktreeActivity?.() as
             { agents?: unknown[] } | unknown[] | undefined
           const agents = (Array.isArray(activity) ? activity : (activity?.agents ?? [])) as never
           const preuve = publishedWorktreeProofForResume(resumable.runId, agents)
           if (preuve) {
-            bus.os.forgetResumableOrchestration?.(resumable.runId)
-            const sha = preuve.publishedSha ? ` (commit ${preuve.publishedSha.slice(0, 8)})` : ''
-            return {
-              ok: true,
-              data: {
-                result:
-                  `Publication Git déjà acquise${sha} : le travail de ce checkpoint est déjà ` +
-                  `mergé et poussé. Reprise annulée sans nouvel appel provider.`,
-                publication: preuve.publication,
-                ...(preuve.publishedSha ? { publishedSha: preuve.publishedSha } : {})
-              }
-            }
+            return await conclureDejaPublie(resumable.runId, preuve)
           }
         }
         // Repli quand aucune reprise STRICTE n'existe (le libellé a changé entre deux tours) :
@@ -757,6 +772,16 @@ export async function executerOrchestration(
           })()
         }
       } catch (e) {
+        // La garde d'avant reprise lit l'inventaire des copies, qui n'est pas encore rempli juste
+        // après un redémarrage : seul le refus dit alors que le travail est déjà entré. Même
+        // classement que la reprise de démarrage (`relaunch-resumable-run.ts`).
+        if (
+          repriseEnCours &&
+          classifierRefusDeReprise(e instanceof Error ? e.message : String(e)) ===
+            'publication-acquise'
+        ) {
+          return await conclureDejaPublie(repriseEnCours, { publication: 'complete' })
+        }
         await bus.observeOutcomeLearning({
           conversationId: convId,
           turnId: orchestrationTurnId,
