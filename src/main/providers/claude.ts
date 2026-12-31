@@ -1181,6 +1181,15 @@ export function confReservationFichiers(
   return fil ? { fil, registre: cheminRegistreReservations(racineDonnees) } : undefined
 }
 
+/**
+ * Depuis quand le contrôle remet les messages envoyés pendant le tour : la dernière relecture de la
+ * file par la boucle du chat, sinon le lancement. Entre les deux, l'app relève les fichiers du projet,
+ * parfois plusieurs minutes : un message tapé là attendait la fin du travail.
+ */
+export function debutDesOrientations(opts: SendOptions): number {
+  return opts.orientationsDepuis ?? Date.now()
+}
+
 /** Événements de hook du projet repris malgré `--setting-sources ""` : début et fin de tour seulement. */
 const EVENEMENTS_TOUR_PROJET = ['UserPromptSubmit', 'Stop'] as const
 
@@ -2268,12 +2277,11 @@ export class ClaudeCliAdapter implements ProviderAdapter {
       const reservation = confReservationFichiers(opts, autowinAppDataRoot())
       if (reservation) {
         try {
-          // `depuis` : début de CET appel. Le contrôle ne remet que les orientations déposées
-          // depuis (`shared/orientations-en-cours.ts`) : une plus ancienne appartient à
-          // un appel fini ou à une vie précédente de l'app, elle ne doit pas ressurgir.
+          // Une orientation plus ancienne que `depuis` appartient à un appel fini ou à une vie
+          // précédente de l'app : elle ne doit pas ressurgir (`shared/orientations-en-cours.ts`).
           await writeFileAsync(
             join(settingsDir, 'reservation.json'),
-            JSON.stringify({ ...reservation, depuis: Date.now() }),
+            JSON.stringify({ ...reservation, depuis: debutDesOrientations(opts) }),
             'utf8'
           )
         } catch {

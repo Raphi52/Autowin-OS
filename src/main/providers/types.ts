@@ -57,6 +57,8 @@ export interface SendOptions {
    * `shared/reservation-fichiers.ts`). Un run le porte déjà dans `execution.agentEnv`.
    */
   conversationId?: string
+  /** Dernière relecture de la file des messages de l'utilisateur (`debutDesOrientations`). */
+  orientationsDepuis?: number
   /**
    * LE COMPTE DE CET APPEL SEUL (son identifiant dans le magasin du fournisseur). Il passe devant le
    * compte du fil et le compte actif, sans modifier ni l'un ni l'autre : l'appel suivant repart sur le

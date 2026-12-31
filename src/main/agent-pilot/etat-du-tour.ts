@@ -323,6 +323,8 @@ export interface EtatDuTour {
    * texte d'avant est le récit du travail, pas la conclusion (2026-10-31).
    */
   gesteDansLAppel: boolean
+  /** Heure de la dernière relecture de la file : tout message plus récent reste à remettre. */
+  orientationsRelues: number
   /** Le direct affiché depuis ce dernier geste ; vide = rien écrit depuis. */
   texteDepuisLeDernierGeste: string
   readonly replisNatifsDits: Set<string>
@@ -446,6 +448,7 @@ export function etatInitialDuTour(entree: {
     iterationNatif: 0,
     appelNatifIndex: 0,
     gesteDansLAppel: false,
+    orientationsRelues: Date.now(),
     texteDepuisLeDernierGeste: '',
     replisNatifsDits: new Set<string>(),
     basculesDites: new Set<string>(),

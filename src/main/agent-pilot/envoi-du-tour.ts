@@ -197,6 +197,7 @@ export async function appelDuModele(
     // Le fil qui écrit : le hook des agents réserve en son nom les fichiers édités, et refuse
     // ceux qu'un autre fil tient encore (shared/reservation-fichiers.ts).
     ...(conversationId ? { conversationId } : {}),
+    orientationsDepuis: etat.orientationsRelues,
     // Fil en page React : sa page s'affiche pendant qu'elle s'écrit (`apercu`).
     ...(tour.pageEnDirect ? { texteEnDirect: true } : {}),
     // Le registre redit chaque relais à chaque appel : le fil ne l'annonce qu'une fois par tour.

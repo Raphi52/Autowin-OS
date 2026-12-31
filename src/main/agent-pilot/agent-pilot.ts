@@ -605,6 +605,7 @@ ${repriseApresArret.pourLeModele}`)
     for (let i = recoveredProviderCall?.iteration ?? 0; i < etat.iterationLimit; i++) {
       // Pilotage continu : les directives envoyées PENDANT le tour entrent au prochain
       // point d'itération (priorité immédiate, sans attendre la fin du tour).
+      etat.orientationsRelues = Date.now()
       for (const directive of drainDirectives?.() ?? []) {
         convo.push(
           `UTILISATEUR (DIRECTIVE INJECTÉE EN COURS DE TOUR — PRIORITAIRE): ${motsUtilisateur(directive)}`

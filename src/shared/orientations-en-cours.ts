@@ -72,8 +72,8 @@ export interface IoJournalOrientations {
 }
 
 /**
- * Remet à `conf.fil` les orientations ni remises ni soldées, déposées depuis le début de CET appel
- * au modèle (`conf.depuis`) : une orientation plus ancienne appartient à un appel fini ou à une vie
+ * Remet à `conf.fil` les orientations ni remises ni soldées, déposées depuis la dernière relecture
+ * de la file par l'app (`conf.depuis`) : une orientation plus ancienne appartient à un appel fini ou à une vie
  * précédente de l'app (la file en mémoire ne survit pas à un redémarrage), elle ne doit pas
  * ressurgir dans un autre tour. `undefined` = rien à remettre ; `coupe` = rien n'est remis, l'appel
  * doit s'arrêter pour que l'app le relance.

@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { autowinAppDataRoot } from '../app/app-data'
 import { resoudreBash } from '../chat/relance-taches-de-fond'
-import { confReservationFichiers, hooksTourDuProjet, scriptDesGardesCourant } from './claude'
+import {
+  confReservationFichiers,
+  debutDesOrientations,
+  hooksTourDuProjet,
+  scriptDesGardesCourant
+} from './claude'
 import { NOM_SCRIPT_GARDE } from './rafraichir-gardes'
 import type { SendOptions } from './types'
 
@@ -46,7 +51,6 @@ export async function preparerGardesTour(
   scriptsDeTour: Record<string, unknown[]>
   nettoyer: () => Promise<void>
 }> {
-  const depuis = Date.now()
   const prefixe = moteur === 'agy' ? 'autowin-agy-gardes-' : 'autowin-os-settings-'
   // fix-ok: sous Windows, fs.watch sur le nom court de TEMP et une écriture sous son nom long
   // font planter Node dans fs-event.c:72. Codex et la surveillance doivent employer le même nom.
@@ -63,7 +67,11 @@ export async function preparerGardesTour(
     if (reservation) {
       const fichier = join(dossier, 'reservation.json')
       try {
-        await writeFile(fichier, JSON.stringify({ ...reservation, depuis }), 'utf8')
+        await writeFile(
+          fichier,
+          JSON.stringify({ ...reservation, depuis: debutDesOrientations(opts) }),
+          'utf8'
+        )
       } catch (erreur) {
         // agy accepte une réservation indisponible. Codex exige les protections du fil.
         if (moteur === 'codex') throw erreur
