@@ -29,6 +29,23 @@ uns\conv-1` contenait 6 396 dossiers de run et
 const RACINE_DONNEES_TESTS = join(tmpdir(), 'autowin-tests-appdata')
 
 /**
+ * Sur ce poste, un fichier remplacé par renommage peut attendre 10 à 21 s (Windows, mesuré le 2026-12-31 dans les
+ * traces de git) : une seule commande suffisait à dépasser le délai d'un cas. Les git des tests n'en font donc pas
+ * d'inutiles : ni entretien automatique après un commit, ni index réécrit par un simple `status`.
+ * `core.fsync` n'y change rien : 113 ms par `add` + `commit` avec ou sans, et les mêmes blocages.
+ *
+ * Par l'environnement, donc seulement ici : l'app garde les réglages de git. Ceux déjà passés par le lanceur (un
+ * agent interdit ainsi les fenêtres de connexion) sont gardés, le nôtre s'ajoute à la suite.
+ */
+const REGLAGES_GIT_RECUS = Number(process.env.GIT_CONFIG_COUNT) || 0
+const ENV_GIT_DES_TESTS = {
+  GIT_OPTIONAL_LOCKS: '0',
+  GIT_CONFIG_COUNT: String(REGLAGES_GIT_RECUS + 1),
+  [`GIT_CONFIG_KEY_${REGLAGES_GIT_RECUS}`]: 'maintenance.auto',
+  [`GIT_CONFIG_VALUE_${REGLAGES_GIT_RECUS}`]: 'false'
+}
+
+/**
  * Réglages de stabilité de la suite, sans modifier sa résolution ni son isolation.
  *
  * Pourquoi : la suite compte ~240 fichiers joués en parallèle (~150 s de temps de test cumulé). Sous
@@ -212,6 +229,7 @@ export default defineConfig({
      * tests decrivent. Rien n'est modifie cote production ni cote assertions.
      */
     env: {
+      ...ENV_GIT_DES_TESTS,
       AUTOWIN_RUN_JOURNAL_ROOT: '',
       // Identite d'entreprise publiee par l'app (`identite-entreprise.ts`) : `{}` force l'identite
       // NEUTRE, pour que la suite rende le meme resultat avec ou sans dossier `entreprise/`.

@@ -1,9 +1,17 @@
-import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { depotModele, initSansExemples } from './depot-modele.test-helpers'
 
 /**
  * `.githooks/pre-commit` — REFUS d'un commit qui supprime un module encore importé par le commit.
@@ -28,6 +36,33 @@ function envPropre(): NodeJS.ProcessEnv {
   return env
 }
 
+function ecrireDans(racine: string, f: string, t: string): void {
+  mkdirSync(join(racine, f, '..'), { recursive: true })
+  writeFileSync(join(racine, f), t)
+}
+
+const copierLeDepotDeDepart = depotModele((racine) => {
+  initSansExemples(racine)
+  // Une écriture au lieu de cinq `git config` : ce dépôt neuf n'a encore aucun autre lecteur.
+  appendFileSync(
+    join(racine, '.git', 'config'),
+    `[user]\n\temail = test@exemple.invalid\n\tname = test\n[core]\n\thooksPath = ${HOOKS.replaceAll('\\', '/')}\n\tautocrlf = false\n`
+  )
+  ecrireDans(racine, 'src/main/routeur.ts', 'export const routeur = 1\n')
+  ecrireDans(
+    racine,
+    'src/main/index.ts',
+    "import { routeur } from './routeur'\nexport const x = routeur\n"
+  )
+  ecrireDans(racine, 'src/main/autre.ts', 'export const autre = 2\n')
+  for (const args of [
+    ['add', '-A'],
+    ['commit', '-q', '--no-verify', '-m', 'base']
+  ]) {
+    execFileSync('git', args, { cwd: racine, env: envPropre() })
+  }
+})
+
 function depot(sousDossier?: string): {
   git: (...args: string[]) => ReturnType<typeof spawnSync>
   ecrire: (f: string, t: string) => void
@@ -39,20 +74,8 @@ function depot(sousDossier?: string): {
   mkdirSync(racine, { recursive: true })
   const git = (...args: string[]): ReturnType<typeof spawnSync> =>
     spawnSync('git', args, { cwd: racine, encoding: 'utf8', env: envPropre() })
-  git('init', '-q', '-b', 'main')
-  git('config', 'user.email', 'test@exemple.invalid')
-  git('config', 'user.name', 'test')
-  git('config', 'core.hooksPath', HOOKS)
-  git('config', 'core.autocrlf', 'false')
-  const ecrire = (f: string, t: string): void => {
-    mkdirSync(join(racine, f, '..'), { recursive: true })
-    writeFileSync(join(racine, f), t)
-  }
-  ecrire('src/main/routeur.ts', 'export const routeur = 1\n')
-  ecrire('src/main/index.ts', "import { routeur } from './routeur'\nexport const x = routeur\n")
-  ecrire('src/main/autre.ts', 'export const autre = 2\n')
-  git('add', '-A')
-  git('commit', '-q', '--no-verify', '-m', 'base')
+  copierLeDepotDeDepart(racine)
+  const ecrire = (f: string, t: string): void => ecrireDans(racine, f, t)
   return { git, ecrire, racine }
 }
 
