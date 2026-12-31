@@ -1,35 +1,69 @@
-import { EventEmitter } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import { MessageChannel, Worker } from 'node:worker_threads'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { WorktreeOperationClient } from './worktree-operation-client'
 
 describe('WorktreeOperationClient', () => {
+  afterEach(() => vi.useRealTimers())
+
+  /*
+   * L'échéance est simulée, le reste est réel : elle ne tombe qu'une fois le worker VU bloqué et la
+   * boucle VUE libre. Compter les battements d'un vrai délai de 40 ms mesurait la charge du poste : le
+   * démarrage du worker à lui seul pouvait consommer les 40 ms.
+   */
   it('garde l event loop reactive et borne une operation worker bloquee', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    // Le verrou n'est jamais rendu : seul le client peut mettre fin à l'opération.
+    let bloque: Promise<unknown> = Promise.resolve()
+    let arrete: Promise<unknown> = Promise.resolve()
     const client = new WorktreeOperationClient('unused', {
       timeoutMs: 40,
-      workerFactory: () =>
-        new Worker(
+      workerFactory: () => {
+        const worker = new Worker(
           `
             const { parentPort } = require('node:worker_threads')
             parentPort.on('message', () => {
-              Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
+              parentPort.postMessage({ type: 'etape', phase: 'debut', id: 1, commande: 'git status', ms: 0 })
+              Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0)
             })
           `,
           { eval: true }
         )
+        bloque = once(worker, 'message')
+        arrete = once(worker, 'exit')
+        return worker
+      }
     })
+    let issue: unknown = 'en cours'
+    const operation = client
+      .run({ operation: 'changedFiles', agentId: 'blocked-fixture' })
+      .catch((erreur: unknown) => (issue = erreur))
+    await bloque
+
     let heartbeats = 0
-    const heartbeat = setInterval(() => {
-      heartbeats += 1
-    }, 5)
-
-    await expect(
-      client.run({ operation: 'changedFiles', agentId: 'blocked-fixture' })
-    ).rejects.toThrow(/40 ms/)
-    clearInterval(heartbeat)
-
+    await new Promise<void>((resolve) => {
+      const heartbeat = setInterval(() => {
+        heartbeats += 1
+        if (heartbeats < 2) return
+        clearInterval(heartbeat)
+        resolve()
+      }, 5)
+    })
     expect(heartbeats).toBeGreaterThanOrEqual(2)
+    // Ces battements ont eu lieu PENDANT le blocage, pas après lui.
+    expect(issue).toBe('en cours')
+    expect(client.pendingCount).toBe(1)
+
+    vi.advanceTimersByTime(39)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(issue).toBe('en cours')
+
+    vi.advanceTimersByTime(1)
+    await operation
+    expect(String(issue)).toMatch(/40 ms/)
     expect(client.pendingCount).toBe(0)
+    // Le worker bloqué est vraiment arrêté, pas abandonné.
+    await arrete
   })
 })
 
@@ -357,7 +391,11 @@ describe('le délai tranche sur ce qui est déjà reçu', () => {
   })
 
   // Jumeau accepté : une réponse qui arrive après le délai, fil principal libre, reste refusée.
+  // Horloge simulée : un poste figé 120 ms ferait échoir les deux minuteries ensemble, et la réponse
+  // passerait alors avant le verdict.
   it('une réponse qui arrive après le délai, fil principal libre, reste refusée', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
     const emetteur = new EventEmitter()
     const worker = Object.assign(emetteur, {
       postMessage: () => {
@@ -369,9 +407,11 @@ describe('le délai tranche sur ce qui est déjà reçu', () => {
       timeoutMs: 50,
       workerFactory: () => worker
     })
-    await expect(client.run({ operation: 'prepare', agentId: 'agent-test' })).rejects.toThrow(
-      'interrompue après 50 ms'
-    )
+    const refus = expect(
+      client.run({ operation: 'prepare', agentId: 'agent-test' })
+    ).rejects.toThrow('interrompue après 50 ms')
+    await vi.advanceTimersByTimeAsync(120)
+    await refus
   })
 })
 
