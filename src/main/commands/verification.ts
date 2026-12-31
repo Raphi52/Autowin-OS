@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs'
 import { constants, setPriority } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { spawn } from 'node:child_process'
+import type { Socket } from 'node:net'
 import { sousPlafond } from '../runs/survivable-spawn'
 import { suivreArbre, tuerArbreSansAttendre } from '../verify/verify-extinction'
 import { decoderSortieConsole, pageDeCodeConsole } from '../app/console-encoding'
@@ -412,6 +413,20 @@ const dureeLisible = (ms: number): string =>
   ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`
 
 /**
+ * LA FIN D'UNE COMMANDE EST LA SORTIE DE SON PROCESSUS, pas la fermeture de ses tuyaux.
+ *
+ * Sous Windows, un processus que la commande a lancé et laissé vivre garde une copie de ces tuyaux,
+ * même en `stdio: 'ignore'` : `close` n'arrive alors qu'à SA fin. Une suite verte, sortie avec son code,
+ * était ainsi attendue jusqu'au plafond de silence puis rendue sans verdict. Même règle que
+ * `gel/execution-hors-fil.ts` : après la sortie, on lit tant que des octets arrivent, puis on rend le
+ * code connu. La seconde borne vaut pour un survivant qui écrit sans fin.
+ */
+const CALME_APRES_SORTIE_MS = 1_500
+const LECTURE_MAX_APRES_SORTIE_MS = 6_000
+const SORTIE_GARDEE_OUVERTE =
+  '[autowin] Commande terminée, mais un processus qu’elle a lancé vit encore et garde sa sortie ouverte : son code a été rendu sans l’attendre.'
+
+/**
  * ANNULATION -- `signal` est le SECOND declencheur de mise a mort, a cote de l'horloge.
  *
  * Defaut mesure le 2026-09-09 : un `dotnet run` sur une application a fenetre ne rend
@@ -605,20 +620,48 @@ export async function spawnVerify(
           output: capVerifyOutput(`lancement impossible : ${String(error)}`)
         }))
     )
-    child.on(
-      'close',
-      (code) =>
-        expire ||
-        (oublierLArbre(),
-        clearTimeout(horloge),
-        clearInterval(battement),
-        resolve({
-          allowed: true,
-          ok: code === 0,
-          exitCode: code,
-          command: label,
-          output: capVerifyOutput(sortie(), undefined, archiverSortie)
-        }))
-    )
+    const rendre = (code: number | null, texte: string): void => {
+      if (expire) return
+      expire = true
+      oublierLArbre()
+      clearTimeout(horloge)
+      clearInterval(battement)
+      resolve({
+        allowed: true,
+        ok: code === 0,
+        exitCode: code,
+        command: label,
+        output: capVerifyOutput(texte, undefined, archiverSortie)
+      })
+    }
+    child.on('close', (code) => rendre(code, sortie()))
+    child.on('exit', (code) => {
+      if (expire) return
+      // Le code est connu : ni le plafond ni Stop ne peuvent plus le remplacer par « sans verdict », et
+      // ce numéro de processus, libre, ne doit plus être visé par une mise à mort.
+      oublierLArbre()
+      clearTimeout(horloge)
+      signal?.removeEventListener('abort', surAnnulation)
+      const sortiA = Date.now()
+      const attendre = (ms: number): void => {
+        // L'immédiat passe APRÈS la lecture des octets en attente, même si le fil principal était figé.
+        const minuteur = setTimeout(() => setImmediate(verifierLeCalme), ms)
+        child.once('close', () => clearTimeout(minuteur))
+      }
+      const verifierLeCalme = (): void => {
+        if (expire) return
+        const calme = Date.now() - Math.max(derniereSortie, sortiA)
+        if (calme < CALME_APRES_SORTIE_MS && Date.now() - sortiA < LECTURE_MAX_APRES_SORTIE_MS)
+          return attendre(CALME_APRES_SORTIE_MS - calme)
+        rendre(code, `${sortie()}\n${SORTIE_GARDEE_OUVERTE}`)
+        // Les tuyaux restent lus sans être gardés : les fermer casserait l'écriture du survivant.
+        for (const flux of [child.stdout, child.stderr]) {
+          flux?.off('data', collect)
+          flux?.resume()
+          ;(flux as Socket | null)?.unref()
+        }
+      }
+      attendre(CALME_APRES_SORTIE_MS)
+    })
   })
 }
