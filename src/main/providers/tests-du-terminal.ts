@@ -216,7 +216,11 @@ export function lecteurDeTests(): LecteurDeTests {
   /** `node …/vitest.mjs`, ou l'Electron de l'app qui sert de Node : le premier fichier donné est vitest. */
   function lanceLeFichierDeVitest(mots: string[]): boolean {
     if (!['node', 'electron'].includes(nu(mots[0]))) return false
-    return nu(mots.slice(1).find((mot) => !mot.startsWith('-'))) === 'vitest.mjs'
+    const rang = mots.findIndex((mot, k) => k > 0 && !mot.startsWith('-'))
+    // `--import vitest.mjs relais.mjs` le charge en plus : c'est `relais.mjs` qui est lancé.
+    if (/^(?:-r|--require|--import|--loader|--experimental-loader)$/u.test(mots[rang - 1] ?? ''))
+      return false
+    return nu(mots[rang]) === 'vitest.mjs'
   }
 
   /**
@@ -671,6 +675,16 @@ export const testsDuTerminal = (
   issue: IssueDuTerminal,
   dossierDuTour?: string
 ): TestLu[] => LECTEUR.testsDuTerminal(ligne, issue, dossierDuTour)
+
+/**
+ * La commande de l'agent sans le shell dont Codex l'enveloppe (`"…\powershell.exe" -Command '…'`).
+ * fix-ok: ce préfixe empêche de reconnaître « npm test » et donc de compter les retouches après son échec.
+ */
+export function commandeDuTerminal(texte: string): string {
+  const commande =
+    /^(?:"[^"]+"|\S+)\s+(?:-\w+\s+)*-(?:Command|lc|c)\s+([\s\S]+)$/i.exec(texte)?.[1] ?? texte
+  return commande.replace(/^(['"])([\s\S]*)\1$/, '$2')
+}
 
 /** Les tests lancés par `ligne` dont le code reste illisible : ils ne compteront pas. */
 export const testsNonComptes = (ligne: string, issue: IssueDuTerminal): string[] =>

@@ -916,5 +916,8 @@ describe('testsDuTerminal — vitest lancé par son fichier, sous Node ou sous l
   it('un autre script lancé par ces moteurs ne compte pas', () => {
     expect(codes('./node_modules/electron/dist/electron.exe scripts/relais.mjs', 0, '')).toEqual([])
     expect(codes('node scripts/relais.mjs node_modules/vitest/vitest.mjs', 0, '')).toEqual([])
+    for (const option of ['-r', '--require', '--import', '--loader', '--experimental-loader'])
+      expect(codes(`node ${option} ./vitest.mjs scripts/relais.mjs`, 0, ''), option).toEqual([])
+    expect(codes('node --no-warnings node_modules/vitest/vitest.mjs run', 0, '')).toEqual([0])
   })
 })

@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import type { ExecutionEvidence } from '../providers/types'
+import { commandeDuTerminal, testsDuTerminal } from '../providers/tests-du-terminal'
 import { attributedPaths, normalized } from '../providers/causal-verification-evidence'
 import { classifyMutationConfidence } from '../orchestration/task-mutation-classifier'
 import { cadrageRefuse } from '../orchestration/frame-cas-limites'
@@ -183,31 +184,60 @@ function sansCommandesDecrites(demande: string): string {
     .replace(COMMANDE_EXPLIQUEE, ' ')
 }
 
-function verificationTargetsRequest(task: string, item: ExecutionEvidence): boolean {
-  if (item.kind !== 'verification' || !successfulEvidence(item) || (item.exitCode ?? 0) !== 0) {
-    return false
-  }
+/** La commande jouée est-elle celle que la demande réclame ? */
+function repondALaDemande(task: string, jouee: string): boolean {
+  const commande = jouee.toLowerCase()
   // Seule la demande propre choisit la commande attendue : « vitest à côté de chaque .tsx », lu dans
   // le contexte commun d'un plan, faisait refuser `tests.ps1` (code 0, vitest compris) trois fois de
   // suite au lot 7 de plan-02e10bc4 (run-26218cd842c9-1, 2026-11-20).
   const requested = sansCommandesDecrites(demandePropre(task))
-  const observed = `${item.command ?? ''} ${item.summary ?? ''}`.toLowerCase()
   // Une commande INTERDITE (« pas npm test entier », « jamais npm test ») n'est pas demandée : même
   // lecture des négations que la DoD (`hasRequestedAction`). Avant, un simple `.test()` faisait de
   // l'interdiction la SEULE preuve acceptée (plan-a53e62ac, lot 1, conv-1655, 2026-11-06).
-  const demande = (commande: RegExp): boolean => hasRequestedAction(requested, commande)
+  const demande = (motif: RegExp): boolean => hasRequestedAction(requested, motif)
   if (demande(/\bnpm\s+(?:run\s+)?test\b/)) {
-    return /\bnpm\s+(?:run\s+)?test\b/.test(observed)
+    return /\bnpm\s+(?:run\s+)?test\b/.test(commande)
   }
-  if (demande(/\bvitest\b/)) return /\bvitest\b/.test(observed)
-  if (demande(/\bpytest\b/)) return /\bpytest\b/.test(observed)
-  if (demande(/\bdotnet\s+test\b/)) return /\bdotnet\s+test\b/.test(observed)
+  if (demande(/\bvitest\b/)) return /\bvitest\b/.test(commande)
+  if (demande(/\bpytest\b/)) return /\bpytest\b/.test(commande)
+  if (demande(/\bdotnet\s+test\b/)) return /\bdotnet\s+test\b/.test(commande)
   if (demande(/\btests?\b/)) {
     return /\b(?:tests?|vitest|jest|pytest|ctest)\b|\b(?:npm|pnpm|yarn)\s+(?:run\s+)?test\b|\b(?:dotnet|cargo|go)\s+test\b/.test(
-      observed
+      commande
     )
   }
   return true
+}
+
+/**
+ * Un test demandé, lu rouge dans la sortie. Derrière un tube, le code rendu est celui du dernier
+ * maillon : `npx vitest run … | tail -5` rend 0 sur un test rouge. Seul le DERNIER passage d'une même
+ * commande compte, et un lint rouge à côté du test demandé ne le concerne pas. Codex ne pose pas
+ * `testsLus` sur sa preuve : le bilan est alors relu dans la sortie qu'elle garde.
+ */
+function testDemandeLuRouge(task: string, item: ExecutionEvidence): boolean {
+  const lus =
+    item.testsLus ??
+    testsDuTerminal(commandeDuTerminal(item.command ?? ''), {
+      codeDeSortie: item.exitCode ?? null,
+      sortie: item.stdout ?? ''
+    })
+  const derniers = new Map(
+    lus.map((test) => [`${test.changementDeDossier ?? ''}\n${test.commande}`, test])
+  )
+  return [...derniers.values()].some(
+    (test) => test.codeDeSortie !== 0 && repondALaDemande(task, test.commande)
+  )
+}
+
+function verificationTargetsRequest(task: string, item: ExecutionEvidence): boolean {
+  if (item.kind !== 'verification' || !successfulEvidence(item) || (item.exitCode ?? 0) !== 0) {
+    return false
+  }
+  return (
+    repondALaDemande(task, `${item.command ?? ''} ${item.summary ?? ''}`) &&
+    !testDemandeLuRouge(task, item)
+  )
 }
 
 export function rootRequirementChecks(
