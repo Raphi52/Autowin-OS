@@ -5,6 +5,7 @@ import { classifyMutationConfidence } from '../orchestration/task-mutation-class
 import { cadrageRefuse } from '../orchestration/frame-cas-limites'
 import { grilleCleanEnDefaut, libelleGrilleEnDefaut } from '../orchestration/grille-clean'
 import { ENTETE_CONTEXTE_COMMUN, ENTETE_DEFAUTS_DU_JUGE } from '../../shared/plan-de-lots'
+import { sansRaisonDeLEssaiPrecedent } from '../../shared/plan-de-lots-travail-garde'
 import { sansPrecisionDeTache } from '../../shared/lecture-retenue'
 
 export const ROOT_DOD = {
@@ -520,13 +521,13 @@ const MARQUEUR_DOSSIER_JOINT = '=== DOSSIER DE PREUVE AUTOWIN OS ==='
 /**
  * La demande PROPRE au tour ou au lot : sans le dossier de preuve joint (une donnée rapportée), sans le
  * contexte commun d'un plan de lots (recopié dans chaque lot, il décrit le dépôt), sans les défauts du
- * juge final (ses « chemin:ligne » sont des constats). Ce qui suit ces marqueurs n'exige ni un fichier
+ * juge final (ses « chemin:ligne » sont des constats), sans la raison de l'essai précédent. Ce qui suit ces marqueurs n'exige ni un fichier
  * (`ciblesNommees`) ni une commande de test (`verificationTargetsRequest`).
  */
 function demandePropre(task: string): string {
   return [MARQUEUR_DOSSIER_JOINT, ENTETE_CONTEXTE_COMMUN, ENTETE_DEFAUTS_DU_JUGE].reduce(
     (propre, marqueur) => propre.split(marqueur)[0],
-    task
+    sansRaisonDeLEssaiPrecedent(task)
   )
 }
 
