@@ -512,6 +512,16 @@ describe('valider et clore', () => {
     expect(r.lots[0]).toMatchObject({ etat: 'fait', fin: 9, runsAPublier: undefined })
   })
 
+  it('validerLot : un lot déjà fait reçoit son écart, une fois, sans changer d’issue', () => {
+    const p = lots([{ etat: 'fait', fin: 2, raison: 'contrôles verts' }, {}])
+    const r = reussi(validerLot(p, 1, PREUVE, 9, '63 % obtenus, 80 % visés')).plan
+    expect(r.lots[0]).toEqual({ ...p.lots[0], sousLeBut: '63 % obtenus, 80 % visés' })
+    expect(r.statut).toBe(p.statut)
+    expect(erreur(validerLot(p, 1, PREUVE, 9, 'aucun'))).toContain('seul un écart')
+    expect(erreur(validerLot(p, 1, 'court', 9, 'reste le menu'))).toContain('preuve')
+    expect(erreur(validerLot(r, 1, PREUVE, 9, 'autre écart'))).toContain('se valide')
+  })
+
   it('clorePlan : attend les lots en cours, puis marque tous les ouverts', () => {
     const cours: Partial<Lot> = { etat: 'en-cours' }
     expect(erreur(clorePlan(lots([cours, {}]), PREUVE, 9, 'aucun'))).toMatch(/^le lot 1 est encore/)

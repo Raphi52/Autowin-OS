@@ -1,11 +1,16 @@
 import { existsSync } from 'node:fs'
 import type { ExecutionEvidence } from '../providers/types'
-import { commandeDuTerminal, testsDuTerminal } from '../providers/tests-du-terminal'
+import {
+  commandeDuTerminal,
+  testsDuTerminal,
+  testsNonComptes
+} from '../providers/tests-du-terminal'
 import { attributedPaths, normalized } from '../providers/causal-verification-evidence'
 import { classifyMutationConfidence } from '../orchestration/task-mutation-classifier'
 import { cadrageRefuse } from '../orchestration/frame-cas-limites'
 import { grilleCleanEnDefaut, libelleGrilleEnDefaut } from '../orchestration/grille-clean'
 import { ENTETE_CONTEXTE_COMMUN, ENTETE_DEFAUTS_DU_JUGE } from '../../shared/plan-de-lots'
+import { sansSequencesAnsi } from '../../shared/ansi'
 import { sansPrecisionDeTache } from '../../shared/lecture-retenue'
 
 export const ROOT_DOD = {
@@ -210,24 +215,48 @@ function repondALaDemande(task: string, jouee: string): boolean {
 }
 
 /**
- * Un test demandé, lu rouge dans la sortie. Derrière un tube, le code rendu est celui du dernier
- * maillon : `npx vitest run … | tail -5` rend 0 sur un test rouge. Seul le DERNIER passage d'une même
- * commande compte, et un lint rouge à côté du test demandé ne le concerne pas. Codex ne pose pas
- * `testsLus` sur sa preuve : le bilan est alors relu dans la sortie qu'elle garde.
+ * Les tests demandés que cette commande a joués, chacun avec l'issue de son DERNIER passage. Un lint
+ * rouge à côté du test demandé ne le concerne pas. Codex ne pose pas `testsLus` sur sa preuve : le bilan
+ * est alors relu dans la sortie qu'elle garde.
  */
-function testDemandeLuRouge(task: string, item: ExecutionEvidence): boolean {
+function issuesDesTestsDemandes(task: string, item: ExecutionEvidence): Map<string, boolean> {
   const lus =
     item.testsLus ??
     testsDuTerminal(commandeDuTerminal(item.command ?? ''), {
       codeDeSortie: item.exitCode ?? null,
       sortie: item.stdout ?? ''
     })
-  const derniers = new Map(
-    lus.map((test) => [`${test.changementDeDossier ?? ''}\n${test.commande}`, test])
+  return new Map(
+    lus
+      .filter((test) => repondALaDemande(task, test.commande))
+      .map((test) => [
+        `${test.changementDeDossier ?? ''}\n${test.commande}`,
+        test.codeDeSortie === 0
+      ])
   )
-  return [...derniers.values()].some(
-    (test) => test.codeDeSortie !== 0 && repondALaDemande(task, test.commande)
-  )
+}
+
+/** vitest lancé directement : lui seul finit toujours par un bilan reconnaissable. */
+const VITEST_DIRECT = /^(?:npx(?:\.cmd)?\s+(?:-\S+\s+)*)?vitest\b|vitest\.mjs\b/i
+
+/**
+ * vitest a tourné, mais rien ne dit son issue : `… | tail -2` rend le code de `tail` et coupe le bilan. Une
+ * ligne « Tests » ou « Test Files » restée visible suffit, sauf si elle annonce un échec. Les autres outils
+ * n'ont pas de bilan connu ici : les refuser ferait une fausse alerte de chaque `dotnet test | tail`.
+ */
+function vitestDemandeSansIssue(task: string, item: ExecutionEvidence): boolean {
+  // Une sortie vide n'est pas gardée sur la preuve : absente, elle ne montre pas de bilan non plus.
+  const sortie = item.stdout ?? ''
+  const illisibles = testsNonComptes(commandeDuTerminal(item.command ?? ''), {
+    // Code absent d'une preuve réussie : même lecture que `verificationTargetsRequest`.
+    codeDeSortie: item.exitCode ?? 0,
+    sortie
+  }).filter((commande) => VITEST_DIRECT.test(commande) && repondALaDemande(task, commande))
+  if (illisibles.length === 0) return false
+  const bilan = sansSequencesAnsi(sortie)
+    .split(/\r?\n/)
+    .filter((ligne) => /^\s*(?:Test Files|Tests)\s.*\b(?:passed|failed)\b/.test(ligne))
+  return bilan.length === 0 || bilan.some((ligne) => /\bfailed\b/.test(ligne))
 }
 
 function verificationTargetsRequest(task: string, item: ExecutionEvidence): boolean {
@@ -236,8 +265,24 @@ function verificationTargetsRequest(task: string, item: ExecutionEvidence): bool
   }
   return (
     repondALaDemande(task, `${item.command ?? ''} ${item.summary ?? ''}`) &&
-    !testDemandeLuRouge(task, item)
+    ![...issuesDesTestsDemandes(task, item).values()].includes(false) &&
+    !vitestDemandeSansIssue(task, item)
   )
+}
+
+/**
+ * Une preuve verte ne vaut plus si la MÊME commande a rougi ensuite : le travail a changé entre les deux.
+ * Une autre commande rouge n'efface rien, et un nouveau passage vert se prouve lui-même.
+ */
+function testDemandeProuve(task: string, preuves: readonly ExecutionEvidence[]): boolean {
+  return preuves.some((item, rang) => {
+    if (!verificationTargetsRequest(task, item)) return false
+    const verts = [...issuesDesTestsDemandes(task, item).keys()]
+    return !preuves.slice(rang + 1).some((suivante) => {
+      const issues = issuesDesTestsDemandes(task, suivante)
+      return verts.some((test) => issues.get(test) === false)
+    })
+  })
 }
 
 export function rootRequirementChecks(
@@ -291,7 +336,7 @@ export function rootRequirementChecks(
   if (required.tests) {
     checks.push({
       label: ROOT_DOD.tests,
-      checked: evidence.some((item) => verificationTargetsRequest(task, item))
+      checked: testDemandeProuve(task, evidence)
     })
   }
   if (required.commit) {

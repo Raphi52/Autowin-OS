@@ -169,6 +169,9 @@ const GIT_LOURDS = [
   'src/main/store/bureau-publie-ne-revient-pas.test.ts',
   'src/main/store/travail-detache-*.test.ts',
   'src/main/store/balayage-*.test.ts',
+  // De vrais dépôts et leurs copies, comme les suites `worktree-*`. Celle de l'avertissement a rougi parmi les
+  // tests unitaires sans laisser son message : la cause n'est pas prouvée, la règle du dépôt, elle, les range ici.
+  'src/main/store/run-worktree-coordinator.@(avertissement-demarrage|base-de-la-copie|point-de-reprise-disque|point-de-reprise|preparation|travail-commite|travail-des-autres).test.ts',
   'src/main/commands/edit-file-portee.test.ts',
   'src/main/commands/commands.edit-file-git.test.ts',
   'src/main/runs/run-autoclose.test.ts',

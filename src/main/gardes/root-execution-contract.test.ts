@@ -131,6 +131,41 @@ describe.each([
     expect(caseTests(await preuves(passages))).toBe(true)
   })
 
+  it('vert puis rouge en deux appels ne la coche pas ; un nouveau vert la recoche', async () => {
+    const vert = { commande: 'npx vitest run src/a.test.ts', sortie: VERT }
+    const rouge = { ...vert, sortie: ROUGE, code: 1 }
+    expect(caseTests(await preuves([vert, rouge]))).toBe(false)
+    expect(caseTests(await preuves([vert, rouge, vert]))).toBe(true)
+    const vertEnTube = { commande: TUBE, sortie: VERT }
+    const rougeEnTube = { commande: TUBE, sortie: ROUGE }
+    expect(caseTests(await preuves([vertEnTube, rougeEnTube]))).toBe(false)
+  })
+
+  it('un rouge d’une AUTRE commande n’efface pas le vert', async () => {
+    const passages = [
+      { commande: 'npx vitest run src/a.test.ts', sortie: VERT },
+      { commande: 'npx vitest run src/b.test.ts', sortie: ROUGE, code: 1 },
+      { commande: 'npx eslint src/a.ts', sortie: '1 problem', code: 1 }
+    ]
+    expect(caseTests(await preuves(passages))).toBe(true)
+  })
+
+  it('un bilan coupé ne la coche pas ; une ligne « Tests » restée visible décide', async () => {
+    const commande = 'npx vitest run src/a.test.ts 2>&1 | tail -2'
+    const fin = '   Start at  10:00:00\n   Duration  1.20s'
+    const issue = async (sortie: string): Promise<boolean | undefined> =>
+      caseTests(await preuves([{ commande, sortie }]))
+    expect(await issue(fin)).toBe(false)
+    expect(await issue('')).toBe(false)
+    expect(await issue(`      Tests  1 failed | 2 passed (3)\n${fin}`)).toBe(false)
+    expect(await issue(`      Tests  3 passed (3)\n${fin}`)).toBe(true)
+  })
+
+  it('un outil dont le bilan n’est pas connu garde sa preuve derrière un tube', async () => {
+    const passages = [{ commande: 'dotnet test | tail -2', sortie: 'Durée : 2 s' }]
+    expect(caseTests(await preuves(passages), 'Corrige le total puis lance dotnet test')).toBe(true)
+  })
+
   it('vitest lancé par son fichier suit la même règle', async () => {
     for (const moteur of ['node', './node_modules/electron/dist/electron.exe']) {
       const commande = `${moteur} node_modules/vitest/vitest.mjs run a.test.ts | tail -5`
@@ -150,6 +185,27 @@ describe.each([
         const commande = `${moteur} ${reste}`
         expect(caseTests(await preuves([{ commande, sortie: VERT }])), commande).toBe(false)
       }
+  })
+})
+
+describe('case « tests » — l’enveloppe PowerShell de Codex', () => {
+  const preuve = (commande: string, code = 0): ExecutionEvidence[] =>
+    codexExecutionEvidenceFromItem({
+      type: 'command_execution',
+      command: `"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '${commande}'`,
+      status: code === 0 ? 'completed' : 'failed',
+      exit_code: code,
+      aggregated_output: code === 0 ? VERT : ROUGE
+    })
+
+  it('un test lancé seul y est reconnu, vert comme rouge', () => {
+    expect(caseTests(preuve('npx vitest run src/a.test.ts'))).toBe(true)
+    expect(caseTests(preuve('npx vitest run src/a.test.ts', 1))).toBe(false)
+  })
+
+  it('une commande qui cite un test sans le lancer ne l’est pas', () => {
+    expect(caseTests(preuve('echo npx vitest run src/a.test.ts'))).toBe(false)
+    expect(caseTests(preuve('Get-Content src/vitest.test.ts'))).toBe(false)
   })
 })
 

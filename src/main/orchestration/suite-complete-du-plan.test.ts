@@ -268,6 +268,17 @@ describe('un dépôt vitest', () => {
     expect(m.passages).toEqual([[], [B]])
   })
 
+  it('garde le message d’un rouge sous charge : son rejeu vert ne dirait plus sa cause', async () => {
+    const issue = await monde('', `charge:${B}`).jouer()
+    expect(issue.detail).toContain(`${B} (cas : AssertionError: non)`)
+  })
+
+  it('le garde aussi quand un rouge ancien reste à côté', async () => {
+    const issue = await monde(`rouge:${A}`, `rouge:${A} charge:${B}`).jouer()
+    expect(issue).toMatchObject({ etat: 'verte' })
+    expect(issue.detail).toContain(`Verts rejoués seuls : ${B} (cas : AssertionError: non)`)
+  })
+
   it('un test déjà rouge avant le plan est dit au juge sans bloquer', async () => {
     const issue = await monde(`rouge:${B}`, `rouge:${B} suite`).jouer()
     expect(issue).toMatchObject({ etat: 'verte' })
