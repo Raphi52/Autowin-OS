@@ -1,4 +1,5 @@
 import { useCallback, useRef, useEffect, useState, useMemo, Fragment } from 'react'
+import { Glyphe } from '../apparence/icones'
 import {
   newestNotice,
   texteFil,
@@ -1316,7 +1317,7 @@ export function useListeDesConversations(ctx: ListeDesConversationsCtx) {
     <div className="chat-workflow-notice fade-in" data-testid="chat-workflow-notice" role="alert">
       <span>{appNotice.text}</span>
       <button type="button" onClick={() => setAppNotice(null)} aria-label={texteFil('avis.fermer')}>
-        ×
+        <Glyphe>×</Glyphe>
       </button>
     </div>
   ) : null

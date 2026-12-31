@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { useTextesChatPanneaux } from '../textes-ecrans/chat-panneaux'
 import { libelleTravail, type TravailNonPublie } from './travail-non-publie'
 import type { RapportRetention } from '../../../shared/rapport-retention'
@@ -146,7 +147,7 @@ export function TravauxNonPublies({ onFermer }: { onFermer: () => void }): React
       <header className="tnp-tete">
         <b>{t('tnp.titre')}</b>
         <button type="button" onClick={onFermer} aria-label={t('tnp.fermer')}>
-          ×
+          <Glyphe>×</Glyphe>
         </button>
       </header>
 

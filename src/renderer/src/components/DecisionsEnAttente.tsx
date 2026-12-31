@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Glyphe } from '../apparence/icones'
 import { useTextesChatDecisions } from '../textes-ecrans/chat-decisions'
 import { AskDecisionBlock } from './AskDecision'
 import {
@@ -170,7 +171,7 @@ export function DecisionsEnAttente({
                 title={t('decisions.fermer')}
                 onClick={() => fermer(true)}
               >
-                ×
+                <Glyphe>×</Glyphe>
               </button>
             </header>
             <p className="decisions-avis" role="status" hidden={!avisVisible}>

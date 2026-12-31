@@ -22,6 +22,7 @@ import {
   useState,
   type ReactNode
 } from 'react'
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import { matchSlashCommands, parseBtw, type SlashCommand } from './chat-view-model'
 import { Council, ConseilsEnAttente } from './Council'
 import { ConseilsEnAttenteContext } from './chat-view-brouillons'
@@ -122,57 +123,71 @@ async function whisperInstalle(): Promise<boolean | null> {
  * 0/1040 après (pire écart 0,2 px).
  */
 function IconeMicroTrait(): React.JSX.Element {
-  return <span className="composer-dictee-trait" aria-hidden="true" />
+  return (
+    <IconeGeste nom="micro" taille={19}>
+      <span className="composer-dictee-trait" aria-hidden="true" />
+    </IconeGeste>
+  )
 }
 
 /** ENVOYER : un avion en plein, lisible sur le bouton de couleur vive. */
 function IconeEnvoyer(): React.JSX.Element {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      width="19"
-      height="19"
-      /* RECENTRAGE OPTIQUE (2026-09-04) : la masse de l avion penche vers le haut
+    <IconeGeste nom="envoyer" taille={20}>
+      <svg
+        viewBox="0 0 24 24"
+        width="19"
+        height="19"
+        /* RECENTRAGE OPTIQUE (2026-09-04) : la masse de l avion penche vers le haut
          gauche, donc le centre GEOMETRIQUE ne tombe pas sur le centre PERCU du cercle.
          1 px vers le bas et vers la droite, demande par l utilisateur apres observation.
          Puis 1 px de plus vers la droite (2026-10-10 : « decale la fleche dans le
          bouton envoyer de 1 px a droite »). */
-      style={{ transform: 'translate(2px, 1px)' }}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      {/* Avion en PLEIN avec son pli visible : le dart precedent se lisait comme une simple
+        style={{ transform: 'translate(2px, 1px)' }}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        {/* Avion en PLEIN avec son pli visible : le dart precedent se lisait comme une simple
           fleche a 16px (retour utilisateur, 2026-09-04). Le pli separe l aile du corps
           et rend l objet identifiable a cette taille. */}
-      <path d="M2.2 21 22.4 12 2.2 3l0 7.1 13.3 1.9-13.3 1.9z" fill="currentColor" stroke="none" />
-    </svg>
+        <path
+          d="M2.2 21 22.4 12 2.2 3l0 7.1 13.3 1.9-13.3 1.9z"
+          fill="currentColor"
+          stroke="none"
+        />
+      </svg>
+    </IconeGeste>
   )
 }
 
 /** Le carré d'arrêt : même trait, même graisse que le micro. */
 function IconeArret(): React.JSX.Element {
   return (
-    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
-      <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" />
-    </svg>
+    <IconeGeste nom="arreter" taille={15}>
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+        <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" />
+      </svg>
+    </IconeGeste>
   )
 }
 
 /** Les trois points de la transcription en cours. */
 function IconeTranscription(): React.JSX.Element {
   return (
-    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
-      <g fill="currentColor">
-        <circle cx="6" cy="12" r="1.8" />
-        <circle cx="12" cy="12" r="1.8" />
-        <circle cx="18" cy="12" r="1.8" />
-      </g>
-    </svg>
+    <IconeGeste nom="attendre" taille={15}>
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+        <g fill="currentColor">
+          <circle cx="6" cy="12" r="1.8" />
+          <circle cx="12" cy="12" r="1.8" />
+          <circle cx="18" cy="12" r="1.8" />
+        </g>
+      </svg>
+    </IconeGeste>
   )
 }
 
@@ -782,7 +797,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                     onClick={() => basculerSuite(suite.texte)}
                   >
                     <span className="composer-suite-case" aria-hidden="true">
-                      {cochee ? '✓' : ''}
+                      {cochee && <Glyphe>✓</Glyphe>}
                     </span>
                     {suite.score !== null ? (
                       <span
@@ -1067,7 +1082,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(
                   )
                 ) : (
                   <span className="composer-btn-glyph" aria-hidden="true">
-                    {reprise ? '↻' : <IconeEnvoyer />}
+                    {reprise ? <Glyphe>↻</Glyphe> : <IconeEnvoyer />}
                   </span>
                 )}
                 <span className="composer-btn-label">

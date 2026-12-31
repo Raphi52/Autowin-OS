@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import './AskDecision.css'
 import { useTextesChatDecisions } from '../textes-ecrans/chat-decisions'
 import {
@@ -307,7 +308,7 @@ export function AskDecisionBlock({
               title={t('ask.run.fermerTitre')}
               data-testid="ask-decision-fermer"
             >
-              ×
+              <Glyphe>×</Glyphe>
             </button>
           )}
         </div>
@@ -341,11 +342,11 @@ export function AskDecisionBlock({
                     aria-label={deplie ? t('ask.replierDetail') : t('ask.deplierDetail')}
                     onClick={() => basculer(index)}
                   >
-                    {deplie ? '▾' : '▸'}
+                    <Glyphe>{deplie ? '▾' : '▸'}</Glyphe>
                   </button>
                 ) : (
                   <span className="askd-tri" aria-hidden="true">
-                    ▸
+                    <Glyphe>▸</Glyphe>
                   </span>
                 )}
                 {decision.choixMultiple ? (
@@ -383,6 +384,7 @@ export function AskDecisionBlock({
                     <span className="askd-libelle">
                       {option.libelle}
                       {option.recommande && <span className="askd-tag">{t('ask.recommande')}</span>}
+                      {retenues.has(index) && <IconeGeste nom="valider" />}
                     </span>
                     {option.consequence && (
                       <span className="askd-consequence">{option.consequence}</span>
@@ -437,7 +439,10 @@ export function AskDecisionBlock({
         )}
         {auMoinsUnDetail && (
           <span>
-            <span className="askd-k">▸</span> {t('ask.pourDeplier')}
+            <span className="askd-k">
+              <Glyphe>▸</Glyphe>
+            </span>{' '}
+            {t('ask.pourDeplier')}
           </span>
         )}
         {!horsDuFil && <span>{t('ask.ouEcrivez')}</span>}

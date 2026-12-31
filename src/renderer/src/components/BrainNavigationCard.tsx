@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { IconeGeste } from '../apparence/icones'
 import { formaterNombre } from '../langue'
 import { useTextesObservatory } from '../textes-ecrans/observatory'
 import type { BrainTrace } from '../../../main/activity/brain-trace-spool'
@@ -110,6 +111,7 @@ function CandidateRow({
         }}
       >
         <summary>
+          <IconeGeste nom="deplier" tours={3} />
           <span className="brain-nav-rank">#{candidate.rank}</span>
           <strong>{candidate.path}</strong>
           <span className="brain-nav-score">dense {candidate.denseCos.toFixed(3)}</span>

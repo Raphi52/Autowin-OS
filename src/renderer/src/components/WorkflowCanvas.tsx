@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { personasFor } from '../../../shared/persona'
 import { useTextesAgentStudio } from '../textes-ecrans/agent-studio'
 import './WorkflowCanvas.css'
@@ -443,7 +444,7 @@ export function WorkflowCanvas({
                       title={t('canevas.retirer', { phase: node.phase })}
                       onClick={() => retirer(node.id)}
                     >
-                      ×
+                      <Glyphe>×</Glyphe>
                     </button>
                     <span className="wf-node-agents">
                       {agents.length > 1 ? (
@@ -647,7 +648,7 @@ export function WorkflowCanvas({
                           data-testid={`wf-return-${node.id}-${cible.id}`}
                           onClick={() => tracerRetour(node.id, cible.id)}
                         >
-                          {dejaTrace ? '✓' : '↩'} {cible.phase}
+                          <Glyphe>{dejaTrace ? '✓' : '↩'}</Glyphe> {cible.phase}
                         </button>
                       )
                     })}
@@ -703,7 +704,7 @@ export function WorkflowCanvas({
                       onClick={() => retirerRetour(edge.from, edge.to)}
                       title={t('canevas.retirerRetour')}
                     >
-                      ×
+                      <Glyphe>×</Glyphe>
                     </button>
                   </li>
                 )

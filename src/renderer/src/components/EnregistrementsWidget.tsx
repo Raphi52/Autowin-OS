@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { Spinner } from './Spinner'
 import { fabriqueMoteur } from './jarvis-moteur'
 import type { MoteurVocal } from './jarvis-moteur-whisper'
@@ -316,9 +317,7 @@ export function EnregistrementsWidget(): React.JSX.Element {
       const etat = await pont()
       setDiarisation(etat)
     } catch (e) {
-      setDiarisation((avant) =>
-        avant ? { ...avant, installe: false, erreur: String(e) } : avant
-      )
+      setDiarisation((avant) => (avant ? { ...avant, installe: false, erreur: String(e) } : avant))
     } finally {
       setPoseEnCours(false)
     }
@@ -423,7 +422,7 @@ export function EnregistrementsWidget(): React.JSX.Element {
           disabled={mode === 'fichier' && diarisation?.installe !== true}
           onClick={basculer}
         >
-          {enregistre ? t('enreg.arreter') : t('enreg.enregistrer')}
+          <Glyphe>{enregistre ? t('enreg.arreter') : t('enreg.enregistrer')}</Glyphe>
         </button>
         <span className="enregistrements__etat" data-testid="enregistrements-etat">
           {enregistre && depuis !== null

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import {
   buildOrchestratorModelGroups,
   menuDuModeleFerme,
@@ -439,7 +440,15 @@ export function OrchestratorModelSelector({
           {!nomSeul && binding?.reasoningEffort && binding.reasoningEffort !== 'none' && (
             <em>{effortLabel(binding.reasoningEffort)}</em>
           )}
-          {pending ? <Spinner /> : !nomSeul && <i className="model-select-chevron" />}
+          {pending ? (
+            <Spinner />
+          ) : (
+            !nomSeul && (
+              <i className="model-select-chevron">
+                <IconeGeste nom="deplier" taille={12} />
+              </i>
+            )
+          )}
         </summary>
         {ancre &&
           createPortal(
@@ -460,254 +469,266 @@ export function OrchestratorModelSelector({
                   : { left: ancre.left, bottom: ancre.bottom }
               }
             >
-            {sousAgents && (
-              <div
-                className="model-select-cibles"
-                role="tablist"
-                aria-label={t('selecteur.cibles.aria')}
-                data-testid="model-select-cibles"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  className={`model-select-cible${!enSousAgents ? ' is-active' : ''}`}
-                  aria-selected={!enSousAgents}
-                  data-testid="model-select-cible-chat"
-                  onClick={() => {
-                    setCible('chat')
-                    setExpandedModel(null)
-                  }}
+              {sousAgents && (
+                <div
+                  className="model-select-cibles"
+                  role="tablist"
+                  aria-label={t('selecteur.cibles.aria')}
+                  data-testid="model-select-cibles"
                 >
-                  {t('selecteur.cible.chat')}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  className={`model-select-cible${enSousAgents ? ' is-active' : ''}`}
-                  aria-selected={enSousAgents}
-                  data-testid="model-select-cible-sous-agents"
-                  onClick={() => {
-                    setCible('sous-agents')
-                    setExpandedModel(null)
-                  }}
-                >
-                  {t('selecteur.cible.sousAgents')}
-                  {sousAgents.binding !== null && (
-                    <i className="model-select-cible-point" aria-hidden="true" />
-                  )}
-                </button>
-              </div>
-            )}
-            {!enSousAgents && defaut && (
-              <div className="model-select-defaut" data-testid="conv-model-defaut">
-                <button
-                  type="button"
-                  className={`router-account-chip${defaut.actif ? ' is-active' : ''}`}
-                  aria-pressed={defaut.actif}
-                  disabled={defaut.actif || busy}
-                  title={busy && !defaut.actif ? MODELE_VERROUILLE : undefined}
-                  onClick={() => {
-                    fermerMenu()
-                    partage.ouvrir(undefined)
-                    defaut.onChoisir()
-                  }}
-                >
-                  {t(defaut.actif ? 'selecteur.defaut.suit' : 'selecteur.defaut.revenir', {
-                    modele: defaut.label
-                  })}
-                </button>
-                <p className="router-hint">{defaut.aide ?? t('selecteur.defaut.aide')}</p>
-              </div>
-            )}
-            {enSousAgents && sousAgents && (
-              <div className="model-select-defaut" data-testid="conv-subagent-model-identique">
-                <button
-                  type="button"
-                  className={`router-account-chip${sousAgents.binding === null ? ' is-active' : ''}`}
-                  data-testid="conv-subagent-identique-btn"
-                  aria-pressed={sousAgents.binding === null}
-                  disabled={sousAgents.binding === null || busy}
-                  title={busy && sousAgents.binding !== null ? MODELE_VERROUILLE : undefined}
-                  onClick={() => {
-                    fermerMenu()
-                    sousAgents.onSelect(null)
-                  }}
-                >
-                  {t('selecteur.sousAgents.identique')}
-                </button>
-                <p className="router-hint">
-                  {sousAgents.chatLabel
-                    ? t(
-                        sousAgents.binding === null
-                          ? 'selecteur.sousAgents.aideIdentique'
-                          : 'selecteur.sousAgents.aideEpingle',
-                        { modele: sousAgents.chatLabel }
-                      )
-                    : t('selecteur.sousAgents.aideDefaut')}
-                </p>
-              </div>
-            )}
-            {matrixRows.length > 0 && (
-              <ModelEffortMatrix
-                variant="inline"
-                // Déjà en anglais, identique dans les deux langues.
-                title="MODEL × EFFORT"
-                rows={matrixRows}
-                activeKey={activeMatrixKey}
-                activeEffort={
-                  bindingMenu?.reasoningEffort && bindingMenu.reasoningEffort !== 'none'
-                    ? bindingMenu.reasoningEffort
-                    : undefined
-                }
-                onglet={ongletMatriceMenu}
-                onOnglet={onOngletMenu}
-                onSelect={onSelectMenu}
-                onClose={fermerMenu}
-              />
-            )}
-            {groupedMenu.groups.map((group) => {
-              // Les modèles À EFFORTS vivent dans la matrice ci-dessus : ne rester ici que ceux
-              // qui n'exposent aucun cran (sinon le même choix existerait deux fois).
-              const sansEffort = group.options.filter(
-                (option) => option.reasoningEfforts.filter((effort) => effort !== 'none').length === 0
-              )
-              // Les services directs ont leur onglet dans la matrice : ils sortent de
-              // cette liste, qui les doublait.
-              const restants = sansEffort.filter(
-                (option) => !(matrixRows.length > 0 && enOngletSansCran(option.provider))
-              )
-              if (restants.length === 0) return null
-              return (
-                <section key={group.key} className="model-select-group">
-                  <span>{group.label}</span>
-                  {restants.map((option) => {
-                    const optionKey = `${option.provider}:${option.model}`
-                    const selectableEfforts = option.reasoningEfforts.filter(
-                      (effort) => effort !== 'none'
-                    )
-                    const active =
-                      option.provider === bindingMenu?.provider &&
-                      option.model === (currentCatalogModelMenu ?? bindingMenu?.model)
-                    const statut = statutDe(option.provider)
-                    const injoignable = statut !== undefined && STATUTS_BLOQUANTS.has(statut)
-                    return (
-                      <div key={optionKey} className="model-select-option">
-                        <button
-                          type="button"
-                          role="option"
-                          aria-selected={active}
-                          data-provider-status={statut}
-                          aria-disabled={injoignable || busy || undefined}
-                          title={
-                            injoignable
-                              ? t('selecteur.injoignable.defaut', {
-                                  provider: option.provider,
-                                  statut: libelleStatut(statut)
-                                })
-                              : busy
-                                ? MODELE_VERROUILLE
-                                : undefined
-                          }
-                          aria-expanded={
-                            selectableEfforts.length > 0 ? expandedModel === optionKey : undefined
-                          }
-                          onClick={() => {
-                            // Un provider expiré, absent ou en standby échouerait au premier prompt :
-                            // le choix est REFUSÉ au moment où il se fait, pas découvert à l'envoi.
-                            if (injoignable || busy) return
-                            if (selectableEfforts.length === 0) {
-                              fermerMenu()
-                              onSelectMenu({ ...option, reasoningEffort: 'none' })
-                              return
-                            }
-                            setExpandedModel((current) => (current === optionKey ? null : optionKey))
-                          }}
-                        >
-                          <span>
-                            <strong>{shortModelLabel(option.label, option.provider)}</strong>
-                            <small>{option.model}</small>
-                            {statut && statut !== 'authenticated' && (
-                              <small className={`model-option-status is-${statut}`}>
-                                {libelleStatut(statut)}
-                              </small>
-                            )}
-                          </span>
-                          {selectableEfforts.length > 0 && <i className="model-option-chevron">›</i>}
-                        </button>
-                        {selectableEfforts.length > 0 && expandedModel === optionKey && (
-                          <div
-                            className="model-effort-menu"
-                            aria-label={t('matrice.effortPour', { modele: option.label })}
-                          >
-                            {selectableEfforts.map((effort) => {
-                              const effortActive = active && effort === bindingMenu?.reasoningEffort
-                              return (
-                                <button
-                                  key={effort}
-                                  type="button"
-                                  className={effortActive ? 'is-active' : ''}
-                                  onClick={() => {
-                                    fermerMenu()
-                                    onSelectMenu({ ...option, reasoningEffort: effort })
-                                  }}
-                                >
-                                  <span>{effort}</span>
-                                  {effortActive && <i>✓</i>}
-                                </button>
-                              )
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
-                </section>
-              )
-            })}
-            {comptesClaudeVisibles && (
-              <div className="router-accounts" data-testid="conv-claude-accounts">
-                <span className="router-accounts-title">{t('quota.compte')}</span>
-                <div className="router-accounts-list">
-                  {comptes.accounts.map((account) => {
-                    const choisi =
-                      comptes.selectedId === undefined
-                        ? account.id === comptes.activeId
-                        : comptes.selectedId === account.id
-                    return (
-                      <button
-                        key={account.id}
-                        type="button"
-                        className={`router-account-chip${choisi ? ' is-active' : ''}`}
-                        data-testid={`conv-claude-account-${account.id}`}
-                        aria-pressed={choisi}
-                        disabled={comptes.busy}
-                        title={account.email ?? account.displayName}
-                        onClick={() => comptes.onSelect(account.id)}
-                      >
-                        {account.displayName}
-                        {account.tier && <em className="router-account-tier">{account.tier}</em>}
-                      </button>
-                    )
-                  })}
-                </div>
-                {comptes.error && (
-                  <p
-                    className="router-account-error"
-                    role="alert"
-                    data-testid="conv-claude-account-error"
+                  <button
+                    type="button"
+                    role="tab"
+                    className={`model-select-cible${!enSousAgents ? ' is-active' : ''}`}
+                    aria-selected={!enSousAgents}
+                    data-testid="model-select-cible-chat"
+                    onClick={() => {
+                      setCible('chat')
+                      setExpandedModel(null)
+                    }}
                   >
-                    {t('quota.actionImpossible', { erreur: comptes.error })}
+                    {t('selecteur.cible.chat')}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    className={`model-select-cible${enSousAgents ? ' is-active' : ''}`}
+                    aria-selected={enSousAgents}
+                    data-testid="model-select-cible-sous-agents"
+                    onClick={() => {
+                      setCible('sous-agents')
+                      setExpandedModel(null)
+                    }}
+                  >
+                    {t('selecteur.cible.sousAgents')}
+                    {sousAgents.binding !== null && (
+                      <i className="model-select-cible-point" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              )}
+              {!enSousAgents && defaut && (
+                <div className="model-select-defaut" data-testid="conv-model-defaut">
+                  <button
+                    type="button"
+                    className={`router-account-chip${defaut.actif ? ' is-active' : ''}`}
+                    aria-pressed={defaut.actif}
+                    disabled={defaut.actif || busy}
+                    title={busy && !defaut.actif ? MODELE_VERROUILLE : undefined}
+                    onClick={() => {
+                      fermerMenu()
+                      partage.ouvrir(undefined)
+                      defaut.onChoisir()
+                    }}
+                  >
+                    {t(defaut.actif ? 'selecteur.defaut.suit' : 'selecteur.defaut.revenir', {
+                      modele: defaut.label
+                    })}
+                  </button>
+                  <p className="router-hint">{defaut.aide ?? t('selecteur.defaut.aide')}</p>
+                </div>
+              )}
+              {enSousAgents && sousAgents && (
+                <div className="model-select-defaut" data-testid="conv-subagent-model-identique">
+                  <button
+                    type="button"
+                    className={`router-account-chip${sousAgents.binding === null ? ' is-active' : ''}`}
+                    data-testid="conv-subagent-identique-btn"
+                    aria-pressed={sousAgents.binding === null}
+                    disabled={sousAgents.binding === null || busy}
+                    title={busy && sousAgents.binding !== null ? MODELE_VERROUILLE : undefined}
+                    onClick={() => {
+                      fermerMenu()
+                      sousAgents.onSelect(null)
+                    }}
+                  >
+                    {t('selecteur.sousAgents.identique')}
+                  </button>
+                  <p className="router-hint">
+                    {sousAgents.chatLabel
+                      ? t(
+                          sousAgents.binding === null
+                            ? 'selecteur.sousAgents.aideIdentique'
+                            : 'selecteur.sousAgents.aideEpingle',
+                          { modele: sousAgents.chatLabel }
+                        )
+                      : t('selecteur.sousAgents.aideDefaut')}
                   </p>
-                )}
-                <p className="router-hint">{t('selecteur.compte.aide')}</p>
-              </div>
-            )}
-            {!enSousAgents && comptesChatgpt && fournisseurDesComptes === 'codex' && (
-              <ComptesChatgpt idTest="conv-chatgpt" />
-            )}
-            {!enSousAgents && comptesGemini && fournisseurDesComptes === 'agy' && (
-              <ComptesGemini idTest="conv-gemini" />
-            )}
+                </div>
+              )}
+              {matrixRows.length > 0 && (
+                <ModelEffortMatrix
+                  variant="inline"
+                  // Déjà en anglais, identique dans les deux langues.
+                  title="MODEL × EFFORT"
+                  rows={matrixRows}
+                  activeKey={activeMatrixKey}
+                  activeEffort={
+                    bindingMenu?.reasoningEffort && bindingMenu.reasoningEffort !== 'none'
+                      ? bindingMenu.reasoningEffort
+                      : undefined
+                  }
+                  onglet={ongletMatriceMenu}
+                  onOnglet={onOngletMenu}
+                  onSelect={onSelectMenu}
+                  onClose={fermerMenu}
+                />
+              )}
+              {groupedMenu.groups.map((group) => {
+                // Les modèles À EFFORTS vivent dans la matrice ci-dessus : ne rester ici que ceux
+                // qui n'exposent aucun cran (sinon le même choix existerait deux fois).
+                const sansEffort = group.options.filter(
+                  (option) =>
+                    option.reasoningEfforts.filter((effort) => effort !== 'none').length === 0
+                )
+                // Les services directs ont leur onglet dans la matrice : ils sortent de
+                // cette liste, qui les doublait.
+                const restants = sansEffort.filter(
+                  (option) => !(matrixRows.length > 0 && enOngletSansCran(option.provider))
+                )
+                if (restants.length === 0) return null
+                return (
+                  <section key={group.key} className="model-select-group">
+                    <span>{group.label}</span>
+                    {restants.map((option) => {
+                      const optionKey = `${option.provider}:${option.model}`
+                      const selectableEfforts = option.reasoningEfforts.filter(
+                        (effort) => effort !== 'none'
+                      )
+                      const active =
+                        option.provider === bindingMenu?.provider &&
+                        option.model === (currentCatalogModelMenu ?? bindingMenu?.model)
+                      const statut = statutDe(option.provider)
+                      const injoignable = statut !== undefined && STATUTS_BLOQUANTS.has(statut)
+                      return (
+                        <div key={optionKey} className="model-select-option">
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            data-provider-status={statut}
+                            aria-disabled={injoignable || busy || undefined}
+                            title={
+                              injoignable
+                                ? t('selecteur.injoignable.defaut', {
+                                    provider: option.provider,
+                                    statut: libelleStatut(statut)
+                                  })
+                                : busy
+                                  ? MODELE_VERROUILLE
+                                  : undefined
+                            }
+                            aria-expanded={
+                              selectableEfforts.length > 0 ? expandedModel === optionKey : undefined
+                            }
+                            onClick={() => {
+                              // Un provider expiré, absent ou en standby échouerait au premier prompt :
+                              // le choix est REFUSÉ au moment où il se fait, pas découvert à l'envoi.
+                              if (injoignable || busy) return
+                              if (selectableEfforts.length === 0) {
+                                fermerMenu()
+                                onSelectMenu({ ...option, reasoningEffort: 'none' })
+                                return
+                              }
+                              setExpandedModel((current) =>
+                                current === optionKey ? null : optionKey
+                              )
+                            }}
+                          >
+                            <span>
+                              <strong>{shortModelLabel(option.label, option.provider)}</strong>
+                              <small>{option.model}</small>
+                              {statut && statut !== 'authenticated' && (
+                                <small className={`model-option-status is-${statut}`}>
+                                  {libelleStatut(statut)}
+                                </small>
+                              )}
+                            </span>
+                            {selectableEfforts.length > 0 && (
+                              <i className="model-option-chevron">
+                                <Glyphe>›</Glyphe>
+                              </i>
+                            )}
+                          </button>
+                          {selectableEfforts.length > 0 && expandedModel === optionKey && (
+                            <div
+                              className="model-effort-menu"
+                              aria-label={t('matrice.effortPour', { modele: option.label })}
+                            >
+                              {selectableEfforts.map((effort) => {
+                                const effortActive =
+                                  active && effort === bindingMenu?.reasoningEffort
+                                return (
+                                  <button
+                                    key={effort}
+                                    type="button"
+                                    className={effortActive ? 'is-active' : ''}
+                                    onClick={() => {
+                                      fermerMenu()
+                                      onSelectMenu({ ...option, reasoningEffort: effort })
+                                    }}
+                                  >
+                                    <span>{effort}</span>
+                                    {effortActive && (
+                                      <i>
+                                        <Glyphe>✓</Glyphe>
+                                      </i>
+                                    )}
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </section>
+                )
+              })}
+              {comptesClaudeVisibles && (
+                <div className="router-accounts" data-testid="conv-claude-accounts">
+                  <span className="router-accounts-title">{t('quota.compte')}</span>
+                  <div className="router-accounts-list">
+                    {comptes.accounts.map((account) => {
+                      const choisi =
+                        comptes.selectedId === undefined
+                          ? account.id === comptes.activeId
+                          : comptes.selectedId === account.id
+                      return (
+                        <button
+                          key={account.id}
+                          type="button"
+                          className={`router-account-chip${choisi ? ' is-active' : ''}`}
+                          data-testid={`conv-claude-account-${account.id}`}
+                          aria-pressed={choisi}
+                          disabled={comptes.busy}
+                          title={account.email ?? account.displayName}
+                          onClick={() => comptes.onSelect(account.id)}
+                        >
+                          {account.displayName}
+                          {account.tier && <em className="router-account-tier">{account.tier}</em>}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {comptes.error && (
+                    <p
+                      className="router-account-error"
+                      role="alert"
+                      data-testid="conv-claude-account-error"
+                    >
+                      {t('quota.actionImpossible', { erreur: comptes.error })}
+                    </p>
+                  )}
+                  <p className="router-hint">{t('selecteur.compte.aide')}</p>
+                </div>
+              )}
+              {!enSousAgents && comptesChatgpt && fournisseurDesComptes === 'codex' && (
+                <ComptesChatgpt idTest="conv-chatgpt" />
+              )}
+              {!enSousAgents && comptesGemini && fournisseurDesComptes === 'agy' && (
+                <ComptesGemini idTest="conv-gemini" />
+              )}
             </div>,
             document.body
           )}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { langueCourante } from '../langue'
 import { nomDeDestination } from '../textes'
 import {
@@ -358,7 +359,7 @@ export function TestsView({ active }: { active: boolean }): React.JSX.Element {
               {t('maint.echecsSeuls')}
             </label>
             <button type="button" data-testid="tests-add" onClick={() => void ajouter()}>
-              {t('maint.ajouter')}
+              <Glyphe>{t('maint.ajouter')}</Glyphe>
             </button>
             <button
               type="button"
@@ -409,9 +410,11 @@ export function TestsView({ active }: { active: boolean }): React.JSX.Element {
                     <span className="tests-project-runner">{p.runner}</span>
                     {r && (
                       <span className="tests-project-totals">
-                        {r.totals.failed > 0
-                          ? t('maint.echecs', { n: r.totals.failed })
-                          : `${r.totals.passed} ✓`}
+                        <Glyphe>
+                          {r.totals.failed > 0
+                            ? t('maint.echecs', { n: r.totals.failed })
+                            : `${r.totals.passed} ✓`}
+                        </Glyphe>
                       </span>
                     )}
                     {!p.runnable && <span className="tests-project-reason">{p.reason}</span>}
@@ -421,7 +424,7 @@ export function TestsView({ active }: { active: boolean }): React.JSX.Element {
                     title={t('maint.retirer')}
                     onClick={() => void retirer(p.id)}
                   >
-                    ×
+                    <Glyphe>×</Glyphe>
                   </button>
                 </div>
               )
@@ -494,12 +497,12 @@ export function TestsView({ active }: { active: boolean }): React.JSX.Element {
                 </div>
                 {projetActif && memorises[projetActif.id] && (
                   <p className="tests-memo" data-testid="tests-memo">
-                    {t('maint.memorise')}
+                    <Glyphe>{t('maint.memorise')}</Glyphe>
                   </p>
                 )}
                 {resultat.report.invalid && (
                   <p className="tests-invalid" data-testid="tests-invalid">
-                    ⚠ {resultat.report.invalid}
+                    <Glyphe>⚠</Glyphe> {resultat.report.invalid}
                   </p>
                 )}
                 <ul className="tests-cases">
@@ -514,10 +517,12 @@ export function TestsView({ active }: { active: boolean }): React.JSX.Element {
                             className="tests-file-toggle"
                             onClick={() => setReplies((p) => ({ ...p, [fichier]: !replie }))}
                           >
-                            {replie ? '▸' : '▾'} {fichier}
+                            <Glyphe>{replie ? '▸' : '▾'}</Glyphe> {fichier}
                           </button>
                           <span className="tests-file-count">
-                            {echecs > 0 ? t('maint.echecs', { n: echecs }) : `${items.length} ✓`}
+                            <Glyphe>
+                              {echecs > 0 ? t('maint.echecs', { n: echecs }) : `${items.length} ✓`}
+                            </Glyphe>
                           </span>
                           <button
                             data-testid="tests-file-rerun"
@@ -542,7 +547,7 @@ export function TestsView({ active }: { active: boolean }): React.JSX.Element {
                                 }
                               >
                                 <span className="tests-case-status">
-                                  {LIBELLE_STATUT[c.status]}
+                                  <Glyphe>{LIBELLE_STATUT[c.status]}</Glyphe>
                                 </span>
                                 <span className="tests-case-name">{c.name}</span>
                                 {typeof c.durationMs === 'number' && (

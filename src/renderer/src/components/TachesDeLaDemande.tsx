@@ -11,6 +11,7 @@
  * demande, mais sur celle qu'elle poursuit.
  */
 import React, { useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import type {
   DemandeDeLaCarte,
   ResultatDuRattachement,
@@ -127,7 +128,7 @@ export function TachesDeLaDemande({
                 title={t('taches.detacher.aide')}
                 onClick={() => void delier(demande, w)}
               >
-                ×
+                <Glyphe>×</Glyphe>
               </button>
             )}
           </span>

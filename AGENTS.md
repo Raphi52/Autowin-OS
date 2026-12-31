@@ -76,6 +76,9 @@
   (`scripts/taille-des-textes.mjs`) ; dans un style React, écrire `calc(12px * var(--taille-texte, 1))`.
 - Réglages d'apparence (fond, panneaux, icônes, taille) : `src/renderer/src/apparence/` ; les couleurs
   de chaque fond : `scripts/theme-tableaux.mjs`.
+- Icône (dessin SVG, « × », « ▾ », émoji d'action) : `<IconeGeste nom="…">` ou `<Glyphe>`
+  (`src/renderer/src/apparence/icones.tsx`), pour suivre le jeu choisi ; en dur, elle est refusée par
+  `src/renderer/src/apparence/icones-partout.test.ts`.
 - Couleur qui doit rester fixe (décor 3D, papier) : commentaire `couleur-fixe: <raison>` sur sa ligne.
 
 ## Garde-fous — ils BLOQUENT vraiment

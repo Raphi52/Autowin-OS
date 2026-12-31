@@ -1,4 +1,5 @@
 import { useCallback } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { texteFil, type ModeleDuFil } from './chat-view-outils'
 import { ChatFindBar } from './ChatFindBar'
 import { EnTeteDuFil } from './chat-view-entete'
@@ -494,7 +495,7 @@ export function SectionDuFil({
               aria-label={texteFil('nonPublie.fermer')}
               title={texteFil('nonPublie.masquer')}
             >
-              ×
+              <Glyphe>×</Glyphe>
             </button>
           </div>
         )}
@@ -525,7 +526,7 @@ export function SectionDuFil({
               onClick={() => effacerArretAuto(activeId)}
               aria-label={texteFil('auto.fermerArret')}
             >
-              ×
+              <Glyphe>×</Glyphe>
             </button>
           </div>
         )}
@@ -655,7 +656,9 @@ export function SectionDuFil({
               if (scrollRef.current) scrollChatToBottom(scrollRef.current)
             }}
           >
-            {hasNewActivity ? texteFil('fil.derniereReponse') : texteFil('fil.dernierMessage')}
+            <Glyphe>
+              {hasNewActivity ? texteFil('fil.derniereReponse') : texteFil('fil.dernierMessage')}
+            </Glyphe>
           </button>
         )}
 

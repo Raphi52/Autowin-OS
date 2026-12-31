@@ -17,6 +17,7 @@
  *   - les pages déjà écrites du fil, réaffichées dans ce cadre sans appel au modèle ;
  *   - une ```page-react suite, lue par-dessus la page précédente du fil.
  */
+import { Glyphe } from '../apparence/icones'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { CadreReactGenere } from './CadreReactGenere'
 import { EnvoyerDepuisLaPage, RemplirSaisieDuFil } from './saisie-du-fil'
@@ -260,7 +261,7 @@ export function BlocPageReact({
               disabled={rangAffiche <= 0}
               onClick={() => aller(rangAffiche - 1)}
             >
-              {tf('pageReact.precedente')}
+              <Glyphe>{tf('pageReact.precedente')}</Glyphe>
             </button>
             <span data-testid="page-react-position">
               {tf('pageReact.position', { rang: rangAffiche + 1, total })}
@@ -272,7 +273,7 @@ export function BlocPageReact({
               disabled={rangAffiche >= total - 1}
               onClick={() => aller(rangAffiche + 1)}
             >
-              {tf('pageReact.suivante')}
+              <Glyphe>{tf('pageReact.suivante')}</Glyphe>
             </button>
             {vue !== null && (
               <button type="button" data-action="page-react-revenir" onClick={() => aller(place)}>

@@ -19,6 +19,7 @@
  * Preload d'avant redémarrage (canaux absents) : la pastille et la section se taisent.
  */
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { Glyphe } from '../apparence/icones'
 import type { DemandeRecue, EtatDesDemandesRecues } from '../../../main/board/demandes-entre-postes'
 import { useTextesEquipe } from '../textes-ecrans/equipe'
 import {
@@ -290,7 +291,7 @@ export function DemandesRecues({
               aria-label={t('recues.retirer', { compte: c })}
               onClick={() => void autoriser(c, false)}
             >
-              {c} ✕
+              {c} <Glyphe>✕</Glyphe>
             </button>
           ))}
         </div>

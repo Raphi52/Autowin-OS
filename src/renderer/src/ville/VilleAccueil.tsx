@@ -16,6 +16,7 @@ import {
   type CSSProperties,
   type PointerEvent
 } from 'react'
+import { IconeGeste } from '../apparence/icones'
 import type { DemandeDeVille, ProjetDeVille, VilleDuPoste } from '../../../shared/ville'
 import {
   compteQuiPartageLeFil,
@@ -812,9 +813,11 @@ export default function VilleAccueil({
             title={t('ville.recadrer')}
             aria-label={t('ville.recadrer')}
           >
-            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-              <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />
-            </svg>
+            <IconeGeste nom="agrandir" taille={15}>
+              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />
+              </svg>
+            </IconeGeste>
           </button>
         </div>
       ) : null}

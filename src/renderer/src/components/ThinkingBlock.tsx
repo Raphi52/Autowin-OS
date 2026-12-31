@@ -37,6 +37,8 @@ import React, {
   useRef,
   useState
 } from 'react'
+import { IconeGeste } from '../apparence/icones'
+import type { ObjetIcone } from '../apparence/dessins-icones'
 import { LegendeDesOutils, RondDIcone, RondDuCompte, RefletDuCadre } from './anneau-activite'
 import {
   actionsDuTour,
@@ -74,9 +76,11 @@ import { useTextesChatDecisions } from '../textes-ecrans/chat-decisions'
 
 /** Étincelle : la pensée. Dessinée en SVG — l'ancien glyphe « ✻ » dépendait de la police. */
 const ICONE_RAISONNEMENT = (
-  <svg viewBox="0 0 16 16" focusable="false">
-    <path d="M8 1 L9.6 6.4 L15 8 L9.6 9.6 L8 15 L6.4 9.6 L1 8 L6.4 6.4 Z" fill="currentColor" />
-  </svg>
+  <IconeGeste nom="modele" taille={17}>
+    <svg viewBox="0 0 16 16" focusable="false">
+      <path d="M8 1 L9.6 6.4 L15 8 L9.6 9.6 L8 15 L6.4 9.6 L1 8 L6.4 6.4 Z" fill="currentColor" />
+    </svg>
+  </IconeGeste>
 )
 
 /**
@@ -181,7 +185,9 @@ function BlocRepliable({
               </span>
             )}
           </span>
-          <span className="anneau-chevron" aria-hidden="true" />
+          <span className="anneau-chevron" aria-hidden="true">
+            <IconeGeste nom="deplier" taille={12} />
+          </span>
         </span>
       </summary>
       {contenu ? (
@@ -309,19 +315,21 @@ const CLE_DU_STATUT = {
 } as const satisfies Record<Etape['statut'], string>
 
 const ICONE_CHANTIER = (
-  <svg viewBox="0 0 16 16" focusable="false">
-    <path
-      d="M8 2.5 V6 M8 6 L3.5 10 M8 6 V10 M8 6 L12.5 10"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <circle cx="3.5" cy="12" r="1.7" fill="currentColor" />
-    <circle cx="8" cy="12" r="1.7" fill="currentColor" />
-    <circle cx="12.5" cy="12" r="1.7" fill="currentColor" />
-  </svg>
+  <IconeGeste nom="arbre" taille={17}>
+    <svg viewBox="0 0 16 16" focusable="false">
+      <path
+        d="M8 2.5 V6 M8 6 L3.5 10 M8 6 V10 M8 6 L12.5 10"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="3.5" cy="12" r="1.7" fill="currentColor" />
+      <circle cx="8" cy="12" r="1.7" fill="currentColor" />
+      <circle cx="12.5" cy="12" r="1.7" fill="currentColor" />
+    </svg>
+  </IconeGeste>
 )
 
 /**
@@ -491,16 +499,18 @@ function ListeDesEtapes({
 
 /** Liste cochée : l'icone du rond du bloc Étapes. */
 const ICONE_ETAPES = (
-  <svg viewBox="0 0 16 16" focusable="false">
-    <path
-      d="M2 4.2 L3.4 5.6 L5.8 3 M2 10.2 L3.4 11.6 L5.8 9 M8 4.5 H14 M8 10.5 H14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
+  <IconeGeste nom="etapes" taille={17}>
+    <svg viewBox="0 0 16 16" focusable="false">
+      <path
+        d="M2 4.2 L3.4 5.6 L5.8 3 M2 10.2 L3.4 11.6 L5.8 9 M8 4.5 H14 M8 10.5 H14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  </IconeGeste>
 )
 
 /**
@@ -534,11 +544,7 @@ const FriseDesActions = memo(function FriseDesActions({
                 data-testid="action-frise-ligne"
                 title={t(cleDeLEtat(a.etat))}
               >
-                <span
-                  className="thinking-frise-icone"
-                  data-famille={a.famille}
-                  aria-hidden="true"
-                />
+                <IconeDeLaFrise famille={a.famille} />
                 {a.texte}
                 <ErreurDeLAction action={a} />
               </div>
@@ -549,6 +555,23 @@ const FriseDesActions = memo(function FriseDesActions({
     </div>
   )
 })
+
+const OBJET_DE_LA_FAMILLE: Record<ActionFrise['famille'], ObjetIcone> = {
+  lire: 'contexte',
+  chercher: 'chercher',
+  modifier: 'modifier',
+  commande: 'commande',
+  autre: 'plein'
+}
+
+/** Le signe d'une ligne : écrit par la feuille de style, ou l'icône du jeu choisi. */
+function IconeDeLaFrise({ famille }: { famille: ActionFrise['famille'] }): React.JSX.Element {
+  return (
+    <span className="thinking-frise-icone" data-famille={famille} aria-hidden="true">
+      <IconeGeste nom={OBJET_DE_LA_FAMILLE[famille]} />
+    </span>
+  )
+}
 
 /**
  * LE MESSAGE D'ERREUR D'UNE ACTION ROUGE, sous sa ligne (2026-10-19 : « c'est possible
@@ -599,7 +622,9 @@ function TacheDeLaFrise({ action }: { action: ActionFrise }): React.JSX.Element 
           n: actions.length
         })}
       >
-        <span className="thinking-frise-chevron" aria-hidden="true" />
+        <span className="thinking-frise-chevron" aria-hidden="true">
+          <IconeGeste nom="deplier" tours={ouvert ? undefined : 3} />
+        </span>
         <span className="thinking-frise-tache-nom">{action.texte}</span>
         <ErreurDeLAction action={action} />
       </summary>
@@ -611,7 +636,7 @@ function TacheDeLaFrise({ action }: { action: ActionFrise }): React.JSX.Element 
               className="thinking-frise-sous-action"
               data-testid="action-frise-sous-action"
             >
-              <span className="thinking-frise-icone" data-famille="commande" aria-hidden="true" />
+              <IconeDeLaFrise famille="commande" />
               {commande}
             </li>
           ))}

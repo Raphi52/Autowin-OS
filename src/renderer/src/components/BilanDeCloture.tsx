@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { Spinner } from './Spinner'
 import type { RunClosureObservation } from '../../../shared/run-execution'
 import type { RunEntry } from './chat-view-types'
@@ -277,7 +278,7 @@ function RejeuDuRun({
               title={t('cloture.observatory.titre')}
               onClick={onVoirDansObservatory}
             >
-              {t('cloture.observatory')}
+              <Glyphe>{t('cloture.observatory')}</Glyphe>
             </button>
           )
         }

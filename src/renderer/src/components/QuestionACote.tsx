@@ -9,6 +9,7 @@
  * Les échanges vivent en mémoire seulement, dans `question-a-cote-outils.ts`.
  */
 import { useEffect, useRef, useState } from 'react'
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import {
   QUESTION_A_COTE_MAX,
   type IssueQuestionACote,
@@ -44,14 +45,16 @@ export function BoutonQuestionACote({
       title={t('question.ouvrir')}
       onClick={onBasculer}
     >
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path
-          d="M4 5h16v11H10l-5 4v-4H4z"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <IconeGeste nom="chat" taille={17}>
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M4 5h16v11H10l-5 4v-4H4z"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </IconeGeste>
     </button>
   )
 }
@@ -145,7 +148,7 @@ export function QuestionACote({
           title={t('question.fermer')}
           onClick={onFermer}
         >
-          ×
+          <Glyphe>×</Glyphe>
         </button>
       </div>
       <form

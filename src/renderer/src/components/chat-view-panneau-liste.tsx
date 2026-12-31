@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import { VueMesuree } from './VueMesuree'
 import { texteFil, LIBELLE_FILTRE_STATUT } from './chat-view-outils'
 import { PastilleReprise, type RepriseDemandee } from './PastilleReprise'
@@ -238,7 +239,7 @@ export function PanneauDesConversations({
           aria-label="Fermer la liste des conversations"
           onClick={() => setListeTelOuverte(false)}
         >
-          ✕
+          <Glyphe>✕</Glyphe>
         </button>
         {/* Les demandes reçues passent avant tout : elles attendent une réponse. */}
         <DemandesRecuesEnTete />
@@ -290,7 +291,9 @@ export function PanneauDesConversations({
           <div className="conv-tete">
             <DecisionsEnAttente fils={convs} />
             <div className="conv-search">
-              <span aria-hidden="true">⌕</span>
+              <span aria-hidden="true">
+                <Glyphe>⌕</Glyphe>
+              </span>
               <input
                 value={convQuery}
                 onChange={(event) => setConvQuery(event.target.value)}
@@ -303,7 +306,7 @@ export function PanneauDesConversations({
                   onClick={() => setConvQuery('')}
                   title={texteFil('liste.recherche.effacer')}
                 >
-                  ×
+                  <Glyphe>×</Glyphe>
                 </button>
               )}
             </div>
@@ -344,9 +347,11 @@ export function PanneauDesConversations({
               aria-current={(collegue ? nouveauChezLui : activeId === null) ? 'page' : undefined}
             >
               <span className="conv-new-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" focusable="false">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
+                <IconeGeste nom="plus" taille={16}>
+                  <svg viewBox="0 0 24 24" focusable="false">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                </IconeGeste>
               </span>
               <span className="conv-new-title">
                 {collegue
@@ -504,20 +509,24 @@ export function PanneauDesConversations({
               {/* Icone et libelles du pied : MASQUES par defaut (ChatView.css), montres par le
                 theme qui les dessine (Nebuleuse de verre, capsule D2-6 choisie). */}
               {convStatusFilter === 'toutes' && (
-                <svg
-                  className="conv-foot-icone"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                  focusable="false"
-                >
-                  <path d="M4 5h16l-6 7v6l-4 2v-8z" />
-                </svg>
+                <IconeGeste nom="filtrer" taille={13}>
+                  <svg
+                    className="conv-foot-icone"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path d="M4 5h16l-6 7v6l-4 2v-8z" />
+                  </svg>
+                </IconeGeste>
               )}
-              {convStatusFilter === 'toutes'
-                ? texteFil('liste.filtre.toutes')
-                : convStatusFilter === 'actives'
-                  ? texteFil('liste.filtre.activesPied')
-                  : texteFil('liste.filtre.archiveesPied')}
+              <Glyphe>
+                {convStatusFilter === 'toutes'
+                  ? texteFil('liste.filtre.toutes')
+                  : convStatusFilter === 'actives'
+                    ? texteFil('liste.filtre.activesPied')
+                    : texteFil('liste.filtre.archiveesPied')}
+              </Glyphe>
             </button>
             <span className="conv-foot-spacer" />
             {/* Le fil (et son plan de lots) qu'un collègue a exporté : il s'ouvre ici, prêt à reprendre.
@@ -548,14 +557,16 @@ export function PanneauDesConversations({
                     : importerFil?.())
                 }
               >
-                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                  <path
-                    d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                  />
-                </svg>
+                <IconeGeste nom="importer" taille={14}>
+                  <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                    <path
+                      d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                    />
+                  </svg>
+                </IconeGeste>
               </button>
             )}
             {/* La corbeille est à moi : chez un collègue, elle n'a rien à montrer. */}
@@ -568,14 +579,16 @@ export function PanneauDesConversations({
                 aria-label={texteFil('corbeille.bouton')}
                 onClick={ouvrirCorbeille}
               >
-                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                  <path
-                    d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 8.5h6.6l.7-8.5"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                  />
-                </svg>
+                <IconeGeste nom="corbeille" taille={14}>
+                  <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                    <path
+                      d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 8.5h6.6l.7-8.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                    />
+                  </svg>
+                </IconeGeste>
               </button>
             )}
             <button
@@ -590,11 +603,13 @@ export function PanneauDesConversations({
               aria-label={texteFil('densite.aria', { densite: libelleDensite(convDensity) })}
               onClick={() => setConvDensity(densiteSuivante(convDensity))}
             >
-              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                {traitsDensite(convDensity).map((y) => (
-                  <rect key={y} x="2" y={y} width="12" height="1.5" rx="0.75" />
-                ))}
-              </svg>
+              <IconeGeste nom="liste" taille={13}>
+                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                  {traitsDensite(convDensity).map((y) => (
+                    <rect key={y} x="2" y={y} width="12" height="1.5" rx="0.75" />
+                  ))}
+                </svg>
+              </IconeGeste>
               <span className="conv-foot-libelle">{libelleDensite(convDensity)}</span>
             </button>
             <button
@@ -623,17 +638,19 @@ export function PanneauDesConversations({
                 if (mosaicIdsRef.current.length === 0 && activeId) void ouvrirDansMosaique(activeId)
               }}
             >
-              <svg
-                className="conv-foot-icone"
-                viewBox="0 0 16 16"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
-                <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
-                <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
-                <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
-              </svg>
+              <IconeGeste nom="grille" taille={13}>
+                <svg
+                  className="conv-foot-icone"
+                  viewBox="0 0 16 16"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
+                  <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
+                  <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+                  <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
+                </svg>
+              </IconeGeste>
               {/* « Chat » s'écrit pareil en anglais. */}
               <span className="conv-foot-libelle">
                 {convViewMode === 'mosaic' ? texteFil('vue.mosaique') : 'Chat'}
