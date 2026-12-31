@@ -1,8 +1,9 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { VARIABLE_COPIE_A_LA_DEMANDE } from '../../shared/copie-a-la-demande'
 import { armerCopieALaDemandeDuCli, inscrireCopieALaDemande } from './copie-a-la-demande-app'
 
@@ -22,7 +23,7 @@ afterEach(() => {
 
 async function banc(conversationId: string, armer = true) {
   const racine = realpathSync.native(mkdtempSync(join(tmpdir(), 'copie-demande-cli-')))
-  nettoyer.push(() => rmSync(racine, { recursive: true, force: true }))
+  nettoyer.push(() => supprimerArbre(racine))
   const depot = join(racine, 'depot')
   mkdirSync(join(depot, 'src'), { recursive: true })
   writeFileSync(join(depot, '.gitignore'), '.autowin-data/\n', 'utf8')

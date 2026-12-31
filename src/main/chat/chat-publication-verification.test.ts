@@ -5,12 +5,12 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import type { ConversationFileTrace } from '../activity/conversation-file-trace-spool'
 import { photographierDebutDeTour, publierTourDeChat } from './chat-turn-publication'
 import { AppCommandBus } from '../commands/commands'
@@ -58,11 +58,7 @@ beforeAll(() => {
 const temporaires: string[] = []
 afterEach(() => {
   for (const chemin of temporaires.splice(0)) {
-    try {
-      rmSync(chemin, { recursive: true, force: true })
-    } catch {
-      /* Windows relâche ses verrous en différé — le ménage n'est pas le verdict */
-    }
+    supprimerArbre(chemin)
   }
 })
 

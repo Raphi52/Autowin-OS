@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { supprimerArbre } from '../src/main/fichiers/fs-supprimer.ts'
 import {
   DEFAUTS,
   ZONES,
@@ -293,7 +294,7 @@ describe('dans un vrai dossier', () => {
     ecrire(FICHIER, ORIGINE)
     ecrire('src/shared/garde-essai.test.ts', "import { garde } from './garde-essai'\n")
   })
-  afterEach(() => rmSync(racine, { recursive: true, force: true }))
+  afterEach(() => supprimerArbre(racine))
 
   /** Sans processus git : sur un poste chargé, un seul `git init` a dépassé les 20 s d'une préparation. */
   const banc = () => ({

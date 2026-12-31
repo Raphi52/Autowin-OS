@@ -5,13 +5,13 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { refusGitDestructeur } from '../../shared/garde-git-destructeur'
 import { refusArretHote } from '../../shared/garde-hote-et-boucle'
 import {
@@ -290,7 +290,7 @@ const PAIRES: Paire[] = [
         mkdirSync(join(partage, '.git'))
         expect(refusDuDossier(partage)).toContain('dossier partagé')
       } finally {
-        rmSync(partage, { recursive: true, force: true })
+        supprimerArbre(partage)
       }
     }
   }
@@ -355,7 +355,7 @@ describe('AGENTS.md — ses faits tiennent encore', () => {
 describe('AGENTS.md à vérifier : copie liée et clone', () => {
   const racines: string[] = []
   afterAll(() => {
-    for (const racine of racines) rmSync(racine, { recursive: true, force: true })
+    for (const racine of racines) supprimerArbre(racine)
   })
 
   it('une copie liée lit celui du dossier principal ; un clone n’en a aucun (conv-1590)', () => {

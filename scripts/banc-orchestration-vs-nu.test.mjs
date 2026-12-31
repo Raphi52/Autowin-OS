@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, writeFileSync, rmSync, readFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { supprimerArbre } from '../src/main/fichiers/fs-supprimer.ts'
 import {
   BASE,
   COMMIT_CORRECTIF,
@@ -65,7 +66,7 @@ describe('banc orchestration vs appel nu — la premisse du banc', () => {
       for (const f of FICHIERS_ORACLE) expect(existsSync(path.join(copie, f)), f).toBe(false)
       expect(readFileSync(path.join(copie, 'TACHE.md'), 'utf8')).toBe(`${ENONCE}\n`)
     } finally {
-      rmSync(copie, { recursive: true, force: true })
+      supprimerArbre(copie)
     }
   }, 180_000)
 

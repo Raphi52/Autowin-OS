@@ -6,20 +6,17 @@ import { afterEach, describe, expect, it } from 'vitest'
  * occasions d'échouer AVANT tout travail. C'est la première moitié de la demande de l'utilisateur,
  * et elle n'était couverte par aucun test.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { WorktreeManager } from './worktree-manager'
 import { racineDe, git, roots, tempRepo } from './worktree-manager.test-helpers'
 import { GIT_COMMAND_TIMEOUT_MS, JOURNAL_DES_LANCEMENTS, tryGit } from './worktree-manager-outils'
 
 afterEach(() => {
   for (const d of roots.splice(0)) {
-    try {
-      rmSync(d, { recursive: true, force: true })
-    } catch {
-      /* verrou windows */
-    }
+    supprimerArbre(d)
   }
 })
 

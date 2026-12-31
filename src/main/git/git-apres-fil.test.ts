@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import {
   bandeauPublie,
   blocDuTour,
@@ -686,7 +687,7 @@ describe('autorisationDuFil — le refus que l’agent a compris', () => {
 describe('estDepotAutowin', () => {
   const dossiers: string[] = []
   afterEach(() => {
-    for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true })
+    for (const dossier of dossiers.splice(0)) supprimerArbre(dossier)
   })
   function dossierAvec(paquet?: string): string {
     const dossier = mkdtempSync(join(tmpdir(), 'autowin-depot-'))
@@ -711,7 +712,7 @@ describe('estDepotAutowin', () => {
 describe('estUnDepotGit', () => {
   const dossiers: string[] = []
   afterEach(() => {
-    for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true })
+    for (const dossier of dossiers.splice(0)) supprimerArbre(dossier)
   })
   function dossierVide(): string {
     const dossier = mkdtempSync(join(tmpdir(), 'autowin-depot-git-'))
@@ -1142,7 +1143,7 @@ describe('les travaux d’agents restés hors de la branche (conv-1544)', () => 
       writeFileSync(abime, '{pas du json')
       expect(travauxTentesSurDisque(abime).lire().size).toBe(0)
     } finally {
-      rmSync(dossier, { recursive: true, force: true })
+      supprimerArbre(dossier)
     }
   })
 })
@@ -1520,7 +1521,7 @@ describe('FileGitApresFil — une passe à la fois', () => {
 describe('commitsPublies — lu sur un vrai dépôt et son distant', () => {
   const dossiers: string[] = []
   afterEach(() => {
-    for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true })
+    for (const dossier of dossiers.splice(0)) supprimerArbre(dossier)
   })
   const git = (cwd: string, ...args: string[]): string =>
     execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true })
@@ -1623,7 +1624,7 @@ describe('commitsPublies — lu sur un vrai dépôt et son distant', () => {
 describe('depotsDesCopiesDeFil', () => {
   const dossiers: string[] = []
   afterEach(() => {
-    for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true })
+    for (const dossier of dossiers.splice(0)) supprimerArbre(dossier)
   })
   function depotGit(): string {
     const depot = mkdtempSync(join(tmpdir(), 'autowin-depots-copies-'))

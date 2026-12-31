@@ -4,7 +4,6 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
-  rmSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -64,13 +63,14 @@ vi.mock('node:fs', async (importOriginal) => {
   }
 })
 
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { promoteInboxCandidate } from './brain-inbox'
 
 const roots: string[] = []
 afterEach(() => {
   race.armed = false
   race.kind = ''
-  while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true })
+  while (roots.length) supprimerArbre(roots.pop()!)
 })
 
 /** Candidat au format déposé par `remember` : la promotion le range dans `knowledge/lessons/`. */

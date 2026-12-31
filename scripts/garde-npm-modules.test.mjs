@@ -8,13 +8,13 @@ import {
   mkdtempSync,
   openSync,
   readFileSync,
-  rmSync,
   symlinkSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { supprimerArbre } from '../src/main/fichiers/fs-supprimer.ts'
 import { cheminWindows, cibleNpmQuiModifie, refusNpmModulesPartages } from './garde-npm-modules.mjs'
 
 /*
@@ -212,7 +212,7 @@ describe.skipIf(process.platform !== 'win32')(
         electron.kill()
         await once(electron, 'exit')
       }
-      rmSync(depot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+      supprimerArbre(depot)
     })
 
     const lancer = (entree, script = SCRIPT) =>

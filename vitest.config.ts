@@ -177,7 +177,11 @@ const GIT_LOURDS = [
   'src/main/chat/chat-turn-publication.test.ts',
   // Copie propre de 4 000 fichiers ET une mesure de boucle en ms : seule, pour ne pas mesurer la
   // charge des autres workers (/gel conv-1118).
-  'src/main/git/comparaison-a-la-base.sans-gel.test.ts'
+  'src/main/git/comparaison-a-la-base.sans-gel.test.ts',
+  // Pas de git lourd ici, mais des processus figés exprès pendant deux minutes. Windows leur donne les tuyaux qu'un
+  // autre worker ouvre au même instant : son `execFileSync('git')` attend alors leur mort. Mesuré le 2026-12-31 :
+  // un cas de 1,6 s en a pris 47, la durée exacte de ce fichier joué à côté.
+  'src/main/attentes/sonde-processus.test.ts'
 ]
 
 export default defineConfig({

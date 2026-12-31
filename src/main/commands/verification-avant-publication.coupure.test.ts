@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import type { AppCommandBus } from './commands'
 import type { MesureVerifiee } from './publication'
 import { verifierAvantPublication } from './verification-avant-publication'
@@ -15,7 +16,7 @@ import { verifyTimeoutOutcome } from './verify-command'
  */
 const dossiers: string[] = []
 afterEach(() => {
-  for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true })
+  for (const d of dossiers.splice(0)) supprimerArbre(d)
 })
 
 function depot(scriptDeTest: string): string {

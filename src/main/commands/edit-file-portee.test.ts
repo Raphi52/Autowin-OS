@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { AppCommandBus } from './commands'
 import { WorktreeManager } from '../store/worktree-manager'
 import { RunWorktreeCoordinator } from '../store/run-worktree-coordinator'
@@ -109,11 +110,7 @@ beforeAll(() => {
 const temporaires: string[] = []
 afterEach(() => {
   for (const chemin of temporaires.splice(0)) {
-    try {
-      rmSync(chemin, { recursive: true, force: true })
-    } catch {
-      /* Windows relache ses verrous en differe — le menage est un confort, pas le verdict */
-    }
+    supprimerArbre(chemin)
   }
 })
 

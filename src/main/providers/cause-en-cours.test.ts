@@ -6,12 +6,12 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  rmSync,
   symlinkSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { resoudreBash } from '../chat/relance-taches-de-fond'
 import { detectBlindFixLoop, SEUIL_FIX_GATE } from '../gates/hooks'
 import {
@@ -109,7 +109,7 @@ describe('même liste de commandes, même réponse que evidence-vocabulary', () 
 const FICHIER = 'src/main/bureau/navigateur-integre.ts'
 const dossiers: string[] = []
 afterAll(() => {
-  for (const d of dossiers) rmSync(d, { recursive: true, force: true })
+  for (const d of dossiers) supprimerArbre(d)
 })
 
 const dossierNeuf = (prefixe: string): string => {
@@ -747,7 +747,7 @@ async function requetesApresChaqueGeste(
     // recues[0] est la demande ; recues[n] suit le résultat du geste n.
     return recues.slice(1)
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    supprimerArbre(dir)
   }
 }
 

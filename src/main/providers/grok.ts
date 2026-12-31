@@ -13,7 +13,7 @@
  * `{"type":"error","message":"Not signed in. …"}`.
  */
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { planProviderLogin, spawnLoginTerminal } from './provider-login'
@@ -23,6 +23,7 @@ import { ENV_PYTHON } from './env-python'
 import { promptDuFil } from './prompt-du-fil'
 import { armerCopieALaDemandeDuCli } from '../copies/copie-a-la-demande-app'
 import { agirPermis } from '../attentes/interrupteur-attentes'
+import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import { suivreLesAttentes } from '../attentes/suivi-des-attentes'
 import { ModeleMuet, type SilenceDuModele } from '../attentes/relancer-modele'
 import { filDuLancement } from '../../../scripts/places-de-tests.mjs'
@@ -257,7 +258,7 @@ export class GrokAdapter implements ProviderAdapter {
       opts.signal?.removeEventListener('abort', arreter)
       arreter()
       copieALaDemande.arreter()
-      rmSync(dossier, { recursive: true, force: true })
+      await supprimerArbreAsync(dossier)
     }
   }
 }

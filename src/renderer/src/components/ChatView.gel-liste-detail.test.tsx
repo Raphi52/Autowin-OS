@@ -3,6 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   attendreLaListe,
+  avancerHorloge,
   chatApi,
   conversation,
   installRafShim,
@@ -353,28 +354,25 @@ describe('ChatView — le gel de la liste nomme les lignes redessinées et leur 
    * déroulé). ENTRÉE QUI DOIT FAIRE ÉCHOUER CE TEST : l'état du déroulé remis dans ChatView.
    */
   it('après le premier passage, les tranches ne relancent pas ChatView à chaque fois', async () => {
-    let rendusAuPremierPasse: number | undefined
-    const observateur = new MutationObserver(() => {
-      if (
-        rendusAuPremierPasse === undefined &&
-        document.querySelectorAll('.conv-item').length > 0
-      ) {
-        rendusAuPremierPasse = rendusDuChat.nombre
-      }
-    })
-    observateur.observe(document.body, { childList: true, subtree: true })
+    geler()
     const remettreLaZone = mesurerLaZone(400, 44)
     try {
       rendusDuChat.nombre = 0
       harness = await mountChat(montageDemarrage(fils1349(), []))
-      expect(rendusAuPremierPasse, 'rendus du chat au premier passage').toBeDefined()
-      await attendreLaListe(harness!.container, 'c0')
+      // Compté ici, minuteurs gelés, et non par un `MutationObserver` : happy-dom ne tient son écouteur que
+      // par une référence faible, et le ramasse-miettes le retirait avant la première ligne.
+      expect(await lignesAuPremierPassage(harness!.container)).toBeGreaterThan(0)
+      const rendusAuPremierPassage = rendusDuChat.nombre
+      // Une tranche par avancée ; 1 349 fils en demandent vingt-trois.
+      for (let tranche = 0; tranche < 40; tranche += 1) await avancerHorloge(1)
       expect(
-        rendusDuChat.nombre - rendusAuPremierPasse!,
+        harness!.container.querySelector('.conv-item[data-conversation-id="c0"]')
+      ).not.toBeNull()
+      expect(
+        rendusDuChat.nombre - rendusAuPremierPassage,
         'rendus du chat pendant le déroulé de la liste'
       ).toBeLessThanOrEqual(2)
     } finally {
-      observateur.disconnect()
       remettreLaZone()
     }
   }, 60_000)

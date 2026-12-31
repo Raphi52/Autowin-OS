@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 
 /**
  * `.githooks/pre-commit` — REFUS d'un commit qui supprime un module encore importé par le commit.
@@ -18,7 +19,7 @@ const HOOKS = resolve(__dirname, '../../../.githooks')
 
 const dossiers: string[] = []
 afterEach(() => {
-  for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true })
+  for (const d of dossiers.splice(0)) supprimerArbre(d)
 })
 
 function envPropre(): NodeJS.ProcessEnv {
@@ -218,6 +219,42 @@ describe('.githooks/pre-commit : appel bloquant dans le processus principal', ()
     ecrire(NOUVEAU, BLOQUANT)
     git('add', NOUVEAU)
     const r = git('commit', '-q', '-m', 'agent')
+    expect(r.status, String(r.stderr)).toBe(0)
+  })
+})
+
+/**
+ * Suppression récursive AU COMMIT (`scripts/suppressions-recursives.mjs`) : sous le moteur de l'app, `rmSync`
+ * récursif échoue sur les fichiers en lecture seule de git et vide la cible d'une jonction.
+ */
+describe('.githooks/pre-commit : suppression récursive par rmSync', () => {
+  const MENAGE =
+    "import { rmSync } from 'node:fs'\nexport const vider = (d: string): void => rmSync(d, { recursive: true, force: true })\n"
+  const CREE_UN_DEPOT = "export const commande = ['init', '-q']\n"
+
+  it.each([
+    ['un fichier du processus principal', 'src/main/menage-neuf.ts', MENAGE],
+    ['un test qui crée un dépôt git', 'src/main/menage-neuf.test.ts', `${MENAGE}${CREE_UN_DEPOT}`]
+  ])('REFUSE %s, et nomme la fonction à employer', (_cas, chemin, texte) => {
+    const { git, ecrire } = depot()
+    ecrire(chemin, texte)
+    git('add', chemin)
+    const r = git('commit', '-m', 'ménage')
+    expect(r.status).not.toBe(0)
+    expect(String(r.stderr)).toContain(`${chemin} : ligne 2`)
+    expect(String(r.stderr)).toContain('supprimerArbre')
+    expect(String(git('rev-list', '--count', 'HEAD').stdout).trim()).toBe('1')
+  })
+
+  it('laisse passer le retrait d un seul fichier, et le ménage d un test sans dépôt git', () => {
+    const { git, ecrire } = depot()
+    ecrire(
+      'src/main/menage-neuf.ts',
+      "import { rmSync } from 'node:fs'\nexport const oter = (f: string): void => rmSync(f, { force: true })\n"
+    )
+    ecrire('src/main/menage-neuf.test.ts', MENAGE)
+    git('add', '-A')
+    const r = git('commit', '-q', '-m', 'ménage')
     expect(r.status, String(r.stderr)).toBe(0)
   })
 })

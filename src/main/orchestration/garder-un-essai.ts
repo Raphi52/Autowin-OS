@@ -8,9 +8,10 @@
  * partagé, et n'y lance ni remise de côté, ni retour en arrière, ni extraction de fichiers. Sans
  * cette porte, la fin de tour d'une copie détachée poussait une branche du tour vers le distant.
  */
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
+import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import { controleDeSeparation } from '../git/controle-de-separation'
 import { avancerLaBaseDuFil, lireLaBaseDuFil, type AvanceeDeLaBase } from '../git/photo-du-code'
 import { defaultGitRunner, type GitRunner } from '../runs/run-autoclose'
@@ -75,7 +76,7 @@ export async function avecUneCopieDeLIndex<T>(
     if (existsSync(indexReel)) copyFileSync(indexReel, env.GIT_INDEX_FILE)
     return await faire({ env, indexReel })
   } finally {
-    rmSync(temporaire, { recursive: true, force: true })
+    await supprimerArbreAsync(temporaire)
   }
 }
 

@@ -6,7 +6,6 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -60,7 +59,7 @@ function copieVideSousLaRacineUnique(agentId: string): { wm: WorktreeManager; co
   })
   const copie = wm.acquire(agentId)
   for (const entree of readdirSync(copie)) {
-    if (entree !== '.git') rmSync(join(copie, entree), { recursive: true, force: true })
+    if (entree !== '.git') supprimerArbre(join(copie, entree))
   }
   return { wm, copie }
 }

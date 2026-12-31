@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { attendreFichier } from '../gel/ecriture-hors-fil'
@@ -274,7 +275,7 @@ describe('le cycle d’une copie laisse intact le travail non enregistré des au
     writeFileSync(join(copie, 'a.txt'), 'travail du disparu\n')
     writeFileSync(join(voisine, 'b.txt'), 'travail du voisin\n')
     await co.endAsync('run-perdu', { merge: false })
-    rmSync(copie, { recursive: true, force: true })
+    supprimerArbre(copie)
 
     const reprendre = (coordinateur: RunWorktreeCoordinator): Promise<string | undefined> =>
       coordinateur.beginAsync('run-perdu', 'Builder', true, { resumeExisting: true })
