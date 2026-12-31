@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import {
   FORMAT_DES_DEMANDES,
   TAILLE_MAX_D_UNE_DEMANDE,
@@ -60,7 +61,7 @@ const temporaires: string[] = []
 afterEach(() => {
   suppressionRefusee.nom = ''
   entreLectureEtEcriture.geste = null
-  for (const d of temporaires.splice(0)) rmSync(d, { recursive: true, force: true })
+  for (const d of temporaires.splice(0)) supprimerArbre(d)
 })
 const temp = (): string => {
   const d = mkdtempSync(join(tmpdir(), 'demandes-postes-'))

@@ -2,11 +2,12 @@ import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { readNodeFile } from './fs-brains'
 
 const roots: string[] = []
 afterEach(() => {
-  while (roots.length) fs.rmSync(roots.pop()!, { recursive: true, force: true })
+  while (roots.length) supprimerArbre(roots.pop()!)
 })
 
 describe('readNodeFile — course sur le chemin canonique', () => {

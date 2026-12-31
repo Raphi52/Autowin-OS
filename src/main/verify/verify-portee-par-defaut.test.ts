@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { AppCommandBus } from '../commands/commands'
 import { porteeDerivableDesChangements, verifyTimeoutOutcome } from '../commands/verify-command'
 
@@ -29,11 +30,7 @@ const RACINE = join(process.cwd(), '.autowin-data', 'tests-verify-defaut')
 const temporaires: string[] = []
 afterEach(() => {
   for (const chemin of temporaires.splice(0)) {
-    try {
-      rmSync(chemin, { recursive: true, force: true })
-    } catch {
-      /* Windows relache ses verrous en differe — le menage est un confort, pas le verdict */
-    }
+    supprimerArbre(chemin)
   }
 })
 
@@ -79,11 +76,7 @@ function depot(): { repo: string; salir: () => void } {
   return {
     repo,
     salir: () =>
-      writeFileSync(
-        join(repo, 'sujet.ts'),
-        'export const valeur = (): number => 2' + SAUT,
-        'utf8'
-      )
+      writeFileSync(join(repo, 'sujet.ts'), 'export const valeur = (): number => 2' + SAUT, 'utf8')
   }
 }
 

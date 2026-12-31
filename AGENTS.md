@@ -101,6 +101,9 @@
 - `scripts/appels-bloquants.mjs` : même cliquet pour `execFileSync`, `execSync` et `spawnSync` dans
   `src/main` hors tests (ils figent la fenêtre) — plafonds : `scripts/appels-bloquants.plancher.json`.
   À la place : `execFileHorsFil` (`src/main/gel/execution-hors-fil.ts`) avec un délai maximal.
+- `scripts/suppressions-recursives.mjs` : le commit et la suite refusent `rmSync` récursif dans `src/main`, et dans un
+  test qui crée un dépôt git ou un lien. Sous l'Electron de l'app, il échoue sur la lecture seule et vide la cible d'une
+  jonction. À la place : `supprimerArbre` ou `supprimerArbreAsync` (`src/main/fichiers/fs-supprimer.ts`).
 
 ## Règles du dépôt — refusées par le hook des agents (`src/shared/garde-git-destructeur.ts`)
 - Arrêt d'Electron/node PAR NOM, `git stash`, `reset --hard`, `checkout`/`restore` de tout l'arbre,

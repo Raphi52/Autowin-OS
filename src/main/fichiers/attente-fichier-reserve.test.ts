@@ -5,12 +5,12 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from './fs-supprimer'
 import { lancerAttente } from '../../shared/attente-fichier-reserve'
 import { scriptHookGardes } from '../../shared/garde-git-destructeur'
 import { BAIL_RESERVATION_MS } from '../../shared/reservation-fichiers'
@@ -37,8 +37,7 @@ afterEach(async () => {
   configureAutowinAppDataBase(undefined)
   for (const e of enfants.splice(0)) if (e.exitCode === null) e.kill()
   await pause(200)
-  for (const d of dossiers.splice(0))
-    rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  for (const d of dossiers.splice(0)) supprimerArbre(d, { tentatives: 10, pauseMs: 200 })
 })
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const refus = (sortie: string): string =>

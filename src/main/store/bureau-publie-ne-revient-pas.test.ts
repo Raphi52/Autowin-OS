@@ -2,17 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
 import { execFileSync } from 'node:child_process'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync
-} from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { WorktreeManager } from './worktree-manager'
 import { racineDe } from './worktree-manager.test-helpers'
 
@@ -43,11 +36,7 @@ import { racineDe } from './worktree-manager.test-helpers'
 const racines: string[] = []
 afterEach(() => {
   for (const chemin of racines.splice(0)) {
-    try {
-      rmSync(chemin, { recursive: true, force: true })
-    } catch {
-      /* Windows relache ses verrous en differe : le menage est un confort, pas le verdict */
-    }
+    supprimerArbre(chemin)
   }
 })
 

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { FICHIER_DES_CLES, depotDeLAdresse, distantDuPush, envDeLaCleDEnvoi } from './cle-d-envoi'
 import { defaultGitRunner } from '../runs/run-autoclose'
 
@@ -12,7 +13,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.unstubAllEnvs()
-  rmSync(racine, { recursive: true, force: true })
+  supprimerArbre(racine)
 })
 
 const regler = (contenu: unknown, dossier = racine): void =>

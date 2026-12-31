@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import {
@@ -108,6 +109,26 @@ describe('grok', () => {
 
   it('connexion : `grok login` avec le chemin résolu', () => {
     expect(planProviderLogin('grok', 'C:\\g\\grok.exe').command).toBe('& "C:\\g\\grok.exe" login')
+  })
+
+  // Sous l'Electron de l'app, `rmSync` récursif s'arrête en EPERM sur un fichier en lecture seule : le ménage
+  // de fin de tour remplaçait alors une réponse déjà reçue par cette erreur.
+  it('un fichier en lecture seule dans le dossier du prompt ne perd pas la réponse, et rien ne reste', async () => {
+    let dossier = ''
+    const lancer = fauxSpawn(NOMINAL) as unknown as (...a: unknown[]) => unknown
+    const spawnFn = ((bin: string, args: string[], options: unknown) => {
+      dossier = dirname(args[args.indexOf('--prompt-file') + 1])
+      writeFileSync(join(dossier, 'fige.txt'), 'x', { mode: 0o444 })
+      return lancer(bin, args, options)
+    }) as never
+    const tour = new GrokAdapter({ bin: () => 'grok.exe', spawnFn }).send([
+      { role: 'user', content: 'salut' }
+    ])
+    let etape = await tour.next()
+    while (!etape.done) etape = await tour.next()
+    expect(etape.value.text).toBe('Bonjour')
+    expect(dossier).toContain('autowin-grok-')
+    expect(existsSync(dossier)).toBe(false)
   })
 
   it('programme absent : moteur non prêt, aucun modèle', async () => {

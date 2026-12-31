@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { brainEstUnDepot, sharedBrainRoot } from './brain-paths'
 import { appliquerBrainReglage, brainReglageFile, effacerBrainReglage, lireBrainReglage } from './brain-reglage'
 import { resolveBrainRuntime } from './brain-server-launch'
@@ -14,7 +15,7 @@ import { captureCloseBaseline, closeGreenRunOnDisk, type GitRunner } from '../ru
  */
 const dossiers: string[] = []
 afterEach(() => {
-  for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true })
+  for (const d of dossiers.splice(0)) supprimerArbre(d)
 })
 function temp(prefixe = 'autowin-brain-reglage-'): string {
   const d = mkdtempSync(join(tmpdir(), prefixe))

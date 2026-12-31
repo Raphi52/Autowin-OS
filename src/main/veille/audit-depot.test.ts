@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { candidatsInternesDuDepot, lireRegistreDesMurs, lireSourcesDuDepot } from './audit-depot'
 import { trierCandidats } from './candidats'
 import { PRODUIT_INTERNE } from './audit-interne'
@@ -13,7 +14,7 @@ import { PRODUIT_INTERNE } from './audit-interne'
  */
 const racines: string[] = []
 afterEach(() => {
-  for (const r of racines.splice(0)) rmSync(r, { recursive: true, force: true })
+  for (const r of racines.splice(0)) supprimerArbre(r)
 })
 
 function depotJouet(fichiers: Record<string, string>): string {
@@ -181,8 +182,8 @@ describe('lireSourcesDuDepot — bornes trouvées par le scout de l’app', () =
       expect(fichiers.map((f) => f.chemin)).toContain('src/main/vrai.ts')
       expect(fichiers.some((f) => f.contenu.includes('secret'))).toBe(false)
     } finally {
-      rmSync(racine, { recursive: true, force: true })
-      rmSync(dehors, { recursive: true, force: true })
+      supprimerArbre(racine)
+      supprimerArbre(dehors)
     }
   })
 
@@ -194,7 +195,7 @@ describe('lireSourcesDuDepot — bornes trouvées par le scout de l’app', () =
       }
       expect(lireSourcesDuDepot(racine, ['src'], { plafondFichiers: 10 })).toHaveLength(10)
     } finally {
-      rmSync(racine, { recursive: true, force: true })
+      supprimerArbre(racine)
     }
   })
 
@@ -206,7 +207,7 @@ describe('lireSourcesDuDepot — bornes trouvées par le scout de l’app', () =
       expect(fichiers.map((f) => f.chemin)).toContain('src/main/vrai.ts')
       expect(fichiers.map((f) => f.chemin)).not.toContain('src/main/enorme.ts')
     } finally {
-      rmSync(racine, { recursive: true, force: true })
+      supprimerArbre(racine)
     }
   })
 
@@ -215,7 +216,7 @@ describe('lireSourcesDuDepot — bornes trouvées par le scout de l’app', () =
     try {
       expect(lireSourcesDuDepot(racine).map((f) => f.chemin)).toEqual(['src/main/vrai.ts'])
     } finally {
-      rmSync(racine, { recursive: true, force: true })
+      supprimerArbre(racine)
     }
   })
 })

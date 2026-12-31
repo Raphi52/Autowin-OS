@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../src/main/fichiers/fs-supprimer.ts'
 import { depotDeLaCopie, inedits } from './gc-copie-sans-git.mjs'
 
 /*
@@ -60,7 +61,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  rmSync(racine, { recursive: true, force: true })
+  supprimerArbre(racine)
 })
 
 describe('depotDeLaCopie', () => {

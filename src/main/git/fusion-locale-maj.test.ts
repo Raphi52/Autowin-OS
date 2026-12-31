@@ -1,17 +1,10 @@
 import { execFile, execFileSync } from 'node:child_process'
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  utimesSync,
-  writeFileSync
-} from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { fusionnerLeTravailLocal, lireStatutZ, nomDeSauvegarde } from './fusion-locale-maj'
 import { applyUpdate, type GitRunner } from './git-update'
 
@@ -29,7 +22,7 @@ vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 })
 const execFileAsync = promisify(execFile)
 const dossiers: string[] = []
 afterEach(() => {
-  while (dossiers.length) rmSync(dossiers.pop()!, { recursive: true, force: true })
+  while (dossiers.length) supprimerArbre(dossiers.pop()!)
 })
 
 function git(cwd: string, ...args: string[]): string {
