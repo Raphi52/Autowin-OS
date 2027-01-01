@@ -600,6 +600,9 @@ describe('leTourLaisseDuTravail', () => {
     expect(await question(sale, { traces: [trace()] })).toBe(true)
     expect(await question({ 'status ': statut('b.ts') }, { repo, traces: [trace()] })).toBe(false)
     expect(await question(sale, { repo, traces: [trace({ turnId: 'autre' })] })).toBe(false)
+    const toutLeFil = { repo, turnId: undefined, traces: [trace({ turnId: 'autre' })] }
+    expect(await question(sale, toutLeFil)).toBe(true)
+    expect(await question({ 'status ': statut('b.ts') }, toutLeFil)).toBe(false)
     expect(await question(sale, { repo })).toBe(false)
   })
 

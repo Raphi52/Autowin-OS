@@ -511,7 +511,8 @@ function dansUnDepotGit(chemin: string): boolean {
  */
 export async function leTourLaisseDuTravail(input: {
   conversationId: string
-  turnId: string
+  /** Absent : tous les tours du fil comptent. */
+  turnId?: string
   repo?: string
   copie?: string
   /** Le dépôt d'où la copie du fil est tirée : ce que sa branche porte déjà n'est plus à publier. */
@@ -531,7 +532,7 @@ export async function leTourLaisseDuTravail(input: {
     const duTour = input.traces.filter(
       (trace) =>
         trace.conversationId === input.conversationId &&
-        trace.turnId === input.turnId &&
+        (input.turnId === undefined || trace.turnId === input.turnId) &&
         SOURCES_DU_CHAT.has(trace.source) &&
         trace.workspaceRoot?.trim()
     )

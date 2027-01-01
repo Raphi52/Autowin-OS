@@ -109,6 +109,7 @@ import { autorisationDuFil, filsDuCommit } from '../git/git-apres-fil'
 import { filsDesRunsSurDisque } from '../git/fils-des-runs'
 import { creerHistoriqueLocal } from '../git/historique-local'
 import { isMutationTask } from '../orchestration/task-mutation-classifier'
+import { memeCheminSurDisque } from '../fichiers/meme-chemin'
 import { cleDuProjet, entreesParProjet, FileParCle } from '../git/file-par-projet'
 import { estUnPassageDePorte } from '../orchestration/garder-un-essai'
 import { sharedBrainRoot } from '../brain/brain-context'
@@ -1217,10 +1218,13 @@ export class AutowinOS {
     return 'aucun fil pour vérifier la demande humaine'
   }
 
-  /** Ce tour laisse-t-il un travail à faire entrer dans son projet, ou n'a-t-il fait que répondre ? */
+  /**
+   * Ce tour laisse-t-il un travail à faire entrer dans son projet, ou n'a-t-il fait que répondre ?
+   * Sans `turnId`, la question porte sur tous les tours du fil.
+   */
   async tourLaisseDuTravail(tour: {
     conversationId: string
-    turnId: string
+    turnId?: string
     repo?: string
   }): Promise<boolean> {
     const copieDuFil = this.conversations.get(tour.conversationId)?.copieDuFil
@@ -1230,6 +1234,14 @@ export class AutowinOS {
       depot: copieDuFil?.depot,
       traces: await readRecentConversationFileTraces()
     })
+  }
+
+  /** La copie notée d'un fil porte-t-elle du travail à faire entrer ? Dans le doute, oui. */
+  private async copieLaisseDuTravail(conversationId: string): Promise<boolean> {
+    const copieDuFil = this.conversations.get(conversationId)?.copieDuFil
+    if (!copieDuFil) return false
+    const { chemin: copie, depot } = copieDuFil
+    return leTourLaisseDuTravail({ conversationId, turnId: '', copie, depot, traces: [] })
   }
 
   /**
@@ -1250,6 +1262,8 @@ export class AutowinOS {
   /**
    * Une publication de tour de chat à la fois PAR PROJET, dans l'ordre des tours : git n'aime pas le
    * parallèle dans un même dépôt. Deux projets ne s'attendent pas : leurs contrôles durent des minutes.
+   * Un fil qui n'a rien à faire entrer n'attend que ses propres tours : derrière les contrôles des
+   * autres, un travail déjà livré restait « en cours » des heures.
    */
   private chatTurnPublications = new FileParCle()
 
@@ -1288,13 +1302,10 @@ export class AutowinOS {
       accord().refus ?? input.refusDePublication?.()
     const refusLocal = (): string | undefined => accord().refusLocal ?? input.refusLocal?.()
     const tour = { ...parametres, refusDePublication, refusLocal }
-    // Un tour peut publier dans deux dépôts : le sien, et celui de la copie que son fil a quittée.
-    const depots = [
-      tour.debut.repo,
-      this.conversations.get(tour.conversationId)?.copieDuFil?.depot
-    ].flatMap((depot) => (depot ? [cleDuProjet(depot)] : []))
-    const cles = [...new Set([`fil:${tour.conversationId}`, ...depots])]
-    return this.chatTurnPublications.passer(cles, async () => {
+    const copieNotee = this.conversations.get(tour.conversationId)?.copieDuFil
+    const dansSaCopie =
+      tour.debut.repo && copieNotee && memeCheminSurDisque(tour.debut.repo, copieNotee.chemin)
+    const publier = async (): Promise<AutoCloseReport | undefined> => {
       const refus = refusLocal()
       if (refus)
         return this.refuserLaPublication(
@@ -1384,6 +1395,29 @@ export class AutowinOS {
       )
         return rapportDeLaCopie
       return report ?? rapportDeLaCopie
+    }
+    return this.chatTurnPublications.passer([`fil:${tour.conversationId}`], async () => {
+      // Sans copie, un envoi reprend aussi les fichiers des tours précédents : tous doivent être déjà partis.
+      if (
+        tour.debut.repo &&
+        (dansSaCopie || !copieNotee) &&
+        !(await this.tourLaisseDuTravail({
+          conversationId: tour.conversationId,
+          ...(dansSaCopie ? { turnId: tour.turnId } : {}),
+          repo: tour.debut.repo
+        }))
+      )
+        return publier()
+      // Un tour peut publier dans deux dépôts : le sien, et celui de la copie que son fil a quittée. Vide,
+      // cette copie ne prend pas son tour : les contrôles d'un projet retenaient toute la file de l'autre.
+      const depotDeLaCopie =
+        copieNotee && (dansSaCopie || (await this.copieLaisseDuTravail(tour.conversationId)))
+          ? copieNotee.depot
+          : undefined
+      const depots = [tour.debut.repo, depotDeLaCopie].flatMap((depot) =>
+        depot ? [cleDuProjet(depot)] : []
+      )
+      return this.chatTurnPublications.passer([...new Set(depots)], publier)
     })
   }
 

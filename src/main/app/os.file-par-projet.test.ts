@@ -41,7 +41,8 @@ function ouvrir(): (fil: string, tour: string, projet: string) => Promise<unknow
     autoClose: true,
     gitApresFil: true,
     chatTurnPublications: new FileParCle(),
-    conversations: { get: () => ({ messages: [{ role: 'user', content: 'Corrige' }] }) }
+    conversations: { get: () => ({ messages: [{ role: 'user', content: 'Corrige' }] }) },
+    tourLaisseDuTravail: async () => true
   }) as InstanceType<typeof AutowinOS>
   return (fil, tour, projet) =>
     os.publishChatTurn({
@@ -69,6 +70,108 @@ describe('la file des intégrations', () => {
     await attendreQue(() => commencees.length === 3)
     expect(commencees).toEqual(['long', 'petit', 'suivant'])
   })
+
+  it('un fil dont la copie n’a rien à faire entrer n’attend pas les contrôles des autres', async () => {
+    const depot = join(racine, 'autowin')
+    const copie = (nom: string): string => join(racine, 'copies', nom)
+    const os = Object.assign(Object.create(AutowinOS.prototype), {
+      autoClose: true,
+      gitApresFil: true,
+      chatTurnPublications: new FileParCle(),
+      conversations: {
+        get: (fil: string) => ({
+          messages: [{ role: 'user', content: 'Corrige' }],
+          copieDuFil: { depot, chemin: copie(fil) }
+        })
+      },
+      tourLaisseDuTravail: async (tour: { conversationId: string }) =>
+        tour.conversationId !== 'conv-vide'
+    }) as InstanceType<typeof AutowinOS>
+    const publier = (fil: string, tour: string): Promise<unknown> =>
+      os.publishChatTurn({
+        conversationId: fil,
+        turnId: tour,
+        request: 'Corrige',
+        debut: { startedAt: 0, repo: copie(fil), dirty: [] }
+      })
+    void publier('conv-1', 'long')
+    await attendreQue(() => commencees.length === 1)
+    void publier('conv-2', 'suivant')
+    void publier('conv-vide', 'vide')
+    await attendreQue(() => commencees.length === 2)
+    await unTour()
+    expect(commencees).toEqual(['long', 'vide'])
+    enCours.get('long')?.()
+    await attendreQue(() => commencees.length === 3)
+    expect(commencees).toEqual(['long', 'vide', 'suivant'])
+  })
+
+  it('un fil sans copie n’attend que si l’un de ses tours a laissé un fichier à envoyer', async () => {
+    const os = Object.assign(Object.create(AutowinOS.prototype), {
+      autoClose: true,
+      gitApresFil: true,
+      chatTurnPublications: new FileParCle(),
+      conversations: { get: () => ({ messages: [{ role: 'user', content: 'Corrige' }] }) },
+      // « conv-ancien » : ce tour n'a rien laissé, un tour précédent si.
+      tourLaisseDuTravail: async (tour: { conversationId: string; turnId?: string }) =>
+        tour.conversationId === 'conv-1' ||
+        (tour.conversationId === 'conv-ancien' && tour.turnId === undefined)
+    }) as InstanceType<typeof AutowinOS>
+    const publier = (fil: string, tour: string): Promise<unknown> =>
+      os.publishChatTurn({
+        conversationId: fil,
+        turnId: tour,
+        request: 'Corrige',
+        debut: { startedAt: 0, repo: join(racine, 'jeu'), dirty: [] }
+      })
+    void publier('conv-1', 'long')
+    await attendreQue(() => commencees.length === 1)
+    void publier('conv-ancien', 'ancien')
+    void publier('conv-vide', 'vide')
+    await attendreQue(() => commencees.length === 2)
+    await unTour()
+    expect(commencees).toEqual(['long', 'vide'])
+    enCours.get('long')?.()
+    await attendreQue(() => commencees.length === 3)
+    expect(commencees).toEqual(['long', 'vide', 'ancien'])
+  })
+
+  it.each([
+    ['vide', ['ailleurs', 'jeu']],
+    ['pleine', ['ailleurs']]
+  ])(
+    'un envoi dans un autre projet ne retient celui de sa copie que si elle porte du travail : %s',
+    async (copieQuittee, attendus) => {
+      const os = Object.assign(Object.create(AutowinOS.prototype), {
+        autoClose: true,
+        gitApresFil: true,
+        chatTurnPublications: new FileParCle(),
+        conversations: {
+          get: (fil: string) => ({
+            messages: [{ role: 'user', content: 'Corrige' }],
+            ...(fil === 'conv-1'
+              ? { copieDuFil: { depot: join(racine, 'jeu'), chemin: join(racine, 'copies', fil) } }
+              : {})
+          })
+        },
+        tourLaisseDuTravail: async () => true,
+        copieLaisseDuTravail: async () => copieQuittee === 'pleine'
+      }) as InstanceType<typeof AutowinOS>
+      const publier = (fil: string, tour: string, projet: string): Promise<unknown> =>
+        os.publishChatTurn({
+          conversationId: fil,
+          turnId: tour,
+          request: 'Corrige',
+          debut: { startedAt: 0, repo: join(racine, projet), dirty: [] }
+        })
+      void publier('conv-1', 'ailleurs', 'autowin')
+      await attendreQue(() => commencees.length === 1)
+      void publier('conv-2', 'jeu', 'jeu')
+      await unTour()
+      await unTour()
+      expect(commencees).toEqual(attendus)
+    }
+  )
 
   it('les tours d’un même fil gardent leur ordre, même d’un projet à l’autre', async () => {
     const publier = ouvrir()
