@@ -2,6 +2,11 @@
  * Heure d'écriture d'un message, montrée au survol à côté de « Toi ».
  * Court : « 14:32 » aujourd'hui, « hier 09:15 », sinon « 12 sept. 16:40 » (année ajoutée si autre).
  */
+/** L'heure seule, « 14:32 » : la colonne d'heures du rail (ChatMessageRow.tsx). */
+export function formaterHeure(ts: number): string {
+  return hhmm(new Date(ts))
+}
+
 function hhmm(d: Date): string {
   return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 }

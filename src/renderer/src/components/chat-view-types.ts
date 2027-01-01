@@ -107,7 +107,7 @@ export interface HydratedAssistantMessage {
    */
   reponsesRemplacees?: PersistedReponseRemplacee[]
   /**
-   * DEBUT DU TOUR (ms epoch) : le zero de la colonne d'heures du rail. Relu du message
+   * DEBUT DU TOUR (ms epoch) : la premiere heure du rail. Relu du message
    * enregistre (`ts`, pose par le main au debut du tour) ; en direct, pris au premier evenement
    * date. Absent : le rail n'affiche aucune heure.
    */
@@ -138,7 +138,7 @@ export interface StoredAssistantMessage {
   autresPreuves?: AutresPreuves
   /** Réponses remplacées par une relance, conservées par le tour : repliées dans le fil après rechargement. */
   reponsesRemplacees?: PersistedReponseRemplacee[]
-  /** Heure de debut du tour (ms epoch), posee par le main : le zero du rail. */
+  /** Heure de debut du tour (ms epoch), posee par le main : la premiere heure du rail. */
   ts?: number
   /** Chantier dont ce message est le récapitulatif « Reprise du fil » (`Msg.repriseDuChantier`). */
   repriseDuChantier?: string

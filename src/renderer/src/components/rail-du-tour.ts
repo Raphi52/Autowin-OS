@@ -3,7 +3,7 @@
  * mes blocs »). Chaque élément d'un tour assistant — le cadre Raisonnement / Actions / Étapes, une
  * phrase, un groupe d'actions, une image, le verdict des juges, la réponse — devient un POINT d'un
  * rail vertical tracé à gauche du message :
- *   - de la 1 « Rail net » : une colonne d'HEURES (temps écoulé depuis le début du tour), un point
+ *   - de la 1 « Rail net » : une colonne d'HEURES (l'heure réelle, « 14:32 »), un point
  *     plein pour un bloc, un point discret pour le texte ;
  *   - de la 5 « Réponse au bout du rail » : le rail va jusqu'au bout — le verdict des juges est
  *     l'avant-dernier point, la réponse le dernier, en bleu (d'abord en or, changé à sa demande).
@@ -49,24 +49,6 @@ export function natureDuBloc(bloc: ChatRenderBlock): NatureDuNoeud {
     default:
       return 'autre'
   }
-}
-
-/**
- * Temps écoulé depuis le début du tour, en « m:ss » (« h:mm:ss » au-delà d'une heure). Sans début
- * ou sans instant : aucune heure. Un instant antérieur au début (horloges voisines) vaut 0:00.
- */
-export function heureSurLeRail(
-  instant: number | undefined,
-  debut: number | undefined
-): string | undefined {
-  if (instant === undefined || debut === undefined) return undefined
-  const secondes = Math.max(0, Math.floor((instant - debut) / 1000))
-  const heures = Math.floor(secondes / 3600)
-  const minutes = Math.floor((secondes % 3600) / 60)
-  const reste = String(secondes % 60).padStart(2, '0')
-  return heures > 0
-    ? `${heures}:${String(minutes).padStart(2, '0')}:${reste}`
-    : `${minutes}:${reste}`
 }
 
 /**

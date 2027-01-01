@@ -15,7 +15,8 @@ import { describe, expect, it } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ChatMessageRow } from './ChatMessageRow'
-import { heureSurLeRail, placeDeLaReponse } from './rail-du-tour'
+import { placeDeLaReponse } from './rail-du-tour'
+import { formaterHeure } from './heure-message'
 import {
   reduceAssistantPilotEvent,
   type HydratedAssistantMessage,
@@ -28,7 +29,8 @@ import { RunsEnDirect } from './runs-en-direct'
 import type { ChatArtifact } from '../../../shared/artifacts'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-const DEBUT = 1_790_000_000_000
+/** 14:32:50, heure du poste : le tour passe la minute, l'heure affichée doit suivre. */
+const DEBUT = new Date(2026, 8, 24, 14, 32, 50).getTime()
 
 const capture: ChatArtifact = {
   id: 'img-1',
@@ -99,10 +101,11 @@ describe('rail du tour : rendu', () => {
     expect(tour.querySelector('[data-nature="reponse"]')?.textContent).toContain('calé à gauche')
   })
 
-  it('affiche le temps écoulé depuis le début du tour, sans en inventer pour le verdict', async () => {
+  it('affiche l’heure réelle de chaque point, sans en inventer pour le verdict', async () => {
     const tour = await rendre(tourFini)
     expect(tour.classList.contains('avec-heures')).toBe(true)
-    expect(heures(tour)).toEqual(['0:00', '0:12', '0:13', '0:19', null, '0:31'])
+    expect(heures(tour)).toEqual(['14:32', '14:33', '14:33', '14:33', null, '14:33'])
+    expect(tour.querySelector('.rail-heure')?.getAttribute('title')).toContain('14:32:50')
   })
 
   // Les IMAGES ont toujours eu leur heure (`createdAt`) : un tour d'avant le rail en garde. Mesuré
@@ -159,13 +162,9 @@ describe('rail du tour : rendu', () => {
 })
 
 describe('rail du tour : calculs', () => {
-  it('écrit le temps écoulé en m:ss, puis h:mm:ss', () => {
-    expect(heureSurLeRail(DEBUT + 12_999, DEBUT)).toBe('0:12')
-    expect(heureSurLeRail(DEBUT + 605_000, DEBUT)).toBe('10:05')
-    expect(heureSurLeRail(DEBUT + 3_725_000, DEBUT)).toBe('1:02:05')
-    expect(heureSurLeRail(DEBUT - 800, DEBUT)).toBe('0:00')
-    expect(heureSurLeRail(undefined, DEBUT)).toBeUndefined()
-    expect(heureSurLeRail(DEBUT, undefined)).toBeUndefined()
+  it('écrit l’heure du poste en hh:mm, sur 24 heures', () => {
+    expect(formaterHeure(DEBUT)).toBe('14:32')
+    expect(formaterHeure(new Date(2026, 8, 25, 0, 5).getTime())).toBe('00:05')
   })
 
   it('ne désigne aucune réponse tant que le tour n’est pas fini', () => {

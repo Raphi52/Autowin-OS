@@ -31,7 +31,7 @@ import { anciensBilansRemplaces, clotureEnDernier } from './cloture-en-dernier'
 import { CheckIcon, CopyIcon, EditIcon, ForkIcon, InspectIcon, RewindIcon } from './chat-view-icons'
 import type { PersistedReponseRemplacee } from '../../../shared/chat-turn'
 import { formatFileSize } from './chat-attachments'
-import { formaterHeureComplete, formaterHeureMessage } from './heure-message'
+import { formaterHeure, formaterHeureComplete, formaterHeureMessage } from './heure-message'
 import {
   groupAssistantActivity,
   libelleCoutDuTour,
@@ -40,7 +40,6 @@ import {
   type ChatRenderBlock
 } from './chat-view-model'
 import {
-  heureSurLeRail,
   instantDuBloc,
   natureDuBloc,
   placeDeLaReponse,
@@ -730,10 +729,13 @@ const LigneDuFil = memo(
       contenu: React.ReactNode
     ): React.ReactNode => {
       if (contenu === null || contenu === undefined || contenu === false) return null
-      const heure = avecHeures ? heureSurLeRail(instant, debut) : undefined
       return (
         <div key={cle} className="rail-noeud" data-nature={nature} data-testid="rail-noeud">
-          {heure ? <span className="rail-heure">{heure}</span> : null}
+          {avecHeures && instant !== undefined ? (
+            <span className="rail-heure" title={formaterHeureComplete(instant)}>
+              {formaterHeure(instant)}
+            </span>
+          ) : null}
           {contenu}
         </div>
       )

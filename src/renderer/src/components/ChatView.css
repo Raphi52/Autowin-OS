@@ -5098,7 +5098,6 @@ ol.md-list li {
   text-align: right;
   white-space: nowrap;
   color: var(--chat-rail-heure);
-  pointer-events: none;
 }
 
 /* Interrupteur de vue liste <-> mosaique — deplace depuis ui-system.css, qui ne porte que
