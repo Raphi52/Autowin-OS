@@ -18,7 +18,8 @@
  *
  * Usage : node scripts/html-interactif-apercu.mjs <fichier.html|fichier.md> [--bloc 1]
  *           [--largeurs 560,860] [--attente 1500] [--clair] [--theme <id>]
- *           [--scenario <fichier.json>] [--out <dossier>]
+ *           [--scenario <fichier.json>] [--out <dossier>] [--hauteur-fil <px>]
+ *   `--hauteur-fil` : la place visible que le fil annonce a la page (`--aw-hauteur-fil`).
  *   Un fichier contenant une cloture ```html-interactif : le n-ieme bloc est pris. Sinon le fichier
  *   entier est le contenu du bloc. `--clair` : jetons du theme clair (fond clair, `color-scheme`
  *   light). `--theme <id>` : jetons de src/renderer/src/assets/theme-<id>.css en plus.
@@ -203,6 +204,7 @@ const largeurs = argument('--largeurs', '560,860')
   .filter((valeur) => valeur >= 200)
 const attente = Number(argument('--attente', '1500'))
 const clair = process.argv.includes('--clair')
+const hauteurFil = Number(argument('--hauteur-fil', '0'))
 const idTheme = argument('--theme', undefined)
 
 // Une faute dans le scenario est un code 2, verifie AVANT de construire quoi que ce soit : elle ne
@@ -292,6 +294,7 @@ const config = {
   react: codeReact,
   protocole,
   largeurs,
+  hauteurFil,
   attente,
   out,
   scenario

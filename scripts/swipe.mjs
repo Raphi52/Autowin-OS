@@ -64,14 +64,16 @@ export function verifierCartes(spec, liste = { gardes: [], refuses: [] }) {
 }
 
 const CSS = `
-.tr{--trait:color-mix(in srgb,var(--text) 16%,transparent);max-width:600px;margin:0 auto;font-size:14px;line-height:1.45;user-select:none}
+.tr{--trait:color-mix(in srgb,var(--text) 16%,transparent);max-width:600px;height:max(320px,min(900px,var(--aw-hauteur-fil,900px)));margin:0 auto;font-size:14px;line-height:1.45;user-select:none;container-type:size}
+.tr-corps{display:grid;height:100%;grid-template:"haut" auto "jauge" auto "pile" minmax(0,1fr) "note" auto "gestes" auto "listes" 24% "envoi" auto/minmax(0,1fr)}
+.tr-haut{grid-area:haut}.tr-jauge{grid-area:jauge}.tr-pile{grid-area:pile}.tr-note{grid-area:note}.tr-gestes{grid-area:gestes}.tr-listes{grid-area:listes}.tr-envoi{grid-area:envoi}
 .tr-haut{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
 .tr-jauge{display:flex;gap:min(4px,calc(120px/var(--tr-n)));margin:8px 0 4px}
 .tr-jauge i{flex:1;height:4px;border-radius:4px;background:var(--trait)}
 .tr-jauge i.oui{background:var(--ok)}
 .tr-jauge i.non{background:var(--err)}
 .tr-jauge i.ici{background:var(--gold-clair)}
-.tr-pile{position:relative;height:480px;overflow:hidden}
+.tr-pile{position:relative;overflow:hidden}
 .tr-carte,.tr-dessous{position:absolute;inset:10px 0 20px;width:min(400px,86%);margin:0 auto;box-sizing:border-box;border-radius:24px;background:var(--tr-fond,var(--bg-1,Canvas));color:var(--tr-encre,var(--text));border:1px solid var(--trait)}
 .tr-dessous{transform:translateY(23px) scale(.95);opacity:.45}
 .tr-carte{display:flex;flex-direction:column;overflow:hidden;cursor:grab;touch-action:pan-y}
@@ -84,6 +86,8 @@ const CSS = `
 @keyframes tr-remonte{from{transform:translateY(220px) scale(.3);opacity:0}}
 .tr-visuel{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:12px 12px 0}
 .tr-visuel img{width:100%;height:100%;object-fit:contain;pointer-events:none}
+.tr-maquette{flex:none;align-self:flex-start;display:flex;align-items:safe center;justify-content:safe center;width:100%;height:100%;transform-origin:0 0}
+.tr-visuel:has(.tr-maquette){justify-content:flex-start}
 .tr-texte{padding:8px 20px 18px;text-align:center}
 .tr-nom{font-size:24px;line-height:1.2;font-weight:800;letter-spacing:-.01em}
 .tr-resume{margin-top:4px;opacity:.85}
@@ -109,9 +113,10 @@ const CSS = `
 .tr-note::placeholder{color:var(--text-dim);opacity:1}
 .tr-note:focus{outline:2px solid var(--gold-clair);outline-offset:1px}
 .tr-note:disabled{opacity:.35}
-.tr-listes{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:16px 0 12px}
+.tr-listes{display:grid;grid-template-columns:1fr 1fr;gap:20px;min-height:0;margin:12px 0 10px}
+.tr-listes>div{display:flex;flex-direction:column;min-height:0}
 .tr-titre{display:flex;gap:6px;align-items:baseline;padding-bottom:6px;border-bottom:1px solid var(--trait)}
-.tr-liste{max-height:300px;overflow-y:auto;padding:3px;display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));align-items:start;gap:8px;margin-top:8px}
+.tr-liste{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--trait) transparent;padding:3px;display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));align-items:start;align-content:start;gap:8px;margin-top:8px}
 .tr-vide{grid-column:1/-1;color:var(--text-dim);font-size:12px}
 .tr .tr-mini{padding:0;border:0;border-radius:12px;font-size:11px;line-height:1.25;overflow-wrap:anywhere}
 .tr-mini img,.tr-lettre{display:block;box-sizing:border-box;width:100%;aspect-ratio:1;object-fit:contain;margin-bottom:4px;border-radius:12px;background:var(--tr-fond,transparent);border:1px solid var(--trait)}
@@ -122,6 +127,33 @@ const CSS = `
 .tr-fin b{font-size:22px}
 .tr-envoi{text-align:center}
 .tr .tr-envoi button{padding:10px 24px;border-radius:999px;border-color:var(--gold-clair);font-weight:700}
+@container (max-height:680px){
+.tr-jauge{margin:4px 0 2px}
+.tr-carte,.tr-dessous{inset:6px 0 16px}
+.tr-dessous{transform:translateY(16px) scale(.95)}
+.tr-texte{padding:4px 14px 10px}
+.tr-nom{font-size:19px}
+.tr-note{margin-bottom:8px;padding:5px 14px}
+.tr-geste span{display:none}
+.tr .tr-geste button{width:46px;height:46px}
+.tr .tr-geste #tr-retour{width:36px;height:36px;margin:5px 0}
+.tr-listes{margin:8px 0 6px}
+.tr-titre{padding-bottom:2px}
+.tr-liste{margin-top:4px}
+.tr .tr-envoi button{padding:5px 20px}
+}
+@container (max-height:560px) and (min-width:480px){
+.tr-corps{column-gap:20px;grid-template:"haut haut" auto "jauge jauge" auto "pile note" auto "pile gestes" auto "pile listes" minmax(0,1fr) "pile envoi" auto/minmax(0,1fr) minmax(0,1fr)}
+.tr-note{width:100%;margin-top:6px}
+.tr-carte,.tr-dessous{width:94%}
+}
+@container (max-height:480px) and (max-width:479.9px){
+.tr-corps{grid-template-rows:auto auto minmax(0,1fr) auto auto 84px auto}
+.tr-liste{grid-template-columns:repeat(auto-fill,minmax(30px,1fr));gap:4px}
+.tr-mini span:not(.tr-lettre){display:none}
+.tr-lettre{font-size:14px}
+.tr-resume{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
 @media (prefers-reduced-motion:reduce){.tr *{animation:none!important;transition:none!important}}`
 
 /** Tourne DANS la page (envoyée par toString()) : n'y cite rien de ce module. */
@@ -150,7 +182,10 @@ function piloter(titre, cartes) {
   const avisDe = (i) => choix.find((c) => c.i === i)?.oui
   const camp = (oui) => choix.filter((c) => c.oui === oui).map((c) => c.i)
   const noms = (liste) => liste.map((i) => cartes[i].nom).join(' ; ') || 'aucun'
-  const visuel = (c) => (c.image ? `<img alt="" draggable="false" src="${c.image}">` : c.html)
+  const visuel = (c) =>
+    c.image
+      ? `<img alt="" draggable="false" src="${c.image}">`
+      : `<div class="tr-maquette">${c.html}</div>`
 
   function message() {
     const oui = camp(true)
@@ -268,6 +303,16 @@ function piloter(titre, cartes) {
     e.onpointercancel = reposer
   }
 
+  /** Une maquette plus grande que sa carte est réduite en entier, jamais coupée. */
+  function ajusterMaquette() {
+    const m = pile.querySelector('#tr-carte .tr-maquette')
+    if (!m) return
+    m.style.cssText = ''
+    const part = Math.min(1, m.clientHeight / m.scrollHeight, m.clientWidth / m.scrollWidth)
+    if (!(part < 1)) return
+    m.style.cssText = `width:${100 / part}%;height:${100 / part}%;transform:scale(${part})`
+  }
+
   function peindreCarte() {
     pile.querySelectorAll('.tr-carte:not(.part),.tr-dessous,.tr-fin').forEach((e) => e.remove())
     const carte = cartes[courante()]
@@ -294,6 +339,7 @@ function piloter(titre, cartes) {
     e.querySelector('.tr-nom').textContent = carte.nom
     e.querySelector('.tr-resume').textContent = carte.resume || ''
     rendreGlissable(e)
+    ajusterMaquette()
   }
 
   function trier(oui) {
@@ -332,6 +378,8 @@ function piloter(titre, cartes) {
     remarques[courante()] = ev.target.value
     peindreListes()
   }
+  // Le cadre change de taille avec le fil : la maquette se remet à l'échelle de sa carte.
+  window.addEventListener('resize', ajusterMaquette)
   document.addEventListener('keydown', (ev) => {
     if (ev.target === $('tr-remarque')) {
       // Dans le champ, les touches écrivent ; Entrée en sort et rend les flèches au tri.
@@ -376,7 +424,7 @@ export function blocDuTri(spec) {
   return `\`\`\`html-interactif
 <style>${CSS}
 ${spec.css ?? ''}</style>
-<div class="tr" style="--tr-n:${cartes.length}${couleurs}">
+<div class="tr" style="--tr-n:${cartes.length}${couleurs}"><div class="tr-corps">
 <div class="tr-haut"><span class="aw-kicker">${echapper(spec.titre)}</span><span id="tr-compte" class="aw-chiffre"></span></div>
 <div id="tr-jauge" class="tr-jauge" aria-hidden="true"></div>
 <div id="tr-pile" class="tr-pile"></div>
@@ -391,7 +439,7 @@ ${geste('tr-oui', 'Garder', '<path d="M12 20S4 15 4 9a4.2 4.2 0 0 1 8-2 4.2 4.2 
 <div><div class="tr-titre"><b class="aw-ko">Refusés</b><span id="tr-refuses-n"></span></div><div id="tr-refuses" class="tr-liste"></div></div>
 </div>
 <div class="tr-envoi"><button id="tr-envoyer">Mettre mon tri dans la saisie</button></div>
-</div>
+</div></div>
 <script>(${piloter})(${json(spec.titre)}, ${json(cartes)})</script>
 \`\`\`
 `

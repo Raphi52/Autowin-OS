@@ -293,6 +293,49 @@ describe('Markdown — pages interactives', () => {
     expect(cadreDuFil()).toBe(cadre)
   })
 
+  it('donne a la page la hauteur visible du fil, et la redonne quand le fil change de taille', () => {
+    const suivis: Array<{ cible: Element; rappel: () => void }> = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private rappel: () => void) {}
+        observe(cible: Element): void {
+          suivis.push({ cible, rappel: this.rappel })
+        }
+        unobserve(): void {
+          // Rien a liberer.
+        }
+        disconnect(): void {
+          // Idem.
+        }
+      }
+    )
+    let hauteurDuFil = 600
+    container.className = 'chat-scroll'
+    container.style.padding = '10px'
+    Object.defineProperty(container, 'clientHeight', { get: () => hauteurDuFil })
+    const suivisDuFil = (): typeof suivis => suivis.filter((s) => s.cible === container)
+
+    render(bloc(PAGE))
+    expect(suivisDuFil()).toHaveLength(0)
+
+    render(bloc('<div style="height:var(--aw-hauteur-fil,900px)">tri</div>'))
+    const cadre = brancherCadre(cadreDuFil()!)
+    message(cadre, { type: TYPE_MESSAGE_SCENE_3D, etat: 'pret' })
+    expect(cadre.postMessage.mock.calls[0][0].page.theme.variables['--aw-hauteur-fil']).toBe(
+      '580px'
+    )
+    hauteurDuFil = 400
+    suivisDuFil().forEach((s) => s.rappel())
+    expect(cadre.postMessage.mock.lastCall?.[0].theme.variables['--aw-hauteur-fil']).toBe('380px')
+    // Fil masque : aucune hauteur envoyee, la page garde la sienne.
+    hauteurDuFil = 0
+    suivisDuFil().forEach((s) => s.rappel())
+    expect(cadre.postMessage.mock.lastCall?.[0].theme.variables).not.toHaveProperty(
+      '--aw-hauteur-fil'
+    )
+  })
+
   it('envoie la page a SON cadre apres son « pret », avec la feuille de base et le theme', () => {
     render(bloc(PAGE))
     const faux = brancherCadre(cadreDuFil() as HTMLIFrameElement)

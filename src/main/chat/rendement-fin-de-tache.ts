@@ -66,6 +66,8 @@ export interface LigneDActivite {
   model?: string
   reasoningEffort?: string
   derniereEntree?: number
+  /** Jetons réécrits en mémoire ; absent d'un appel récupéré après un redémarrage. */
+  cacheCreationTokens?: number
 }
 
 export type VerdictDuLevier = 'a-l-essai' | 'gagne' | 'sans-effet' | 'pire'
@@ -98,6 +100,7 @@ export function relevesDuFil(
   echoues: ReadonlySet<string> = new Set()
 ): ReleveDuTour[] {
   const tours = new Map<string, ReleveDuTour>()
+  const reecrits = new Map<string, number>()
   for (const ligne of lignes) {
     const ts = Date.parse(ligne.ts ?? '')
     if (!ligne.turnId || !Number.isFinite(ts)) continue
@@ -119,6 +122,10 @@ export function relevesDuFil(
       releve.modele = ligne.model ?? releve.modele
       releve.reflexion = ligne.reasoningEffort ?? releve.reflexion
       releve.contexte = Math.max(releve.contexte, nombre(ligne.derniereEntree))
+      reecrits.set(
+        ligne.turnId,
+        (reecrits.get(ligne.turnId) ?? 0) + nombre(ligne.cacheCreationTokens)
+      )
     }
     tours.set(ligne.turnId, releve)
   }
@@ -129,7 +136,14 @@ export function relevesDuFil(
     const pause = avant ? (releve.ts - avant.ts) / 60_000 - releve.minutes : 0
     const causes: CauseDeCout[] = []
     if (releve.contexte >= CONTEXTE_LONG) causes.push('fil-trop-long')
-    if (avant && pause > PAUSE_FROIDE_MIN && avant.contexte >= CONTEXTE_CHER_A_REECRIRE)
+    // La pause ne suffit pas : une reprise automatique repart d'une session neuve et ne réécrit presque rien.
+    const reecrit = reecrits.get(releve.tour) ?? 0
+    if (
+      avant &&
+      pause > PAUSE_FROIDE_MIN &&
+      avant.contexte >= CONTEXTE_CHER_A_REECRIRE &&
+      reecrit >= CONTEXTE_CHER_A_REECRIRE
+    )
       causes.push('reprise-a-froid')
     if (releve.minutes > TOUR_LONG_MIN) causes.push('tour-sans-fin')
     if (/^\s*\/(?:kaizen|heal)\b/iu.test(demandes.get(releve.tour) ?? ''))

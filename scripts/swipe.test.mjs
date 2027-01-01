@@ -9,7 +9,10 @@ import {
   PAGE_MAX,
   verifierCartes
 } from './swipe.mjs'
-import { MAX_TEXTE_SAISIE } from '../src/renderer/src/components/page-interactive'
+import {
+  MAX_TEXTE_SAISIE,
+  VARIABLE_HAUTEUR_DU_FIL
+} from '../src/renderer/src/components/page-interactive'
 import { MAX_PAGE_INTERACTIVE_CHARS } from '../src/shared/scene-3d'
 
 const carte = (nom) => ({ nom, resume: `${nom} en bref`, html: `<p>${nom}</p>` })
@@ -127,6 +130,22 @@ describe('la page', () => {
     }
     $('tr-envoyer').click()
     expect(saisie.mock.calls[0][0].length).toBeLessThanOrEqual(MAX_TEXTE_SAISIE)
+  })
+  it('le bloc se borne à la hauteur visible du fil, sans pile à hauteur fixe', () => {
+    const page = blocDuTri(spec)
+    expect(page).toContain(`var(${VARIABLE_HAUTEUR_DU_FIL},`)
+    expect(page).not.toMatch(/\.tr-pile\{[^}]*height:/)
+  })
+  it('une maquette plus haute que sa carte est réduite en entier, et suit la taille du cadre', () => {
+    const maquette = document.querySelector('#tr-carte .tr-maquette')
+    const mesures = { clientHeight: 200, scrollHeight: 400, clientWidth: 300, scrollWidth: 300 }
+    for (const [cle, value] of Object.entries(mesures))
+      Object.defineProperty(maquette, cle, { configurable: true, value })
+    window.dispatchEvent(new Event('resize'))
+    expect(maquette.style.transform).toBe('scale(0.5)')
+    Object.defineProperty(maquette, 'clientHeight', { configurable: true, value: 400 })
+    window.dispatchEvent(new Event('resize'))
+    expect(maquette.style.transform).toBe('')
   })
   it('annuler remet la carte, et le tri survit à une réouverture', () => {
     $('tr-oui').click()
