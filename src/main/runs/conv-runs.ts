@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseRun } from '../dashboards/runs'
 import { scanRunsBounded, comparablePath, type RunEntry } from '../dashboards/runs-scan'
@@ -199,24 +199,29 @@ function jourLocal(instant: Date): string {
  * manquait seulement de savoir sur quoi le run allait être jugé. Paramètre OPTIONNEL et sans effet
  * quand il est absent : un appelant non migré garde exactement le comportement d'avant.
  */
-export function createConvRun(
+export function createConvRun(...demande: Parameters<typeof nouveauRunMd>): string {
+  const { dir, path, contenu } = nouveauRunMd(...demande)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(path, contenu, 'utf8')
+  return path
+}
+
+/** Le dossier, le chemin et le texte d'un RUN.md neuf, sans toucher au disque. */
+function nouveauRunMd(
   convId: string,
   task: string,
   root = convRunsRoot(),
   now: () => number = () => Date.now(),
   phasesProgrammees?: readonly string[]
-): string {
+): { dir: string; path: string; contenu: string } {
   // suffixe horodaté → pas de collision si la même tâche est relancée
   const dir = join(root, convId, `${slugify(task)}-${now().toString(36)}-workspace`)
-  mkdirSync(dir, { recursive: true })
   const path = join(dir, 'RUN.md')
   const date = jourLocal(new Date(now()))
   const dod = rootDodLabels(task, phasesProgrammees)
     .map((label) => `- [ ] ${label}`)
     .join('\n')
-  writeFileSync(
-    path,
-    `status: open
+  const contenu = `status: open
 session: ${convId}
 regime: standard
 signal: verdict du juge + gate déterministe (orchestration in-app)
@@ -251,10 +256,8 @@ Blockers:
 ## Cicatrices
 
 ## Checks
-`,
-    'utf8'
-  )
-  return path
+`
+  return { dir, path, contenu }
 }
 
 /**
@@ -335,7 +338,11 @@ export async function reuseOrCreateConvRun(
   } catch {
     // La recherche de workflow est une optimisation : une source illisible ne bloque pas le run.
   }
-  return { path: createConvRun(convId, task, root, now, phasesProgrammees), reused: false }
+  // Hors du fil de la fenêtre : 5 gels, 52 s cumulées, pire 21 s (gels.jsonl, 2027-01-01, disque saturé).
+  const { dir, path, contenu } = nouveauRunMd(convId, task, root, now, phasesProgrammees)
+  await mkdir(dir, { recursive: true })
+  await writeFile(path, contenu, 'utf8')
+  return { path, reused: false }
 }
 
 /** Extrait le contenu d'une section `## Nom` d'un markdown (jusqu'à la prochaine `## ` ou la fin). */

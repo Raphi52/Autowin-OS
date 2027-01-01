@@ -11,8 +11,8 @@
  * que l'app est morte pendant cette reprise : le run est abandonné au lieu d'être rejoué. Le garde
  * ne dépend pas de la cause du plantage (mémoire, natif, boucle) : il casse la boucle elle-même.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
+import { attendreFichier, deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
 
 export const DELAI_DE_SURVIE_MS = 60_000
 
@@ -21,8 +21,11 @@ type Marqueurs = Record<string, { poseLe: string; pid: number }>
 export type GardeRepriseCrash = {
   /** Vrai si un démarrage précédent est mort pendant la reprise de ce run. */
   aPlanteAuparavant: (runId: string) => boolean
-  /** Pose le marqueur ; le retire seul après la survie. */
-  poser: (runId: string) => void
+  /**
+   * Pose le marqueur ; le retire seul après la survie. À ATTENDRE avant la reprise : il doit être sur le disque
+   * quand elle part. Écrit hors du fil de la fenêtre (5 gels, 98 s cumulées, gels.jsonl, 2027-01-01).
+   */
+  poser: (runId: string) => Promise<void>
   /** Retire le marqueur (run abandonné, ou survie prouvée). */
   retirer: (runId: string) => void
 }
@@ -34,22 +37,17 @@ export function creerGardeRepriseCrash(
 ): GardeRepriseCrash {
   const lire = (): Marqueurs => {
     try {
-      return existsSync(chemin) ? (JSON.parse(readFileSync(chemin, 'utf8')) as Marqueurs) : {}
+      return JSON.parse(relireFichier(chemin) ?? '{}') as Marqueurs
     } catch {
       return {}
     }
   }
   const ecrire = (marqueurs: Marqueurs): void => {
-    try {
-      if (Object.keys(marqueurs).length === 0) {
-        rmSync(chemin, { force: true })
-        return
-      }
-      mkdirSync(dirname(chemin), { recursive: true })
-      writeFileSync(chemin, JSON.stringify(marqueurs, null, 2))
-    } catch {
-      /* garde best-effort : ne jamais empêcher une reprise pour une écriture */
-    }
+    // Garde best-effort : un dépôt refusé par le disque ne lève jamais, donc n'empêche pas la reprise.
+    deposerFichier(
+      chemin,
+      Object.keys(marqueurs).length === 0 ? null : JSON.stringify(marqueurs, null, 2)
+    )
   }
   const retirer = (runId: string): void => {
     const marqueurs = lire()
@@ -59,8 +57,9 @@ export function creerGardeRepriseCrash(
   }
   return {
     aPlanteAuparavant: (runId) => runId in lire(),
-    poser: (runId) => {
+    poser: async (runId) => {
       ecrire({ ...lire(), [runId]: { poseLe: new Date().toISOString(), pid: process.pid } })
+      await attendreFichier(chemin)
       minuterie(() => retirer(runId), DELAI_DE_SURVIE_MS)
     },
     retirer

@@ -292,7 +292,7 @@ export function creerRelanceDeRunReprenable(
       fin.issue = issueDuRunPerdu(raison)
       return
     }
-    gardePlantage?.poser(resumableRun.runId)
+    await gardePlantage?.poser(resumableRun.runId)
     try {
       await os.waitUntilReady()
     } catch (error) {

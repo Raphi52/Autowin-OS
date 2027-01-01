@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
 import { HookBus, type HookContext, type HookResult } from './hook-bus'
@@ -264,7 +265,8 @@ export async function jetonsDeCauseParFichier(
       if (!item.workspaceRoot || !norm(chemin) || !empreintes.length) continue
       let contenu = ''
       try {
-        contenu = readFileSync(resolve(item.workspaceRoot, chemin), 'utf8')
+        // Hors du fil de la fenêtre : 5 gels, 118 s cumulées, pire 49 s (gels.jsonl, 2027-01-01, disque saturé).
+        contenu = await readFile(resolve(item.workspaceRoot, chemin), 'utf8')
       } catch {
         continue
       }
@@ -381,8 +383,13 @@ async function lignesAjouteesAuDernierChangement(
         .split(/\r?\n/)
         .filter(Boolean)
     : []
-  if (nonSuivis.length)
-    return nonSuivis.flatMap((f) => readFileSync(resolve(dossier, f), 'utf8').split(/\r?\n/))
+  if (nonSuivis.length) {
+    const lignes: string[] = []
+    // L'un après l'autre : un dossier neuf peut en compter des centaines.
+    for (const f of nonSuivis)
+      lignes.push(...(await readFile(resolve(dossier, f), 'utf8')).split(/\r?\n/))
+    return lignes
+  }
   const shas = new Set(
     await Promise.all([
       git(['log', '-1', '--format=%H', '--', cible]).then((o) => o.trim()),
