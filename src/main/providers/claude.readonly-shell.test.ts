@@ -98,4 +98,14 @@ describe('execution read-only — le shell reste ouvert', () => {
     expect(allowed).toContain('Write')
     expect(allowed).toContain('Edit')
   })
+
+  it("donne la liste d'étapes à qui construit, pas au juge en lecture seule", async () => {
+    const construit = await argsPourSandbox('danger-full-access')
+    const juge = await argsPourSandbox('read-only')
+    for (const outil of ['TaskCreate', 'TaskUpdate', 'TaskList']) {
+      expect(construit.tools.split(',')).toContain(outil)
+      expect(construit.allowed).toContain(outil)
+      expect(juge.tools.split(',')).not.toContain(outil)
+    }
+  })
 })

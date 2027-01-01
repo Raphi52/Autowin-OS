@@ -14,6 +14,7 @@
 import { stat } from 'node:fs/promises'
 import { lireLigneDAttente, prouveQueLeTourVit } from '../../shared/attente-du-tour'
 import { estLigneDEtape } from '../../shared/etapes-du-tour'
+import { dossierDesEtapes, etapesSurDisque } from '../providers/claude-etapes'
 import { ModeleMuet } from '../attentes/relancer-modele'
 import { suivreLAppelRepris } from '../attentes/reprise-des-attentes'
 import { masquerValeurs } from '../app/coffre-cles'
@@ -84,22 +85,27 @@ class SuiviDAgent {
       agent.provider === 'agy'
         ? new LignesDuFluxAgy()
         : agent.provider === 'claude'
-          ? new LignesDuFluxClaude(() => [])
+          ? new LignesDuFluxClaude((session) =>
+              session ? etapesSurDisque(dossierDesEtapes(session, process.env)) : []
+            )
           : { recevoir: (ligne) => actionsOf(ligne).map((text) => ({ text })) }
   }
 
-  recevoir(ligne: string, enDirect: boolean): NouvelleDuRun | undefined {
-    if (estFragmentDeFlux(ligne)) return undefined
+  recevoir(ligne: string, enDirect: boolean): NouvelleDuRun[] {
+    if (estFragmentDeFlux(ligne)) return []
     const texte = textOf(ligne)
     if (texte) {
       this.phrase = rogner(texte, LONGUEUR_PHRASE)
       this.outil = ''
     }
+    const reasoningPhase = this.agent.phase ? { reasoningPhase: this.agent.phase } : {}
+    const nouvelles: NouvelleDuRun[] = []
     for (const { text } of this.flux.recevoir(ligne, enDirect))
-      if (!estLigneDEtape(text)) this.outil = text
+      if (estLigneDEtape(text)) nouvelles.push({ note: text, ...reasoningPhase })
+      else this.outil = text
     const reasoning = enDirect ? raisonnementDe(ligne) : ''
-    if (!reasoning) return undefined
-    return { reasoning, ...(this.agent.phase ? { reasoningPhase: this.agent.phase } : {}) }
+    if (reasoning) nouvelles.push({ reasoning, ...reasoningPhase })
+    return nouvelles
   }
 
   attendre(ligne: string): void {
@@ -165,18 +171,19 @@ export function relayerRunRepris(options: {
       (etat) => etat.size,
       () => 0
     )
-    // Ce qui est DÉJÀ écrit ne sert qu'à savoir où il en est : son raisonnement est ancien.
+    // Ce qui est DÉJÀ écrit ne sert qu'à savoir où il en est, étapes comprises : son raisonnement est
+    // ancien, `recevoir` ne le rend pas hors du direct.
     const { offset } = await tailJournalOnce(chemin, Math.max(0, taille - AMORCE_OCTETS), (ligne) =>
-      suivi.recevoir(masquerValeurs(ligne), false)
+      suivi.recevoir(masquerValeurs(ligne), false).forEach(diffuser)
     )
     courant = suivi
     await tailJsonLines(
       chemin,
       (ligne) => {
         // Lue sur le disque, hors de la pompe du routeur qui masque les valeurs du coffre.
-        const nouvelle = suivi.recevoir(masquerValeurs(ligne), true)
+        const nouvelles = suivi.recevoir(masquerValeurs(ligne), true)
         courant = suivi
-        if (nouvelle) diffuser(nouvelle)
+        nouvelles.forEach(diffuser)
       },
       { from: offset, pollMs, isComplete: () => fini }
     )

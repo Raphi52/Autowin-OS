@@ -36,6 +36,60 @@ export function estLigneDEtape(ligne: string): boolean {
   return LIGNE.test(ligne)
 }
 
+/**
+ * Une étape tenue par l'agent d'un run, DATÉE à la réception : le bloc Orchestration affiche la durée
+ * de chacune. `debut` et `fin` en millisecondes, absents tant que le passage n'a pas été vu.
+ */
+export type EtapeDatee = Etape & { debut?: number; fin?: number }
+
+/**
+ * La note d'un agent de run, si elle annonce une étape. Plusieurs agents en parallèle signent leurs
+ * notes (« opus · Étape #1 … ») et numérotent chacun depuis 1 : la signature entre dans l'identifiant.
+ */
+const NOTE_D_ETAPE =
+  /^(?:(.{1,120}?) · )?(Étape #\S+ (?:à faire|en cours|terminée|supprimée)(?: · .*)?)$/
+
+export function ligneDEtapeDUneNote(note: string): { agent: string; ligne: string } | null {
+  const m = NOTE_D_ETAPE.exec(note)
+  return m ? { agent: m[1] ?? '', ligne: m[2]! } : null
+}
+
+/**
+ * La liste après une note d'étape ; rend la liste REÇUE telle quelle si rien ne change.
+ * Un numéro TERMINÉ qui revient « à faire » sous un autre titre est une nouvelle liste (une
+ * réparation repart d'une session neuve, numérotée depuis 1) : l'ancienne de cet agent s'efface.
+ */
+export function avancerLesEtapes(
+  etapes: readonly EtapeDatee[],
+  note: string,
+  maintenant: number
+): readonly EtapeDatee[] {
+  const lue = ligneDEtapeDUneNote(note)
+  const m = lue && LIGNE.exec(lue.ligne)
+  if (!lue || !m) return etapes
+  const prefixe = lue.agent ? `${lue.agent}:` : ''
+  const id = prefixe + m[1]!
+  const statut = STATUT_DU_MOT.get(m[2]!)!
+  const avant = etapes.find((e) => e.id === id)
+  if (statut === 'deleted') return avant ? etapes.filter((e) => e !== avant) : etapes
+  const sujet = (m[3] ?? '').trim() || avant?.sujet || ''
+  if (avant && avant.statut === statut && avant.sujet === sujet) return etapes
+  const neuve = avant?.statut === 'completed' && statut === 'pending' && avant.sujet !== sujet
+  const garde = neuve
+    ? etapes.filter((e) => (prefixe ? !e.id.startsWith(prefixe) : e.id.includes(':')))
+    : etapes
+  const ancienne = neuve ? undefined : avant
+  const debut = statut === 'in_progress' ? (ancienne?.debut ?? maintenant) : ancienne?.debut
+  const apres: EtapeDatee = {
+    id,
+    sujet,
+    statut,
+    ...(debut === undefined ? {} : { debut }),
+    ...(statut === 'completed' && debut !== undefined ? { fin: maintenant } : {})
+  }
+  return ancienne ? garde.map((e) => (e === ancienne ? apres : e)) : [...garde, apres]
+}
+
 /** Une ligne d'étape lue : son identifiant et son nouvel état ; `null` pour toute autre ligne. */
 export function lireLigneDEtape(ligne: string): { id: string; statut: StatutEtape } | null {
   const m = LIGNE.exec(ligne)
