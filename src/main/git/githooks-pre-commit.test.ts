@@ -1,8 +1,17 @@
-import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { depotModele, initSansExemples } from './depot-modele.test-helpers'
 
 /**
  * `.githooks/pre-commit` — REFUS d'un commit qui supprime un module encore importé par le commit.
@@ -18,7 +27,7 @@ const HOOKS = resolve(__dirname, '../../../.githooks')
 
 const dossiers: string[] = []
 afterEach(() => {
-  for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true })
+  for (const d of dossiers.splice(0)) supprimerArbre(d)
 })
 
 function envPropre(): NodeJS.ProcessEnv {
@@ -26,6 +35,33 @@ function envPropre(): NodeJS.ProcessEnv {
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k]
   return env
 }
+
+function ecrireDans(racine: string, f: string, t: string): void {
+  mkdirSync(join(racine, f, '..'), { recursive: true })
+  writeFileSync(join(racine, f), t)
+}
+
+const copierLeDepotDeDepart = depotModele((racine) => {
+  initSansExemples(racine)
+  // Une écriture au lieu de cinq `git config` : ce dépôt neuf n'a encore aucun autre lecteur.
+  appendFileSync(
+    join(racine, '.git', 'config'),
+    `[user]\n\temail = test@exemple.invalid\n\tname = test\n[core]\n\thooksPath = ${HOOKS.replaceAll('\\', '/')}\n\tautocrlf = false\n`
+  )
+  ecrireDans(racine, 'src/main/routeur.ts', 'export const routeur = 1\n')
+  ecrireDans(
+    racine,
+    'src/main/index.ts',
+    "import { routeur } from './routeur'\nexport const x = routeur\n"
+  )
+  ecrireDans(racine, 'src/main/autre.ts', 'export const autre = 2\n')
+  for (const args of [
+    ['add', '-A'],
+    ['commit', '-q', '--no-verify', '-m', 'base']
+  ]) {
+    execFileSync('git', args, { cwd: racine, env: envPropre() })
+  }
+})
 
 function depot(sousDossier?: string): {
   git: (...args: string[]) => ReturnType<typeof spawnSync>
@@ -38,20 +74,8 @@ function depot(sousDossier?: string): {
   mkdirSync(racine, { recursive: true })
   const git = (...args: string[]): ReturnType<typeof spawnSync> =>
     spawnSync('git', args, { cwd: racine, encoding: 'utf8', env: envPropre() })
-  git('init', '-q', '-b', 'main')
-  git('config', 'user.email', 'test@exemple.invalid')
-  git('config', 'user.name', 'test')
-  git('config', 'core.hooksPath', HOOKS)
-  git('config', 'core.autocrlf', 'false')
-  const ecrire = (f: string, t: string): void => {
-    mkdirSync(join(racine, f, '..'), { recursive: true })
-    writeFileSync(join(racine, f), t)
-  }
-  ecrire('src/main/routeur.ts', 'export const routeur = 1\n')
-  ecrire('src/main/index.ts', "import { routeur } from './routeur'\nexport const x = routeur\n")
-  ecrire('src/main/autre.ts', 'export const autre = 2\n')
-  git('add', '-A')
-  git('commit', '-q', '--no-verify', '-m', 'base')
+  copierLeDepotDeDepart(racine)
+  const ecrire = (f: string, t: string): void => ecrireDans(racine, f, t)
   return { git, ecrire, racine }
 }
 
@@ -218,6 +242,42 @@ describe('.githooks/pre-commit : appel bloquant dans le processus principal', ()
     ecrire(NOUVEAU, BLOQUANT)
     git('add', NOUVEAU)
     const r = git('commit', '-q', '-m', 'agent')
+    expect(r.status, String(r.stderr)).toBe(0)
+  })
+})
+
+/**
+ * Suppression récursive AU COMMIT (`scripts/suppressions-recursives.mjs`) : sous le moteur de l'app, `rmSync`
+ * récursif échoue sur les fichiers en lecture seule de git et vide la cible d'une jonction.
+ */
+describe('.githooks/pre-commit : suppression récursive par rmSync', () => {
+  const MENAGE =
+    "import { rmSync } from 'node:fs'\nexport const vider = (d: string): void => rmSync(d, { recursive: true, force: true })\n"
+  const CREE_UN_DEPOT = "export const commande = ['init', '-q']\n"
+
+  it.each([
+    ['un fichier du processus principal', 'src/main/menage-neuf.ts', MENAGE],
+    ['un test qui crée un dépôt git', 'src/main/menage-neuf.test.ts', `${MENAGE}${CREE_UN_DEPOT}`]
+  ])('REFUSE %s, et nomme la fonction à employer', (_cas, chemin, texte) => {
+    const { git, ecrire } = depot()
+    ecrire(chemin, texte)
+    git('add', chemin)
+    const r = git('commit', '-m', 'ménage')
+    expect(r.status).not.toBe(0)
+    expect(String(r.stderr)).toContain(`${chemin} : ligne 2`)
+    expect(String(r.stderr)).toContain('supprimerArbre')
+    expect(String(git('rev-list', '--count', 'HEAD').stdout).trim()).toBe('1')
+  })
+
+  it('laisse passer le retrait d un seul fichier, et le ménage d un test sans dépôt git', () => {
+    const { git, ecrire } = depot()
+    ecrire(
+      'src/main/menage-neuf.ts',
+      "import { rmSync } from 'node:fs'\nexport const oter = (f: string): void => rmSync(f, { force: true })\n"
+    )
+    ecrire('src/main/menage-neuf.test.ts', MENAGE)
+    git('add', '-A')
+    const r = git('commit', '-q', '-m', 'ménage')
     expect(r.status, String(r.stderr)).toBe(0)
   })
 })

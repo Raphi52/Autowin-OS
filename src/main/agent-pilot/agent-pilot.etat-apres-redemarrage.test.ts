@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentPilot } from './agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { attendreFichier } from '../gel/ecriture-hors-fil'
 import type { Message, SendOptions, SendResult } from '../providers/types'
 
@@ -52,9 +53,12 @@ beforeEach(() => {
   racine = mkdtempSync(join(tmpdir(), 'aos-etat-redemarrage-'))
   configureAutowinAppDataBase(racine)
 })
-afterEach(() => {
+afterEach(async () => {
+  // Le pilote rend la main avant que sa session et sa base d'état soient posées (`deposerFichier`) :
+  // retirer le dossier sans attendre ces écritures les laisserait y recréer un fichier.
+  await attendreFichier()
   configureAutowinAppDataBase(undefined)
-  rmSync(racine, { recursive: true, force: true })
+  supprimerArbre(racine)
 })
 
 describe('après un redémarrage, le tour repris reçoit le changement et non l’état entier', () => {

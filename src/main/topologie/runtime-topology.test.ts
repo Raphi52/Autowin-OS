@@ -1,20 +1,79 @@
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import ts from 'typescript'
 import { TEST_MODEL_CATALOG } from '../modeles/models.fixture'
-import { DEFAULT_IMPORTED_MODELS } from '../modeles/models'
-import { bindingForModel, createDefaultTopology } from './topology'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import { DEFAULT_IMPORTED_MODELS, findModel } from '../modeles/models'
+import { bindingForModel, createDefaultTopology, type AgentTopology } from './topology'
+import {
+  appels,
+  auChargement,
+  declaration,
+  evaluer,
+  lireLeCode
+} from '../app/structure-du-code.test-helpers'
+import { registerProfilesIpc } from '../ipc/profiles'
+import { registerRolesIpc } from '../ipc/roles'
 import {
   assertRuntimeBindingAvailable,
   assertRuntimeTopologyAvailable,
   runtimeFanOutSlots,
   runtimeRoleBinding,
   runtimeRoleSlots,
-  topologyWithRuntimeRole
+  topologyWithRuntimeRole,
+  UnresolvedRuntimeModelError
 } from './runtime-topology'
 
-function indexSource(): string {
-  return readFileSync(new URL('../index.ts', import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
+const canaux = new Map<string, (...args: unknown[]) => unknown>()
+vi.mock('electron', () => ({
+  ipcMain: {
+    handle: (canal: string, fonction: (...args: unknown[]) => unknown) =>
+      canaux.set(canal, fonction)
+  }
+}))
+vi.mock('../ipc/ipc-senders', () => ({ assertTrustedRendererSender: () => undefined }))
+
+/** Les vrais canaux des rôles et des profils, sur cette topologie ; `roles.json` seul n'est jamais écrit. */
+function canauxDeLaTopologie(topologie: AgentTopology, profils: unknown[] = []) {
+  const ecrireLeRole = vi.fn()
+  let catalogueLu = (): void => undefined
+  const commun = {
+    os: {
+      roles: { all: () => ({ orchestrator: 'courant' }), setBinding: ecrireLeRole },
+      setRole: ecrireLeRole,
+      setRoles: ecrireLeRole
+    } as never,
+    agentModelsReady: new Promise<void>((lu) => (catalogueLu = lu)),
+    lireModeles: () => TEST_MODEL_CATALOG,
+    lireTopologie: () => topologie,
+    appliquerTopologie: vi.fn((retenue: AgentTopology) => retenue),
+    broadcastRolesRefresh: vi.fn()
+  }
+  registerRolesIpc({ ...commun, broadcastConversationsRefresh: () => undefined })
+  registerProfilesIpc({ ...commun, profiles: { list: () => profils } as never })
+  const appeler = async (canal: string, ...args: unknown[]): Promise<unknown> =>
+    canaux.get(canal)!({}, ...args)
+  return { ...commun, ecrireLeRole, catalogueLu: () => catalogueLu(), appeler }
+}
+
+/** `index.ts` démarre l'app dès qu'on l'importe : sa mise à jour des rôles y est prise et jouée. */
+const index = lireLeCode('src/main/index.ts')
+function rolesApresSynchronisation(topology: AgentTopology, agentModels = TEST_MODEL_CATALOG) {
+  const os = { setRoles: vi.fn(), setFanOut: vi.fn() }
+  const synchroniser = evaluer(declaration(index, 'syncRuntimeTopology'), {
+    os,
+    agentModels,
+    runtimeRoleBinding,
+    runtimeRoleSlots,
+    runtimeFanOutSlots,
+    UnresolvedRuntimeModelError,
+    findModel,
+    Object,
+    console: { warn: () => undefined }
+  }) as (topology: AgentTopology) => void
+  synchroniser(topology)
+  return {
+    roles: Object.fromEntries(os.setRoles.mock.calls[0]![0]) as Record<string, unknown>,
+    fanOut: os.setFanOut.mock.calls[0]![0] as Record<string, Array<{ provider: string }>>
+  }
 }
 
 describe('bindings runtime issus d’Agent Studio', () => {
@@ -92,7 +151,17 @@ describe('bindings runtime issus d’Agent Studio', () => {
   })
 
   it('le processus principal nourrit les étapes à plusieurs modèles par runtimeFanOutSlots', () => {
-    expect(indexSource()).toContain('const fanOutSlots = runtimeFanOutSlots(topology)')
+    const topology = createDefaultTopology(TEST_MODEL_CATALOG)
+    topology.subagents = ['codex', 'claude'].map((provider, i) =>
+      bindingForModel(
+        `subagent-${i + 1}`,
+        TEST_MODEL_CATALOG.find((model) => model.provider === provider)!
+      )
+    )
+    topology.panels = { scout: [], frame: [], terrain: [], judge: [] }
+    const { fanOut } = rolesApresSynchronisation(topology)
+    for (const etape of ['scout', 'frame', 'terrain', 'judge'])
+      expect(fanOut[etape]!.map(({ provider }) => provider)).toEqual(['codex', 'claude'])
   })
 
   it('bloque un modèle concret absent du catalogue au lieu de le transmettre au provider', () => {
@@ -145,24 +214,25 @@ describe('bindings runtime issus d’Agent Studio', () => {
     expect(runtimeRoleBinding(slot, TEST_MODEL_CATALOG).model).toBe('claude-opus-4-6')
   })
 
-  it('ne laisse pas un profil réappliquer son ancien snapshot de rôles après la topologie', () => {
-    // Le canal a quitté `index.ts` pour `ipc/profiles.ts` le 2026-09-02 : on lit la ZONE du
-    // process principal, et on borne par le canal SUIVANT quel qu'il soit — un voisin nommé
-    // déménage, la garde ne doit pas dépendre de lui.
-    const source = sourceProcessPrincipal()
-    const start = source.indexOf("ipcMain.handle('os:profiles:apply'")
-    const suivant = source.indexOf('ipcMain.handle(', start + 1)
-    const end = suivant < 0 ? source.length : suivant
-    const handler = source.slice(start, end)
-
-    expect(start).toBeGreaterThan(0)
-    expect(end).toBeGreaterThan(start)
-    // La topologie du profil est APPLIQUÉE (persistée + rôles resynchronisés) ...
-    expect(handler).toMatch(/appliquerTopologie\(migrateTopologyShape\(profile\.topology\)/)
-    // ... et l'application resynchronise bien les rôles runtime, là où elle est câblée.
-    expect(source).toContain('syncRuntimeTopology(agentTopology)')
-    // ... mais l'ancien instantané de rôles du profil, lui, n'est JAMAIS réappliqué.
-    expect(handler).not.toContain('profile.roles')
+  it('ne laisse pas un profil réappliquer son ancien snapshot de rôles après la topologie', async () => {
+    const topology = createDefaultTopology(TEST_MODEL_CATALOG)
+    const { terrain: _absent, ...panneauxDAvant } = topology.panels
+    const canal = canauxDeLaTopologie(topology, [
+      {
+        id: 'ancien',
+        name: 'Ancien',
+        topology: { ...topology, panels: panneauxDAvant },
+        roles: { orchestrator: { provider: 'perime' } }
+      }
+    ])
+    canal.catalogueLu()
+    await canal.appeler('os:profiles:apply', 'ancien')
+    // La topologie du profil est appliquée, remise à la forme courante ; ses vieux rôles, jamais.
+    expect(canal.appliquerTopologie).toHaveBeenCalledTimes(1)
+    const [retenue] = canal.appliquerTopologie.mock.calls[0]!
+    expect(retenue.orchestrator).toEqual(topology.orchestrator)
+    expect(retenue.panels.terrain).toBeInstanceOf(Array)
+    expect(canal.ecrireLeRole).not.toHaveBeenCalled()
   })
 
   it('persiste un changement public d’orchestrateur dans la topologie canonique', () => {
@@ -186,46 +256,59 @@ describe('bindings runtime issus d’Agent Studio', () => {
     expect(runtimeRoleSlots(next).judge).toEqual(next.orchestrator)
   })
 
-  it('fait passer l’API setRole par agent-topology.json au lieu de roles.json seul', () => {
-    // Le canal a quitté `index.ts` pour `ipc/roles.ts` le 2026-09-02 : on lit la ZONE du process
-    // principal, et on borne par le canal SUIVANT quel qu'il soit — un voisin nommé déménage.
-    const source = sourceProcessPrincipal()
-    const start = source.indexOf("ipcMain.handle(\n    'os:setRole'")
-    const suivant = source.indexOf('ipcMain.handle(', start + 1)
-    const end = suivant < 0 ? source.length : suivant
-    const handler = source.slice(start, end)
+  it('fait passer l’API setRole par agent-topology.json au lieu de roles.json seul', async () => {
+    const topology = createDefaultTopology(TEST_MODEL_CATALOG)
+    const claude = TEST_MODEL_CATALOG.find((model) => model.provider === 'claude')!
+    const canal = canauxDeLaTopologie(topology)
+    canal.catalogueLu()
+    await canal.appeler('os:setRole', 'orchestrator', claude.provider, claude.model, 'low')
+    expect(canal.appliquerTopologie).toHaveBeenCalledTimes(1)
+    const [suivante] = canal.appliquerTopologie.mock.calls[0]!
+    expect(suivante.orchestrator).toMatchObject({ modelId: claude.id, reasoningEffort: 'low' })
+    expect(canal.ecrireLeRole).not.toHaveBeenCalled()
 
-    expect(start).toBeGreaterThan(0)
-    expect(end).toBeGreaterThan(start)
-    // Le rôle est calculé DANS la topologie ...
-    expect(handler).toContain('topologyWithRuntimeRole')
-    // ... puis APPLIQUÉ par le seul chemin d'écriture ...
-    expect(handler).toContain('appliquerTopologie(next)')
-    // ... et ce chemin persiste bien agent-topology.json avant de resynchroniser les rôles.
-    expect(source).toContain('agentTopology = saveAgentTopology(agentTopologyPath, topology')
-    expect(source).toContain('syncRuntimeTopology(agentTopology)')
-    // Jamais d'écriture directe du rôle : `roles.json` seul n'est pas une autorité.
-    expect(handler).not.toContain('os.setRole(role')
+    // Le chemin d'écriture commun, pris dans le démarrage du chat : enregistrer, puis resynchroniser.
+    const gestes: unknown[][] = []
+    const ctx = { agentTopology: topology, agentModels: TEST_MODEL_CATALOG }
+    const appliquer = evaluer(
+      declaration(lireLeCode('src/main/ipc/chat-modeles-et-topologie.ts'), 'appliquerTopologie'),
+      {
+        ctx,
+        agentTopologyPath: 'agent-topology.json',
+        saveAgentTopology: (chemin: string, retenue: unknown) => (
+          gestes.push(['enregistre', chemin]),
+          retenue
+        ),
+        syncRuntimeTopology: (retenue: unknown) => gestes.push(['resynchronise', retenue])
+      }
+    ) as (topology: AgentTopology) => AgentTopology
+    expect(appliquer(suivante)).toBe(suivante)
+    expect(ctx.agentTopology).toBe(suivante)
+    expect(gestes).toEqual([
+      ['enregistre', 'agent-topology.json'],
+      ['resynchronise', suivante]
+    ])
+    expect(rolesApresSynchronisation(suivante).roles.orchestrator).toMatchObject({
+      provider: 'claude',
+      reasoningEffort: 'low'
+    })
   })
 
   it('projette le cache de topologie avant une découverte de modèles vide ou en échec', () => {
-    const source = indexSource()
-
-    expect(source).toMatch(
-      /\nsyncRuntimeTopology\(agentTopology\)\nconst agentModelsReady = modelCatalog\.refresh\(true\)/
-    )
+    const auDemarrage = (nom: string): ts.Node[] => appels(index, nom).filter(auChargement)
+    const [projection] = auDemarrage('syncRuntimeTopology')
+    const [decouverte] = auDemarrage('modelCatalog.refresh')
+    expect(projection!.pos).toBeLessThan(decouverte!.pos)
   })
 
-  it('ne sert pas les rôles avant la fin de la readiness modèles', () => {
-    const source = sourceProcessPrincipal()
-    const start = source.indexOf("ipcMain.handle('os:roles'")
-    const suivant = source.indexOf('ipcMain.handle(', start + 1)
-    const end = suivant < 0 ? source.length : suivant
-    const handler = source.slice(start, end)
-
-    expect(start).toBeGreaterThan(0)
-
-    expect(handler).toContain('await agentModelsReady')
-    expect(handler).toContain('return os.roles.all()')
+  it('ne sert pas les rôles avant la fin de la readiness modèles', async () => {
+    const canal = canauxDeLaTopologie(createDefaultTopology(TEST_MODEL_CATALOG))
+    const servis = vi.fn()
+    const demande = canal.appeler('os:roles').then(servis)
+    await new Promise((suite) => setImmediate(suite))
+    expect(servis).not.toHaveBeenCalled()
+    canal.catalogueLu()
+    await demande
+    expect(servis).toHaveBeenCalledWith({ orchestrator: 'courant' })
   })
 })

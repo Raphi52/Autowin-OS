@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AgentPilot } from './agent-pilot'
-import { sourceDuPilote } from './source-du-pilote.test-helpers'
 import type { Message, SendOptions, SendResult } from '../providers/types'
 
 /**
@@ -72,45 +71,26 @@ describe('un tour qui a AGI ne peut plus rester muet', () => {
   })
 
   it('la relance n’a lieu QU’UNE fois, même si le modèle reste muet', async () => {
-    const { pilot: p, sent } = pilot([
-      '<cmd>{"name":"get_state","args":{}}</cmd>',
-      '',
-      '',
-      '',
-      ''
-    ])
+    const { pilot: p, sent } = pilot(['<cmd>{"name":"get_state","args":{}}</cmd>', '', '', '', ''])
     await p.chat(history, () => {}, ask, 6, 'conv-A').catch(() => undefined)
     const relaunches = sent.filter((c) => c.includes('tu as agi mais tu n’as rien dit'))
     expect(relaunches).toHaveLength(1)
   })
-})
 
-describe('contrat de code — la relance est mécanique et bornée', () => {
-  // Relances et lecture de la réponse vivent dans agent-pilot/*.ts (lot 4).
-  const source = sourceDuPilote()
-
-  it('la relance est consommée (un seul essai)', () => {
-    expect(source).toContain('conclusionRecoveryAvailable = false')
+  it('un tour qui a parlé puis finit sur une réponse vide n’est pas relancé', async () => {
+    // Le silence se juge sur le TOUR ENTIER : « Avant. <action> », puis rien, a déjà tout dit.
+    const { pilot: p, sent } = pilot(['Avant.<cmd>{"name":"get_state","args":{}}</cmd>', '', ''])
+    await p.chat(history, () => {}, ask, 6, 'conv-A').catch(() => undefined)
+    expect(sent.length).toBeGreaterThan(1)
+    expect(sent.some((c) => c.includes('tu as agi mais tu n’as rien dit'))).toBe(false)
   })
 
-  it('elle exige qu’une action ait REELLEMENT eu lieu', () => {
-    expect(source).toContain('anyActionExecuted = true')
-    expect(source).toMatch(
-      /!etat\.anySpokenText && etat\.anyActionExecuted && etat\.conclusionRecoveryAvailable/
-    )
-  })
-
-  it('le silence est juge sur le TOUR ENTIER, pas sur la derniere iteration', () => {
-    // Bug attrape par agent-pilot.streaming.test.ts : un tour « Avant. <action> Apres. » suivi d'une
-    // reponse vide a deja tout dit. Le relancer serait du bavardage paye.
-    expect(source).toContain('if (spoken) etat.anySpokenText = true')
-    expect(source).not.toMatch(/!spoken && etat\.anyActionExecuted/)
-  })
-
-  it('la consigne de relance demande les preuves observées, pas une formule', () => {
-    const branch = source.slice(source.indexOf('conclusionRecoveryAvailable = false'))
-    expect(branch).toContain('exit codes')
-    expect(branch).toContain('ce qui reste')
-    expect(branch).toContain('a échoué')
+  it('la relance demande les preuves observées, le reste et les échecs, pas une formule', async () => {
+    const { pilot: p, sent } = pilot(['<cmd>{"name":"get_state","args":{}}</cmd>', '', 'Rien.'])
+    await p.chat(history, () => {}, ask, 6, 'conv-A')
+    const relance = sent.find((c) => c.includes('tu as agi mais tu n’as rien dit'))
+    expect(relance).toContain('exit codes')
+    expect(relance).toContain('ce qui reste')
+    expect(relance).toContain('a échoué')
   })
 })

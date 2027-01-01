@@ -1,10 +1,26 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appendTurnEvent, type TurnJournalEvent } from './turn-journal'
-import { listRecoverableChatProviderCallsAsync, reglagesDeReprise } from './chat-provider-recovery'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import {
+  listRecoverableChatProviderCallsAsync,
+  recoverableChatProviderCallForTurn,
+  reglagesDeReprise
+} from './chat-provider-recovery'
+import { appelUnique, evaluer, lireLeCode, nomDonneA } from '../app/structure-du-code.test-helpers'
+import { bancTourDeChat } from '../chat/banc-tour-de-chat.test-helpers'
+import { declarerUltrathinkTape } from '../chat/ultrathink-du-tour'
+
+vi.mock('electron', () => ({
+  BrowserWindow: { getAllWindows: () => [] },
+  app: { getPath: () => '', isPackaged: false, getVersion: () => '0.0.0' }
+}))
+vi.mock('../app/renderer-emit', () => ({ emitToLiveWindows: () => undefined }))
+vi.mock('../activity/conv-activity', async (charger) => ({
+  ...(await charger<typeof import('../activity/conv-activity')>()),
+  appendConvActivity: () => undefined
+}))
 
 /**
  * UN TOUR REPRIS NE FIGE PAS LES RUNS QU'IL LANCE (2026-10-15).
@@ -112,37 +128,87 @@ describe('reprise d’un tour de chat : réglage du chat ≠ réglage imposé au
 })
 
 describe('câblage : la reprise et le tour passent chaque réglage à sa place', () => {
-  const index = sourceProcessPrincipal()
-  const tour = readFileSync(join(__dirname, '..', 'chat', 'run-pilot-chat.ts'), 'utf8')
+  const impose = { provider: 'claude', model: 'modele-impose', reasoningEffort: 'low' as const }
+  const duChat = { provider: 'claude', model: 'modele-du-chat', reasoningEffort: 'high' as const }
 
-  it('index.ts confie le choix à reglagesDeReprise et passe le modèle du chat dans la reprise', () => {
-    const debut = index.indexOf('const reglages = reglagesDeReprise(call, assistant.runtime)')
-    expect(debut, 'reglagesDeReprise non appelé à la reprise').toBeGreaterThanOrEqual(0)
-    const appel = index.slice(debut, index.indexOf('call.policy', debut))
-    expect(appel).toContain('reglages.bindingOverride,')
-    expect(appel).toContain('runtimeBinding: reglages.runtimeBinding')
+  // La reprise attend un vrai processus détaché : ses deux appels sont pris dans son code et joués.
+  it.each([
+    ['tour ordinaire', undefined],
+    ['réglage imposé', impose]
+  ])('la reprise confie le choix à reglagesDeReprise (%s)', (_cas, bindingFige) => {
+    const reprise = lireLeCode('src/main/ipc/chat-reprise-des-appels.ts')
+    const choix = appelUnique(reprise, 'reglagesDeReprise')
+    const call = { bindingFige, turnId: 'tour-1' }
+    const reglages = evaluer(choix, {
+      reglagesDeReprise,
+      call,
+      assistant: { runtime: duChat }
+    })
+    const rejouer = vi.fn()
+    evaluer(appelUnique(reprise, 'tourCompteDesReception'), {
+      tourCompteDesReception: rejouer,
+      [nomDonneA(choix)]: reglages,
+      call,
+      fin: {}
+    })
+    const [, , , bindingOverride, recovery] = rejouer.mock.calls[0]!
+    expect(bindingOverride).toEqual(bindingFige)
+    expect(recovery).toMatchObject({ turnId: 'tour-1', runtimeBinding: duChat })
   })
 
-  it('le tour prend le modèle du chat de la reprise, et journalise le réglage imposé', () => {
-    expect(tour).toMatch(
-      /const bindingDuChat =\s*bindingOverride \?\? recovery\?\.runtimeBinding \?\? os\.roles\.getBinding\('orchestrator'\)/
-    )
-    const debutChoix = tour.indexOf('function choisirModele(')
-    expect(debutChoix, 'choisirModele introuvable').toBeGreaterThanOrEqual(0)
-    const finChoix = tour.indexOf('\n}', debutChoix)
-    expect(finChoix, 'fin de choisirModele introuvable').toBeGreaterThan(debutChoix)
-    const choisirModele = tour.slice(debutChoix, finChoix + 2)
-    // Le choix du modèle garde directement `bindingDuChat`, sans déviation de routage ni
-    // réécriture lors d'une reprise.
-    expect(choisirModele).toMatch(/const ultrathinkTape =\s*!recovery\s*&&/)
-    expect(choisirModele).toMatch(
-      /return\s*\{\s*\.\.\.bindingAvecUltrathink\(\s*bindingDuChat,\s*ultrathinkTape,\s*\(\)\s*=>\s*os\.roles\.getCatalog\(\)\s*\)\s*\}/
-    )
-    expect(choisirModele).not.toContain('petitesTaches')
-    expect(choisirModele).not.toContain('bindingDuTourChat')
-    const journal = tour.slice(tour.indexOf("kind: 'provider-journal'"))
-    expect(journal.slice(0, 300)).toContain(
-      '...(bindingOverride ? { bindingFige: bindingOverride } : {})'
-    )
+  it('le tour prend le modèle du chat de la reprise, et journalise le réglage imposé', async () => {
+    root = mkdtempSync(join(tmpdir(), 'autowin-reprise-tour-'))
+    const demande = 'ultrathink relis le bilan'
+    const banc = bancTourDeChat(root, { getCatalog: () => undefined })
+    /** Un tour coupé pendant l'appel, puis sa reprise ; rend [réglage imposé, modèle du tour]. */
+    const couperPuisReprendre = async (fige?: typeof impose) => {
+      const recus: unknown[][] = []
+      const { resultat, lignes } = await banc.jouer(
+        demande,
+        (_emettre, args) => {
+          recus.push([args[7], args[9]])
+          const { kind: _genre, ...lien } = lienProvider() as Record<string, unknown>
+          ;(args[11] as (lien: unknown) => void)(lien)
+        },
+        { impose: fige }
+      )
+      expect(lignes().map((ligne) => ligne.kind)).toContain('provider-journal')
+      const call = recoverableChatProviderCallForTurn(root, banc.fil, resultat.turnId)
+      if (!call) throw new Error('appel coupé introuvable')
+      const reglages = reglagesDeReprise(call, duChat)
+      // Tapé à la main, le mot monterait un tour neuf ; la reprise rejoue ce qui était parti.
+      declarerUltrathinkTape(demande)
+      await banc.jouer(demande, (_emettre, args) => void recus.push([args[7], args[9]]), {
+        impose: reglages.bindingOverride,
+        reprise: {
+          turnId: resultat.turnId,
+          call,
+          runtimeBinding: reglages.runtimeBinding,
+          providerCall: {
+            iteration: 0,
+            attempt: 0,
+            streamId: '0:0',
+            streamedPrefix: '',
+            result: { text: '', provider: 'claude', systemInjected: true }
+          }
+        }
+      })
+      return { call, recus }
+    }
+
+    const libre = await couperPuisReprendre()
+    expect(libre.call).not.toHaveProperty('bindingFige')
+    expect(libre.recus).toEqual([
+      [undefined, { provider: 'codex', model: 'modele-du-role' }],
+      [undefined, duChat]
+    ])
+
+    const fige = await couperPuisReprendre(impose)
+    expect(fige.call.bindingFige).toEqual(impose)
+    // Le mot déclaré avant la reprise précédente n'a pas été consommé : il monte ce tour neuf.
+    expect(fige.recus).toEqual([
+      [impose, { ...impose, reasoningEffort: 'xhigh' }],
+      [impose, impose]
+    ])
   })
 })

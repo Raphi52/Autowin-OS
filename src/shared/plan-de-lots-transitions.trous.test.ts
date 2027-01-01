@@ -19,6 +19,7 @@ import {
   refuserLot,
   relancerLot,
   relireAuDemarrage,
+  reparerLot,
   reprendreLotEnAttente,
   reprendrePlan,
   repriseAbandonnee,
@@ -511,6 +512,16 @@ describe('valider et clore', () => {
     expect(r.lots[0]).toMatchObject({ etat: 'fait', fin: 9, runsAPublier: undefined })
   })
 
+  it('validerLot : un lot déjà fait reçoit son écart, une fois, sans changer d’issue', () => {
+    const p = lots([{ etat: 'fait', fin: 2, raison: 'contrôles verts' }, {}])
+    const r = reussi(validerLot(p, 1, PREUVE, 9, '63 % obtenus, 80 % visés')).plan
+    expect(r.lots[0]).toEqual({ ...p.lots[0], sousLeBut: '63 % obtenus, 80 % visés' })
+    expect(r.statut).toBe(p.statut)
+    expect(erreur(validerLot(p, 1, PREUVE, 9, 'aucun'))).toContain('seul un écart')
+    expect(erreur(validerLot(p, 1, 'court', 9, 'reste le menu'))).toContain('preuve')
+    expect(erreur(validerLot(r, 1, PREUVE, 9, 'autre écart'))).toContain('se valide')
+  })
+
   it('clorePlan : attend les lots en cours, puis marque tous les ouverts', () => {
     const cours: Partial<Lot> = { etat: 'en-cours' }
     expect(erreur(clorePlan(lots([cours, {}]), PREUVE, 9, 'aucun'))).toMatch(/^le lot 1 est encore/)
@@ -534,5 +545,25 @@ describe('valider et clore', () => {
   it('marquerEchec garde 300 caractères de la raison', () => {
     const p = marquerEchec(plan(), 1, 'r'.repeat(301), 5)
     expect(p.lots[0]).toMatchObject({ etat: 'echec', fin: 5, raison: 'r'.repeat(300) })
+  })
+})
+
+describe('reparerLot : l’échec qui l’a fait repartir reste noté', () => {
+  const repare = (change: Partial<PlanDeLots['lots'][number]>): unknown =>
+    reparerLot(avec(plan(), { etat: 'echec', fin: 5, ...change }), 1)?.lots[0]
+
+  it('avec sa raison, ou une raison vide quand l’échec n’en donnait pas ; jamais une raison inventée', () => {
+    expect(repare({ raison: 'git trop lent' })).toMatchObject({
+      etat: 'a-faire',
+      reparation: { essai: 1, raison: 'git trop lent' }
+    })
+    expect(repare({ raison: undefined })).toMatchObject({ reparation: { essai: 1, raison: '' } })
+    expect(repare({ raison: 'x', reparation: { essai: 1, raison: 'avant' } })).toMatchObject({
+      reparation: { essai: 2, raison: 'x' }
+    })
+  })
+
+  it('un lot qui n’est pas en échec ne repart pas', () => {
+    expect(repare({ etat: 'fait' })).toBeUndefined()
   })
 })

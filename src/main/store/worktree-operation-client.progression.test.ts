@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { fichiersDesCopies } from './progression-de-copie'
 import { WorktreeOperationClient } from './worktree-operation-client'
 
@@ -59,7 +60,7 @@ describe('une opération lente mais qui avance n’est plus coupée', () => {
 
 describe('fichiersDesCopies', () => {
   let racine = ''
-  afterEach(() => rmSync(racine, { recursive: true, force: true }))
+  afterEach(() => supprimerArbre(racine))
 
   it('compte la copie de l’agent et sa copie d’intégration, sans suivre node_modules ni un autre run', async () => {
     racine = mkdtempSync(join(tmpdir(), 'progression-copie-'))

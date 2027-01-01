@@ -6,6 +6,7 @@ import {
   openSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -131,6 +132,32 @@ describe.runIf(process.platform === 'win32')('attendre-fin', () => {
     ouverts.push(enfant)
     await new Promise((r) => enfant.on('close', r))
     expect(readFileSync(journal, 'utf8')).toContain('ta propre commande')
+  }, 90_000)
+
+  it('ne recopie pas ce journal dans lui-même : chaque ligne lue en ajouterait une à lire', async () => {
+    writeFileSync(journal, 'ligne déjà écrite par la commande\n'.repeat(40))
+    const fd = openSync(journal, 'a')
+    const enfant = spawn(
+      'cmd',
+      ['/d', '/c', `powershell -NoProfile -ExecutionPolicy Bypass -File ${SCRIPT} ${journal}`],
+      { stdio: ['ignore', fd, fd], windowsHide: true, windowsVerbatimArguments: true }
+    )
+    closeSync(fd)
+    ouverts.push(enfant)
+    const code = await new Promise((r) => {
+      enfant.on('close', r)
+      // Sans la garde, la recopie ne finit jamais : on l'arrête dès que le journal a grossi.
+      const guet = setInterval(() => {
+        if (statSync(journal).size < 100_000) return
+        clearInterval(guet)
+        spawn('taskkill', ['/PID', String(enfant.pid), '/T', '/F'], { windowsHide: true })
+      }, 200)
+      enfant.on('close', () => clearInterval(guet))
+    })
+    const ecrit = readFileSync(journal, 'utf8')
+    expect(ecrit.split('ligne déjà écrite').length - 1).toBe(40)
+    expect(ecrit).toContain('ta propre commande')
+    expect(code).toBe(2)
   }, 90_000)
 
   it('ne fait pas passer un journal absent pour un travail fini', async () => {

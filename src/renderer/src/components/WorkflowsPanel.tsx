@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import type { RunEntry } from './ChatView'
 import { STEP_META, phaseLabel, type OrchStep, type ScopedLiveRun } from './chat-view-model'
 import { WorkflowCloseIcon, RunTrashIcon } from './chat-view-icons'
@@ -284,9 +285,10 @@ export function WorkflowsPanel(props: WorkflowsPanelProps): React.JSX.Element {
    * Tant que le jeton n'a pas bougé, c'est son choix qui gagne ; dès qu'un jeton PLUS RÉCENT arrive,
    * la demande gagne. Même comportement observable, sans effet et sans second rendu.
    */
-  const [choixOnglet, setChoixOnglet] = useState<{ tab: PanelTab; jeton: number | undefined } | null>(
-    null
-  )
+  const [choixOnglet, setChoixOnglet] = useState<{
+    tab: PanelTab
+    jeton: number | undefined
+  } | null>(null)
   const panelTab: PanelTab =
     choixOnglet && choixOnglet.jeton === jeton
       ? choixOnglet.tab
@@ -409,52 +411,53 @@ export function WorkflowsPanel(props: WorkflowsPanelProps): React.JSX.Element {
         </div>
         {panelTab === 'graph' && (
           <>
-        {/* LA NAVIGATION. Plus un onglet parmi quatre : le point d'entrée unique du panneau. */}
-        <WorkflowExecutionGraph
-          conversationId={activeId ?? undefined}
-          active={isActive}
-          requestLabel={requestLabel}
-          live={liveGraphActive}
-          onSelect={choisirNoeud}
-        />
-        {/* Pas de sélecteur de portée : ce panneau ne montre QUE la conversation courante.
+            {/* LA NAVIGATION. Plus un onglet parmi quatre : le point d'entrée unique du panneau. */}
+            <WorkflowExecutionGraph
+              conversationId={activeId ?? undefined}
+              active={isActive}
+              requestLabel={requestLabel}
+              live={liveGraphActive}
+              onSelect={choisirNoeud}
+            />
+            {/* Pas de sélecteur de portée : ce panneau ne montre QUE la conversation courante.
             Le cadrage « tous » y affichait des compteurs globaux sous une conversation qui n'en
             porte que deux — on ne s'y retrouvait plus. Le global relève de l'Observatory. */}
-        {/* Le detail garde `grow`, donc il prenait la moitie de la hauteur MEME vide — le graphe
+            {/* Le detail garde `grow`, donc il prenait la moitie de la hauteur MEME vide — le graphe
             s'en trouvait tasse sur le haut du panneau. `data-detail-vide` le fait retomber a sa
             taille naturelle (zero) quand il n'a rien a montrer, et le graphe recupere tout. */}
-        <div
-          className="scroll-y col grow workflow-panel-detail"
-          data-workflow-detail={depot ? 'source-control' : clotureChoisie ? 'bilan-run' : 'accueil'}
-          data-detail-vide={depot || clotureChoisie ? undefined : 'true'}
-          style={{ gap: 'var(--s2)', minHeight: 0 }}
-        >
-          {depot && (
-            <SourceControlPane
-              conversationId={activeId ?? undefined}
-              depotConversation={depotConversation}
-              onSendPrompt={send}
-            />
-          )}
-          {clotureChoisie && (
-            <BilanDeCloture
-              conversationId={activeId ?? undefined}
-              closure={clotureChoisie}
-              verdictEventIds={selection?.verdictEventIds}
-              gantt={selection?.gantt}
-              runId={selection?.runId}
-              runs={runs}
-              onOuvrirRunMd={ouvrirRunMd}
-              {...(onInspectTurn && activeId && selection?.turnId
-                ? {
-                    onVoirDansObservatory: () =>
-                      onInspectTurn({ conversationId: activeId, turnId: selection.turnId! })
-                  }
-                : {})}
-            />
-          )}
-
-          </div>
+            <div
+              className="scroll-y col grow workflow-panel-detail"
+              data-workflow-detail={
+                depot ? 'source-control' : clotureChoisie ? 'bilan-run' : 'accueil'
+              }
+              data-detail-vide={depot || clotureChoisie ? undefined : 'true'}
+              style={{ gap: 'var(--s2)', minHeight: 0 }}
+            >
+              {depot && (
+                <SourceControlPane
+                  conversationId={activeId ?? undefined}
+                  depotConversation={depotConversation}
+                  onSendPrompt={send}
+                />
+              )}
+              {clotureChoisie && (
+                <BilanDeCloture
+                  conversationId={activeId ?? undefined}
+                  closure={clotureChoisie}
+                  verdictEventIds={selection?.verdictEventIds}
+                  gantt={selection?.gantt}
+                  runId={selection?.runId}
+                  runs={runs}
+                  onOuvrirRunMd={ouvrirRunMd}
+                  {...(onInspectTurn && activeId && selection?.turnId
+                    ? {
+                        onVoirDansObservatory: () =>
+                          onInspectTurn({ conversationId: activeId, turnId: selection.turnId! })
+                      }
+                    : {})}
+                />
+              )}
+            </div>
           </>
         )}
         {/* ONGLET FILES : arborescence editable du projet + fichiers modifies (diff colore). */}
@@ -482,191 +485,207 @@ export function WorkflowsPanel(props: WorkflowsPanelProps): React.JSX.Element {
                 Ils étaient au-dessus de la zone de saisie ; en tête de l'onglet, ils restent
                 visibles même quand la liste des RUN.md est longue. */}
             <MessagesEntreFils conversationId={activeId} />
-          {/* SECTION SOUS-AGENTS : le fil d'une orchestration, en cours ou TERMINÉE. */}
-          {selection && !depot && fils.length === 0 && (
-            <div className="c-faint" style={{ fontSize: 'calc(12px * var(--taille-texte, 1))', padding: 'var(--s2)' }}>
-              {activeId ? t('workflows.aucunFilEtape') : t('workflows.selectionneFil')}
-            </div>
-          )}
-          {filsHorsTour && (
-            <div className="c-faint" style={{ fontSize: 'calc(11px * var(--taille-texte, 1))', padding: '0 var(--s2)' }}>
-              {t('workflows.horsTour')}
-            </div>
-          )}
-          {fils.map(([runKey, liveRun]) => (
-            <div
-              key={runKey}
-              ref={liveRun.convId === activeId ? liveRunCardRef : undefined}
-              className={`card live-run stripe stripe-accent fade-in`}
-              data-live-run-conversation-id={liveRun.convId}
-            >
-              <details className="live-run-fold" open={liveRun.status === 'running'}>
-                <summary
-                  className="row"
-                  style={{ justifyContent: 'space-between', cursor: 'pointer' }}
-                  title={t('workflows.replierSousAgent')}
-                >
-                  <span className="row gap2" style={{ minWidth: 0 }}>
-                    {liveRun.status === 'running' ? (
-                      <Spinner />
-                    ) : (
-                      <span
-                        className={`status-dot ${liveRun.status === 'green' ? 'st-ok' : 'st-err'}`}
-                      />
-                    )}
-                    <span className="run-subject live-subject" title={liveRun.task}>
-                      {liveRun.task}
+            {/* SECTION SOUS-AGENTS : le fil d'une orchestration, en cours ou TERMINÉE. */}
+            {selection && !depot && fils.length === 0 && (
+              <div
+                className="c-faint"
+                style={{ fontSize: 'calc(12px * var(--taille-texte, 1))', padding: 'var(--s2)' }}
+              >
+                {activeId ? t('workflows.aucunFilEtape') : t('workflows.selectionneFil')}
+              </div>
+            )}
+            {filsHorsTour && (
+              <div
+                className="c-faint"
+                style={{ fontSize: 'calc(11px * var(--taille-texte, 1))', padding: '0 var(--s2)' }}
+              >
+                {t('workflows.horsTour')}
+              </div>
+            )}
+            {fils.map(([runKey, liveRun]) => (
+              <div
+                key={runKey}
+                ref={liveRun.convId === activeId ? liveRunCardRef : undefined}
+                className={`card live-run stripe stripe-accent fade-in`}
+                data-live-run-conversation-id={liveRun.convId}
+              >
+                <details className="live-run-fold" open={liveRun.status === 'running'}>
+                  <summary
+                    className="row"
+                    style={{ justifyContent: 'space-between', cursor: 'pointer' }}
+                    title={t('workflows.replierSousAgent')}
+                  >
+                    <span className="row gap2" style={{ minWidth: 0 }}>
+                      {liveRun.status === 'running' ? (
+                        <Spinner />
+                      ) : (
+                        <span
+                          className={`status-dot ${liveRun.status === 'green' ? 'st-ok' : 'st-err'}`}
+                        />
+                      )}
+                      <span className="run-subject live-subject" title={liveRun.task}>
+                        {liveRun.task}
+                      </span>
                     </span>
-                  </span>
-                </summary>
-                <div style={{ marginTop: 'var(--s2)' }}>
-                  <StepThread steps={liveRun.steps} />
-                  {liveRun.status === 'running' &&
-                    (() => {
-                      const phase = liveRun.phase
-                      const meta = phase ? STEP_META[phase.step] : undefined
-                      const label = phase ? phaseLabel(phase) : t('workflows.sousAgent')
-                      // Modèle réel (ex "cc/claude-opus-4-8" → "claude-opus-4-8") + effort en clair.
-                      const shortModel = phase?.model?.split('/').pop()
-                      const eff =
-                        phase?.reasoningEffort &&
-                        phase.reasoningEffort !== 'none' &&
-                        phase.reasoningEffort !== 'auto'
-                          ? estEffortTraduit(phase.reasoningEffort)
-                            ? t(EFFORT_FR[phase.reasoningEffort])
-                            : phase.reasoningEffort
-                          : undefined
-                      const detail = shortModel
-                        ? `${shortModel}${eff ? ` · ${eff}` : ''}`
-                        : phase?.provider
-                      return (
-                        <div className="subagent-step live-subagent-step">
-                          <div
-                            className="row gap2"
-                            style={{ justifyContent: 'space-between', fontSize: 'calc(11px * var(--taille-texte, 1))' }}
-                          >
-                            <span className="c-faint">
-                              <Spinner /> {meta?.icon ?? ''} {label}
-                              {detail && <span className="mono c-accent"> {detail}</span>}
-                            </span>
-                            <span className="row gap2">
-                              <span className="badge">{t('workflows.enCours')}</span>
-                              <button
-                                className="btn btn-sm btn-danger"
-                                // Le libellé « ⏹ Stop » se dit pareil en anglais.
-                                title={t('workflows.stopperTitre')}
-                                onClick={(event) => {
-                                  // Sans ce retour, un échec d'annulation laissait le run affiché
-                                  // « en cours » sans explication : l'utilisateur croit avoir stoppé
-                                  // le sous-agent alors qu'il tourne toujours. Le composant est
-                                  // sans état → on reporte l'échec sur le bouton lui-même (libellé
-                                  // + title), visible et sans introduire de store local.
-                                  const button = event.currentTarget
-                                  void window.api
-                                    .cancelOrchestration(liveRun.convId)
-                                    .catch((error: unknown) => {
-                                      button.textContent = t('workflows.stopEchoue')
-                                      button.title = t('workflows.annulationImpossible', {
-                                        erreur:
-                                          error instanceof Error ? error.message : String(error)
+                  </summary>
+                  <div style={{ marginTop: 'var(--s2)' }}>
+                    <StepThread steps={liveRun.steps} />
+                    {liveRun.status === 'running' &&
+                      (() => {
+                        const phase = liveRun.phase
+                        const meta = phase ? STEP_META[phase.step] : undefined
+                        const label = phase ? phaseLabel(phase) : t('workflows.sousAgent')
+                        // Modèle réel (ex "cc/claude-opus-4-8" → "claude-opus-4-8") + effort en clair.
+                        const shortModel = phase?.model?.split('/').pop()
+                        const eff =
+                          phase?.reasoningEffort &&
+                          phase.reasoningEffort !== 'none' &&
+                          phase.reasoningEffort !== 'auto'
+                            ? estEffortTraduit(phase.reasoningEffort)
+                              ? t(EFFORT_FR[phase.reasoningEffort])
+                              : phase.reasoningEffort
+                            : undefined
+                        const detail = shortModel
+                          ? `${shortModel}${eff ? ` · ${eff}` : ''}`
+                          : phase?.provider
+                        return (
+                          <div className="subagent-step live-subagent-step">
+                            <div
+                              className="row gap2"
+                              style={{
+                                justifyContent: 'space-between',
+                                fontSize: 'calc(11px * var(--taille-texte, 1))'
+                              }}
+                            >
+                              <span className="c-faint">
+                                <Spinner /> <Glyphe>{meta?.icon ?? ''}</Glyphe> {label}
+                                {detail && <span className="mono c-accent"> {detail}</span>}
+                              </span>
+                              <span className="row gap2">
+                                <span className="badge">{t('workflows.enCours')}</span>
+                                <button
+                                  className="btn btn-sm btn-danger"
+                                  // Le libellé « <Glyphe>⏹ Stop</Glyphe> » se dit pareil en anglais.
+                                  title={t('workflows.stopperTitre')}
+                                  onClick={(event) => {
+                                    // Sans ce retour, un échec d'annulation laissait le run affiché
+                                    // « en cours » sans explication : l'utilisateur croit avoir stoppé
+                                    // le sous-agent alors qu'il tourne toujours. Le composant est
+                                    // sans état → on reporte l'échec sur le bouton lui-même (libellé
+                                    // + title), visible et sans introduire de store local.
+                                    const button = event.currentTarget
+                                    void window.api
+                                      .cancelOrchestration(liveRun.convId)
+                                      .catch((error: unknown) => {
+                                        button.textContent = t('workflows.stopEchoue')
+                                        button.title = t('workflows.annulationImpossible', {
+                                          erreur:
+                                            error instanceof Error ? error.message : String(error)
+                                        })
                                       })
-                                    })
-                                }}
-                              >
-                                ⏹ Stop
-                              </button>
-                            </span>
-                          </div>
-                          {/*
+                                  }}
+                                >
+                                  <Glyphe>⏹ Stop</Glyphe>
+                                </button>
+                              </span>
+                            </div>
+                            {/*
                             Activité courante, AVANT le texte : quand un outil tourne quinze
                             minutes, c'est la seule chose qui distingue « travaille » de « mort ».
                             Le texte du livrable, lui, peut rester vide tout ce temps.
                           */}
-                          {liveRun.note && (
-                            <div className="subagent-live-note" title={t('workflows.activite')}>
-                              {liveRun.note}
-                            </div>
-                          )}
-                          {liveRun.liveText && (
-                            <pre className="subagent-live-text">{liveRun.liveText}</pre>
-                          )}
-                        </div>
-                      )
-                    })()}
-                </div>
-              </details>
-            </div>
-          ))}
-          {/* FICHES DE DEMANDE : le RUN.md léger que l'app écrit pour chaque demande. */}
-          {fiches.length > 0 && (
-            <div className="col fiches-du-fil" data-testid="fiches-du-fil">
-              <span className="fiches-du-fil-titre">{t('workflows.fiches.titre')}</span>
-              {fiches.map((f) => {
-                const isOpen = openRun?.path === f.chemin
-                return (
-                  <div key={f.chemin} className="col" style={{ gap: 0 }}>
-                    <button
-                      type="button"
-                      className="card run-row"
-                      aria-expanded={isOpen}
-                      data-statut={f.statut}
-                      data-testid="fiche-du-fil"
-                      onClick={() => {
-                        if (isOpen) {
-                          setOpenRun(null)
-                          setOpenTrace(null)
-                        } else {
-                          viewRun(runDeLaFiche(f))
-                        }
-                      }}
-                    >
-                      <div className="row" style={{ justifyContent: 'space-between' }}>
-                        <div className="row gap2" style={{ minWidth: 0 }}>
-                          <span className={`status-dot ${PASTILLE_DE_FICHE[f.statut]}`} />
-                          <span className="run-subject" title={f.titre}>
-                            {f.titre || t('workflows.fiches.sansTitre')}
-                          </span>
-                        </div>
-                        <span className="badge">{t(CLE_STATUT_DE_FICHE[f.statut])}</span>
-                      </div>
-                      <div className="row c-faint fiche-du-fil-meta">
-                        <span className="tnum">{t('workflows.fiches.demandes', { n: f.demandes })}</span>
-                        {f.conversationId !== activeId && (
-                          <span>{t('workflows.fiches.autreFil', { conv: f.conversationId })}</span>
-                        )}
-                        <span className="tnum">{dateDeFiche(f.maj)}</span>
-                      </div>
-                    </button>
-                    {isOpen && (
-                      <div className="run-detail-box fade-in" data-testid="fiche-detail">
-                        {openRun?.error ? (
-                          <div className="run-detail-error" data-testid="run-detail-error">
-                            {t('workflows.lectureImpossible', { erreur: openRun.error })}
+                            {liveRun.note && (
+                              <div className="subagent-live-note" title={t('workflows.activite')}>
+                                {liveRun.note}
+                              </div>
+                            )}
+                            {liveRun.liveText && (
+                              <pre className="subagent-live-text">{liveRun.liveText}</pre>
+                            )}
                           </div>
-                        ) : openRun?.pending ? (
-                          <div className="c-faint" data-testid="run-detail-loading">
-                            {t('workflows.ouverture')}
-                          </div>
-                        ) : (
-                          openRun && <Markdown text={corpsDeLaFiche(openRun.content)} />
-                        )}
-                      </div>
-                    )}
+                        )
+                      })()}
                   </div>
-                )
-              })}
-              {runs.length > 0 && (
-                <span className="fiches-du-fil-titre">{t('workflows.runs.titre')}</span>
-              )}
-            </div>
-          )}
-          {/* SECTION RUN : les RUN.md eux-mêmes (statut, DoD, journal, défauts). */}
-          {runs.length === 0 && fiches.length === 0 && (
-            <div className="c-faint" style={{ fontSize: 'calc(12px * var(--taille-texte, 1))', padding: 'var(--s2)' }}>
-              {activeId ? t('workflows.aucunRunMd') : t('workflows.selectionneRunMd')}
-            </div>
-          )}
-          {runs.map((r) => {
+                </details>
+              </div>
+            ))}
+            {/* FICHES DE DEMANDE : le RUN.md léger que l'app écrit pour chaque demande. */}
+            {fiches.length > 0 && (
+              <div className="col fiches-du-fil" data-testid="fiches-du-fil">
+                <span className="fiches-du-fil-titre">{t('workflows.fiches.titre')}</span>
+                {fiches.map((f) => {
+                  const isOpen = openRun?.path === f.chemin
+                  return (
+                    <div key={f.chemin} className="col" style={{ gap: 0 }}>
+                      <button
+                        type="button"
+                        className="card run-row"
+                        aria-expanded={isOpen}
+                        data-statut={f.statut}
+                        data-testid="fiche-du-fil"
+                        onClick={() => {
+                          if (isOpen) {
+                            setOpenRun(null)
+                            setOpenTrace(null)
+                          } else {
+                            viewRun(runDeLaFiche(f))
+                          }
+                        }}
+                      >
+                        <div className="row" style={{ justifyContent: 'space-between' }}>
+                          <div className="row gap2" style={{ minWidth: 0 }}>
+                            <span className={`status-dot ${PASTILLE_DE_FICHE[f.statut]}`} />
+                            <span className="run-subject" title={f.titre}>
+                              {f.titre || t('workflows.fiches.sansTitre')}
+                            </span>
+                          </div>
+                          <span className="badge">{t(CLE_STATUT_DE_FICHE[f.statut])}</span>
+                        </div>
+                        <div className="row c-faint fiche-du-fil-meta">
+                          <span className="tnum">
+                            {t('workflows.fiches.demandes', { n: f.demandes })}
+                          </span>
+                          {f.conversationId !== activeId && (
+                            <span>
+                              {t('workflows.fiches.autreFil', { conv: f.conversationId })}
+                            </span>
+                          )}
+                          <span className="tnum">{dateDeFiche(f.maj)}</span>
+                        </div>
+                      </button>
+                      {isOpen && (
+                        <div className="run-detail-box fade-in" data-testid="fiche-detail">
+                          {openRun?.error ? (
+                            <div className="run-detail-error" data-testid="run-detail-error">
+                              {t('workflows.lectureImpossible', { erreur: openRun.error })}
+                            </div>
+                          ) : openRun?.pending ? (
+                            <div className="c-faint" data-testid="run-detail-loading">
+                              {t('workflows.ouverture')}
+                            </div>
+                          ) : (
+                            openRun && <Markdown text={corpsDeLaFiche(openRun.content)} />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+                {runs.length > 0 && (
+                  <span className="fiches-du-fil-titre">{t('workflows.runs.titre')}</span>
+                )}
+              </div>
+            )}
+            {/* SECTION RUN : les RUN.md eux-mêmes (statut, DoD, journal, défauts). */}
+            {runs.length === 0 && fiches.length === 0 && (
+              <div
+                className="c-faint"
+                style={{ fontSize: 'calc(12px * var(--taille-texte, 1))', padding: 'var(--s2)' }}
+              >
+                {activeId ? t('workflows.aucunRunMd') : t('workflows.selectionneRunMd')}
+              </div>
+            )}
+            {runs.map((r) => {
               const pct =
                 r.summary.dodTotal > 0
                   ? Math.round((r.summary.dodChecked / r.summary.dodTotal) * 100)
@@ -729,10 +748,16 @@ export function WorkflowsPanel(props: WorkflowsPanelProps): React.JSX.Element {
                             }}
                           />
                         </div>
-                        <span className="c-faint tnum" style={{ fontSize: 'calc(10px * var(--taille-texte, 1))' }}>
+                        <span
+                          className="c-faint tnum"
+                          style={{ fontSize: 'calc(10px * var(--taille-texte, 1))' }}
+                        >
                           {r.summary.dodChecked}/{r.summary.dodTotal}
                         </span>
-                        <span className="c-faint tnum" style={{ fontSize: 'calc(10px * var(--taille-texte, 1))' }}>
+                        <span
+                          className="c-faint tnum"
+                          style={{ fontSize: 'calc(10px * var(--taille-texte, 1))' }}
+                        >
                           {t('workflows.compteurs', {
                             journal: r.summary.journalEvents,
                             defauts: r.summary.defauts
@@ -814,11 +839,15 @@ export function WorkflowsPanel(props: WorkflowsPanelProps): React.JSX.Element {
                 </div>
               )
             })}
-        </div>
+          </div>
         )}
         {panelTab === 'logs' && (
           <div className="col grow" style={{ minHeight: 0 }}>
-            <ModelActivityLogPane conversationId={activeId} messages={messages} live={liveGraphActive} />
+            <ModelActivityLogPane
+              conversationId={activeId}
+              messages={messages}
+              live={liveGraphActive}
+            />
           </div>
         )}
       </aside>

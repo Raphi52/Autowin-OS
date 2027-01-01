@@ -1,11 +1,17 @@
 import { existsSync } from 'node:fs'
 import type { ExecutionEvidence } from '../providers/types'
+import {
+  commandeDuTerminal,
+  testsDuTerminal,
+  testsNonComptes
+} from '../providers/tests-du-terminal'
 import { attributedPaths, normalized } from '../providers/causal-verification-evidence'
 import { classifyMutationConfidence } from '../orchestration/task-mutation-classifier'
 import { cadrageRefuse } from '../orchestration/frame-cas-limites'
 import { grilleCleanEnDefaut, libelleGrilleEnDefaut } from '../orchestration/grille-clean'
 import { ENTETE_CONTEXTE_COMMUN, ENTETE_DEFAUTS_DU_JUGE } from '../../shared/plan-de-lots'
 import { sansRaisonDeLEssaiPrecedent } from '../../shared/plan-de-lots-travail-garde'
+import { sansSequencesAnsi } from '../../shared/ansi'
 import { sansPrecisionDeTache } from '../../shared/lecture-retenue'
 
 export const ROOT_DOD = {
@@ -145,35 +151,139 @@ function successfulEvidence(item: ExecutionEvidence): boolean {
 const COMMANDE_EXPLIQUEE =
   /\b(?:une?|les?|la|ce|cet|cette|ces|ils?|elles?|qui)\b(?:(?!\b(?:puis|ensuite|et|mais)\b)[^(),.;:\n]){0,80}?\b(?:fait|font|fera|feront|ferait|feraient|faisait|faisaient)\s+(?:re)?(?:lancer|jouer|tourner|executer|demarrer|partir)\b(?:(?!\b(?:puis|ensuite|et|mais)\b)[^(),.;:\n])*/g
 
+/** « Constat : », « **Constat (31/12)** : » en tête de ligne : le seul endroit où un récit se reconnaît. */
+const LIGNE_DE_CONSTAT =
+  /^([ \t>*_#-]*constats?\b[*_]*(?:[ \t]*\([^)\n]*\))?[*_]*[ \t]*:[*_]*)([^\n]*)/gmu
+
+/**
+ * « `npm run test:unit`, joué avec l'Electron de l'app, a été coupé » : la commande ouvre la phrase et en
+ * est le SUJET, son verbe dit au passé ce qui lui est arrivé. La liste des participes est fermée : « a été
+ * demandé », « n'a pas été lancé », « doit être joué » restent des exigences. Les accents sont lus, car
+ * sans eux « joué » se confond avec l'ordre « joue ».
+ */
+const COMMANDE_RACONTEE =
+  /((?:^|[.!?][*_]*\s)\s*(?:(?:la|cette) commande\s+)?)(?:`[^`\n]+`|(?:npx\s+)?(?:npm\s+(?:run\s+)?test[\w:-]*|vitest|pytest|dotnet\s+test))(?=(?:\s*,\s*(?:re)?(?:joué|lancé|exécuté)e?(?!\p{L})(?:[^,;:.\n]|\.(?=\S)){0,120},)?\s+(?:a|avait)\s+(?:(?:été\s+)?(?:coupé|interrompu|arrêté|tué|bloqué|joué|rejoué|lancé|relancé|exécuté)e?|échoué|planté|expiré|dépassé|duré|tourné)(?!\p{L}))/gu
+
+/**
+ * Un ordre qui reprend la commande racontée sans la renommer (« relance-la », « il faut la rejouer »,
+ * « elle doit passer », « corrige et relance »). Il rend le récit exigible : dans le doute, on exige.
+ */
+const ORDRE_SUR_LA_COMMANDE_RACONTEE =
+  /(?<!\p{L})(?:(?:re)?(?:lance|joue|fai[st]|exécute|teste|passe)[rzs]?-(?:le|la|les)|(?:la|le|les|à)\s+(?:re)?(?:lancer|jouer|faire|exécuter|passer)|(?:re)?(?:lance|joue|exécute)[rz]?\s+(?:toute\s+)?(?:la|cette)\s+(?:même\s+)?(?:suite|commande)|(?:et|puis|ensuite|[.;:,])\s*re(?:lance|joue|exécute)[rz]?(?=\s*(?:[.;:,!\n]|$|jusqu))|(?:il|elle)\s+doit)(?!\p{L})/u
+
+/**
+ * Retire de la demande les commandes qu'elle DÉCRIT sans les demander : l'effet d'un acteur
+ * (`COMMANDE_EXPLIQUEE`) ou un fait passé (`COMMANDE_RACONTEE`). Seule la mention décrite part, le reste de
+ * la phrase garde ses ordres.
+ */
+function sansCommandesDecrites(demande: string): string {
+  const texte = demande.normalize('NFC').toLowerCase()
+  const sansRecit = ORDRE_SUR_LA_COMMANDE_RACONTEE.test(texte)
+    ? texte
+    : texte.replace(
+        LIGNE_DE_CONSTAT,
+        (_ligne, titre: string, recit: string) => titre + recit.replace(COMMANDE_RACONTEE, '$1')
+      )
+  return sansRecit
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(COMMANDE_EXPLIQUEE, ' ')
+}
+
+/** La commande jouée est-elle celle que la demande réclame ? */
+function repondALaDemande(task: string, jouee: string): boolean {
+  const commande = jouee.toLowerCase()
+  // Seule la demande propre choisit la commande attendue : « vitest à côté de chaque .tsx », lu dans
+  // le contexte commun d'un plan, faisait refuser `tests.ps1` (code 0, vitest compris) trois fois de
+  // suite au lot 7 de plan-02e10bc4 (run-26218cd842c9-1, 2026-11-20).
+  const requested = sansCommandesDecrites(demandePropre(task))
+  // Une commande INTERDITE (« pas npm test entier », « jamais npm test ») n'est pas demandée : même
+  // lecture des négations que la DoD (`hasRequestedAction`). Avant, un simple `.test()` faisait de
+  // l'interdiction la SEULE preuve acceptée (plan-a53e62ac, lot 1, conv-1655, 2026-11-06).
+  const demande = (motif: RegExp): boolean => hasRequestedAction(requested, motif)
+  if (demande(/\bnpm\s+(?:run\s+)?test\b/)) {
+    return /\bnpm\s+(?:run\s+)?test\b/.test(commande)
+  }
+  if (demande(/\bvitest\b/)) return /\bvitest\b/.test(commande)
+  if (demande(/\bpytest\b/)) return /\bpytest\b/.test(commande)
+  if (demande(/\bdotnet\s+test\b/)) return /\bdotnet\s+test\b/.test(commande)
+  if (demande(/\btests?\b/)) {
+    return /\b(?:tests?|vitest|jest|pytest|ctest)\b|\b(?:npm|pnpm|yarn)\s+(?:run\s+)?test\b|\b(?:dotnet|cargo|go)\s+test\b/.test(
+      commande
+    )
+  }
+  return true
+}
+
+/**
+ * Les tests demandés que cette commande a joués, chacun avec l'issue de son DERNIER passage. Un lint
+ * rouge à côté du test demandé ne le concerne pas. Codex ne pose pas `testsLus` sur sa preuve : le bilan
+ * est alors relu dans la sortie qu'elle garde.
+ */
+function issuesDesTestsDemandes(task: string, item: ExecutionEvidence): Map<string, boolean> {
+  const lus =
+    item.testsLus ??
+    testsDuTerminal(commandeDuTerminal(item.command ?? ''), {
+      codeDeSortie: item.exitCode ?? null,
+      sortie: item.stdout ?? ''
+    })
+  return new Map(
+    lus
+      .filter((test) => repondALaDemande(task, test.commande))
+      .map((test) => [
+        `${test.changementDeDossier ?? ''}\n${test.commande}`,
+        test.codeDeSortie === 0
+      ])
+  )
+}
+
+/** vitest lancé directement : lui seul finit toujours par un bilan reconnaissable. */
+const VITEST_DIRECT = /^(?:npx(?:\.cmd)?\s+(?:-\S+\s+)*)?vitest\b|vitest\.mjs\b/i
+
+/**
+ * vitest a tourné, mais rien ne dit son issue : `… | tail -2` rend le code de `tail` et coupe le bilan. Une
+ * ligne « Tests » ou « Test Files » restée visible suffit, sauf si elle annonce un échec. Les autres outils
+ * n'ont pas de bilan connu ici : les refuser ferait une fausse alerte de chaque `dotnet test | tail`.
+ */
+function vitestDemandeSansIssue(task: string, item: ExecutionEvidence): boolean {
+  // Une sortie vide n'est pas gardée sur la preuve : absente, elle ne montre pas de bilan non plus.
+  const sortie = item.stdout ?? ''
+  const illisibles = testsNonComptes(commandeDuTerminal(item.command ?? ''), {
+    // Code absent d'une preuve réussie : même lecture que `verificationTargetsRequest`.
+    codeDeSortie: item.exitCode ?? 0,
+    sortie
+  }).filter((commande) => VITEST_DIRECT.test(commande) && repondALaDemande(task, commande))
+  if (illisibles.length === 0) return false
+  const bilan = sansSequencesAnsi(sortie)
+    .split(/\r?\n/)
+    .filter((ligne) => /^\s*(?:Test Files|Tests)\s.*\b(?:passed|failed)\b/.test(ligne))
+  return bilan.length === 0 || bilan.some((ligne) => /\bfailed\b/.test(ligne))
+}
+
 function verificationTargetsRequest(task: string, item: ExecutionEvidence): boolean {
   if (item.kind !== 'verification' || !successfulEvidence(item) || (item.exitCode ?? 0) !== 0) {
     return false
   }
-  // Seule la demande propre choisit la commande attendue : « vitest à côté de chaque .tsx », lu dans
-  // le contexte commun d'un plan, faisait refuser `tests.ps1` (code 0, vitest compris) trois fois de
-  // suite au lot 7 de plan-02e10bc4 (run-26218cd842c9-1, 2026-11-20).
-  const requested = demandePropre(task)
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .replace(COMMANDE_EXPLIQUEE, ' ')
-  const observed = `${item.command ?? ''} ${item.summary ?? ''}`.toLowerCase()
-  // Une commande INTERDITE (« pas npm test entier », « jamais npm test ») n'est pas demandée : même
-  // lecture des négations que la DoD (`hasRequestedAction`). Avant, un simple `.test()` faisait de
-  // l'interdiction la SEULE preuve acceptée (plan-a53e62ac, lot 1, conv-1655, 2026-11-06).
-  const demande = (commande: RegExp): boolean => hasRequestedAction(requested, commande)
-  if (demande(/\bnpm\s+(?:run\s+)?test\b/)) {
-    return /\bnpm\s+(?:run\s+)?test\b/.test(observed)
-  }
-  if (demande(/\bvitest\b/)) return /\bvitest\b/.test(observed)
-  if (demande(/\bpytest\b/)) return /\bpytest\b/.test(observed)
-  if (demande(/\bdotnet\s+test\b/)) return /\bdotnet\s+test\b/.test(observed)
-  if (demande(/\btests?\b/)) {
-    return /\b(?:tests?|vitest|jest|pytest|ctest)\b|\b(?:npm|pnpm|yarn)\s+(?:run\s+)?test\b|\b(?:dotnet|cargo|go)\s+test\b/.test(
-      observed
-    )
-  }
-  return true
+  return (
+    repondALaDemande(task, `${item.command ?? ''} ${item.summary ?? ''}`) &&
+    ![...issuesDesTestsDemandes(task, item).values()].includes(false) &&
+    !vitestDemandeSansIssue(task, item)
+  )
+}
+
+/**
+ * Une preuve verte ne vaut plus si la MÊME commande a rougi ensuite : le travail a changé entre les deux.
+ * Une autre commande rouge n'efface rien, et un nouveau passage vert se prouve lui-même.
+ */
+function testDemandeProuve(task: string, preuves: readonly ExecutionEvidence[]): boolean {
+  return preuves.some((item, rang) => {
+    if (!verificationTargetsRequest(task, item)) return false
+    const verts = [...issuesDesTestsDemandes(task, item).keys()]
+    return !preuves.slice(rang + 1).some((suivante) => {
+      const issues = issuesDesTestsDemandes(task, suivante)
+      return verts.some((test) => issues.get(test) === false)
+    })
+  })
 }
 
 export function rootRequirementChecks(
@@ -227,7 +337,7 @@ export function rootRequirementChecks(
   if (required.tests) {
     checks.push({
       label: ROOT_DOD.tests,
-      checked: evidence.some((item) => verificationTargetsRequest(task, item))
+      checked: testDemandeProuve(task, evidence)
     })
   }
   if (required.commit) {
@@ -306,11 +416,12 @@ export function runEnLectureSeule(phases: readonly { phase: string }[]): boolean
  * Le numero de ligne est le discriminant, pas la mention : une reference documentaire, un exemple,
  * un `.test.ts` cite en passant n'en portent pas. Sens d'erreur IMPOSE : faux negatif tolere, faux
  * positif JAMAIS — un faux blocage rendrait l'app inutilisable.
+ * Le numero doit etre ENTIER : dans « x.ts : 0e08269e », le 0 ouvre un identifiant, pas une ligne.
  */
 const EXTENSIONS_CIBLE =
   'ts|tsx|js|jsx|mjs|cjs|json|md|ps1|psm1|py|cs|sql|css|scss|html|yml|yaml|sh|rs|go|java|xml'
 const CIBLE_ANCREE = new RegExp(
-  `((?:[\\w.@~-]+[/\\\\])+[\\w.@-]+\\.(?:${EXTENSIONS_CIBLE}))\\s*:\\s*(\\d{1,6})(?!\\d)`,
+  `((?:[\\w.@~-]+[/\\\\])+[\\w.@-]+\\.(?:${EXTENSIONS_CIBLE}))\\s*:\\s*(\\d{1,6})(?!\\w)`,
   'gu'
 )
 /**
@@ -385,6 +496,23 @@ function dansUneListeDeCodeATester(texte: string, index: number): boolean {
     /\btests?\b/i.test(avant) &&
     !VERBE_DE_CORRECTION.test(texte.slice(debutLigne, index))
   )
+}
+
+/**
+ * Une liste ouverte par « Exemples : » illustre ce qui vient d'être dit : ses chemins montrent un
+ * usage, ils ne sont pas à modifier.
+ *
+ * Défaut vécu (2026-12-31, lot 31 d'un plan de tests) : la demande portait sur une aide commune,
+ * citée sans ligne, puis « Exemples : X.test.ts:74 et :106, Y.test.ts:53 » montrait qui s'en sert.
+ * Le contrôle final a exigé ces deux tests et arrêté deux fois un travail fait et prouvé. Deux bornes
+ * gardent les vraies cibles : la liste s'arrête à la fin de sa phrase, et un verbe de correction plus
+ * tôt dans la ligne la maintient (« Remplace les appels bloquants. Exemples : x.ts:12 »).
+ */
+const LISTE_D_EXEMPLES = /\b(?:exemples?|examples?)\s*:(?:(?![.!?]\s)[^\n])*$/i
+
+function dansUneListeDExemples(texte: string, index: number): boolean {
+  const ligne = texte.slice(texte.lastIndexOf('\n', index - 1) + 1, index)
+  return LISTE_D_EXEMPLES.test(ligne) && !VERBE_DE_CORRECTION.test(ligne)
 }
 
 /**
@@ -597,6 +725,7 @@ export function ciblesNommees(
     if (RENVOI_DE_LECTURE.test(clauseAvantChemin(texte, index))) continue
     if (dansUnParagrapheDeLocalisation(texte, index)) continue
     if (dansUneListeDeCodeATester(texte, index)) continue
+    if (dansUneListeDExemples(texte, index)) continue
     if (MODELE_NOMME_EN_PARENTHESE.test(clauseAvantChemin(texte, index))) continue
     const avantParenthese = avantParentheseOuverte(texte, index)
     if (avantParenthese !== undefined && QUESTION_DE_LECTURE.test(avantParenthese)) continue

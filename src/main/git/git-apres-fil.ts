@@ -902,6 +902,11 @@ export interface DepsGitApresFil {
   trierSeul?(conversationId: string, motifs: readonly string[]): boolean
   /** Le texte des messages du fil : une note qu'il affiche déjà n'est pas reposée (`noteATrierNouvelle`). */
   contenusDuFil(conversationId: string): readonly string[]
+  /**
+   * Les travaux d'agents encore hors de la branche, relus au départ de la passe : la liste s'empile
+   * pendant tout un plan, et la plupart y sont entrés entre-temps.
+   */
+  travauxEncoreDehors?(): Promise<ReadonlySet<string>>
   /** Juste avant la passe : ces travaux d'agents ne seront plus reproposés (voir `travauxParFil`). */
   noterTravauxTentes?(agentIds: readonly string[]): void
   journal?(message: string, detail?: unknown): void
@@ -1028,7 +1033,22 @@ export class FileGitApresFil {
     }
   }
 
+  async #travauxARendre(fil: string, entree: EnAttente): Promise<TravailDAgent[]> {
+    const travaux = [...entree.travaux.values()]
+    if (!travaux.length || !this.#deps.travauxEncoreDehors) return travaux
+    try {
+      const dehors = await this.#deps.travauxEncoreDehors()
+      return travaux.filter((travail) => dehors.has(travail.agentId))
+    } catch (erreur) {
+      // Sans relecture, mieux vaut un tri de trop qu'un travail oublié.
+      this.#deps.journal?.(`travaux d’agents non relus pour ${fil}`, erreur)
+      return travaux
+    }
+  }
+
   async #publier(fil: string, entree: EnAttente): Promise<void> {
+    // Relu avant de regarder si le fil est calme : la lecture git dure, et il peut reprendre pendant.
+    const travaux = await this.#travauxARendre(fil, entree)
     // Le fil a repris pendant la passe d'un autre : il n'est plus calme, sa passe attend son calme.
     if (this.#deps.filOccupe(fil)) {
       this.#deps.journal?.(`${fil} a repris : passe remise à son prochain calme`)
@@ -1041,7 +1061,8 @@ export class FileGitApresFil {
       return
     }
     const fils = [...entree.fils]
-    const travaux = [...entree.travaux.values()]
+    if (entree.travaux.size && !travaux.length && !entree.fichiers.size && !entree.commitsLocaux)
+      return
     const avant = await this.#deps.lireAmont(fil)
     if (travaux.length) this.#deps.noterTravauxTentes?.(travaux.map((travail) => travail.agentId))
     const issue = await this.#deps.publier(fil, {

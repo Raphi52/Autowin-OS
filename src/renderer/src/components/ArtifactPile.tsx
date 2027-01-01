@@ -1,3 +1,4 @@
+import { IconeGeste } from '../apparence/icones'
 import { useEffect, useState } from 'react'
 import type { ChatArtifact } from '../../../shared/artifacts'
 import { useTextesArtefactsEtBandeaux } from '../textes-ecrans/artefacts-et-bandeaux'
@@ -201,7 +202,9 @@ export function ArtifactPile({
             >
               +{autres}
             </span>
-            <span className="anneau-chevron" aria-hidden="true" />
+            <span className="anneau-chevron" aria-hidden="true">
+              <IconeGeste nom="deplier" taille={12} />
+            </span>
           </span>
         </summary>
         {ouverte && (

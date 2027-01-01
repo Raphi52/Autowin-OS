@@ -15,7 +15,12 @@ import {
   SCRIPT_GARDE_ECRITURE,
   SCRIPT_SCRIPTS_DE_TOUR
 } from './hooks-des-cli'
-import { scriptHookTestsNonComptes, testsDuTerminal, type TestLu } from './tests-du-terminal'
+import {
+  commandeDuTerminal,
+  scriptHookTestsNonComptes,
+  testsDuTerminal,
+  type TestLu
+} from './tests-du-terminal'
 import type { SendOptions } from './types'
 
 /**
@@ -103,14 +108,6 @@ async function controler() {
 const sortie = await controler()
 if (sortie) process.stdout.write(JSON.stringify(sortie))
 `
-
-/** Le résultat Bash du contrôle est du texte seul sur 0.177.4. Le code est dans item.completed.
- * fix-ok: le préfixe PowerShell de la commande empêche de reconnaître « npm test » et donc de compter les retouches après son échec. */
-function commandeDuTerminal(texte: string): string {
-  const commande =
-    /^(?:"[^"]+"|\S+)\s+(?:-\w+\s+)*-(?:Command|lc|c)\s+([\s\S]+)$/i.exec(texte)?.[1] ?? texte
-  return commande.replace(/^(['"])([\s\S]*)\1$/, '$2')
-}
 
 // Chaque groupe est ajouté à ceux du compte par -c, uniquement après vérification de leur confiance.
 // https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/config.schema.json (HookHandlerConfig)

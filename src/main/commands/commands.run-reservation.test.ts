@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { autowinAppDataRoot, configureAutowinAppDataBase } from '../app/app-data'
 import { AppCommandBus } from './commands'
 import { refusReservationEdition } from '../fichiers/reservation-fichiers-app'
@@ -24,7 +25,7 @@ import { refusReservationEdition } from '../fichiers/reservation-fichiers-app'
 const dossiers: string[] = []
 afterEach(() => {
   configureAutowinAppDataBase(undefined)
-  for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true })
+  for (const d of dossiers.splice(0)) supprimerArbre(d)
 })
 
 function banc() {

@@ -3,12 +3,15 @@ import { configureSqlCatalog as configurerCatalogueTest } from './sql-read-catal
 import { TEST_SQL_CATALOG } from './sql-catalog.test-fixture'
 
 configurerCatalogueTest(TEST_SQL_CATALOG)
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
+import { writeFileSync, mkdtempSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { scriptHookGardes } from '../../shared/garde-git-destructeur'
 import * as garde from './prod-run-guard'
+import { configureAutowinAppDataBase, ensureAutowinAppData } from '../app/app-data'
+import { scriptDesGardesCourant } from '../providers/claude'
+import { cheminAutoriteProd } from '../store/prod-autorite-store'
 
 /**
  * LES AGENTS LANCÉS PAR `orchestrate` FACE AU SQL DE PRODUCTION (2026-09-21).
@@ -18,12 +21,18 @@ import * as garde from './prod-run-guard'
  */
 function hook(commande: string, basesNonProd: string[] = ['Formation']): string {
   const g = garde as unknown as Record<string, unknown>
-  const script = join(mkdtempSync(join(tmpdir(), 'garde-sql-')), 'garde.mjs')
   const fabrique = scriptHookGardes as unknown as (...a: unknown[]) => string
-  writeFileSync(script, fabrique(g.refusReglageProd, g.refusSqlAgent, basesNonProd), 'utf8')
+  return jouer(fabrique(g.refusReglageProd, g.refusSqlAgent, basesNonProd), commande)
+}
+/** Le drapeau : sous l'Electron de l'app, `execPath` ouvrirait sinon une vraie fenêtre. */
+const ENV_NODE = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+function jouer(texte: string, commande: string): string {
+  const script = join(mkdtempSync(join(tmpdir(), 'garde-sql-')), 'garde.mjs')
+  writeFileSync(script, texte, 'utf8')
   return spawnSync(process.execPath, [script], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: commande } }),
-    encoding: 'utf8'
+    encoding: 'utf8',
+    env: ENV_NODE
   }).stdout
 }
 const refuse = (s: string) => s !== '' && JSON.parse(s).hookSpecificOutput.permissionDecision === 'deny'
@@ -81,9 +90,20 @@ describe('hook des agents — SQL vers la production', () => {
     expect(refuse(hook(c))).toBe(true)
   })
   it('claude.ts branche la garde SQL et la liste non-prod au site d’appel', () => {
-    expect(readFileSync(join(__dirname, '../providers/claude.ts'), 'utf8')).toMatch(
-      /scriptHookGardes\(\s*refusReglageProd,\s*refusSqlAgent,\s*/
-    )
+    const base = mkdtempSync(join(tmpdir(), 'garde-sql-donnees-'))
+    configureAutowinAppDataBase(base)
+    try {
+      writeFileSync(
+        cheminAutoriteProd(ensureAutowinAppData()),
+        JSON.stringify([{ nature: 'base', nom: 'BaseDeclaree', classe: 'non-prod' }]),
+        'utf8'
+      )
+      const courant = scriptDesGardesCourant()
+      expect(refuse(jouer(courant, 'sqlcmd -S srv -d Inconnue -Q "select 1"'))).toBe(true)
+      expect(jouer(courant, 'sqlcmd -S srv -d BaseDeclaree -Q "select 1"')).toBe('')
+    } finally {
+      configureAutowinAppDataBase(undefined)
+    }
   })
   // Tour 41d5a982-93d1-4933-be80-e8ea1fbc7bbf : SELECT vers APP_DEV sur SRV-DEV<barre>DEV refusé.
   // Objection du juge : écrit sans double barre, le littéral devenait « SRV-DEVDEV » et ne prouvait
@@ -141,7 +161,8 @@ describe('hook des agents — la liste non-prod est relue à chaque commande', (
     const lancer = (commande: string): string =>
       spawnSync(process.execPath, [script], {
         input: JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: commande } }),
-        encoding: 'utf8'
+        encoding: 'utf8',
+        env: ENV_NODE
       }).stdout
     return { lancer, fichier }
   }

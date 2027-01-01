@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { sourceProcessPrincipal } from './source-process-principal.test-helpers'
-import { sourceDuPilote } from '../agent-pilot/source-du-pilote.test-helpers'
+import ts from 'typescript'
+import type { ContexteDuTour } from '../agent-pilot/contexte-du-tour'
+import { etatInitialDuTour, type EtatDuTour } from '../agent-pilot/etat-du-tour'
+import {
+  relanceAnnonceSansAction,
+  relanceCorrectionApresEchec,
+  relanceDeFin
+} from '../agent-pilot/relances-du-tour'
+import { argumentsDuPilote } from '../chat/tour-joue.test-helpers'
+import { chercher, lireLeCode } from './structure-du-code.test-helpers'
 
 /**
  * LE DRAPEAU D'EXPÉRIENCE DOIT ÊTRE RÉELLEMENT PASSÉ — sinon les gardes sont inertes.
@@ -14,45 +22,65 @@ import { sourceDuPilote } from '../agent-pilot/source-du-pilote.test-helpers'
  * `buildTurnMessages` et son champ de type avaient déjà disparu la veille, chacun repéré par le
  * typecheck. Ici RIEN ne le signalait — un argument optionnel non passé compile parfaitement.
  *
- * D'où ce test : il vérifie le CÂBLAGE, pas la logique. C'est le seul défaut de la famille
- * « exposé mais jamais appelé » qu'aucun test de comportement ne peut attraper.
+ * D'où ce test : un vrai tour de chat part avec un modèle simulé, et on lit ce que le pilote a reçu.
  */
-// La ZONE du process principal, pas un chemin : ce cablage a quitte `index.ts` pour
-// `src/main/chat/`. Un demenagement de code n'est pas une regression (mesure du 2026-09-02).
-const main = sourceProcessPrincipal()
-// Les gardes vivent dans agent-pilot/relances-du-tour.ts (lot 4) : on lit la famille.
-const pilot = sourceDuPilote()
+const relanceDeForme = (tour: ContexteDuTour): unknown =>
+  relanceDeFin(tour, {
+    blocsIllisibles: [],
+    texteProvider: tour.etat.visibleTextThisTurn,
+    reponse: tour.etat.visibleTextThisTurn
+  })
 
 describe('câblage de l’expérience soignée', () => {
-  it('le pilote OFFRE le drapeau', () => {
-    expect(pilot).toContain('exigerExperienceSoignee')
+  it('le CHAT passe le drapeau — sans quoi les gardes sont inertes', async () => {
+    // Le rang se lit dans la signature du pilote : un paramètre inséré avant lui ne trompe pas ce test.
+    const [chatDuPilote] = chercher(
+      lireLeCode('src/main/agent-pilot/agent-pilot.ts'),
+      ts.isMethodDeclaration
+    ).filter((methode) => methode.name.getText() === 'chat')
+    const rang = chatDuPilote.parameters.findIndex(
+      (parametre) => parametre.name.getText() === 'exigerExperienceSoignee'
+    )
+    expect(rang).toBeGreaterThan(0)
+    expect((await argumentsDuPilote('Corrige le panneau'))[rang]).toBe(true)
   })
 
-  it('les gardes d’expérience le CONSULTENT vraiment', () => {
-    // Trois gardes : conclusion absente, echec tu, annonce sans action.
-    const occurrences = pilot.split('exigerExperienceSoignee &&').length - 1
-    expect(occurrences).toBeGreaterThanOrEqual(3)
-  })
-
-  it('le CHAT le passe — sans quoi tout ce qui précède est inerte', () => {
-    /*
-      LE test qui manquait. Sans cet argument, les gardes ne s'arment jamais et l'utilisateur reçoit
-      exactement ce qu'il a décrit : des réponses sans conclusion, marquées réussies.
-    */
-    // L'APPEL ENTIER, jusqu'a sa parenthese fermante — plus une fenetre fixe de 1200 caracteres :
-    // l'appel a grossi (journal du fournisseur, bornes du tour) et le `true` final en sortait,
-    // alors qu'il etait toujours passe (rouge constate le 2026-10-22).
-    const sansCommentaires = main.replace(/\/\/[^\n]*/g, '')
-    const debut = sansCommentaires.indexOf('turnPilot.chat(')
-    expect(debut).toBeGreaterThan(-1)
-    let profondeur = 0
-    let fin = debut + 'turnPilot.chat'.length
-    for (; fin < sansCommentaires.length; fin++) {
-      if (sansCommentaires[fin] === '(') profondeur++
-      else if (sansCommentaires[fin] === ')' && --profondeur === 0) break
+  it.each<[string, (tour: ContexteDuTour) => unknown, Partial<EtatDuTour>]>([
+    [
+      'annonce sans action',
+      relanceAnnonceSansAction,
+      { visibleTextThisTurn: 'Je vais d’abord identifier les fichiers concernés.' }
+    ],
+    [
+      'échec non corrigé',
+      (tour) => relanceCorrectionApresEchec(tour, false),
+      { visibleTextThisTurn: 'Voilà.', echecDeLaDerniereIteration: true }
+    ],
+    [
+      'conclusion absente',
+      relanceDeForme,
+      { visibleTextThisTurn: 'Corrigé.', changementCeTour: true }
+    ]
+  ])('garde « %s » : elle mord avec le drapeau, jamais sans', (_nom, garde, champs) => {
+    const tour = (exigerExperienceSoignee: boolean): ContexteDuTour => {
+      const etat = etatInitialDuTour({
+        resumeSessionId: undefined,
+        compteAuDepart: undefined,
+        blocsDuTour: [],
+        maxIter: 12,
+        conversationId: undefined,
+        snapshot: { runs: [] } as unknown as Parameters<typeof etatInitialDuTour>[0]['snapshot']
+      })
+      return {
+        etat: Object.assign(etat, champs),
+        exigerExperienceSoignee,
+        latestUserMessage: 'corrige le panneau',
+        history: [],
+        catalog: [],
+        workspaceDuTour: ''
+      } as unknown as ContexteDuTour
     }
-    const appel = sansCommentaires.slice(debut, fin + 1).replace(/\s+/g, ' ')
-    // `routingUserMessageOverride`, le tour coupe (`undefined`), puis le drapeau en DERNIER argument.
-    expect(appel).toMatch(/routingUserMessageOverride, [^,]+, true \)$/)
+    expect(garde(tour(true))).toBeDefined()
+    expect(garde(tour(false))).toBeUndefined()
   })
 })

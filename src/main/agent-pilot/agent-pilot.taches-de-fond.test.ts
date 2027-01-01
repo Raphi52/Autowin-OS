@@ -1,18 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { configureAutowinAppDataBase } from '../app/app-data'
 import { AgentPilot, type PilotEvent } from './agent-pilot'
 import type { Message, SendOptions, SendResult } from '../providers/types'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import type ts from 'typescript'
+import { appelUnique, evaluer, lireLeCode, option } from '../app/structure-du-code.test-helpers'
+import { jouerUnTour } from '../chat/tour-joue.test-helpers'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { demarrerLesPlansEtLesTaches } from '../ipc/chat-plans-et-taches'
+import { demarrerLaPublicationDesTravaux } from '../ipc/chat-travaux-d-agents'
+
+const creerRelanceur = vi.hoisted(() => vi.fn())
+vi.mock('../chat/relance-taches-de-fond', async (original) => ({
+  ...(await original<typeof import('../chat/relance-taches-de-fond')>()),
+  creerRelanceurSurDisque: creerRelanceur
+}))
+vi.mock('../app/point-entree-local', () => ({
+  demarrerPointEntreeLocal: () => new Promise(() => undefined)
+}))
 
 /**
  * LE TOUR DE CHAT RECOIT LES COMMANDES DE FOND COUPEES, POUR LES RELANCER.
  *
  * Chaîne : le provider les met dans `SendResult.tachesDeFondARelancer` SEULEMENT si l'appelant a
  * annoncé `relancerTachesDeFond` ; le pilote d'une conversation l'annonce et émet `taches-de-fond` ;
- * `run-pilot-chat.ts` le transmet à `relancerTachesDeFond` (câblé dans index.ts).
+ * `run-pilot-chat.ts` le transmet à `relancerTachesDeFond` (câblé dans `ipc/chat.ts`).
  */
 const CLOTURE = '✅ Fait.\n📍 Maintenant : vert.\n⏳ Reste à faire : rien.\n👉 Recommandé : rien.'
 
@@ -48,7 +62,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   configureAutowinAppDataBase(undefined)
-  if (racine) rmSync(racine, { recursive: true, force: true })
+  if (racine) supprimerArbre(racine)
 })
 
 const historique: Message[] = [{ role: 'user', content: 'lance les tests' }]
@@ -78,27 +92,94 @@ describe('pilote — commandes de fond coupées en fin de tour', () => {
   })
 })
 
-describe('câblage — le tour de chat relance, index.ts ouvre le tour de reprise', () => {
-  const chat = readFileSync(join(__dirname, '../chat/run-pilot-chat.ts'), 'utf8')
-  const index = sourceProcessPrincipal()
-
-  it('run-pilot-chat transmet `taches-de-fond` à la relance', () => {
-    expect(chat).toMatch(
-      /pilotEvent\.kind === 'taches-de-fond'[\s\S]{0,400}deps\.relancerTachesDeFond\(conversationId/
+describe('câblage — le tour de chat confie les commandes coupées au relanceur', () => {
+  it('le tour transmet ses commandes coupées, avec son fil', async () => {
+    const relancerTachesDeFond = vi.fn()
+    const { id } = await jouerUnTour(
+      [
+        { kind: 'taches-de-fond', data: [coupee] },
+        { kind: 'done', text: CLOTURE }
+      ],
+      { relancerTachesDeFond }
     )
+    expect(relancerTachesDeFond).toHaveBeenCalledExactlyOnceWith(id, [coupee])
   })
 
-  it('index.ts branche la relance et reprend les lots au démarrage', () => {
-    expect(index).toMatch(/relancerTachesDeFond: \(conversationId, taches\) =>/)
-    expect(index).toContain('const relanceurTachesDeFond = creerRelanceurSurDisque(')
-    expect(index).toContain('relanceTachesDeFond.relanceur = relanceurTachesDeFond')
-    expect(index).toMatch(/relanceurTachesDeFond\s*\.reprendreAuDemarrage\(\)/)
-    // Le tour de reprise passe HORS du devis du tour appelant, comme chat_send.
-    const bloc = index.slice(index.indexOf('relanceurTachesDeFond = creerRelanceurSurDisque('))
-    expect(bloc.slice(0, 800)).toMatch(
-      /runOutsideCurrent\(\(\) =>\s*scheduledChatRuntime\.runPrompt\(conversationId, prompt\)/
+  it('jumeau — un tour sans commande coupée ne relance rien', async () => {
+    const relancerTachesDeFond = vi.fn()
+    await jouerUnTour([{ kind: 'done', text: CLOTURE }], { relancerTachesDeFond })
+    expect(relancerTachesDeFond).not.toHaveBeenCalled()
+  })
+
+  // `registerChatIpc` monte tous les canaux du chat : seule la fonction qu'il donne au tour est jouée.
+  it('l’app remet ces commandes au relanceur en place, et ne lève pas s’il manque encore', () => {
+    const donnee = option(
+      appelUnique(lireLeCode('src/main/ipc/chat.ts'), 'createRunPilotChat'),
+      'relancerTachesDeFond'
+    ) as ts.Expression
+    const relancer = vi.fn(async () => undefined)
+    const avertir = vi.fn()
+    const jouer = (relanceur: unknown): void =>
+      (
+        evaluer(donnee, {
+          relanceTachesDeFond: { relanceur },
+          console: { warn: avertir }
+        }) as (fil: string, taches: unknown[]) => void
+      )('conv-7', [coupee])
+    jouer({ relancer })
+    expect(relancer).toHaveBeenCalledExactlyOnceWith('conv-7', [coupee])
+    expect(avertir).not.toHaveBeenCalled()
+    jouer(undefined)
+    expect(avertir).toHaveBeenCalledOnce()
+  })
+})
+
+/*
+ * Le tour de reprise lui-même, hors du devis de l'appelant : « reprise d'une tâche de fond » dans
+ * `src/main/ipc/chat-plans-et-taches.test.ts`.
+ */
+describe('câblage — le relanceur de l’app', () => {
+  it('attend un fil occupé, et c’est lui que le tour trouve en place', () => {
+    const enPlace = { relancer: vi.fn() }
+    creerRelanceur.mockReturnValue(enPlace)
+    const relanceTachesDeFond: { relanceur?: unknown } = {}
+    demarrerLesPlansEtLesTaches(
+      {
+        activeChatTurns: { isInFlight: (fil: string) => fil === 'occupe', departs: {} },
+        appDataRoot: racine,
+        broadcast: vi.fn(),
+        bus: {},
+        scheduledTasks: {},
+        os: { conversations: {}, registry: {}, setOutilsDuLot: vi.fn() }
+      } as never,
+      {
+        reglageCopieParFil: () => join(racine, 'copie-par-fil.json'),
+        runPilotChat: vi.fn(),
+        suiviDesPlans: {},
+        relanceTachesDeFond,
+        reparationDuRefus: {},
+        annoncerDansLeFil: vi.fn()
+      } as never
     )
-    // Le fil occupé (message de l'utilisateur en cours) fait attendre la reprise.
-    expect(bloc.slice(0, 800)).toContain('activeChatTurns.isInFlight(conversationId)')
+    expect(relanceTachesDeFond.relanceur).toBe(enPlace)
+    const { conversationOccupee } = creerRelanceur.mock.calls[0]![0] as {
+      conversationOccupee: (fil: string) => boolean
+    }
+    expect(conversationOccupee('occupe')).toBe(true)
+    expect(conversationOccupee('libre')).toBe(false)
+  })
+
+  it('reprend au démarrage les commandes restées sur le disque', () => {
+    vi.useFakeTimers()
+    try {
+      const reprendreAuDemarrage = vi.fn(async () => undefined)
+      demarrerLaPublicationDesTravaux(
+        { os: { onFinDeRun: vi.fn() } } as never,
+        { suiviGitApresFil: {}, relanceurTachesDeFond: { reprendreAuDemarrage } } as never
+      )
+      expect(reprendreAuDemarrage).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

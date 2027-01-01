@@ -176,6 +176,37 @@
   text-align: left;
   cursor: pointer;
 }
+/* Un plan de lots porte une tête de panda ; ses lots se rangent dessous, en retrait. */
+.ville__demandes > li[data-genre='plan'] > button i {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+.ville__demandes > li[data-genre='plan'] > button i::before,
+.ville__demandes > li[data-genre='plan'] > button i::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text);
+}
+.ville__demandes > li[data-genre='plan'] > button i::before {
+  left: -1px;
+}
+.ville__demandes > li[data-genre='plan'] > button i::after {
+  right: -1px;
+}
+.ville__demandes > li[data-genre='plan'] .ville__titre {
+  font-weight: 600;
+}
+.ville__demandes > li[data-genre='lot'] {
+  margin-left: 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
+}
 .ville__demandes i[data-statut='en-cours'] {
   animation: ville-pulse 1.6s ease-in-out infinite;
 }

@@ -4,6 +4,7 @@
  * Une maison est un fichier, d'autant plus grande qu'il est long ; les plus grandes sont en haut. Chaque
  * demande du jour est un animal sur le nuage du quartier où elle a le plus écrit. Tant qu'aucune n'est
  * montrée, toutes allument leurs maisons ; en montrer une n'allume que les siennes, à hauteur de sa part.
+ * Un plan de lots est un gros panda : le montrer allume tout ce que ses lots ont touché.
  *
  * La boucle s'arrête quand la ville n'est pas à l'écran, ralentit quand rien ne bouge, et baisse la
  * finesse de l'image si la carte graphique ne suit pas : l'app reste fluide derrière.
@@ -50,7 +51,7 @@ export interface VoisineEnScene extends VilleVoisine {
 /** Ce dont on peut s'approcher : un nuage pour lire ses demandes, un quartier pour lire ses fichiers. */
 export interface Lieu {
   lieu: 'nuage' | 'quartier'
-  /** Le rang du quartier ; `null` : le nuage des demandes sans fichier. */
+  /** Le rang du quartier ; `null` : le nuage des demandes sans fichier ; `NUAGE_DES_LOTS` : les plans. */
   rang: number | null
 }
 export type CibleDeVille =
@@ -333,10 +334,13 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
     ancien.relief?.rivage.profondeur.dispose()
   }
 
+  /** Un plan redit ce que ses lots ont écrit : il ne compte que montré. */
+  const sansLesPlans = (): DemandeEnScene[] => liste.filter((d) => !d.membres || d.cle === montree)
+
   /** Ce que chaque demande a écrit pèse : les fichiers les plus travaillés sont sûrs d'avoir leur maison. */
   function voulus(): string[] {
     const poids = new Map<string, number>()
-    for (const d of liste)
+    for (const d of sansLesPlans())
       for (const [cle, n] of d.fichiers)
         poids.set(cle, (poids.get(cle) ?? 0) + (n?.reduce((s, x) => s + x, 0) ?? 0.5))
     const seule = liste.find((d) => d.cle === montree)
@@ -390,6 +394,7 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
     }
     parts.push(e)
   }
+  const titreDe = (x: SurNuage): string => liste.find((d) => d.cle === x.d.cle)?.titre ?? ''
   function nommer(): void {
     for (const e of parts) e.el.remove()
     parts = []
@@ -404,11 +409,10 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
         if (t) traits.push({ t, but: toit(maison) })
       }
     } else if (lieu?.lieu === 'nuage') {
-      const titres = new Map(liste.map((d) => [d.cle, d.titre]))
       for (const x of nuages.animaux
         .filter((a) => a.nuage.quartier === lieu?.rang)
         .slice(0, NOMS_PRES_MAX))
-        dire('', titres.get(x.d.cle) ?? '', (vers) => nuages.tete(x, vers, 0.25), x.d.couleur)
+        dire('', titreDe(x), (vers) => nuages.tete(x, vers, 0.25), x.d.couleur)
     } else if (lieu) {
       const siennes = village?.maisons.filter((m) => m.quartier === lieu?.rang) ?? []
       const couleur = ecriteaux[lieu.rang ?? 0]?.el.style.getPropertyValue('--teinte') ?? ''
@@ -419,7 +423,10 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
           toit(m),
           couleur
         )
-    }
+    } else
+      // De loin, seuls les gros pandas portent leur nom : un par plan, ils sont peu nombreux.
+      for (const x of nuages.animaux.filter((a) => a.d.membres))
+        dire('', titreDe(x), (vers) => nuages.tete(x, vers, 0.05), x.d.couleur)
   }
   function ecrire(e: Etiquette | undefined, texte: string): void {
     if (!e || e.el.textContent === texte) return
@@ -437,7 +444,7 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
     }
     allumees =
       village?.allumer(
-        liste
+        sansLesPlans()
           .filter((d) => montree === null || d.cle === montree)
           .map((d) => ({ couleur: new T.Color(d.couleur), fichiers: d.fichiers })),
         montree !== null
@@ -478,7 +485,11 @@ export function creerSceneDeVille(toile: HTMLCanvasElement, reperes: HTMLElement
         milieu.x *= 13 / ecart
         milieu.z = -6 + (milieu.z + 6) * (13 / ecart)
       }
-      const n = Math.max(10, Math.ceil(long / 0.36))
+      // Un plan relie des dizaines de maisons : ses traits s'espacent plutôt que d'en laisser sans.
+      const n = Math.min(
+        Math.max(10, Math.ceil(long / 0.36)),
+        Math.floor(PERLES_MAX / traits.length) - 1
+      )
       for (let j = 0; j <= n && j / n <= s / 0.7 && perles.count < PERLES_MAX; j += 1) {
         const u = j / n
         const vif = immobile ? 0 : Math.max(0, 1 - Math.abs(((s * 0.45) % 1.15) - u) * 9)

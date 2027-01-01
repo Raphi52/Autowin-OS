@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { noyauReel } from '../app/os-reel.test-helpers'
 import { INTERVALLE_BALAYAGE_MS } from './repechage-automatique'
-import { RunWorktreeCoordinator } from './run-worktree-coordinator'
+import { ReconciliationDesCopies } from './run-worktree-reconciliation'
+import { RunWorktreeCoordinator, type RunWorktreeCoordinatorDeps } from './run-worktree-coordinator'
 
 /**
  * UNE INSTANCE DE TEST NE RÉCUPÈRE RIEN (bulletin de maintenance du 2026-10-31).
@@ -26,19 +26,23 @@ describe('instance de test isolée — aucune récupération sur le dépôt part
   })
 
   const coordinateur = (
-    sansRecuperation?: boolean
+    reglages: Pick<RunWorktreeCoordinatorDeps, 'sansRecuperation' | 'pointsDeRepriseVivants'> = {}
   ): {
     c: RunWorktreeCoordinator
     gestes: string[]
+    recensementParti: Promise<void>
     balayage: ReturnType<typeof vi.spyOn>
   } => {
     const gestes: string[] = []
+    let annoncerLeRecensement = (): void => {}
+    const recensementParti = new Promise<void>((resolve) => (annoncerLeRecensement = resolve))
     const manager = {
       listAgentIds: () => ['run-du-vrai-depot'],
       hasActiveProcesses: () => false,
       operationsAreIsolated: () => true,
       recoveryInventoryAsync: () => {
         gestes.push('recensement')
+        annoncerLeRecensement()
         return new Promise(() => {})
       }
     }
@@ -50,13 +54,18 @@ describe('instance de test isolée — aucune récupération sur le dépôt part
       manager: manager as never,
       stateStore: stateStore as never,
       onActivity: () => {},
-      sansRecuperation
+      ...reglages
     } as never)
-    return { c, gestes, balayage }
+    return { c, gestes, recensementParti, balayage }
   }
 
   it('sansRecuperation : ni recensement au démarrage, ni balayage ensuite', async () => {
-    const { c, gestes, balayage } = coordinateur(true)
+    // Points de reprise fournis, donc sans lecture du disque : un recensement parti à tort se voit
+    // aussitôt, au lieu d'arriver après la vérification et de la laisser verte.
+    const { c, gestes, balayage } = coordinateur({
+      sansRecuperation: true,
+      pointsDeRepriseVivants: () => new Set()
+    })
     await vi.advanceTimersByTimeAsync(INTERVALLE_BALAYAGE_MS * 3)
     c.arreterLeBalayageAutomatique()
     expect(gestes).toEqual([])
@@ -64,18 +73,37 @@ describe('instance de test isolée — aucune récupération sur le dépôt part
   })
 
   it('la vraie app garde sa récupération et son balayage', async () => {
-    const { c, gestes, balayage } = coordinateur()
+    const { c, gestes, recensementParti, balayage } = coordinateur()
     await vi.advanceTimersByTimeAsync(INTERVALLE_BALAYAGE_MS * 3)
     c.arreterLeBalayageAutomatique()
+    // Le recensement part après la lecture des points de reprise (`ReconciliationDesCopies.demarrer`) :
+    // une vraie lecture du disque, que l'horloge simulée n'avance pas.
+    await recensementParti
     expect(gestes).toEqual(['recensement'])
     expect(balayage).toHaveBeenCalled()
   })
 
-  it('os.ts branche bien le réglage sur le mode de lancement réel', () => {
-    const source = readFileSync(join(__dirname, '../app/os.ts'), 'utf8')
-    expect(source).toMatch(
-      // `app?.isPackaged === true` : hors d'Electron (bancs e2e), `app` n'existe pas.
-      /sansRecuperation:\s*resolveAutomationInstanceMode\(\s*process\.argv,\s*process\.env,\s*app\?\.isPackaged === true\s*\)\s*\.isolated/
-    )
+  it.each([
+    ['lancée comme instance de test', '--isolated-test-instance', 0],
+    ['lancée normalement', '--autre-option', 1]
+  ])('l’app %s : départs de la récupération et du balayage', (_titre, option, departs) => {
+    vi.useRealTimers()
+    const recensement = vi
+      .spyOn(ReconciliationDesCopies.prototype, 'demarrer')
+      .mockReturnValue(undefined as never)
+    const balayage = vi
+      .spyOn(RunWorktreeCoordinator.prototype, 'demarrerLeBalayageAutomatique' as never)
+      .mockReturnValue(undefined as never)
+    const arguments_ = process.argv
+    process.argv = [...arguments_, option]
+    vi.stubEnv('AUTOWIN_ISOLATED_TEST_INSTANCE', '')
+    try {
+      expect(noyauReel({ depot: true }).os.worktrees).toBeInstanceOf(RunWorktreeCoordinator)
+    } finally {
+      process.argv = arguments_
+      vi.unstubAllEnvs()
+    }
+    expect(recensement).toHaveBeenCalledTimes(departs)
+    expect(balayage).toHaveBeenCalledTimes(departs)
   })
 })

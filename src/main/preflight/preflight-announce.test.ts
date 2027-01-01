@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { appelUnique, evaluer, lireLeCode } from '../app/structure-du-code.test-helpers'
 import {
   DEFAULT_BRAIN_GRACE_MS,
   decidePreflightAnnouncement,
@@ -106,25 +106,42 @@ describe('quand on parle enfin, dire POURQUOI', () => {
 
 describe('le démarrage de l’app consulte réellement cette politique', () => {
   // Une politique que personne n'applique laisse la bannière s'afficher comme avant.
-  const index = readFileSync(new URL('../index.ts', import.meta.url), 'utf8')
+  /** La surveillance posée par `index.ts`, jouée avec une horloge et une fenêtre simulées. */
+  function surveillance() {
+    const envoyer = vi.fn((_canal: string, _resultat: PreflightResult) => undefined)
+    const horloge = { ecoule: 0 }
+    const veille = appelUnique(lireLeCode('src/main/index.ts'), 'watchAppPreflight')
+    const sonder = evaluer(veille.arguments![0], {
+      console: { log: () => undefined },
+      Date,
+      startBrainCuration: () => ({ status: 'skipped' }),
+      ensureBrainServerStarted: async () => ({ status: 'unavailable', detail: 'port occupé' }),
+      decidePreflightAnnouncement: (brut: PreflightResult, contexte: AnnounceContext) =>
+        decidePreflightAnnouncement(brut, { ...contexte, elapsedMs: horloge.ecoule }),
+      DEFAULT_BRAIN_GRACE_MS,
+      BrowserWindow: { getAllWindows: () => [{ webContents: { send: envoyer } }] }
+    }) as (brut: PreflightResult) => void
+    return { envoyer, horloge, sonder }
+  }
 
-  it('la décision est prise AVANT de pousser le résultat au renderer', () => {
-    const decide = index.indexOf('decidePreflightAnnouncement(raw, {')
-    const pousse = index.indexOf("webContents.send('preflight:result'", decide)
-    expect(decide).toBeGreaterThan(-1)
-    expect(pousse).toBeGreaterThan(decide)
+  it('se tait pendant la grâce, puis envoie le résultat enrichi du pourquoi', async () => {
+    const { envoyer, horloge, sonder } = surveillance()
+    sonder(resultat(['brain']))
+    expect(envoyer).not.toHaveBeenCalled()
+
+    // La tentative de démarrage rend sa raison entre les deux sondes.
+    await new Promise((suite) => setImmediate(suite))
+    horloge.ecoule = DEFAULT_BRAIN_GRACE_MS
+    sonder(resultat(['brain']))
+    expect(envoyer).toHaveBeenCalledTimes(1)
+    const [canal, envoye] = envoyer.mock.calls[0]
+    expect(canal).toBe('preflight:result')
+    expect(detailBrain(envoye)).toContain('port occupé')
   })
 
-  it('une décision de se taire coupe court', () => {
-    expect(index).toMatch(/if \(!decision\.announce\) return/)
-  })
-
-  it('c’est le résultat ENRICHI qui part, pas le brut', () => {
-    // Sinon le « pourquoi » calculé après la grâce n'atteindrait jamais l'écran.
-    expect(index).toMatch(/const result = decision\.result/)
-  })
-
-  it('la tentative de démarrage est mémorisée pour nourrir ce pourquoi', () => {
-    expect(index).toMatch(/brainLaunch = \{ status: r\.status, detail: r\.detail \}/)
+  it('n’attend pas pour une panne qui ne se répare pas seule', () => {
+    const { envoyer, sonder } = surveillance()
+    sonder(resultat(['claude']))
+    expect(envoyer).toHaveBeenCalledTimes(1)
   })
 })

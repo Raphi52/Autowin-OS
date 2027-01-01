@@ -1,4 +1,5 @@
 import { useContext, useEffect, useId, useMemo, useState, type RefObject } from 'react'
+import { Glyphe } from '../apparence/icones'
 import {
   MAX_QUESTION_COUNCIL,
   MIN_MEMBRES_COUNCIL,
@@ -252,7 +253,7 @@ export function Council({
                   title={t('council.retirer', { numero: i + 1 })}
                   onClick={() => choisir(sieges.filter((_, rang) => rang !== i))}
                 >
-                  ×
+                  <Glyphe>×</Glyphe>
                 </button>
               )}
             </div>
@@ -315,7 +316,7 @@ export function Council({
           disabled={!suivant || sieges.length >= options.length}
           onClick={() => suivant && choisir([...sieges, cle(suivant)])}
         >
-          {t('council.ajouter')}
+          <Glyphe>{t('council.ajouter')}</Glyphe>
         </button>
         <span id={explication} role="status">
           {refusPrecedent?.motif && !choix && <strong>{refusPrecedent.motif} </strong>}

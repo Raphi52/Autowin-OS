@@ -28,7 +28,7 @@ describe('RunWorktreeCoordinator — une copie disparue le DIT', () => {
   const RUN = 'command-edit-fantome'
   const CHEMIN_ABSENT = 'C:/chemin/qui/n/existe/pas/agent__command-edit-fantome'
 
-  function coordinateur() {
+  function coordinateur(copieNotee?: boolean, chemin = CHEMIN_ABSENT) {
     const manager = {
       // La branche de secours survit : le gestionnaire connaît donc encore cet id, exactement
       // comme en production. C'est ce qui met la purge en échec — le test doit le reproduire.
@@ -48,7 +48,8 @@ describe('RunWorktreeCoordinator — une copie disparue le DIT', () => {
           repoId: 'depot',
           runId: RUN,
           agentName: 'Agent récupéré',
-          worktreePath: CHEMIN_ABSENT,
+          worktreePath: chemin,
+          worktreeAvailable: copieNotee,
           publication: 'blocked',
           files: [],
           attentionReason: 'merge-failed',
@@ -74,6 +75,17 @@ describe('RunWorktreeCoordinator — une copie disparue le DIT', () => {
     // `undefined` voudrait dire « on n'a pas regardé » : c'est précisément l'ambiguïté qui faisait
     // passer 21 copies disparues pour des runs vivants.
     expect(entree?.worktreeAvailable).toBe(false)
+  })
+
+  // run-1b420cde2049-1, 31/12/2026 : copie retirée à 02:36:20, notée `true` depuis sa création ; cinq
+  // secondes plus tard le lot relancé recevait l'ordre de la réunir, au lieu de sa branche de secours.
+  it('une copie notée présente puis retirée est dite absente ; une copie présente le reste', () => {
+    const dispo = (chemin: string) =>
+      coordinateur(true, chemin)
+        .activity()
+        .find((a) => a.agentId === RUN)?.worktreeAvailable
+    expect(dispo(CHEMIN_ABSENT)).toBe(false)
+    expect(dispo(process.cwd())).toBe(true)
   })
 
   it('n’efface ni l’entrée ni son chemin — la reprise reste adressable', () => {

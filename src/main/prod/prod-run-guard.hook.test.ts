@@ -1,19 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
+import { writeFileSync, mkdtempSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { scriptHookGardes } from '../../shared/garde-git-destructeur'
-import { refusReglageProd } from './prod-run-guard'
-import { reglagesCliAutowin } from '../providers/claude'
+import { reglagesCliAutowin, scriptDesGardesCourant } from '../providers/claude'
 
 // fix-ok: rouge mesuré 3/4 avant correctif — le hook PreToolUse (scriptHookGardes) ne contenait que refusGitDestructeur, sans refusReglageProd ; les 3 édits de ce fichier = création + faute de saisie, pas des essais à l'aveugle.
 // Faille 2 : les réglages de la protection de prod ne se touchent pas par le terminal
 // ni par les outils d'édition de l'agent, qui ne passent pas par la commande `run`.
+// Le script joué est celui que chaque agent reçoit : débrancher la garde de prod au lancement rougit ici.
 function hook(entree: unknown): string {
   const script = join(mkdtempSync(join(tmpdir(), 'garde-prod-')), 'garde.mjs')
-  writeFileSync(script, scriptHookGardes(refusReglageProd), 'utf8')
-  return spawnSync(process.execPath, [script], { input: JSON.stringify(entree), encoding: 'utf8' }).stdout
+  writeFileSync(script, scriptDesGardesCourant(), 'utf8')
+  // Le drapeau : sous l'Electron de l'app, `execPath` ouvrirait sinon une vraie fenêtre.
+  return spawnSync(process.execPath, [script], {
+    input: JSON.stringify(entree),
+    encoding: 'utf8',
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+  }).stdout
 }
 const refuse = (s: string) => JSON.parse(s).hookSpecificOutput.permissionDecision === 'deny'
 
@@ -29,9 +33,8 @@ describe('hook du CLI — réglages de la protection de prod', () => {
     expect(hook({ tool_name: 'Write', tool_input: { file_path: 'src/a.ts' } })).toBe('')
     expect(hook({ tool_name: 'Bash', tool_input: { command: 'git status' } })).toBe('')
   })
-  it('le hook est branché sur les outils d’édition et reçoit la garde prod au site d’appel', () => {
+  it('le hook est branché sur les outils d’édition', () => {
     const m = (reglagesCliAutowin('x') as { hooks: { PreToolUse: { matcher: string }[] } }).hooks.PreToolUse[0].matcher
     for (const t of ['Bash', 'PowerShell', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']) expect(m.split('|')).toContain(t)
-    expect(readFileSync(join(__dirname, '../providers/claude.ts'), 'utf8')).toMatch(/scriptHookGardes\(\s*refusReglageProd\s*[,)]/)
   })
 })

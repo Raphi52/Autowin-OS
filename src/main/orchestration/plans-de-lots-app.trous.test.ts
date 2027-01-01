@@ -382,3 +382,32 @@ describe('un service qui échoue ne casse ni le plan ni les lots voisins', () =>
     ])
   })
 })
+
+describe('un avis final rendu avant un redémarrage', () => {
+  const juge = (chefPrevenu?: true): PlanDeLots =>
+    ({
+      ...recu,
+      statut: 'bloque',
+      avertissements: [],
+      decisions: [],
+      lots: [{ ...recu.lots[0], etat: 'fait', apres: [] }],
+      jugementFinal: {
+        etat: 'refuse',
+        detail: 'il manque le menu',
+        ...(chefPrevenu ? { chefPrevenu } : {})
+      }
+    }) as unknown as PlanDeLots
+  const toursDuChef = async (plan: PlanDeLots): Promise<string[]> => {
+    const b = banc({
+      stockage: { lire: () => JSON.stringify({ plans: [plan] }), ecrire: () => undefined }
+    })
+    expect(b.lances).toEqual([])
+    await b.coord.surFinDeTour('conv-1', { ok: true })
+    return b.lances.map((l) => l.fil)
+  }
+
+  it('jamais annoncé, il réveille le chef à la fin de son prochain tour ; déjà annoncé, il se tait', async () => {
+    expect(await toursDuChef(juge())).toEqual(['conv-1'])
+    expect(await toursDuChef(juge(true))).toEqual([])
+  })
+})

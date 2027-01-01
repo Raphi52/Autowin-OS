@@ -30,11 +30,7 @@ vi.mock('node:os', async (importOriginal) => {
 
 afterEach(() => {
   for (const d of roots.splice(0)) {
-    try {
-      supprimerArbre(d)
-    } catch {
-      /* verrou Windows passager : le dossier temporaire sera purgé plus tard */
-    }
+    supprimerArbre(d)
   }
 })
 
@@ -255,7 +251,7 @@ describe('suppression coupée : les garde-fous tiennent', () => {
 
     // Un nouveau run recrée la même copie, et son dossier existe avant son lien git : c'est un travail
     // vivant, pas le dossier coupé. Sans lien, seule l'identité de création le distingue.
-    rmSync(chemin, { recursive: true, force: true })
+    supprimerArbre(chemin)
     await new Promise((resolve) => setTimeout(resolve, 30))
     mkdirSync(join(chemin, 'src'), { recursive: true })
     writeFileSync(join(chemin, 'src', 'travail.txt'), 'travail en cours de création')

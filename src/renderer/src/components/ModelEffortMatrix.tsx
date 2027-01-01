@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { useTextesChatPanneaux } from '../textes-ecrans/chat-panneaux'
 import type { OrchestratorModelOption } from './chat-view-model'
 import { effortLabel, sortEfforts } from './model-effort-labels'
@@ -147,7 +148,7 @@ export function ModelEffortMatrix({
           {/* « MODEL × EFFORT » : déjà en anglais, identique dans les deux langues. */}
           <strong>{title ?? 'MODEL × EFFORT'}</strong>
           <button type="button" aria-label={t('matrice.fermer')} onClick={onClose}>
-            ✕
+            <Glyphe>✕</Glyphe>
           </button>
         </header>
       )}

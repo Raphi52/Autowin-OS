@@ -1,7 +1,12 @@
-import { readFile, stat } from 'node:fs/promises'
+import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ensureAutowinAppData } from '../app/app-data'
-import { depotEnCours, deposerFichier, relireFichier } from '../gel/ecriture-hors-fil'
+import {
+  depotEnCours,
+  deposerFichier,
+  relireFichier,
+  relireHorsFil
+} from '../gel/ecriture-hors-fil'
 
 /**
  * LE MEME INDEX JSON SUR DISQUE, ecrit une seule fois.
@@ -49,9 +54,13 @@ const releverEmpreinte = (chemin: string): Promise<string> =>
 async function verifier(chemin: string, copie: CopieEnMemoire): Promise<void> {
   const empreinte = await releverEmpreinte(chemin)
   if (empreinte === copie.empreinte) return
-  const texte = empreinte === ABSENT ? undefined : await readFile(chemin, 'utf8')
   // Une écriture de l'app est partie ou s'est posée entre-temps : c'est elle qui fait foi.
-  if (enMemoire.get(chemin) !== copie || depotEnCours(chemin) !== undefined) return
+  const depassee = (): boolean =>
+    enMemoire.get(chemin) !== copie || depotEnCours(chemin) !== undefined
+  // Avant de lire aussi : ouvrir le fichier pendant son remplacement le ferait refuser.
+  if (depassee()) return
+  const texte = empreinte === ABSENT ? undefined : await relireHorsFil(chemin)
+  if (depassee()) return
   copie.texte = texte
   copie.empreinte = empreinte
 }

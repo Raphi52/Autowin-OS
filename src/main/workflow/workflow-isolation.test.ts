@@ -1,104 +1,147 @@
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AutowinOS } from '../app/os'
+import { noyauReel } from '../app/os-reel.test-helpers'
+import {
+  MARQUEUR_DEPOT_JETABLE,
+  PREFIXE_FIXTURE_ORCHESTRATION
+} from '../orchestration/fixture-orchestration'
+import { Orchestrator, type WorkflowRunOverride } from '../orchestration/orchestrator'
 
 /**
  * Le workflow d'un tour ne doit appartenir QU'À CE TOUR.
  *
- * Défaut visé (classé prioritaire par un audit adversarial le 2026-08-05) : `activeWorkflow` est un
- * champ MUTABLE et GLOBAL de l'instance `AutowinOS`. Il est posé autour d'un run puis retiré dans un
- * `finally`. Deux conversations qui tournent en même temps le partagent : la seconde écrase la
- * première, et le `finally` de l'une efface le workflow de l'autre. Un run correct est corrompu par
- * un run voisin.
- *
- * PORTÉE DE CETTE PREUVE — à lire avant de s'y fier. Ce test est STRUCTUREL : il lit la source, il
- * n'exécute pas deux conversations. Le dépôt emploie déjà cette forme là où un branchement ne se
- * constate pas sans lancer Electron (`workflow-selection.test.ts`, `workflow-bench-ipc.test.ts`).
- * Elle prouve que l'état partagé a DISPARU, pas qu'aucune contamination ne subsiste par un autre
- * chemin. Le jour où un harnais sait instancier `AutowinOS`, le vrai test est : deux conversations
- * entrelacées, chacune conserve son workflow — et il doit remplacer celui-ci, pas s'y ajouter.
+ * Défaut visé : un champ partagé de l'instance portait le workflow, posé autour d'un run puis retiré
+ * dans un `finally`. Deux conversations en même temps se l'écrasaient, et la fin de l'une effaçait
+ * celui de l'autre. Ici deux demandes s'entrelacent vraiment dans le même noyau.
  */
+afterEach(() => vi.restoreAllMocks())
 
-const os = readFileSync(new URL('../app/os.ts', import.meta.url), 'utf8')
+const nomme = (name: string): WorkflowRunOverride => ({
+  identity: { name, source: 'manuel' },
+  instructionFor: () => undefined
+})
+
+/** Le noyau réel ; seul le travail de l'orchestrateur est remplacé, et retenu jusqu'à `finir`. */
+function noyauRetenu(): {
+  os: AutowinOS
+  vus: () => Array<string | undefined>
+  finir: (rang: number) => void
+  partis: (combien: number) => Promise<void>
+} {
+  const { os } = noyauReel()
+  const lances: Array<{ orchestrateur: Orchestrator; finir: () => void }> = []
+  let annoncer = (): void => {}
+  vi.spyOn(Orchestrator.prototype, 'run').mockImplementation(function (this: Orchestrator) {
+    return new Promise((rendre) => {
+      lances.push({ orchestrateur: this, finir: () => rendre({ result: '' } as never) })
+      annoncer()
+    })
+  })
+  return {
+    os,
+    vus: () => lances.map((l) => l.orchestrateur.deps.currentWorkflow?.()?.identity?.name),
+    finir: (rang) => lances[rang]!.finir(),
+    partis: async (combien) => {
+      while (lances.length < combien) await new Promise<void>((suite) => (annoncer = suite))
+    }
+  }
+}
+
+const lancer = (
+  os: AutowinOS,
+  tache: string,
+  fil: string,
+  options: Parameters<AutowinOS['runTask']>[17] = {}
+): Promise<unknown> =>
+  os.runTask(
+    tache,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    fil,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    [],
+    undefined,
+    options
+  )
 
 describe('isolation du workflow entre conversations', () => {
-  it('le workflow ne survit pas dans un champ d’instance partagé', () => {
-    // `private activeWorkflow?: ...` est LA cause : un seul emplacement pour tous les tours.
-    expect(os).not.toMatch(/private\s+activeWorkflow\s*[?:]/)
+  it('deux demandes entrelacées gardent chacune leur workflow, même quand l’autre finit', async () => {
+    const { os, vus, finir, partis } = noyauRetenu()
+    // Le choix fait pour le fil : le modèle qui choisit est remplacé, sa pose reste la vraie.
+    vi.spyOn(os as never, 'poseWorkflowDynamique').mockImplementation((async (
+      _tache: string,
+      fil: string
+    ) => nomme(`choix de ${fil}`)) as never)
+    const premiere = lancer(os, 'bonjour', 'conv-A')
+    await partis(1)
+    const seconde = lancer(os, 'bonsoir', 'conv-B')
+    await partis(2)
+    expect(vus()).toEqual(['choix de conv-A', 'choix de conv-B'])
+
+    finir(0)
+    await premiere
+    expect(vus()).toEqual(['choix de conv-A', 'choix de conv-B'])
+    finir(1)
+    await seconde
   })
 
-  it('aucun `finally` ne remet le workflow partagé à zéro — il n’y a plus rien à remettre', () => {
-    // `os.ts:707` : `if (posed) this.activeWorkflow = undefined`. Ce retrait n'existe QUE parce que
-    // la pose est globale — et c'est lui qui, chez un run concurrent, efface le workflow d'un autre
-    // tour. Sa disparition est le signe que le workflow voyage désormais avec son run.
-    expect(os).not.toMatch(/this\.activeWorkflow\s*=/)
+  it('un workflow imposé à une demande ne déborde pas sur la suivante', async () => {
+    const { os, vus, finir, partis } = noyauRetenu()
+    vi.spyOn(os as never, 'poseWorkflowDynamique').mockResolvedValue(undefined as never)
+    const premiere = lancer(os, 'bonjour', 'conv-A', { workflowOverride: nomme('imposé') })
+    await partis(1)
+    const seconde = lancer(os, 'bonsoir', 'conv-B')
+    await partis(2)
+    expect(vus()).toEqual(['imposé', undefined])
+    finir(0)
+    finir(1)
+    await Promise.all([premiere, seconde])
   })
 
-  /**
-   * La preuve POSITIVE : sans elle, supprimer le champ pourrait n'avoir que déplacé l'état partagé.
-   *
-   * Le cadrage prévoyait de passer le workflow en paramètre de `run()` — 13 sites d'appel à
-   * traverser. La mesure a révélé mieux : `this.orchestrator` n'était utilisé qu'à DEUX endroits,
-   * sa construction et l'unique `run()`. Construire l'orchestrateur PAR RUN donne à chaque tour sa
-   * propre closure `currentWorkflow`, sans toucher un seul des 13 sites. Le workflow ne peut plus
-   * fuir d'un run à l'autre parce qu'il n'existe plus d'endroit où il pourrait être partagé.
-   */
-  it('chaque run construit son orchestrateur, avec SA closure de workflow', () => {
-    // Un override explicite reste propre au run ; sinon le workflow du tour est résolu normalement.
-    // Depuis c55b4bb2 (2026-10-22), le workflow résolu passe par UN filtre nommé,
-    // `workflowSansScoutPourSelection` : fonction PURE de (workflow, tâche) qui rend une copie, sans
-    // aucun état partagé (`selection-sans-scout.ts`). Le motif l'admet, LUI seul et par son nom :
-    // tout autre intermédiaire — un champ, un cache, une autre fonction — refait rougir la garde.
-    // La relecture finale d'un plan de lots part SANS workflow (`undefined`) : rien à partager entre fils.
-    // Rouge mesuré par heal : 1 test sur 17 499 de la suite complète.
-    expect(os).toMatch(
-      /const workflowDuRun\s*=\s*(?:jugementPlan === 'final'\s*\?\s*undefined\s*:\s*\(?)?runOptions\.workflowOverride\s*\?\?\s*(?:workflowSansScoutPourSelection\(\s*)?\(?await this\.poseConversationWorkflow\(/
-    )
-    expect(os).toMatch(
-      /import \{[^}]*\bworkflowSansScoutPourSelection\b[^}]*\} from '\.\.\/scout\/selection-sans-scout'/
-    )
-    /*
-     * …puis enfermé dans un orchestrateur bâti pour lui seul, via la fabrique.
-     *
-     * La fabrique reçoit un SECOND argument depuis le 2026-09-06 — la tâche, pour reconnaître le
-     * préfixe de la fixture d'orchestration. L'ancienne forme exigeait `(workflowDuRun)` EXACTEMENT
-     * et rougissait sur cet ajout, alors que l'invariant qu'elle protège — un orchestrateur par run,
-     * avec SA closure — est intact. On exige donc le premier argument et on laisse la suite libre :
-     * verrouiller une signature entière, c'est faire tomber la garde à chaque paramètre ajouté,
-     * jusqu'à ce que quelqu'un la desserre pour de mauvaises raisons.
-     */
-    expect(os).toMatch(/const orchestrator = this\.orchestrateurPour\(\s*workflowDuRun[,)]/)
-    /*
-     * Le CORPS entier de la fabrique, pas une signature sur une ligne ni une fenêtre de N caractères
-     * (2026-09-28) : depuis cba6e809 (2026-09-17), l'ajout du paramètre `workspace` a mis la
-     * signature sur plusieurs lignes — l'ancien motif `orchestrateurPour\(workflow\?:` ne la trouvait
-     * plus —, et deux commentaires ont repoussé la closure à 1 814 caractères, au-delà de la fenêtre
-     * de 1 600. L'invariant, lui, n'avait pas changé. Et c'est CHAQUE orchestrateur construit
-     * par la fabrique qui doit porter la closure — la branche fixture comprise —, pas « au moins
-     * une occurrence quelque part après la signature ».
-     */
-    const code = os.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
-    const signature = code.search(
-      /orchestrateurPour\(\s*workflow\?: WorkflowRunOverride[^)]*\)[^{]*\{/
-    )
-    expect(signature).toBeGreaterThanOrEqual(0)
-    const fermeture = (texte: string, depuis: number, ouvre: string, ferme: string): number => {
-      let profondeur = 0
-      for (let i = depuis; i < texte.length; i++) {
-        if (texte[i] === ouvre) profondeur++
-        else if (texte[i] === ferme && --profondeur === 0) return i
-      }
-      throw new Error(`${ouvre} non fermé à partir de ${depuis}`)
+  it('la relecture finale d’un plan de lots part sans workflow, ni choisi ni imposé', async () => {
+    const { os, vus, finir, partis } = noyauRetenu()
+    const choix = vi.spyOn(os as never, 'poseWorkflowDynamique')
+    const relecture = lancer(os, '/judge relis le plan', 'conv-A', {
+      jugementPlan: 'final',
+      workflowOverride: nomme('imposé')
+    })
+    await partis(1)
+    expect(vus()).toEqual([undefined])
+    expect(choix).not.toHaveBeenCalled()
+    finir(0)
+    await relecture
+  })
+
+  /** Les réponses constantes des instances de test passent par une autre construction : même règle. */
+  it('l’orchestrateur aux réponses constantes porte lui aussi le workflow de SON run', () => {
+    const { os, travail } = noyauReel({ depot: true })
+    writeFileSync(join(travail, MARQUEUR_DEPOT_JETABLE), '')
+    const fabrique = os as unknown as {
+      orchestrateurPour(w: WorkflowRunOverride, tache: string, dossier: string): Orchestrator
     }
-    const ouverture = code.indexOf('{', signature)
-    const corps = code.slice(ouverture, fermeture(code, ouverture, '{', '}') + 1)
-    const constructions: string[] = []
-    let i = corps.indexOf('new Orchestrator(')
-    while (i >= 0) {
-      const debut = i + 'new Orchestrator'.length
-      constructions.push(corps.slice(debut, fermeture(corps, debut, '(', ')') + 1))
-      i = corps.indexOf('new Orchestrator(', debut)
+    const arguments_ = process.argv
+    process.argv = [...arguments_, '--isolated-test-instance']
+    try {
+      const batis = ['un', 'deux'].map((nom) =>
+        fabrique.orchestrateurPour(nomme(nom), `${PREFIXE_FIXTURE_ORCHESTRATION} nominal`, travail)
+      )
+      // C'est bien la construction aux réponses constantes : son registre n'est pas celui de l'app.
+      expect(batis.map((o) => o.deps.registry === os.registry)).toEqual([false, false])
+      expect(batis.map((o) => o.deps.currentWorkflow?.()?.identity?.name)).toEqual(['un', 'deux'])
+    } finally {
+      process.argv = arguments_
     }
-    expect(constructions.length).toBeGreaterThan(0)
-    for (const args of constructions) expect(args).toContain('currentWorkflow: () => workflow')
   })
 })

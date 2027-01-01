@@ -5,7 +5,6 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
-  rmSync,
   statSync,
   utimesSync,
   writeFileSync
@@ -13,6 +12,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import {
   avecAvertissementDesTests,
   avecGardeEcriture,
@@ -35,6 +35,7 @@ import {
  * LA GARDE D'ÉCRITURE HORS COPIE BRANCHÉE SUR LES TROIS OUTILS, comme la garde npm : Claude par ses
  * réglages de lancement, Grok et Codex par leurs contrôles personnels. Le script lui-même est testé
  * dans `scripts/garde-ecriture-hors-copie.test.mjs`.
+ * Le branchement dans un vrai lancement : `src/main/providers/claude.controles-du-lancement.test.ts`.
  * fix-ok: rouge mesuré sur le code d'avant (8 échecs sur 10), puis passage à `avecGardeEcriture`
  * parce que claude.garde-onfailure.test.ts:223 fige l'appel de la garde npm sur une ligne.
  */
@@ -57,7 +58,7 @@ beforeEach(() => {
   dossier = mkdtempSync(join(tmpdir(), 'garde-ecriture-branchement-'))
 })
 afterEach(() => {
-  rmSync(dossier, { recursive: true, force: true })
+  supprimerArbre(dossier)
 })
 
 describe('Claude — la garde d’écriture dans les réglages de lancement', () => {
@@ -164,13 +165,6 @@ describe('Claude — la garde d’écriture dans les réglages de lancement', ()
       expect(Date.now() - statSync(source).mtimeMs).toBeGreaterThan(7 * 24 * 3600 * 1000)
     }
   )
-
-  it('le tour Claude passe la copie de lancement aux réglages, à côté de la garde npm', () => {
-    const source = readFileSync(join(__dirname, 'claude.ts'), 'utf8')
-    expect(source).toMatch(
-      /const reglages = reglagesCliAutowin\(\s*hookGarde,\s*await gardeNpmDuLancement\(settingsDir, modAutowin\)\s*\)[\s\S]*?avecGardeEcriture\(\s*avecAvertissementDesTests\(reglages, hookTests\),\s*await gardeEcritureDuLancement\(settingsDir, modAutowin\)\s*\)/
-    )
-  })
 })
 
 describe('Grok — contrôle personnel garde-ecriture.json', () => {

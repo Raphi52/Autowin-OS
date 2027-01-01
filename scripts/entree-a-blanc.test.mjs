@@ -1,9 +1,10 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../src/main/fichiers/fs-supprimer.ts'
 import { entrerLeTravailDeLaCopie, ouvrirLaCopieDeTache } from '../src/main/copies/copie-de-tache.ts'
 import { entreeABlanc } from './entree-a-blanc.mjs'
 
@@ -17,7 +18,7 @@ import { entreeABlanc } from './entree-a-blanc.mjs'
 
 const dossiers = []
 afterEach(() => {
-  for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true })
+  for (const d of dossiers.splice(0)) supprimerArbre(d)
 })
 
 const ENV = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }

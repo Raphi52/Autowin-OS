@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import type { ControlerUnArbre, VerdictDUnArbre } from '../store/controle-de-la-fusion-du-run'
 import type { EntreeEnGroupe } from './entree-groupee'
 import { EntreesDuProjet, type TravailAEntrer } from './file-par-projet'
@@ -11,7 +12,7 @@ vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 })
 
 const depots: string[] = []
 afterEach(() => {
-  for (const depot of depots.splice(0)) rmSync(depot, { recursive: true, force: true })
+  for (const depot of depots.splice(0)) supprimerArbre(depot)
 })
 
 /**

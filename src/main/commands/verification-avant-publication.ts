@@ -15,7 +15,12 @@ import {
   fusionnerRapportsVitest,
   verifyTimeoutMs
 } from './verify-command'
-import { LIGNE_DE_COMMANDE_MAX, sourceDuLanceurVitest } from './lanceur-vitest'
+import {
+  fichiersEnCours,
+  LIGNE_DE_COMMANDE_MAX,
+  sourceDuLanceurVitest,
+  sourceDuSuiviDesFichiers
+} from './lanceur-vitest'
 import { refusAvecIssue } from '../chat/issue-de-refus'
 import { sansSequencesAnsi } from '../../shared/ansi'
 import { readTestsCitant } from '../git/git-read-main'
@@ -481,6 +486,13 @@ export async function mesurerAvecRapport(
   const drapeauxDeRapport = scriptVitestUnique(workspaceRoot)
     ? ['--reporter=default', '--reporter=json', `--outputFile=${rapportVers}`]
     : []
+  // Bornes de l'appelant : longue suite que personne ne regarde. Coupée, elle doit nommer ce qui la retenait.
+  const suiviVers = join(dossierDeRapport, 'suivi.txt')
+  if (plafond && drapeauxDeRapport.length) {
+    const suivi = join(dossierDeRapport, 'suivi.mjs')
+    writeFileSync(suivi, sourceDuSuiviDesFichiers(suiviVers), 'utf8')
+    drapeauxDeRapport.push(`--reporter=${suivi}`)
+  }
   let argv: string[]
   let etiquette: string
   let parPortee = false
@@ -559,7 +571,19 @@ export async function mesurerAvecRapport(
     const coupeAuPlafond = issue.exitCode === null
     const rapport =
       !coupeAuPlafond && existsSync(rapportVers) ? readFileSync(rapportVers, 'utf8') : undefined
-    return { ...issue, command: etiquette, parPortee, ...(rapport ? { rapport } : {}) }
+    const enCours =
+      coupeAuPlafond && existsSync(suiviVers)
+        ? fichiersEnCours(readFileSync(suiviVers, 'utf8')).map((f) =>
+            relative(workspaceRoot, f).split(sep).join('/')
+          )
+        : []
+    return {
+      ...issue,
+      command: etiquette,
+      parPortee,
+      ...(rapport ? { rapport } : {}),
+      ...(enCours.length ? { enCoursALaCoupure: enCours } : {})
+    }
   } finally {
     try {
       supprimerArbre(dossierDeRapport)

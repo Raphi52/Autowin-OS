@@ -994,6 +994,29 @@ export function reparerLot(plan: PlanDeLots, rang: number): PlanDeLots | undefin
   return avecLot(relance.plan, rang, { reparation: { essai: faits + 1, raison: lot.raison ?? '' } })
 }
 
+/**
+ * Un lot passé « fait » par les contrôles automatiques n'a jamais été reçu : un chiffre visé et manqué
+ * n'avait alors aucune place sur sa ligne. Seul l'écart s'ajoute ; l'issue, sa raison et sa date restent.
+ */
+function noterLEcartDUnLotFait(
+  plan: PlanDeLots,
+  lot: LotDuPlan,
+  preuve: unknown,
+  ecart: unknown
+): { ok: true; plan: PlanDeLots } | { ok: false; erreur: string } {
+  const controle = verifierPreuveEtEcart(
+    plan,
+    { du: `du lot ${lot.rang}`, sujet: `le lot ${lot.rang}`, critere: lot.critere },
+    preuve,
+    ecart
+  )
+  if (!controle.ok) return controle
+  const { sousLeBut } = controle.champs
+  if (!sousLeBut)
+    return { ok: false, erreur: `le lot ${lot.rang} est déjà fait : seul un écart s’y ajoute.` }
+  return { ok: true, plan: avecLot(plan, lot.rang, { sousLeBut }) }
+}
+
 /** Une réception individuelle peut débloquer le plan sans consommer un tour. */
 export function validerLot(
   plan: PlanDeLots,
@@ -1005,6 +1028,7 @@ export function validerLot(
   const lot = plan.lots.find((l) => l.rang === rang)
   if (!lot)
     return { ok: false, erreur: `lot ${rang} inconnu : le plan a ${plan.lots.length} lots.` }
+  if (lot.etat === 'fait' && !lot.sousLeBut) return noterLEcartDUnLotFait(plan, lot, preuve, ecart)
   // « attend-publication » : son travail peut entrer par une autre copie que le run guetté, qui ne
   // publiera alors jamais. Sans ce geste, le plan attendrait sans fin.
   if (lot.etat !== 'echec' && lot.etat !== 'a-recevoir' && lot.etat !== 'attend-publication')

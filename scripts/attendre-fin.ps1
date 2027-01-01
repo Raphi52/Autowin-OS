@@ -36,7 +36,7 @@ $TOUJOURS = "dis en une phrase à l'utilisateur où tu en es, puis relance cette
 
 function Rendre([int]$code, [string]$message) {
   $duree = [int]((Get-Date) - $depart).TotalSeconds
-  if ($Journal -and (Test-Path -LiteralPath $Journal)) {
+  if ($Lignes -gt 0 -and $Journal -and (Test-Path -LiteralPath $Journal)) {
     Get-Content -LiteralPath $Journal -Tail $Lignes -Encoding UTF8
   }
   Write-Output "[attendre-fin] $message (attente : $duree s)"
@@ -110,6 +110,8 @@ while ($parent -and $lignee -notcontains $parent) {
   $parent = $processus.ParentProcessId
 }
 if ([QuiTient]::Lesquels($Journal) | Where-Object { $lignee -contains $_ }) {
+  # Ne pas en montrer la fin : chaque ligne lue s'y réécrirait, donc resterait toujours à lire.
+  $Lignes = 0
   Rendre 2 'ce journal est celui de ta propre commande : donne le fichier annoncé au lancement du travail attendu'
 }
 

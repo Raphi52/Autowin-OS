@@ -1,3 +1,4 @@
+import { IconeGeste } from '../apparence/icones'
 import { useEffect, useRef, useState } from 'react'
 import type { ContextGauge } from '../../../shared/context-gauge'
 import { tokensCourts, type ContexteDetaille } from '../../../shared/contexte-detaille'
@@ -283,7 +284,10 @@ function ListeContexte({
   return (
     <details className="ctx-liste" open={ouverte} data-testid={testid}>
       <summary>
-        <span>{titre}</span>
+        <span>
+          <IconeGeste nom="deplier" taille={14} />
+          {titre}
+        </span>
         <span className="ctx-nombre">{elements.length}</span>
       </summary>
       <ul>

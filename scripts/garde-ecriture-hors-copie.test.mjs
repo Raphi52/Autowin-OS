@@ -7,13 +7,13 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
-  rmSync,
   symlinkSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { supprimerArbre } from '../src/main/fichiers/fs-supprimer.ts'
 import { AUTOWIN_APP_DATA_DIR } from '../src/shared/app-identity'
 import {
   copieDe,
@@ -963,7 +963,7 @@ describe('le script lancé comme un contrôle « avant outil »', () => {
     git('worktree', 'add', '-q', '--detach', copie)
   })
   afterAll(() => {
-    if (racine) rmSync(racine, { recursive: true, force: true })
+    if (racine) supprimerArbre(racine)
   })
 
   it('la sonde réelle reconnaît une copie faite par git worktree add', () => {

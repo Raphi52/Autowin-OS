@@ -1,14 +1,32 @@
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createShadowRoutingRuntime, resolveShadowRoutingEnabled } from './model-routing-shadow'
 import {
   DEFAULT_SHADOW_ROUTING_PILOT,
   loadShadowRoutingPilotSetting,
   saveShadowRoutingPilotSetting
 } from './model-routing-shadow-setting'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import { accepteTout } from '../app/fausse-fenetre.test-helpers'
+import {
+  appels,
+  appelUnique,
+  evaluer,
+  lireLeCode,
+  nomDonneA
+} from '../app/structure-du-code.test-helpers'
+import { chargerLePont } from '../../preload/pont.test-helpers'
+
+const canauxPoses = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
+vi.mock('electron', () => ({
+  app: { getPath: () => '', on: vi.fn() },
+  ipcMain: { handle: (nom: string, f: (...args: unknown[]) => unknown) => canauxPoses.set(nom, f) },
+  BrowserWindow: { getAllWindows: () => [] }
+}))
+vi.mock('../ipc/ipc-senders', () => ({ assertTrustedRendererSender: () => undefined }))
+
+import { registerModelesEtTopologieIpc } from '../ipc/chat-modeles-et-topologie'
 
 function observationsPath(label: string): string {
   return join(
@@ -125,34 +143,78 @@ describe('reglage persistant du pilote shadow', () => {
 })
 
 describe('cablage du pilote shadow dans le process principal', () => {
-  const main = sourceProcessPrincipal()
+  const index = lireLeCode('src/main/index.ts')
 
-  it('alimente le runtime avec le reglage persistant, reassignable pour le sink de trace', () => {
-    expect(main).toMatch(/let shadowRoutingRuntime = createShadowRoutingRuntime\(/)
-    expect(main).toMatch(/loadShadowRoutingPilotSetting\(shadowRoutingPilotPath\)\.enabled/)
-    expect(main).toMatch(/if \(shadowRoutingRuntime\.enabled\) shadowRoutingRuntime\.observer/)
+  it('alimente le runtime avec le reglage persistant', () => {
+    const [creation] = appels(index, 'createShadowRoutingRuntime')
+    const creer = vi.fn()
+    for (const enabled of [true, false]) {
+      evaluer(creation, {
+        createShadowRoutingRuntime: creer,
+        loadShadowRoutingPilotSetting: () => ({ enabled })
+      })
+      expect(creer.mock.lastCall?.[2]).toBe(enabled)
+    }
+  })
+
+  it('le sink de trace relit le runtime a chaque evenement : la bascule prend effet sans redemarrage', () => {
+    const [creation] = appels(index, 'createShadowRoutingRuntime')
+    const nom = nomDonneA(creation)
+    const observe = vi.fn()
+    const etat: Record<string, unknown> = { [nom]: { enabled: false, observer: { observe } } }
+    const sink = evaluer(appelUnique(index, 'installTraceEventSink').arguments![0]!, etat) as (
+      evenement: unknown
+    ) => void
+    sink({ conversationId: 'conv-1' })
+    expect(observe).not.toHaveBeenCalled()
+    etat[nom] = { enabled: true, observer: { observe } }
+    sink({ conversationId: 'conv-1' })
+    expect(observe).toHaveBeenCalledWith({ conversationId: 'conv-1' })
   })
 
   it('expose la bascule par IPC et reconstruit le runtime a l enregistrement', () => {
-    expect(main).toMatch(/ipcMain\.handle\('os:shadowRoutingPilot:get'/)
-    expect(main).toMatch(/ipcMain\.handle\('os:shadowRoutingPilot:set'/)
-    expect(main).toMatch(
-      /saveShadowRoutingPilotSetting\(shadowRoutingPilotPath[\s\S]{0,400}shadowRoutingRuntime = createShadowRoutingRuntime\(/
-    )
+    const root = mkdtempSync(join(tmpdir(), 'autowin-shadow-ipc-'))
+    const reglage = join(root, 'model-routing-shadow-pilot.json')
+    const { canaux, ctx } = poserLesCanaux({
+      shadowRoutingPilotPath: reglage,
+      shadowRoutingObservationsPath: join(root, 'observations-v1.jsonl'),
+      shadowRoutingPilotState: (recu = loadShadowRoutingPilotSetting(reglage)) => recu,
+      shadowRoutingRuntime: { enabled: false }
+    })
+    vi.stubEnv(ENV, '')
+    try {
+      expect(canaux.get('os:shadowRoutingPilot:get')!({})).toEqual({ enabled: false })
+      expect(canaux.get('os:shadowRoutingPilot:set')!({}, true)).toEqual({ enabled: true })
+      expect(canaux.get('os:shadowRoutingPilot:get')!({})).toEqual({ enabled: true })
+      expect(ctx.shadowRoutingRuntime).toMatchObject({ enabled: true })
+      canaux.get('os:shadowRoutingPilot:set')!({}, false)
+      expect(ctx.shadowRoutingRuntime).toEqual({ enabled: false })
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('renvoie l utilisateur au reglage de l app, pas a une variable d environnement', () => {
-    const reason = /reason:\s*'([^']*[Rr]outeur shadow[^']*)'/.exec(main)?.[1]
-    expect(reason).toBeDefined()
+    const { canaux } = poserLesCanaux({ shadowRoutingRuntime: { enabled: false } })
+    const { reason } = canaux.get('os:shadowRoute:recommend')!({}, 'build') as { reason: string }
     expect(reason).toMatch(/Settings/)
-    expect(reason).not.toMatch(/AUTOWIN_MODEL_ROUTING_SHADOW_ENABLED/)
+    expect(reason).not.toContain(ENV)
   })
 
-  it('expose la bascule sur les deux contrats preload', () => {
-    for (const relative of ['../../preload/index.ts', '../../preload/index.d.ts']) {
-      const source = readFileSync(new URL(relative, import.meta.url), 'utf8')
-      expect(source).toMatch(/shadowRoutingPilot/)
-      expect(source).toMatch(/setShadowRoutingPilot/)
-    }
+  it('expose la bascule au preload', async () => {
+    const { api, appels: joues } = await chargerLePont()
+    await api.shadowRoutingPilot()
+    await api.setShadowRoutingPilot(true)
+    expect(joues).toEqual([['os:shadowRoutingPilot:get'], ['os:shadowRoutingPilot:set', true]])
   })
 })
+
+/** Les vrais canaux de routage ; le reste du démarrage accepte tout sans rien faire. */
+function poserLesCanaux(etat: Record<string, unknown>) {
+  canauxPoses.clear()
+  const ctx = new Proxy(etat, {
+    get: (cible, cle) => (cle in cible ? cible[cle as string] : accepteTout())
+  })
+  registerModelesEtTopologieIpc(ctx as never)
+  return { canaux: canauxPoses, ctx }
+}

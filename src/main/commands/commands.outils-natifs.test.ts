@@ -7,7 +7,15 @@ import { parseTaskInput } from '../task-manager/task-manager-ipc'
 import { TaskStore } from '../task-manager/task-store'
 import { lirePlanDeLots } from '../../shared/plan-de-lots'
 import { APP_DESTINATIONS } from '../../shared/navigation'
+import type ts from 'typescript'
 import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import {
+  affectations,
+  analyser,
+  appelUnique,
+  evaluer,
+  option
+} from '../app/structure-du-code.test-helpers'
 
 /*
  * LES OUTILS DU CHAT RATTRAPENT LES OUTILS NATIFS DE CLAUDE (lot 6, 2026-10-31).
@@ -187,22 +195,29 @@ describe('(b) task_update et task_delete : l’agent peut modifier et supprimer'
     expect(store.getTask(id)).toBeUndefined()
   })
 
-  it('index.ts branche les trois gestes de l’écran sur bus.taskManager', () => {
-    const source = sourceProcessPrincipal()
-    const debut = source.indexOf('bus.taskManager = {')
-    const zone = source.slice(debut, source.indexOf('}', debut))
-    expect(zone).toContain('get: (id) => scheduledTasks.getTask(id)')
-    expect(zone).toContain('update: (id, input) => scheduledTasks.update(id, input)')
-    expect(zone).toContain('remove: (id) => scheduledTasks.remove(id)')
+  it('le démarrage branche les trois gestes de l’écran sur bus.taskManager', () => {
+    const [branchement] = affectations(analyser(sourceProcessPrincipal()), 'bus.taskManager')
+    const gestes = evaluer(branchement!.right, {
+      scheduledTasks: {
+        getTask: (id: string) => ['lue', id],
+        update: (id: string, saisie: unknown) => ['modifiée', id, saisie],
+        remove: (id: string) => ['supprimée', id]
+      }
+    }) as Record<string, (...args: unknown[]) => unknown>
+    expect(gestes.get!('t1')).toEqual(['lue', 't1'])
+    expect(gestes.update!('t1', { title: 'x' })).toEqual(['modifiée', 't1', { title: 'x' }])
+    expect(gestes.remove!('t1')).toEqual(['supprimée', 't1'])
   })
 
-  // Le `.map` retirait annotations et types pour les étapes de workflow.
+  // Une recopie champ par champ retirait annotations et types pour les étapes de workflow.
   it('le catalogue d’un nœud de workflow garde annotations et types', () => {
-    const source = sourceProcessPrincipal()
-    const debut = source.indexOf('catalogue: () =>')
-    const zone = source.slice(debut, source.indexOf('amorcerRegistreOutils()', debut))
-    expect(zone).toContain('OUTILS_NOEUD_SKILL')
-    expect(zone).not.toContain('.map(')
+    const pose = appelUnique(analyser(sourceProcessPrincipal()), 'os.setSkillCommandRunner')
+    const permis = { name: 'permis', annotations: { readOnlyHint: true }, inputSchema: {} }
+    const catalogue = evaluer(option(pose, 'catalogue') as ts.Expression, {
+      bus: { catalog: () => [permis, { name: 'orchestrate' }] },
+      OUTILS_NOEUD_SKILL: ['permis']
+    }) as () => unknown[]
+    expect(catalogue()).toEqual([permis])
   })
 
   // Le chef a tranché : un `verify` rejoué après une coupure lancerait deux suites.

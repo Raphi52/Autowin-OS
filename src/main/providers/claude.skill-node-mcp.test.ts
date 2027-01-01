@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   ClaudeCliAdapter,
   MARGE_DELAI_OUTIL_MCP_MS,
@@ -7,9 +7,12 @@ import {
   envDelaiOutilsMcp,
   envSortieMcpNoeudSkill
 } from './claude'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { lancerClaude } from './claude-lance.test-helpers'
 import type { SendOptions } from './types'
+
+vi.mock('node:child_process', async (original) =>
+  (await import('./claude-lance.test-helpers')).doublerLeLancement(await original())
+)
 
 /**
  * Ce que ces tests protegent : la FRONTIERE. Un noeud skill recoit ses outils, une phase du pipeline
@@ -168,8 +171,20 @@ describe('délai d’un appel d’outil direct — jamais sous le plus long gest
     ).toEqual({})
   })
 
-  it('est câblé dans l’environnement du CLI lancé, à côté du plafond de sortie', () => {
-    const source = readFileSync(join(__dirname, 'claude.ts'), 'utf8')
-    expect(source).toMatch(/\.\.\.envDelaiOutilsMcp\(argsMcp\.mcp\.length > 0, process\.env\)/)
+  it('arrive dans l’environnement du CLI lancé, seulement s’il a des outils directs', async () => {
+    const noms = [
+      'MCP_TOOL_TIMEOUT',
+      'CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT',
+      'AUTOWIN_VERIFY_TIMEOUT_MS'
+    ]
+    for (const nom of noms) vi.stubEnv(nom, undefined)
+    try {
+      expect((await lancerClaude({ execution, skillNodeTools: OUTILS })).env).toMatchObject(
+        delais(600_000)
+      )
+      expect((await lancerClaude({ execution })).env).not.toHaveProperty('MCP_TOOL_TIMEOUT')
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })

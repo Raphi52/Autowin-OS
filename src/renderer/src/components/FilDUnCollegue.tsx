@@ -19,6 +19,7 @@
  * elle garde son brouillon et sa position.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import type { EnvoiSuivi } from '../../../main/board/demandes-entre-postes'
 import {
   filLisible,
@@ -751,9 +752,11 @@ export function FilDUnCollegue({
             data-testid="fil-collegue-dernier"
             onClick={remonter}
           >
-            {dernierId !== vuJusquA
-              ? texteFil('fil.derniereReponse')
-              : texteFil('fil.dernierMessage')}
+            <Glyphe>
+              {dernierId !== vuJusquA
+                ? texteFil('fil.derniereReponse')
+                : texteFil('fil.dernierMessage')}
+            </Glyphe>
           </button>
         )}
         {/* Sa vue du plan, celle de mes fils chefs et à la même place, juste au-dessus de la saisie

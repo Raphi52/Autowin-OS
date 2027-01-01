@@ -12,6 +12,7 @@
  * toutes ses scenes allumees, et ferait aussi tourner leurs animations pour rien.
  */
 import { useEffect, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { NOM_PAGE_SCENE_3D, TYPE_MESSAGE_SCENE_3D } from '../../../shared/scene-3d'
 import { useTextesArtefactsEtBandeaux } from '../textes-ecrans/artefacts-et-bandeaux'
 import { codeSceneDuCarrousel } from '../../scene-3d/choix-scene.mjs'
@@ -133,7 +134,7 @@ export function Bloc3D({ code }: { code: string }): React.JSX.Element {
           aria-label={t('scene.relancerAria')}
           onClick={relancer}
         >
-          ↻
+          <Glyphe>↻</Glyphe>
         </button>
         <button
           type="button"

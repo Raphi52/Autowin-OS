@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest'
-import { existsSync, readFileSync } from 'node:fs'
+import { describe, expect, it, vi } from 'vitest'
+import { existsSync } from 'node:fs'
+import ts from 'typescript'
+import {
+  analyser,
+  appelUnique,
+  chercher,
+  evaluer,
+  lireLeCode
+} from './structure-du-code.test-helpers'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import {
@@ -23,6 +31,43 @@ const EXE = 'D:\\Autowin\\node_modules\\electron\\dist\\electron.exe'
 const ICO = 'D:\\Autowin\\resources\\autowin-os-dev.ico'
 const LNK = cheminRaccourciDemarrerDev('C:\\Users\\U\\AppData\\Roaming')
 const ARGS = argumentsRaccourciDemarrerDev('D:\\Autowin')
+
+const DONNEES = 'C:\\Users\\U\\AppData\\Roaming'
+
+/** Le bloc d'`index.ts` qui range les raccourcis de dev au démarrage, joué avec des écritures simulées. */
+function demarrerSurWindows(etat: { isolatedTestInstance?: boolean } = {}) {
+  const index = lireLeCode('src/main/index.ts')
+  let bloc: ts.Node = appelUnique(index, 'aligneRaccourciDemarrerDev')
+  for (let n = bloc; !ts.isFunctionLike(n) && !ts.isSourceFile(n); n = n.parent)
+    if (ts.isIfStatement(n)) bloc = n
+  const [jouer] = chercher(analyser(`(() => { ${bloc.getText()} })`), ts.isArrowFunction)
+  type Options = { chemin: string; args: string; racineDepot: string }
+  const espion = () => vi.fn((_options: Options) => ({ etat: 'deja-aligne' }))
+  const [poser, aligner, bureau] = [espion(), espion(), espion()]
+  const dossiers: Record<string, string> = { appData: DONNEES, desktop: 'C:\\Users\\U\\Desktop' }
+  const demarrer = evaluer(jouer, {
+    process: { platform: 'win32', execPath: EXE, env: {} },
+    console,
+    isolatedTestInstance: etat.isolatedTestInstance ?? false,
+    app: {
+      isPackaged: false,
+      setToastActivatorCLSID: () => undefined,
+      getPath: (nom: string) => dossiers[nom],
+      // La copie qui tourne n'est pas le dépôt de l'exe : une instance de test, par exemple.
+      getAppPath: () => 'C:\\Temp\\copie'
+    },
+    racineDepotDeLExeDev,
+    cheminRaccourciDemarrerDev,
+    cheminsRaccourcisDemarrerDev,
+    cheminRaccourciBureauDev,
+    argumentsRaccourciDemarrerDev,
+    aligneRaccourciDemarrerDev: poser,
+    aligneArgumentsRaccourciDemarrerDev: aligner,
+    aligneIconeRaccourciBureauDev: bureau
+  }) as () => void
+  demarrer()
+  return { poser, aligner, bureau }
+}
 
 function faux(initial?: DetailsRaccourci) {
   let lnk = initial
@@ -135,11 +180,17 @@ describe('menu Démarrer sur les postes des collègues (conv-954)', () => {
   })
 
   it("le démarrage tire le script du dépôt de l'EXE, pas de la copie qui tourne, et réaligne l'autre raccourci", () => {
-    const source = readFileSync(join(__dirname, '../index.ts'), 'utf8')
-    expect(source).toContain('const racineExe = racineDepotDeLExeDev(process.execPath)')
-    expect(source).toContain('args: racineExe ? argumentsRaccourciDemarrerDev(racineExe)')
-    expect(source).not.toContain('argumentsRaccourciDemarrerDev(app.getAppPath())')
-    expect(source).toContain('aligneArgumentsRaccourciDemarrerDev({')
+    const { poser, aligner } = demarrerSurWindows()
+    const attendus = argumentsRaccourciDemarrerDev(DEPOT)
+    expect(poser.mock.calls.map(([options]) => options.args)).toEqual([attendus])
+    // Tous les raccourcis connus, sauf celui que l'app vient de poser elle-même.
+    const pose = poser.mock.calls[0][0].chemin
+    expect(aligner.mock.calls.map(([o]) => [o.chemin, o.racineDepot])).toEqual(
+      cheminsRaccourcisDemarrerDev(DONNEES)
+        .filter((chemin) => chemin !== pose)
+        .map((chemin) => [chemin, DEPOT])
+    )
+    expect(aligner).toHaveBeenCalled()
   })
 })
 
@@ -296,8 +347,11 @@ describe('raccourci du Bureau en dev : l icône suit le logo du dépôt', () => 
   })
 
   it('le démarrage de l app le réaligne réellement (câblage de index.ts)', () => {
-    const source = readFileSync(join(__dirname, '../index.ts'), 'utf8')
-    expect(source).toContain('aligneIconeRaccourciBureauDev({')
-    expect(source).toContain("cheminRaccourciBureauDev(app.getPath('desktop'))")
+    const { bureau } = demarrerSurWindows()
+    expect(bureau.mock.calls.map(([options]) => options.chemin)).toEqual([
+      cheminRaccourciBureauDev('C:\\Users\\U\\Desktop')
+    ])
+    // Une instance de test isolée ne touche pas au Bureau de l'utilisateur.
+    expect(demarrerSurWindows({ isolatedTestInstance: true }).bureau).not.toHaveBeenCalled()
   })
 })

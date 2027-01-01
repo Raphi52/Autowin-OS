@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { zoneDuTourDeChat } from '../app/source-process-principal.test-helpers'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { bancTourDeChat } from '../chat/banc-tour-de-chat.test-helpers'
 import { motifInactivite, terminalDuTour } from '../chat/chat-turn-arret'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,6 +9,16 @@ import { appendTurnEvent, listUnfinishedTurns, readTurnJournal } from './turn-jo
 import { EvenementsDuPilote, JournalDuTour, ParoleDuPilote } from '../chat/pilot-evenements'
 import type { ChatTurnEvent } from '../../shared/chat-turn'
 import type { PilotEvent } from '../agent-pilot/agent-pilot'
+
+vi.mock('electron', () => ({
+  BrowserWindow: { getAllWindows: () => [] },
+  app: { getPath: () => '', isPackaged: false, getVersion: () => '0.0.0' }
+}))
+vi.mock('../app/renderer-emit', () => ({ emitToLiveWindows: () => undefined }))
+vi.mock('../activity/conv-activity', async (charger) => ({
+  ...(await charger<typeof import('../activity/conv-activity')>()),
+  appendConvActivity: () => undefined
+}))
 
 /**
  * TOUR ZOMBIE — un tour qui échoue doit se CONCLURE, jamais disparaître.
@@ -106,10 +116,6 @@ describe('un tour ÉCHOUÉ n’est plus zombie', () => {
  * fichier, la détection ci-dessus ne verrait jamais l'état terminal.
  */
 describe('câblage — le catch de pilotChat écrit l’état terminal au journal', () => {
-  // La ZONE du tour de chat, pas un chemin : ce cablage a quitte `index.ts` pour
-  // `chat/run-pilot-chat.ts` le 2026-09-02, sans qu'aucune ecriture n'ait change.
-  const main = (): string => zoneDuTourDeChat()
-
   it('écrit dans le store ET dans le journal fichier', () => {
     started('conv-1', 'turn-x')
     const { evenements, recus } = tourObserve(root)
@@ -118,29 +124,35 @@ describe('câblage — le catch de pilotChat écrit l’état terminal au journa
     expect(listUnfinishedTurns(root)).toEqual([])
   })
 
-  it('l’écriture de trace ne masque JAMAIS l’erreur d’origine', () => {
+  it('l’écriture de trace ne masque JAMAIS l’erreur d’origine', async () => {
     // Un FICHIER à la place du dossier des journaux : toute écriture y échoue.
     const impossible = join(root, 'pas-un-dossier')
     writeFileSync(impossible, '')
     const { evenements, recus } = tourObserve(impossible)
     expect(() => evenements.interrompre({ kind: 'failed', error: 'boom' }, true)).not.toThrow()
     expect(recus).toEqual([{ kind: 'failed', error: 'boom' }])
-    // L'erreur d'origine doit toujours etre remontee a l'appelant : le `catch` rend l'issue du tour.
-    const source = main().replace(/\s+/gu, ' ')
-    expect(source).toMatch(
-      /\} catch \(e\) \{ const terminal = terminalDuTour\(\{[^}]*\}\) return interrompre\(terminal\)/u
-    )
-    expect(source).toContain(
-      'return { ok: false, cancelled: false, turnId, error: describeChatTurnFailure('
-    )
+    // Le tour entier, joué par le vrai code : l'erreur du modèle remonte quand même à l'appelant.
+    const { resultat } = await bancTourDeChat(impossible).jouer('Relis le bilan', () => {
+      throw new Error('panne du modèle')
+    })
+    expect(resultat).toMatchObject({ ok: false, cancelled: false })
+    expect(resultat.error).toContain('panne du modèle')
   })
 
-  it('distingue une ANNULATION d’un ÉCHEC', () => {
-    // La decision a quitte le `catch` pour `terminalDuTour` (module pur) le 2026-09-02. On la juge
-    // donc SUR SON COMPORTEMENT, ce qui vaut mieux qu'une lecture de texte, et on verifie que le
-    // catch appelle bien ce juge au lieu de refaire la distinction dans son coin.
-    const catchBlock = main().slice(main().indexOf('const terminal = terminalDuTour({'))
-    expect(catchBlock).toContain('terminalDuTour(')
+  it('distingue une ANNULATION d’un ÉCHEC', async () => {
+    // Le tour rend et enregistre le verdict de ce juge, qu'il soit arrêté ou qu'il casse.
+    const banc = bancTourDeChat(root)
+    const arrete = await banc.jouer('Relis le bilan', () => {
+      banc.actifs.abort(banc.fil, 'user')
+      throw new Error('coupé par l’arrêt')
+    })
+    expect(arrete.resultat).toMatchObject({ ok: true, cancelled: true })
+    expect(arrete.lignes().at(-1)).toMatchObject({ kind: 'cancelled' })
+    const casse = await banc.jouer('Relis le bilan', () => {
+      throw new Error('boum')
+    })
+    expect(casse.resultat).toMatchObject({ ok: false, cancelled: false })
+    expect(casse.lignes().at(-1)).toMatchObject({ kind: 'failed', error: 'boum' })
     // Un stop VOULU par l'utilisateur reste une annulation.
     expect(terminalDuTour({ aborted: true, reason: 'user' })).toEqual({ kind: 'cancelled' })
     // Une coupure qui porte une cause machine est un ECHEC, et voyage AVEC son motif.

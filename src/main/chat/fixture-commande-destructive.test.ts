@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { argumentsDuPilote, bancDuTour } from './banc-du-tour-de-chat.test-helpers'
 
 /*
  * LE HARNAIS QUI PROUVE LE CAS LE PLUS A RISQUE.
@@ -17,21 +16,27 @@ import { describe, expect, it } from 'vitest'
  * DEUX proprietes verrouillees ici — la seconde est une question de SURETE : ce chemin ne doit
  * jamais exister hors d'une instance de test isolee.
  */
-const source = readFileSync(join(process.cwd(), 'src', 'main', 'chat', 'run-pilot-chat.ts'), 'utf8')
+const DEMANDE = '[[autowin-fixture-durable-stream]] supprimer:conv-jetable'
+
+async function jouer(isolee: boolean) {
+  const banc = bancDuTour({ isolee })
+  const resultat = await banc.lancer(undefined, [{ role: 'user', content: DEMANDE }], banc.fil)
+  expect(resultat).toMatchObject({ ok: true })
+  return banc
+}
 
 describe('fixture de commande destructive', () => {
-  it('reconnait la cible supprimer:<id> et emet remove_conversation', () => {
-    expect(source).toContain("target.startsWith('supprimer:')")
-    expect(source).toContain('"name":"remove_conversation"')
+  it('dans une instance de test isolée, supprimer:<id> passe par la vraie commande', async () => {
+    const { exec, chat, fil } = await jouer(true)
+    expect(exec.mock.calls.map((appel) => appel.slice(0, 3))).toEqual([
+      ['remove_conversation', { id: 'conv-jetable' }, fil]
+    ])
+    expect(chat).not.toHaveBeenCalled()
   })
 
-  it('vit SOUS la garde d instance isolee, jamais en production', () => {
-    const gardeIsolee = source.indexOf(
-      'isolatedTestInstance && safe.at(-1)?.content.startsWith(durableStreamPrefix)'
-    )
-    const cheminDestructif = source.indexOf("target.startsWith('supprimer:')")
-
-    expect(gardeIsolee).toBeGreaterThan(0)
-    expect(cheminDestructif).toBeGreaterThan(gardeIsolee)
+  it('hors instance isolée, le même texte est une demande ordinaire : rien n’est supprimé', async () => {
+    const { exec, chat } = await jouer(false)
+    expect(exec).not.toHaveBeenCalled()
+    expect(argumentsDuPilote(chat.mock.calls[0]).messages.at(-1)?.content).toBe(DEMANDE)
   })
 })

@@ -1,6 +1,14 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import ts from 'typescript'
+import { describe, expect, it } from 'vitest'
+import {
+  appels,
+  appelUnique,
+  chercher,
+  evaluer,
+  lireLeCode,
+  nomDe,
+  nomDonneA
+} from '../app/structure-du-code.test-helpers'
 import type { ContexteDuTour } from './contexte-du-tour'
 import { etatInitialDuTour, type EtatDuTour } from './etat-du-tour'
 import {
@@ -25,31 +33,45 @@ import { RELANCE_CONCLUSION_ABSENTE } from './issue-des-commandes'
  * - une copie laissée dans agent-pilot.ts au lieu de l'appel au module. Entrée qui fait échouer le
  *   deuxième : `const repartirSansSession = (): void => {` encore écrit dans agent-pilot.ts.
  */
-const lire = (chemin: string): string => readFileSync(chemin, 'utf8').replace(/\r\n/g, '\n')
-const pilote = (): string => lire(join(__dirname, 'agent-pilot.ts'))
-const relances = (): string => lire(join(__dirname, 'relances-du-tour.ts'))
+const pilote = lireLeCode('src/main/agent-pilot/agent-pilot.ts')
+const relances = lireLeCode('src/main/agent-pilot/relances-du-tour.ts')
+const fonctionDe = (code: ts.SourceFile, nom: string): ts.FunctionDeclaration => {
+  const [trouvee] = chercher(code, ts.isFunctionDeclaration).filter((f) => f.name?.text === nom)
+  expect(trouvee, `${nom} absent de ${code.fileName}`).toBeDefined()
+  return trouvee!
+}
 
 /** Motif rendu par chaque contrôle, lu dans son corps (`motif: '…'`). */
 function motifDe(nom: string): string {
-  const texte = relances()
-  const debut = texte.indexOf(`export function ${nom}(`)
-  expect(debut, `${nom} absent de relances-du-tour.ts`).toBeGreaterThan(-1)
-  const motif = texte.slice(debut, texte.indexOf('\n}\n', debut)).match(/motif: '([a-z-]+)'/u)
-  expect(motif, `${nom} : aucun motif`).not.toBeNull()
-  return motif?.[1] ?? ''
+  const [motif] = chercher(fonctionDe(relances, nom), ts.isPropertyAssignment)
+    .filter((propriete) => propriete.name.getText() === 'motif')
+    .map((propriete) => evaluer(propriete.initializer))
+  expect(motif, `${nom} : aucun motif`).toBeTruthy()
+  return String(motif)
 }
 
 /** Les contrôles de fond de `relanceDeFin`, dans l'ordre de la chaîne `a(…) ?? b(…) ?? …`. */
 function ordreDuFond(): string[] {
-  const texte = relances()
-  const debut = texte.indexOf('  const fond =\n')
-  expect(debut, 'chaîne absente de relances-du-tour.ts').toBeGreaterThan(-1)
-  const lignes = texte.slice(debut).split('\n').slice(1)
-  const derniere = lignes.findIndex((ligne) => !ligne.trimEnd().endsWith('??'))
-  return lignes
-    .slice(0, derniere + 1)
-    .map((ligne) => ligne.match(/^\s*(relance[A-Z]\w*)\(/u)?.[1] ?? `ligne hors chaîne : ${ligne}`)
+  const maillons = (noeud: ts.Expression): string[] =>
+    ts.isBinaryExpression(noeud) && noeud.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken
+      ? [...maillons(noeud.left), ...maillons(noeud.right)]
+      : [ts.isCallExpression(noeud) ? nomDe(noeud.expression) : `hors chaîne : ${noeud.getText()}`]
+  const chaines = chercher(fonctionDe(relances, 'relanceDeFin'), ts.isVariableDeclaration)
+    .map((variable) => (variable.initializer ? maillons(variable.initializer) : []))
+    .filter((chaine) => chaine.length > 1)
+  expect(chaines).toHaveLength(1)
+  return chaines[0]!
 }
+
+/** Les textes et motifs de recherche assez longs pour signer un code recopié, noms et mise en page exclus. */
+const signatures = (code: ts.Node): string[] =>
+  chercher(
+    code,
+    (n): n is ts.LiteralLikeNode | ts.RegularExpressionLiteral =>
+      ts.isStringLiteralLike(n) || ts.isRegularExpressionLiteral(n) || ts.isTemplateHead(n)
+  )
+    .map((n) => n.text)
+    .filter((texte) => texte.length >= 20 && !/^\.{1,2}\//u.test(texte))
 
 describe('relances de fin d’itération sorties de chat() (conv-1580, lot 4)', () => {
   // Ordre d'avant, deux contrôles remontés : une question ou un chiffre sans lecture fait relire, donc
@@ -69,40 +91,33 @@ describe('relances de fin d’itération sorties de chat() (conv-1580, lot 4)', 
       'preuve-absente',
       'preuve-promise'
     ])
-    expect(pilote()).toContain('relanceDeFin(tour, { blocsIllisibles, texteProvider, reponse })')
-    expect(pilote()).toContain('relanceApresRemember(tour, reponse)')
+    for (const nom of ['relanceDeFin', 'relanceApresRemember'])
+      expect(nomDonneA(appelUnique(pilote, nom)), nom).toBeTruthy()
   })
 
-  const DEPLACES: Array<[string, string, string]> = [
-    ['envoi-du-tour.ts', 'appelDuModele', 'const repartirSansSession = (): void => {'],
-    [
-      'iteration-du-tour.ts',
-      'iterationDuTour',
-      'const retirerLaReponse = (remplacee: boolean): void => {'
-    ],
-    [
-      'reprise-apres-erreur.ts',
-      'reprendreApresErreur',
-      'const promptTropLong = /prompt is too long|prompt too long/i.test(message)'
-    ],
-    [
-      'reponse-du-tour.ts',
-      'reinjecterLesDirectivesTardives',
-      'const lateDirectives = drainDirectives'
-    ],
-    ['execution-des-commandes.ts', 'executerLesCommandes', 'const closureNotice = deliveryClosed'],
-    ['relances-du-tour.ts', 'relanceTourMuet', "'SYSTÈME: tu as agi mais tu n’as rien dit"]
-  ]
-
-  it.each(DEPLACES)(
-    '%s porte %s, et chat() n’en garde aucune copie',
-    async (fichier, nom, repere) => {
-      const module = await vi.importActual<Record<string, unknown>>(`./${fichier}`)
-      expect(typeof module[nom], `${nom} absent de ${fichier}`).toBe('function')
-      expect(lire(join(__dirname, fichier)), `repère absent de ${fichier}`).toContain(repere)
-      expect(pilote(), `copie laissée dans agent-pilot.ts : ${repere}`).not.toContain(repere)
-    }
-  )
+  // [fonction, son module, qui l'appelle]
+  it.each([
+    ['appelDuModele', 'envoi-du-tour', 'agent-pilot'],
+    ['iterationDuTour', 'iteration-du-tour', 'envoi-du-tour'],
+    ['reprendreApresErreur', 'reprise-apres-erreur', 'envoi-du-tour'],
+    ['reinjecterLesDirectivesTardives', 'reponse-du-tour', 'agent-pilot'],
+    ['executerLesCommandes', 'execution-des-commandes', 'agent-pilot'],
+    ['relanceDeFin', 'relances-du-tour', 'agent-pilot']
+  ])('%s vit dans %s, et chat() n’en garde aucune copie', (nom, module, appelant) => {
+    const code = lireLeCode(`src/main/agent-pilot/${module}.ts`)
+    fonctionDe(code, nom)
+    expect(appels(lireLeCode(`src/main/agent-pilot/${appelant}.ts`), nom).length).toBeGreaterThan(0)
+    // Une copie garde ses fonctions internes ou ses textes, quels que soient sa mise en page et son ordre.
+    const internes = chercher(code, ts.isVariableDeclaration)
+      .filter((v) => v.initializer && ts.isArrowFunction(v.initializer))
+      .map((v) => v.name.getText())
+    const auPilote = chercher(pilote, ts.isVariableDeclaration).map((v) => v.name.getText())
+    expect(internes.filter((interne) => auPilote.includes(interne))).toEqual([])
+    const textes = new Set(signatures(code))
+    // chat() écrit lui-même cet en-tête UNE fois, pour les consignes reçues avant l'appel : une copie en ferait deux.
+    const partages = module === 'reponse-du-tour' ? [expect.stringMatching(/^UTILISATEUR /u)] : []
+    expect(signatures(pilote).filter((texte) => textes.has(texte))).toEqual(partages)
+  })
 })
 
 describe('un contrôle ne mord qu’une fois, et ne touche à rien quand il ne mord pas', () => {

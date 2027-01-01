@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sourceDuBus } from '../commands/source-du-bus.test-helpers'
+import { bancOrchestrate } from '../commands/banc-orchestrate.test-helpers'
 
 /**
  * UN RUN BLOQUÉ OU REFUSÉ NE PEUT PAS SORTIR VERT.
@@ -14,34 +14,42 @@ import { sourceDuBus } from '../commands/source-du-bus.test-helpers'
  * `!r.valid` (le juge a REFUSÉ le livrable) n'était pas regardé du tout, ni dans le statut, ni dans
  * l'événement diffusé.
  *
- * L'ORDRE EST LA CORRECTION. Ce test garde l'ordre, pas la présence des mots : un `gateBlocked`
- * écrit après le cycle de vie serait syntaxiquement valide et ramènerait le faux vert.
+ * L'ENTRÉE QUI DOIT FAIRE ÉCHOUER : un moteur qui annonce une clôture verte puis rend un livrable bloqué
+ * ou refusé. Chaque refus a son jumeau livré, sinon un statut toujours rouge passerait aussi.
+ *
+ * La fiche se lit sans clôture annoncée : la première clôture écrite y reste, et le vrai moteur
+ * n'annonce vert que ce qui est validé.
  *
  * Récupéré du bureau `autowin/recovery/command-edit-21663348-…` (2026-08-15), jamais publié.
  */
-const SOURCE = sourceDuBus().replace(/\s+/g, ' ')
+const VERTE = { runId: 'run-1', status: 'green' } as const
+
+/** Le statut écrit dans le RUN.md, et celui que l'écran reçoit. */
+async function statuts(
+  reglages: Parameters<typeof bancOrchestrate>[0]
+): Promise<{ fiche?: string; ecran?: string }> {
+  const { lancer, evenements } = bancOrchestrate(reglages)
+  const { runMd } = await lancer()
+  return {
+    fiche: /^status: (.+)$/m.exec(runMd)?.[1],
+    ecran: evenements.find((e) => e.type === 'orchestrate-end')?.status
+  }
+}
 
 describe('verdict d’orchestration — le rouge prime', () => {
-  it('le gate et le refus du juge sont évalués AVANT le cycle de vie', () => {
-    const i = SOURCE.indexOf('const terminalStatus =')
-    expect(i, 'terminalStatus a disparu — ce garde ne garde plus rien').toBeGreaterThan(0)
-    const bloc = SOURCE.slice(i, i + 320)
-
-    const posGate = bloc.indexOf('r.gateBlocked')
-    const posValide = bloc.indexOf('!r.valid')
-    const posCycle = bloc.indexOf('terminalLifecycle')
-
-    expect(posGate, 'le gate doit être testé').toBeGreaterThan(-1)
-    expect(posValide, 'le refus du juge doit être testé').toBeGreaterThan(-1)
-    expect(posCycle, 'le cycle de vie doit rester consulté').toBeGreaterThan(-1)
-    // L'ENTRÉE QUI DOIT FAIRE ÉCHOUER : remettre le cycle de vie en tête, comme avant.
-    expect(posGate, 'le gate doit précéder le cycle de vie').toBeLessThan(posCycle)
-    expect(posValide, 'le refus du juge doit précéder le cycle de vie').toBeLessThan(posCycle)
+  it.each([
+    ['le contrôle final a bloqué', { gateBlocked: true, gateReasons: ['preuve absente'] }],
+    ['le juge a refusé le livrable', { valid: false }]
+  ])('%s : rouge sur la fiche et à l’écran, même après une clôture verte', async (_cas, issue) => {
+    expect(await statuts({ issue })).toEqual({ fiche: 'red', ecran: 'red' })
+    expect(await statuts({ clore: VERTE, issue })).toMatchObject({ ecran: 'red' })
   })
 
-  it('l’événement diffusé compte le refus du juge, pas seulement le gate', () => {
-    // `status: r.gateBlocked ? 'red' : 'green'` — la version d'avant — annonçait VERT un livrable
-    // que le juge venait de refuser.
-    expect(SOURCE).toContain("status: r.gateBlocked || !r.valid ? 'red' : 'green'")
+  it('livré : la fiche garde le statut de clôture du moteur, l’écran annonce vert', async () => {
+    expect(await statuts({})).toEqual({ fiche: 'green', ecran: 'green' })
+    expect(await statuts({ clore: { runId: 'run-1', status: 'degraded-closed' } })).toEqual({
+      fiche: 'degraded-closed',
+      ecran: 'green'
+    })
   })
 })

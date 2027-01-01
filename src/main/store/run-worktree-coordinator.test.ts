@@ -1647,12 +1647,16 @@ describe('RunWorktreeCoordinator (flip live)', () => {
 
       const cleanupAfterRestart = vi.fn<
         (id: string, sha: string, baseBranch?: string) => FinalizeResult
-      >(() => ({
-        outcome: 'published-residue',
-        agentId: 'run-budget',
-        files: ['late.txt'],
-        publishedSha: PUBLISHED_SHA
-      }))
+      >(() => {
+        // Le vrai rangement rematérialise la copie avant d'annoncer ce résidu (`restoreRecoveryWorktree`).
+        mkdirSync(join(root, 'agent__run-budget'), { recursive: true })
+        return {
+          outcome: 'published-residue',
+          agentId: 'run-budget',
+          files: ['late.txt'],
+          publishedSha: PUBLISHED_SHA
+        }
+      })
       const restarted = new RunWorktreeCoordinator({
         manager: fakeManager({
           listAgentIds: () => ['run-budget'],

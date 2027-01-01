@@ -46,6 +46,7 @@
  * cette liste (lireRecents, hdesk-gestion.ts) : ce panneau ne la lit plus.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import { jouerEntreeCadre } from '../entree-cascade'
 import { Spinner } from './Spinner'
 import type { GesteTv, ImageTv, ResultatGeste } from '../../../main/bureau/hdesk-tv'
@@ -854,7 +855,7 @@ export function HdeskGestionView({
               setRetourCreation(null)
             }}
           >
-            {formOuvert ? t('commun.annuler') : t('hdesk.nouveau')}
+            <Glyphe>{formOuvert ? t('commun.annuler') : t('hdesk.nouveau')}</Glyphe>
           </button>
           <button
             type="button"
@@ -865,13 +866,15 @@ export function HdeskGestionView({
             title={t(pleinCadre ? 'hdesk.panneau.coteACote' : 'hdesk.panneau.pleinCadre')}
             onClick={() => setPleinCadre((v) => !v)}
           >
-            <svg className="navigateur-icone" viewBox="0 0 16 16" aria-hidden="true">
-              {pleinCadre ? (
-                <path d="M6 3.5V6H3.5M10 3.5V6h2.5M12.5 10H10v2.5M3.5 10H6v2.5" />
-              ) : (
-                <path d="M3.5 6V3.5H6M10 3.5h2.5V6M12.5 10v2.5H10M6 12.5H3.5V10" />
-              )}
-            </svg>
+            <IconeGeste nom={pleinCadre ? 'reduire' : 'agrandir'} taille={14}>
+              <svg className="navigateur-icone" viewBox="0 0 16 16" aria-hidden="true">
+                {pleinCadre ? (
+                  <path d="M6 3.5V6H3.5M10 3.5V6h2.5M12.5 10H10v2.5M3.5 10H6v2.5" />
+                ) : (
+                  <path d="M3.5 6V3.5H6M10 3.5h2.5V6M12.5 10v2.5H10M6 12.5H3.5V10" />
+                )}
+              </svg>
+            </IconeGeste>
           </button>
           {onFermer && (
             <button
@@ -882,9 +885,11 @@ export function HdeskGestionView({
               title={t('hdesk.panneau.fermer')}
               onClick={onFermer}
             >
-              <svg className="navigateur-icone" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
-              </svg>
+              <IconeGeste nom="fermer" taille={14}>
+                <svg className="navigateur-icone" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+                </svg>
+              </IconeGeste>
             </button>
           )}
         </div>

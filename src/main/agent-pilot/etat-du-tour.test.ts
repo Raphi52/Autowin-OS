@@ -1,5 +1,4 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import ts from 'typescript'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../runs/murs-store', () => ({
@@ -8,7 +7,10 @@ vi.mock('../runs/murs-store', () => ({
 }))
 
 import { chargerMurs } from '../runs/murs-store'
+import { appelUnique, chercher, lireLeCode, nomDonneA } from '../app/structure-du-code.test-helpers'
+import { appelsNatifsDuTour } from './appels-natifs'
 import { etatInitialDuTour } from './etat-du-tour'
+import { texteDeClotureDuTour } from './texte-de-cloture'
 
 /**
  * L'ÉTAT MUTABLE DU TOUR — la soixantaine de `let` que la boucle de `AgentPilot.chat()` partageait
@@ -22,8 +24,9 @@ import { etatInitialDuTour } from './etat-du-tour'
  * `consigneClotureInjectee: 0`, `chargerMurs` appelé sans conversation, ou `let anyActionFailed`
  * encore écrit dans `agent-pilot.ts`.
  */
-const lire = (chemin: string): string => readFileSync(chemin, 'utf8').replace(/\r\n/g, '\n')
-const pilote = (): string => lire(join(__dirname, 'agent-pilot.ts'))
+const pilote = lireLeCode('src/main/agent-pilot/agent-pilot.ts')
+const declares = (): string[] =>
+  chercher(pilote, ts.isVariableDeclaration).map((variable) => variable.name.getText())
 
 const snapshot = { runs: [] } as unknown as Parameters<typeof etatInitialDuTour>[0]['snapshot']
 const entree = (conversationId: string | undefined): Parameters<typeof etatInitialDuTour>[0] => ({
@@ -158,30 +161,23 @@ describe('état mutable du tour sorti de chat() (conv-1580, lot 3)', () => {
   })
 
   it('chat() ne redéclare aucun champ de l’état', () => {
-    const source = pilote()
-    for (const nom of Object.keys(attendu))
-      expect(source, `copie de ${nom} laissée dans agent-pilot.ts`).not.toMatch(
-        new RegExp(`\\b(let|const) ${nom}\\b`)
-      )
-    expect(source).toContain('const etat = etatInitialDuTour({')
+    expect(Object.keys(attendu).filter((nom) => declares().includes(nom))).toEqual([])
+    expect(nomDonneA(appelUnique(pilote, 'etatInitialDuTour'))).toBeTruthy()
   })
 })
 
-describe('outils directs et texte de clôture sortis de chat() (conv-1580, lot 3)', () => {
-  const DEPLACES: Array<[string, string, string]> = [
-    ['appels-natifs.ts', 'appelsNatifsDuTour', 'const executerAppelNatif = async ('],
-    ['appels-natifs.ts', 'appelsNatifsDuTour', 'const comptabiliserCommande = ('],
-    ['appels-natifs.ts', 'appelsNatifsDuTour', 'const noterUnGeste = (): void => {'],
-    ['texte-de-cloture.ts', 'texteDeClotureDuTour', "'Aucune reponse produite pour ce tour.'"]
-  ]
+describe('outils directs et texte de clôture sortis de chat()', () => {
+  it('chat() prend les outils directs à leur module, sans en garder de copie', () => {
+    expect(nomDonneA(appelUnique(pilote, 'appelsNatifsDuTour'))).toBeTruthy()
+    const outils = Object.keys(appelsNatifsDuTour({} as Parameters<typeof appelsNatifsDuTour>[0]))
+    expect(outils.length).toBeGreaterThan(0)
+    expect(outils.filter((nom) => declares().includes(nom))).toEqual([])
+  })
 
-  it.each(DEPLACES)(
-    '%s porte %s, et chat() n’en garde aucune copie',
-    async (fichier, nom, repere) => {
-      const module = await vi.importActual<Record<string, unknown>>(`./${fichier}`)
-      expect(typeof module[nom], `${nom} absent de ${fichier}`).toBe('function')
-      expect(lire(join(__dirname, fichier)), `repère absent de ${fichier}`).toContain(repere)
-      expect(pilote(), `copie laissée dans agent-pilot.ts : ${repere}`).not.toContain(repere)
-    }
-  )
+  it('chat() prend le texte de clôture à son module, sans en garder de copie', () => {
+    const muet = texteDeClotureDuTour(etatInitialDuTour(entree(undefined)), '')
+    expect(muet).not.toBe('')
+    expect(appelUnique(pilote, 'texteDeClotureDuTour')).toBeDefined()
+    expect(chercher(pilote, ts.isStringLiteralLike).map((texte) => texte.text)).not.toContain(muet)
+  })
 })

@@ -20,6 +20,9 @@
  * Contrat : `src/shared/navigateur.ts` ; API : `window.api.navigateur` (`src/preload/index.d.ts`).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Glyphe, IconeGeste } from '../apparence/icones'
+import type { IconeDuGlyphe } from '../apparence/dessins-gestes'
+import type { ObjetIcone } from '../apparence/dessins-icones'
 import { jouerEntreeCadre } from '../entree-cascade'
 import type {
   ElementChoisiNavigateur,
@@ -82,11 +85,23 @@ const TRACES = {
   choisir: <path d="M4 3l8.2 3.9-3.6 1.3-1.4 3.7z" />
 } as const
 
+/** L'objet du jeu d'icônes, et son orientation, pour chaque tracé de cette barre. */
+const OBJETS_DU_JEU: Partial<Record<keyof typeof TRACES, IconeDuGlyphe>> = {
+  reculer: ['fleche', 1],
+  avancer: ['fleche', 3],
+  recharger: ['relancer'],
+  globe: ['navigateur'],
+  choisir: ['pointeur']
+}
+
 function Icone({ nom }: { nom: keyof typeof TRACES }): React.JSX.Element {
+  const [objet, tours] = OBJETS_DU_JEU[nom] ?? [nom as ObjetIcone]
   return (
-    <svg className="navigateur-icone" viewBox="0 0 16 16" aria-hidden="true">
-      {TRACES[nom]}
-    </svg>
+    <IconeGeste nom={objet} tours={tours} taille={nom === 'fermer' ? 12 : 15}>
+      <svg className="navigateur-icone" viewBox="0 0 16 16" aria-hidden="true">
+        {TRACES[nom]}
+      </svg>
+    </IconeGeste>
   )
 }
 
@@ -565,7 +580,7 @@ export function NavigateurIntegre({
                     onClick={() => changerReglages({ garderCookies: !reglages?.garderCookies })}
                   >
                     <span className="navigateur-coche" aria-hidden="true">
-                      {reglages?.garderCookies ? '✓' : ''}
+                      {reglages?.garderCookies && <Glyphe>✓</Glyphe>}
                     </span>
                     {t('garderCookies')}
                   </button>
@@ -578,7 +593,7 @@ export function NavigateurIntegre({
                     }
                   >
                     <span className="navigateur-coche" aria-hidden="true">
-                      {reglages?.ouvrirLiensDuChatIci ? '✓' : ''}
+                      {reglages?.ouvrirLiensDuChatIci && <Glyphe>✓</Glyphe>}
                     </span>
                     {t('liensIci')}
                   </button>

@@ -6,6 +6,7 @@
  * l'IPC. C'est ce qui rend tenable l'invariant perf « composer change ≠ re-render des lignes »
  * (comparateur data-only en bas de fichier).
  */
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import { tourRefusePourAutoLancer } from './veille-candidats-message'
 import React, { Fragment, memo, Profiler, useRef, useState } from 'react'
 import { langueCourante } from '../langue'
@@ -154,18 +155,18 @@ export function DirectiveReceiptRow({
             </>
           ) : receipt.status === 'sent' ? (
             receipt.reponse ? (
-              t('message.recu.repondu')
+              <Glyphe>{t('message.recu.repondu')}</Glyphe>
             ) : (
               // Pas « dans sa prochaine réponse » : l'orientation n'entre qu'à la fin de l'appel
               // en cours, et le texte suivant n'y répond pas (tour cdbc9802, 93 s).
-              t('message.recu.recue')
+              <Glyphe>{t('message.recu.recue')}</Glyphe>
             )
           ) : receipt.status === 'differee' ? (
-            t('message.recu.differee')
+            <Glyphe>{t('message.recu.differee')}</Glyphe>
           ) : receipt.status === 'attente' ? (
-            libelleAttente(receipt)
+            <Glyphe>{libelleAttente(receipt)}</Glyphe>
           ) : (
-            t('message.recu.erreur')
+            <Glyphe>{t('message.recu.erreur')}</Glyphe>
           )}
         </span>
         {enFile && onAnnuler && (
@@ -176,7 +177,7 @@ export function DirectiveReceiptRow({
             title={t('message.attente.annuler.titre')}
             onClick={() => onAnnuler(receipt)}
           >
-            {t('message.attente.annuler')}
+            <Glyphe>{t('message.attente.annuler')}</Glyphe>
           </button>
         )}
       </div>
@@ -223,7 +224,9 @@ export function ChatErrorBlock({
   const authExpiree = estErreurAuthExpiree(part.message)
   return (
     <div className="msg-error" role="alert" data-cause={part.cause}>
-      <span className="msg-error-cause">⚠️ {t(ERROR_CAUSE_LABEL[part.cause])}</span>
+      <span className="msg-error-cause">
+        <Glyphe>⚠️</Glyphe> {t(ERROR_CAUSE_LABEL[part.cause])}
+      </span>
       <span className="msg-error-message">{part.message}</span>
       {bilan && (
         <span className="msg-error-bilan" data-testid="erreur-bilan">
@@ -239,7 +242,7 @@ export function ChatErrorBlock({
             title={t('erreur.reconnexion.titre')}
             onClick={onLogin}
           >
-            {t('erreur.reconnexion')}
+            <Glyphe>{t('erreur.reconnexion')}</Glyphe>
           </button>
         </span>
       ) : (
@@ -253,7 +256,7 @@ export function ChatErrorBlock({
                 title={t('erreur.renvoyer.titre', { prompt: retryPrompt })}
                 onClick={() => onResend(retryPrompt)}
               >
-                {t('erreur.renvoyer')}
+                <Glyphe>{t('erreur.renvoyer')}</Glyphe>
               </button>
             )}
             {onRefineResume && (
@@ -264,7 +267,7 @@ export function ChatErrorBlock({
                 title={t('erreur.preciser.titre')}
                 onClick={() => onRefineResume(retryPrompt, 'failed', part.message)}
               >
-                {t('erreur.preciser')}
+                <Glyphe>{t('erreur.preciser')}</Glyphe>
               </button>
             )}
           </span>
@@ -632,7 +635,9 @@ const LigneDuFil = memo(
                   />
                 ) : (
                   <span className="attachment-chip" key={`${file.name}-${fileIndex}`}>
-                    <span aria-hidden="true">{file.mimeType.startsWith('image/') ? '▧' : '▤'}</span>
+                    <span aria-hidden="true">
+                      <Glyphe>{file.mimeType.startsWith('image/') ? '▧' : '▤'}</Glyphe>
+                    </span>
                     <span className="attachment-name">{file.name}</span>
                     <small>{formatFileSize(file.size)}</small>
                   </span>
@@ -770,9 +775,11 @@ const LigneDuFil = memo(
         // rouvert plus tard ne fait pas reluire toutes ses anciennes pastilles.
         <p key={index} className="msg-lecture-retenue" dir="auto" data-testid="lecture-retenue">
           <span className="msg-lecture-etiquette" data-arrivee={message.done ? undefined : ''}>
-            <svg className="msg-lecture-coche" viewBox="0 0 10 10" aria-hidden="true">
-              <path d="M2 5.2 4.2 7.3 8 2.8" />
-            </svg>
+            <IconeGeste nom="valider" taille={11}>
+              <svg className="msg-lecture-coche" viewBox="0 0 10 10" aria-hidden="true">
+                <path d="M2 5.2 4.2 7.3 8 2.8" />
+              </svg>
+            </IconeGeste>
             {t('message.lectureRetenue')}
           </span>
           <LigneDeLaLectureRetenue texte={part.text} />
@@ -1050,7 +1057,7 @@ const LigneDuFil = memo(
                     title={t('erreur.renvoyer.titre', { prompt })}
                     onClick={() => onResend(prompt)}
                   >
-                    {t('erreur.renvoyer')}
+                    <Glyphe>{t('erreur.renvoyer')}</Glyphe>
                   </button>
                 )}
                 {/* Rejouer À L'IDENTIQUE un tour qui vient d'échouer refait le même échec. Ce
@@ -1064,7 +1071,7 @@ const LigneDuFil = memo(
                     title={t('erreur.preciser.titre')}
                     onClick={() => onRefineResume(prompt, status, raison)}
                   >
-                    {t('erreur.preciser')}
+                    <Glyphe>{t('erreur.preciser')}</Glyphe>
                   </button>
                 )}
               </div>

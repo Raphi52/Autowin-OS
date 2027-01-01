@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { useLangue } from '../langue'
 import {
   adresseAgent,
@@ -127,7 +128,9 @@ export function AgentsDistantsView({ active }: { active: boolean }): React.JSX.E
             <b>{agent.nom}</b>
             <small>{new URL(agent.url).host}</small>
           </span>
-          <span aria-hidden="true">›</span>
+          <span aria-hidden="true">
+            <Glyphe>›</Glyphe>
+          </span>
         </button>
         {personnel && (
           <button
@@ -137,7 +140,7 @@ export function AgentsDistantsView({ active }: { active: boolean }): React.JSX.E
             onClick={() => modifier(agent)}
             aria-label={(en ? 'Edit ' : 'Modifier ') + agent.nom}
           >
-            ✎
+            <Glyphe>✎</Glyphe>
           </button>
         )}
       </li>
@@ -161,7 +164,9 @@ export function AgentsDistantsView({ active }: { active: boolean }): React.JSX.E
               disabled={attente}
               onClick={() => modifier({ id: '', nom: '', url: '' })}
             >
-              <span aria-hidden="true">＋</span>{' '}
+              <span aria-hidden="true">
+                <Glyphe>＋</Glyphe>
+              </span>{' '}
               <span>{en ? 'Add agent' : 'Ajouter un agent'}</span>
             </button>
           </>
@@ -273,7 +278,7 @@ export function AgentsDistantsView({ active }: { active: boolean }): React.JSX.E
                 disabled={attente}
                 onClick={() => void ouvrir(services[0])}
               >
-                {en ? 'Go to Dot' : 'Accéder à Dot'} →
+                {en ? 'Go to Dot' : 'Accéder à Dot'} <Glyphe>→</Glyphe>
               </button>
             </div>
             {/* https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-shared-usage-limits */}

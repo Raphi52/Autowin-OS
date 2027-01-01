@@ -1,3 +1,4 @@
+import { Glyphe } from '../apparence/icones'
 import { useTextesChatPanneaux } from '../textes-ecrans/chat-panneaux'
 import { Spinner } from './Spinner'
 import { useComptesGemini } from './comptes-gemini'
@@ -57,7 +58,9 @@ export function ComptesGemini({ idTest }: { idTest: string }): React.JSX.Element
           title={charge?.addPending ? t('comptesGemini.rouvrir') : undefined}
           onClick={ajouter}
         >
-          {charge?.addPending ? t('comptesGemini.connexionEnCours') : t('comptesGemini.ajouter')}
+          <Glyphe>
+            {charge?.addPending ? t('comptesGemini.connexionEnCours') : t('comptesGemini.ajouter')}
+          </Glyphe>
         </button>
       </div>
       {erreur && (

@@ -4,6 +4,7 @@ import {
   CORRECTION_A_LIVRER_MS,
   CORRECTIONS_MAX,
   correctionDuJuge,
+  ordreDeLivrer,
   RAPPEL_DE_LIVRAISON_MS
 } from '../../shared/plan-de-lots-correction'
 import { ciblesNommees } from '../gardes/root-execution-contract'
@@ -144,6 +145,19 @@ describe('refus du juge final : la correction part toute seule', () => {
     await b.jusquAuJuge()
     expect(ciblesNommees(b.demandes['fil-3'])).toEqual([])
     expect(ciblesNommees('Corrige src/ecrans/equipe.ts:353')).toEqual(['src/ecrans/equipe.ts'])
+  })
+
+  // plan-502d009e, 31/12/2026 : le juge réclamait un essai de 23 min, la demande interdisait toute commande
+  // de plus de 10 min. Le lot ne pouvait que désobéir ou se faire refuser une deuxième fois.
+  it('une preuve longue que le défaut réclame reste permise, à la limite de temps comprise', async () => {
+    const b = banc()
+    b.juger.mockResolvedValueOnce(refus)
+    await b.jusquAuJuge()
+    expect(b.demandes['fil-3']).toContain('jamais une commande de plus de 10 min')
+    expect(b.demandes['fil-3']).toMatch(/Seule exception : la preuve qu’un défaut réclame/)
+    expect(ordreDeLivrer(b.plan().lots[2], Date.now())).toMatch(
+      /sauf la preuve qu’un défaut réclame/
+    )
   })
 
   it('des défauts très longs tiennent dans la demande, et chacun y figure', async () => {

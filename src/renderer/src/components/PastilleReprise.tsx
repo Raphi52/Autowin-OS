@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import type { CoupureParLimiteDeModele } from '../../../shared/reprise-quota'
 import {
   buildOrchestratorModelGroups,
@@ -115,7 +116,7 @@ export function PastilleReprise({
         title={texteFil('quota.retirer.aide')}
         onClick={() => retirer(id)}
       >
-        ×
+        <Glyphe>×</Glyphe>
       </button>
     </div>
   )
@@ -131,9 +132,11 @@ export function PastilleReprise({
         title={texteFil('quota.pastille', { n: total })}
         onClick={() => setOuvert(!ouvert)}
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-          <path d="M5.5 4v8M10.5 4v8" />
-        </svg>
+        <IconeGeste nom="attendre" taille={12}>
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <path d="M5.5 4v8M10.5 4v8" />
+          </svg>
+        </IconeGeste>
         {total}
       </button>
       {ouvert && (
@@ -156,9 +159,11 @@ export function PastilleReprise({
               onClick={() => setOuvert(false)}
             >
               {/* Un chevron, pas une croix : celle des lignes juste dessous retire de la liste. */}
-              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                <path d="M4 10l4-4 4 4" />
-              </svg>
+              <IconeGeste nom="deplier" tours={2} taille={13}>
+                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                  <path d="M4 10l4-4 4 4" />
+                </svg>
+              </IconeGeste>
             </button>
           </div>
           <div className="conv-reprise-fils">

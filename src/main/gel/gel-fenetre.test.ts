@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { chargerLeFenetrage } from '../app/fausse-fenetre.test-helpers'
 import {
   OPERATION_ENTREE_EN_GEL,
   OPERATION_REANIMATION_REFUSEE,
@@ -116,17 +117,18 @@ describe('surveillerFenetreInjoignable', () => {
 
 /**
  * LE CABLAGE, pas seulement la mecanique. Le module peut etre parfait et n'ecouter aucune fenetre :
- * c'est exactement l'etat dans lequel etait l'application avant le 2026-09-08. Brancher un vrai
- * `BrowserWindow` demanderait un lancement d'Electron ; on lit donc la source du process principal,
- * comme le font deja les controles de demarrage.
+ * c'est exactement l'etat dans lequel etait l'application avant le 2026-09-08.
  */
 describe('la fenetre principale est reellement surveillee', () => {
-  it('branche la surveillance sur mainWindow dans le process principal', async () => {
-    const { sourceProcessPrincipal } = await import('../app/source-process-principal.test-helpers')
-    const source = sourceProcessPrincipal()
-
-    expect(source).toContain("import { surveillerFenetreInjoignable } from '../gel/gel-fenetre'")
-    expect(source).toContain('surveillerFenetreInjoignable(mainWindow)')
+  it('branche la surveillance sur la fenetre principale des sa construction', async () => {
+    const { createWindow, fenetres, surveillerFenetreInjoignable } = await chargerLeFenetrage()
+    createWindow()
+    expect(surveillerFenetreInjoignable).toHaveBeenCalledTimes(1)
+    const surveillee = surveillerFenetreInjoignable.mock.calls[0][0] as EventEmitter
+    const temoin = vi.fn()
+    surveillee.on('unresponsive', temoin)
+    fenetres[0].emit('unresponsive')
+    expect(temoin).toHaveBeenCalledTimes(1)
   })
 })
 

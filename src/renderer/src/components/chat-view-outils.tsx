@@ -1,4 +1,5 @@
 /* eslint-disable react-refresh/only-export-components -- aides déplacées telles quelles depuis ChatView.tsx, où elles côtoyaient déjà le composant. */
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import { AgeDuFil } from './AgeDuFil'
 import type { VueDesFils } from './vue-des-fils'
 import {
@@ -290,50 +291,56 @@ export function memoriserJauges(jauges: Record<string, ContextGauge>): void {
  */
 export function IconeInfini(): React.JSX.Element {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path
-        d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4z"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <IconeGeste nom="infini" taille={16}>
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path
+          d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4z"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </IconeGeste>
   )
 }
 
 /** « Joindre des fichiers » : le trombone de la rangée d'outils, ma saisie comme chez un collègue. */
 export function IconeTrombone(): React.JSX.Element {
   return (
-    <svg className="attachment-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="m8.75 12.85 5.9-5.9a3.05 3.05 0 0 1 4.31 4.31l-7.42 7.42a5.05 5.05 0 0 1-7.14-7.14l7.25-7.25"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="m7.55 15.45 7.16-7.16a1.25 1.25 0 0 1 1.77 1.77l-6.12 6.12"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <IconeGeste nom="joindre" taille={17}>
+      <svg className="attachment-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="m8.75 12.85 5.9-5.9a3.05 3.05 0 0 1 4.31 4.31l-7.42 7.42a5.05 5.05 0 0 1-7.14-7.14l7.25-7.25"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="m7.55 15.45 7.16-7.16a1.25 1.25 0 0 1 1.77 1.77l-6.12 6.12"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </IconeGeste>
   )
 }
 
 /** Interrupteur « page React » : une page mise en page (en-tête, deux blocs), au trait comme ∞. */
 export function IconePageReact(): React.JSX.Element {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
-        <rect x="3.5" y="4" width="17" height="16" rx="2.5" />
-        <path d="M3.5 9h17M9.5 9v11" />
-      </g>
-    </svg>
+    <IconeGeste nom="page" taille={15}>
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+          <rect x="3.5" y="4" width="17" height="16" rx="2.5" />
+          <path d="M3.5 9h17M9.5 9v11" />
+        </g>
+      </svg>
+    </IconeGeste>
   )
 }
 
@@ -638,7 +645,7 @@ export function TeteDeGroupe({
       >
         <span className="conv-group-label">{libelle}</span>
         <span className="conv-group-chevron" aria-hidden="true">
-          {replie ? '▸' : '▾'}
+          <Glyphe>{replie ? '▸' : '▾'}</Glyphe>
         </span>
         <span className="conv-group-count tnum">{nombre}</span>
       </button>

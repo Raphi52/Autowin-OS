@@ -6,8 +6,11 @@ import {
   appels,
   auChargement,
   ecouteur,
+  evaluer,
   filetAutourDe,
-  option
+  nomDonneA,
+  option,
+  seJoue
 } from './structure-du-code.test-helpers'
 
 describe('lire un branchement par sa structure', () => {
@@ -52,5 +55,32 @@ describe('lire un branchement par sa structure', () => {
   it('distingue ce qui s’exécute au chargement de ce qui attend un appel', () => {
     expect(auChargement(appelUnique(analyser('f()'), 'f'))).toBe(true)
     expect(auChargement(appelUnique(analyser('const g = () => f()'), 'f'))).toBe(false)
+  })
+
+  it('suit le nom donné à une valeur, déclarée ou affectée', () => {
+    const code = analyser('const a = f().then(g); let b; b = h()')
+    expect(nomDonneA(appelUnique(code, 'f'))).toBe('a')
+    expect(nomDonneA(appelUnique(code, 'h'))).toBe('b')
+    expect(() => nomDonneA(appelUnique(analyser('f()'), 'f'))).toThrow(/aucun nom/)
+  })
+
+  it('dit quand un appel se joue : `if`, `else` et sortie anticipée, quelle que soit l’écriture', () => {
+    const joue = (texte: string): string[] => {
+      const code = analyser(texte)
+      const appel = appelUnique(code, 'f')
+      return ['un', 'deux', 'trois'].filter((v) => seJoue(appel, code, { v }))
+    }
+    expect(joue("if (v === 'un') f()")).toEqual(['un'])
+    expect(joue("if ('un' === v && autre.prêt()) { f() }")).toEqual(['un'])
+    expect(joue("if (v === 'un') g(); else f()")).toEqual(['deux', 'trois'])
+    expect(joue("{ if (v !== 'un') { g(); return } f() }")).toEqual(['un'])
+    expect(joue("{ if (v !== 'un') g(); f() }")).toEqual(['un', 'deux', 'trois'])
+    expect(joue('{ if (autre) return; f() }')).toEqual(['un', 'deux', 'trois'])
+  })
+
+  it('calcule une expression avec les valeurs données', () => {
+    const appel = appelUnique(analyser('f(agent.offset ?? 0)'), 'f')
+    expect(evaluer(appel.arguments![0]!, { agent: { offset: 42 } })).toBe(42)
+    expect(evaluer(appel.arguments![0]!, { agent: {} })).toBe(0)
   })
 })

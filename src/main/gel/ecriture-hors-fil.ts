@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 
 /**
@@ -66,6 +66,23 @@ const ATTENTE_MAX_DU_RENOMMAGE_MS = 25_000
 const temporaireDe = (chemin: string): string =>
   `${chemin}.${process.pid}.${++numeroDeTemporaire}.tmp`
 
+/** Les relectures en cours, par fichier. */
+const lectures = new Map<string, Promise<unknown>>()
+
+/**
+ * Relit le fichier sur le disque hors du fil principal, et fait attendre le remplacement. Windows refuse de
+ * renommer par-dessus un fichier ouvert (EPERM) : sans cette attente, la relecture de l'app faisait échouer sa
+ * propre écriture, qui restait en mémoire jusqu'au dépôt suivant.
+ */
+export function relireHorsFil(chemin: string): Promise<string> {
+  const lecture = readFile(chemin, 'utf8')
+  const finies = Promise.allSettled([lectures.get(chemin), lecture]).then(() => {
+    if (lectures.get(chemin) === finies) lectures.delete(chemin)
+  })
+  lectures.set(chemin, finies)
+  return lecture
+}
+
 const secoursDe = (chemin: string): string => `${chemin}.bak`
 
 /** Écarte `chemin` en `.bak` (s'il existe), installe le temporaire, retire `.bak`. */
@@ -102,6 +119,7 @@ async function poser(chemin: string, depot: Depot, etat: Etat): Promise<void> {
       encoding: 'utf8',
       ...(depot.mode === undefined ? {} : { mode: depot.mode })
     })
+    while (lectures.has(chemin)) await lectures.get(chemin)
     if (!etat.doublee) {
       etat.renommage = temporaire
       if (depot.ecarter) await installerEnEcartant(temporaire, chemin)

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import type { Affectation } from '../../../main/brain/brain-affectation'
 import type { BrainAffectationsState } from '../../../shared/preload-contracts'
 import { cleDeDossier, dossiersDuBoard } from '../../../shared/board-dossiers-du-chat'
@@ -282,7 +283,7 @@ ${nomAffiche(cwd)}`
                       title={t('dossiers.retirer')}
                       onClick={() => retirer(cwd)}
                     >
-                      ✕
+                      <Glyphe>✕</Glyphe>
                     </button>
                   )}
                 </li>

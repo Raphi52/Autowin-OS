@@ -109,3 +109,92 @@ export function auChargement(noeud: ts.Node): boolean {
   for (let n = noeud.parent; n; n = n.parent) if (ts.isFunctionLike(n)) return false
   return true
 }
+
+/** Le nom qui reçoit `noeud`, par déclaration ou affectation : un test le suit sans l'écrire en dur. */
+export function nomDonneA(noeud: ts.Node): string {
+  for (let n = noeud; n.parent; n = n.parent) {
+    const parent = n.parent
+    if (ts.isVariableDeclaration(parent) && parent.initializer === n) return parent.name.getText()
+    if (
+      ts.isBinaryExpression(parent) &&
+      parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      parent.right === n
+    )
+      return nomDe(parent.left)
+  }
+  throw new Error(`aucun nom ne reçoit : ${noeud.getText().slice(0, 80)}`)
+}
+
+/** Ce que `nom` désigne ici, valeur déclarée ou fonction, à jouer par `evaluer`. */
+export function declaration(racine: ts.Node, nom: string): ts.Expression {
+  const trouvees = chercher(
+    racine,
+    (noeud): noeud is ts.VariableDeclaration | ts.FunctionDeclaration =>
+      (ts.isVariableDeclaration(noeud) || ts.isFunctionDeclaration(noeud)) &&
+      noeud.name?.getText() === nom
+  )
+  const [seule] = trouvees
+  const valeur = seule && (ts.isVariableDeclaration(seule) ? seule.initializer : seule)
+  if (trouvees.length !== 1 || !valeur)
+    throw new Error(`${nom} : ${trouvees.length} déclaration(s), une seule attendue`)
+  return valeur as ts.Expression
+}
+
+/** Un nom sans valeur donnée : présent, appelable, vrai. */
+const PRESENT: unknown = new Proxy(() => undefined, {
+  get: (_cible, cle) => (cle === Symbol.toPrimitive ? () => 'présent' : PRESENT),
+  apply: () => PRESENT
+})
+
+/** Calcule une expression sans effet, avec ces valeurs ; tout autre nom y est « présent », donc vrai. */
+export function evaluer(expression: ts.Expression, valeurs: Record<string, unknown> = {}): unknown {
+  const portee = new Proxy(valeurs, {
+    has: (_cible, cle) => cle !== 'undefined',
+    get: (_cible, cle) =>
+      cle === Symbol.unscopables
+        ? undefined
+        : typeof cle === 'string' && cle in valeurs
+          ? valeurs[cle]
+          : PRESENT
+  })
+  // Les annotations de type (`x as T`) tombent : seul le calcul se joue.
+  const calcul = ts
+    .transpile(`(${expression.getText()})`, { target: ts.ScriptTarget.Latest })
+    .replace(/;\s*$/u, '')
+  return new Function('portee', `with (portee) { return (${calcul}) }`)(portee)
+}
+
+const quitte = (instruction: ts.Statement): boolean => {
+  const fin = ts.isBlock(instruction) ? instruction.statements.at(-1) : instruction
+  return (
+    fin !== undefined &&
+    (ts.isReturnStatement(fin) || ts.isContinueStatement(fin) || ts.isThrowStatement(fin))
+  )
+}
+
+/**
+ * `noeud` s'exécute-t-il avec ces valeurs ? Suit les `if` qui l'entourent et ceux qui sortent avant lui, jusqu'à
+ * `racine`. Une condition qui ne lit aucun des noms donnés est ignorée : elle ne parle pas de ce que le test joue.
+ */
+export function seJoue(noeud: ts.Node, racine: ts.Node, valeurs: Record<string, unknown>): boolean {
+  const lit = (condition: ts.Expression): boolean =>
+    chercher(condition, ts.isIdentifier).some((nom) => nom.text in valeurs)
+  const vaut = (condition: ts.Expression, attendu: boolean): boolean =>
+    !lit(condition) || Boolean(evaluer(condition, valeurs)) === attendu
+  for (let n = noeud; n !== racine && n.parent; n = n.parent) {
+    const parent = n.parent
+    if (ts.isIfStatement(parent) && n !== parent.expression)
+      if (!vaut(parent.expression, n === parent.thenStatement)) return false
+    if (ts.isBlock(parent))
+      for (const avant of parent.statements) {
+        if (avant === n) break
+        if (
+          ts.isIfStatement(avant) &&
+          quitte(avant.thenStatement) &&
+          !vaut(avant.expression, false)
+        )
+          return false
+      }
+  }
+  return true
+}

@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { attendreQue } from '../fichiers/attendre-que.test-helpers'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { configureAutowinAppDataBase } from '../app/app-data'
 import { attendreFichier } from '../gel/ecriture-hors-fil'
 import {
@@ -14,6 +15,7 @@ import {
   saveLastAutoCloseReport
 } from './autoclose-store'
 import { AutowinOS } from '../app/os'
+import { noyauReel } from '../app/os-reel.test-helpers'
 
 /*
  * COMPTEUR DES APPELS DISQUE, armé seulement pendant une mesure (modèle :
@@ -100,7 +102,7 @@ async function sousLaBoucle(travail: () => Promise<void>): Promise<{ tours: numb
 const dirs: string[] = []
 afterEach(() => {
   configureAutowinAppDataBase(undefined)
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  for (const dir of dirs.splice(0)) supprimerArbre(dir)
 })
 
 function tempFile(): string {
@@ -249,11 +251,15 @@ describe('persistance du dernier rapport de publication', () => {
     expect(loadLastAutoCloseReport(join(base, 'autowin-os', 'autoclose-last.json'))).toEqual(
       rapport
     )
-    // Relu au démarrage : la nouvelle instance part du rapport persisté, pas de rien.
-    const source = readFileSync(join(__dirname, '../app/os.ts'), 'utf8')
-    expect(source).toMatch(
-      /dernierRapport: AutoCloseReport \| undefined = loadLastAutoCloseReport\(\)/
-    )
+  })
+
+  it('au démarrage, l’app repart du rapport de la session précédente ; sans lui, de rien', () => {
+    const { os } = noyauReel({
+      preparer: (donnees) =>
+        writeFileSync(join(donnees, 'autoclose-last.json'), JSON.stringify(rapport))
+    })
+    expect(os.getAutoClose().last).toEqual(rapport)
+    expect(noyauReel().os.getAutoClose().last).toBeUndefined()
   })
 })
 

@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import { AgentPilot } from '../agent-pilot/agent-pilot'
+import { PIPELINE_PHASES } from '../../shared/pipeline-phases'
 import { matchIntentPhase, normalizeIntent } from './intent-phase-routing'
 import { buildChatPilotagePrompt } from '../consignes/chat-pilotage-prompt'
 import { classifyRegime, phasesForRegime, regimePhases } from './task-regime'
 import { courtCircuiteLeModele, routeSkillRequest } from '../skills/skill-routing'
-import { sourceDuBus } from '../commands/source-du-bus.test-helpers'
+import { bancOrchestrate, TACHE } from '../commands/banc-orchestrate.test-helpers'
 
 /**
  * ROUTER L'INTENTION VERS UNE PHASE.
@@ -21,7 +21,7 @@ import { sourceDuBus } from '../commands/source-du-bus.test-helpers'
  */
 describe('normalizeIntent — comparer des intentions, pas des chaînes', () => {
   it('accents, casse, apostrophe typographique et espaces multiples sont neutralisés', () => {
-    expect(normalizeIntent("  J’AIMERAIS   ça  ")).toBe("j'aimerais ca")
+    expect(normalizeIntent('  J’AIMERAIS   ça  ')).toBe("j'aimerais ca")
   })
 
   it('une chaîne vide reste vide', () => {
@@ -173,18 +173,10 @@ describe('effet sur les phases jouées — le gain concret', () => {
   })
 })
 
-describe('câblage — le routage est branché là où les phases se décident', () => {
-  const source = readFileSync(join(__dirname, 'task-regime.ts'), 'utf8')
-
-  it('`regimePhases` consulte l’intention', () => {
-    expect(source).toContain('matchIntentPhase(task)?.phase')
-  })
-
-  it('APRÈS la phase nommée : une demande explicite reste autoritaire', () => {
-    const named = source.indexOf('matchExplicitPhase(task)')
-    const intent = source.indexOf('matchIntentPhase(task)')
-    expect(named).toBeGreaterThan(0)
-    expect(intent).toBeGreaterThan(named)
+describe('priorité — une phase nommée passe avant l’intention', () => {
+  it('la même demande suit son intention, sauf si une phase est nommée devant', () => {
+    expect(regimePhases('il faut un bouton réparer dans la popup')).toEqual(['frame'])
+    expect(regimePhases('/build il faut un bouton réparer dans la popup')).toEqual(['build'])
   })
 })
 
@@ -224,22 +216,47 @@ describe('« c’est bon » n’est un audit que sous forme INTERROGATIVE', () =
  * MESURE sur 251 messages : la branche heuristique se déclenchait 8 fois, dont 6 à tort (précision
  * 25 %, rappel 2 %), alors que le modèle décidait correctement 101 fois.
  */
-describe('câblage — le code ne DEVINE plus qu’il faut orchestrer', () => {
-  const source = readFileSync(join(__dirname, '../agent-pilot/agent-pilot.ts'), 'utf8')
+describe('le code ne DEVINE plus qu’il faut orchestrer', () => {
+  /** Joue le vrai pilote avec un modèle muet : qui a parlé en premier, le modèle ou le lancement ? */
+  async function premierGeste(demande: string): Promise<string[]> {
+    const gestes: string[] = []
+    const pilote = new AgentPilot(
+      {
+        send: vi.fn(async () => {
+          gestes.push('modèle')
+          return { text: 'Bien lu.', provider: 'claude' }
+        }),
+        describePrompt: () => ({ provider: 'claude', messages: [], transport: 't' }),
+        honoursSessionResume: () => false
+      } as never,
+      { getBinding: () => ({ provider: 'claude', model: 'opus-5' }) } as never,
+      {
+        catalog: () => [{ name: 'orchestrate', args: {}, description: 'orchestrate' }],
+        snapshotForPrompt: async () => ({ tab: 'chat' }),
+        exec: async (nom: string) => {
+          gestes.push(nom)
+          return { ok: true, data: { status: 'succeeded', valid: true, result: 'Livré.' } }
+        }
+      } as never
+    )
+    await pilote.chat([{ role: 'user', content: demande }], () => undefined)
+    return gestes
+  }
 
-  it('le court-circuit exige une demande EXPLICITE', () => {
-    expect(source).toContain('courtCircuiteLeModele(directRoute)')
+  it('une commande EXPLICITE part sans consulter le modèle', async () => {
     expect(courtCircuiteLeModele(routeSkillRequest('/scout trouve les failles'))).toBe(true)
-    // La déduction heuristique ne saute jamais le modèle, même sur une action claire.
-    const devinee = routeSkillRequest('corrige le bouton workflows dans la page chat')
+    expect((await premierGeste('/scout trouve les failles'))[0]).toBe('orchestrate')
+  })
+
+  it('une action seulement DEVINÉE est lue par le modèle, et rien ne part sans lui', async () => {
+    const demande = 'corrige le bouton workflows dans la page chat'
+    const devinee = routeSkillRequest(demande)
     expect(devinee?.reason).toBe('workspace-action')
     expect(courtCircuiteLeModele(devinee)).toBe(false)
     expect(courtCircuiteLeModele(undefined)).toBe(false)
-  })
-
-  it('l’ancienne condition fourre-tout a disparu', () => {
-    // `if (directRoute) {` acceptait AUSSI la deduction heuristique `workspace-action`.
-    expect(source).not.toMatch(/if \(directRoute\) \{/)
+    const gestes = await premierGeste(demande)
+    expect(gestes[0]).toBe('modèle')
+    expect(gestes).not.toContain('orchestrate')
   })
 })
 
@@ -247,31 +264,26 @@ describe('câblage — le code ne DEVINE plus qu’il faut orchestrer', () => {
  * LIGNE 1 du scout — la phase devient une CAPACITÉ du modèle. Il décidait déjà (101 fois sur 103) mais
  * ne pouvait pas nommer la phase : il devait espérer que l'heuristique devine.
  */
-describe('câblage — le modèle peut NOMMER la phase', () => {
-  const source = sourceDuBus()
+describe('le modèle peut NOMMER la phase', () => {
+  const recue = async (args: Record<string, unknown>): Promise<unknown> =>
+    (await bancOrchestrate().lancer(args)).moteur[0]
 
-  it('la commande orchestrate expose un argument `phase`', () => {
-    expect(source).toMatch(/args: \{\s*task: 'la tâche',/)
-    expect(source).toContain('phase:')
+  it('la commande orchestrate déclare un argument `phase`, facultatif', () => {
+    const orchestrate = bancOrchestrate()
+      .bus.catalog()
+      .find((commande) => commande.name === 'orchestrate')
+    expect(Object.keys(orchestrate?.args ?? {})).toEqual(expect.arrayContaining(['task', 'phase']))
+    expect(orchestrate?.argsFacultatifs).toContain('phase')
   })
 
-  it('la liste des phases acceptées est FERMÉE (un modèle ne peut rien inventer)', () => {
-    // Ce test assertait le TEXTE LITTÉRAL de la liste — six phases recopiées à la main. Il gardait la
-    // lettre au lieu de la propriété, et il a interdit de corriger une vraie omission : `kaizen` et
-    // `remake` étaient absents de cette copie alors qu'ils sont des phases canoniques, si bien qu'une
-    // phase parfaitement valide nommée par le modèle était refusée sans un mot.
-    //
-    // Ce qui compte est ici : la liste est FERMÉE (elle vient de la source canonique, donc un modèle
-    // ne peut rien inventer) et elle est bien CONSULTÉE avant d'accepter la phase.
-    expect(source).toContain('const ORCHESTRATE_PHASES = new Set<string>(PIPELINE_PHASES)')
-    expect(source).toContain('ORCHESTRATE_PHASES.has(requestedPhase)')
-    // Et la fermeture reste vérifiée sur le COMPORTEMENT, pas seulement sur la forme.
-    expect(source).not.toContain('ORCHESTRATE_PHASES.add')
+  // Toutes les phases canoniques : une copie à la main en avait oublié deux, refusées sans un mot.
+  it.each([...PIPELINE_PHASES])('« %s » arrive au moteur devant la tâche', async (phase) => {
+    expect(await recue({ phase })).toMatch(new RegExp(`^/${phase} `))
   })
 
-  it('la phase est transmise sous la forme DÉJÀ éprouvée `/<phase> …`', () => {
-    // Reutilise `matchExplicitPhase` -> `regimePhases` au lieu d'ouvrir un second chemin.
-    expect(source).toContain('`/${requestedPhase} `')
+  it('une phase INVENTÉE est ignorée : la tâche part telle quelle', async () => {
+    expect(await recue({ phase: 'deploie-tout' })).toBe(await recue({}))
+    expect(await recue({})).toMatch(new RegExp(`^${TACHE}`))
   })
 })
 
@@ -627,12 +639,22 @@ describe('le prompt enseigne le choix de phase, sans pousser vers l’orchestrat
  * securite')` rend `['frame']` au lieu des cinq phases. Légitime venant de l'utilisateur (décision
  * explicite), inacceptable venant du modèle.
  */
-describe('câblage — le modèle ne peut pas réduire une tâche critique', () => {
-  const source = sourceDuBus()
+describe('le modèle ne peut pas réduire une tâche critique', () => {
+  const recue = async (args: Record<string, unknown>): Promise<string> =>
+    String((await bancOrchestrate().lancer(args)).moteur[0])
 
-  it('la phase du modèle est refusée sur un régime critique', () => {
-    expect(source).toContain('!suppliedRootTask')
-    expect(source).toContain("classifyRegime(authoritativeTask) !== 'critical'")
+  it('la phase du modèle est refusée sur un régime critique', async () => {
+    const task = "refactorer toute l'architecture de securite"
+    expect(classifyRegime(task)).toBe('critical')
+    expect(await recue({ task, phase: 'frame' })).toMatch(/^refactorer/)
+  })
+
+  it('ni sur la demande jointe de l’utilisateur, sauf `judge`, qui ne modifie rien', async () => {
+    const rootTask = 'modifie la popup de reprise'
+    expect(await recue({ rootTask, phase: 'frame' })).toMatch(/^modifie la popup de reprise/)
+    expect(await recue({ rootTask, phase: 'judge' })).toMatch(
+      /^\/judge modifie la popup de reprise/
+    )
   })
 
   it('une phase naturelle composee avec une mutation reste dans un pipeline complet', () => {

@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../main/fichiers/fs-supprimer'
 import { configureAutowinAppDataBase } from '../main/app/app-data'
 import {
   ajoutGrowPourLeRun,
@@ -46,7 +47,7 @@ beforeAll(() => {
 })
 afterAll(() => {
   configureAutowinAppDataBase(undefined)
-  rmSync(racine, { recursive: true, force: true })
+  supprimerArbre(racine)
 })
 beforeEach(() => exigerBilanGrow(FIL))
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { ModeFastFournisseur } from './ModeFastFournisseur'
 import {
   lireStatutsFournisseurs,
@@ -189,7 +190,7 @@ function RangeeDeComptes({
                 disabled={geste.occupe}
                 onClick={() => onRetirer(account.id)}
               >
-                ×
+                <Glyphe>×</Glyphe>
               </button>
             )}
           </span>
@@ -200,7 +201,7 @@ function RangeeDeComptes({
           disabled={geste.occupe}
           onClick={onAjouter}
         >
-          {t('routeur.ajouterCompte')}
+          <Glyphe>{t('routeur.ajouterCompte')}</Glyphe>
         </button>
       </div>
       {enCours && (
