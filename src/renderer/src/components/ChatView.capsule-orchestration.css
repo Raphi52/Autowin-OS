@@ -119,6 +119,123 @@
   overflow-wrap: anywhere;
 }
 
+/* LA LISTE COCHÉE : une ligne par étape, celle qui tourne surlignée. */
+/* La liste prend toute la largeur du bloc : en retrait sous le filet, ses sujets passaient à la ligne. */
+.thinking-block--orchestration.cadre-anneau > .orch-corps:has(.orch-etapes) {
+  margin: 4px 12px 2px;
+  padding: 0 0 8px;
+  border-left: 0;
+}
+.thinking-block--orchestration .orch-etapes {
+  margin: 0;
+  padding: 2px 0 6px;
+  list-style: none;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.thinking-block--orchestration .orch-etapes > li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 3px 8px;
+  border-radius: 9px;
+}
+.thinking-block--orchestration .orch-etapes > li[data-statut='pending'] {
+  color: var(--text-dim);
+}
+.thinking-block--orchestration .orch-etapes > li[data-statut='in_progress'] {
+  padding-block: 7px;
+  background: color-mix(in srgb, var(--gold-clair, var(--accent)) 16%, transparent);
+  font-weight: 700;
+}
+.orch-etape-marque {
+  flex: 0 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ok);
+}
+.orch-etapes > li:not([data-statut='completed']) > .orch-etape-marque::before {
+  content: '';
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border: 1.4px solid var(--text-dim);
+  border-radius: 50%;
+}
+.orch-etapes > li[data-statut='in_progress'] > .orch-etape-marque::before {
+  border: 0;
+  background: var(--gold-clair, var(--accent));
+}
+.orch-etapes > li[data-statut='arretee'] > .orch-etape-marque::before {
+  border-color: var(--warn);
+}
+.orch-etape-sujet {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.orch-etape-duree {
+  flex: none;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Prompt et raisonnement : deux titres cote a cote sous un filet ; ouvert, chacun prend la largeur. */
+.thinking-block--orchestration .orch-replis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-top: 4px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+}
+.orch-repli {
+  min-width: 0;
+}
+.orch-repli[open] {
+  flex-basis: 100%;
+}
+.thinking-block--orchestration .orch-repli > summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-dim);
+  list-style: none;
+  cursor: pointer;
+}
+.orch-repli > summary::-webkit-details-marker {
+  display: none;
+}
+.thinking-block--orchestration .orch-repli-titre {
+  display: inline-block;
+  margin: 2px 0;
+  color: inherit;
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.orch-repli-titre::first-letter {
+  text-transform: uppercase;
+}
+.orch-repli-chevron {
+  display: inline-flex;
+  font-size: 11px;
+}
+.orch-repli[open] > summary > .orch-repli-chevron {
+  transform: rotate(90deg);
+}
+.orch-repli-identite {
+  margin: 2px 0 4px;
+  color: var(--text-faint);
+}
+
 /* RAISONNEMENT EN DIRECT : la colonne inversee cale le defilement sur la FIN du texte,
    la ou il s'ecrit, et l'y garde pendant qu'il grandit ; remonter reste possible a la molette. */
 .thinking-block--orchestration .orch-raisonnement.is-direct {

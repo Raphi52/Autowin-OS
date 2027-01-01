@@ -13,6 +13,7 @@
  * `os` et OBSERVER les effets reels (le RUN.md rattache avant `runTask`, la trace sauvee sur le
  * succes comme sur l'echec, le run clos, les sections peuplees) au lieu de relire du texte.
  */
+import { ligneDEtapeDUneNote } from '../../shared/etapes-du-tour'
 import type { AppCommandBus, AppEvent } from '../commands/commands'
 import type { AutowinOS } from '../app/os'
 import type { TraceStore } from '../activity/trace-store'
@@ -479,11 +480,9 @@ export function creerRelanceDeRunReprenable(
               deltaStep: step,
               delta,
               ...(note ? { note } : {}),
-              ...(raisonnement
-                ? {
-                    reasoning: raisonnement,
-                    ...(resumedPhaseCourante ? { reasoningPhase: resumedPhaseCourante } : {})
-                  }
+              ...(raisonnement ? { reasoning: raisonnement } : {}),
+              ...(resumedPhaseCourante && (raisonnement || (note && ligneDEtapeDUneNote(note)))
+                ? { reasoningPhase: resumedPhaseCourante }
                 : {})
             })
           },
@@ -539,7 +538,10 @@ export function creerRelanceDeRunReprenable(
           runtimeSnapshot,
           undefined,
           undefined,
-          { workspace: deps.dossierDuFil?.(conversationId), ...(jugementPlan ? { jugementPlan } : {}) }
+          {
+            workspace: deps.dossierDuFil?.(conversationId),
+            ...(jugementPlan ? { jugementPlan } : {})
+          }
         )
       )
       .then(async (result) => {
@@ -589,7 +591,12 @@ export function creerRelanceDeRunReprenable(
         }
         durableResumeTurn.succeed(delivered)
         fin.issue = issueDuRunRepris(delivered)
-        if (jugementPlan === 'lot' && result.valid && !result.gateBlocked && !result.retainedWorkspace)
+        if (
+          jugementPlan === 'lot' &&
+          result.valid &&
+          !result.gateBlocked &&
+          !result.retainedWorkspace
+        )
           fin.issue.orchestrationReussie = true
         const deliveryStatus = result.gateBlocked || !result.valid ? 'red' : 'green'
         if (resumedRunFile) {

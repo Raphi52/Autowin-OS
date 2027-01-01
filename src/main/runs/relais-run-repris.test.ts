@@ -129,6 +129,31 @@ describe('relayerRunRepris — un travail qui survit au redémarrage parle encor
     expect(recues).toContainEqual({ reasoning: 'Le banc est vert.', reasoningPhase: 'build' })
   })
 
+  it('rend les étapes de l’agent, celles d’avant la reprise comprises, sans en faire un signe de vie', async () => {
+    const etape = (id: string, sujet: string): string =>
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          content: [{ type: 'tool_use', id, name: 'TaskCreate', input: { subject: sujet } }]
+        }
+      }) +
+      '\n' +
+      JSON.stringify({
+        type: 'user',
+        message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] },
+        tool_use_result: { task: { id: id.slice(1), subject: sujet } }
+      }) +
+      '\n'
+    writeFileSync(journal, dit('Je lis.') + etape('e1', 'Village'))
+    demarrer([{ provider: 'claude', journalPath: journal, phase: 'build', active: true }])
+    await attendreQue(() => notes().some((n) => n.includes('Je lis.')))
+    appendFileSync(journal, etape('e2', 'Score'))
+    await attendreQue(() => notes().some((n) => n.includes('Score')))
+    expect(recues).toContainEqual({ note: 'Étape #1 à faire · Village', reasoningPhase: 'build' })
+    expect(recues).toContainEqual({ note: 'Étape #2 à faire · Score', reasoningPhase: 'build' })
+    expect(notes().some((n) => n.includes('build · Étape'))).toBe(false)
+  })
+
   it('le raisonnement d’AVANT la reprise ne repart pas au fil', async () => {
     writeFileSync(journal, pense('vieux') + dit('Je lis.'))
     demarrer([{ provider: 'claude', journalPath: journal, phase: 'build', active: true }])

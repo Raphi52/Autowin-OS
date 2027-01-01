@@ -139,7 +139,7 @@ describe('AssistantActivityGroup — capsule d une orchestration', () => {
     expect(container.querySelector('.thinking-frise-barre')).toBeNull()
   })
 
-  it('montre le prompt de la phase en UN clic, avec « pas encore » pour son rendu', () => {
+  it('montre le prompt de la phase replié sous son titre, avec « pas encore » pour son rendu', () => {
     rendre({
       actions: [
         orchestration({
@@ -160,8 +160,11 @@ describe('AssistantActivityGroup — capsule d une orchestration', () => {
     const prompt = container.querySelector('[data-testid="activity-pipeline-prompt"]')!
     expect(prompt.textContent).toContain('SYSTEME SCOUT')
     const titres = [...container.querySelectorAll('.orch-titre')].map((t) => t.textContent)
-    expect(titres[0]).toContain('scout')
-    expect(titres[0]).toContain('claude-opus-5-5')
+    expect(titres[0]).toContain('prompt envoyé à scout')
+    // Long : il attend son clic sous son titre, et dit alors quel modele l'a recu.
+    const repli = prompt.closest('details')!
+    expect(repli.open).toBe(false)
+    expect(repli.textContent).toContain('claude-opus-5-5')
     expect(container.querySelector('.orch-attente')?.textContent).toContain('pas encore')
     act(() => entete().click())
     expect(bloc()!.hasAttribute('open')).toBe(false)
@@ -272,8 +275,10 @@ describe('AssistantActivityGroup — capsule d une orchestration', () => {
       ]
     })
     act(() => entete().click())
-    const titre = container.querySelector('.orch-titre')!.textContent
-    expect(titre).toBe('prompt envoyé à scout · subagent · claude-opus-5-5')
+    expect(container.querySelector('.orch-repli-titre')!.textContent).toBe('prompt envoyé à scout')
+    expect(container.querySelector('.orch-repli-identite')!.textContent).toBe(
+      'subagent · claude-opus-5-5'
+    )
     expect(container.querySelector('.orch-attente')!.textContent).toContain('quand scout finit')
   })
 

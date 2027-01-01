@@ -274,7 +274,7 @@ export type AppEvent =
        * sous la phase qui le produit, la ligne de vie ne garde que ce que l'agent FAIT.
        */
       reasoning?: string
-      /** Phase en cours quand ce raisonnement a ete emis, pour le ranger sous la bonne ligne. */
+      /** Phase en cours quand ce raisonnement, ou cette note d'étape, a ete emis. */
       reasoningPhase?: string
     }
   | { type: 'orchestrate-step'; convId?: string; runPath?: string; step: OrchestrationStep }

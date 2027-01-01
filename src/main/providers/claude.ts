@@ -2017,7 +2017,11 @@ export class ClaudeCliAdapter implements ProviderAdapter {
        * appels du juge final passent `'read-only'` (orchestrator.execution.test.ts le verrouille).
        */
       const tools =
-        (write ? 'Read,Grep,Glob,Bash,Edit,Write,MultiEdit' : 'Read,Grep,Glob,Bash') +
+        // La liste d'étapes nourrit le bloc Orchestration. Absente du juge final, en lecture seule :
+        // elle coûte environ 2 850 jetons de définitions par appel, et il ne déroule pas un plan.
+        (write
+          ? 'Read,Grep,Glob,Bash,Edit,Write,MultiEdit,' + OUTILS_ETAPES
+          : 'Read,Grep,Glob,Bash') +
         ',' +
         OUTILS_WEB
       // `--tools` EN PLUS de `--allowedTools` : mesure du 2026-07-28 sur les journaux reels — 34
