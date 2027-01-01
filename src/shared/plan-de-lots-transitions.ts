@@ -454,9 +454,18 @@ const suspensionPar = (
       }
 
 /**
+ * Un travail validé dans le fil de ce lot vaut pour lui, même hors de son tour compté. Remis en file
+ * pendant qu'un tour y travaillait encore, un lot réussi repartait sinon de zéro. Refusé par le chef,
+ * il attend une correction : le succès d'un tour commencé avant le refus n'y répond pas.
+ */
+export const lotRattrapable = (lot: LotDuPlan): boolean =>
+  lot.etat === 'echec' || (lot.etat === 'a-faire' && lot.refus === undefined)
+
+/**
  * Fin d'un tour dans le fil `fil`. Seule la fin du tour d'un lot EN COURS compte : une seconde
  * annonce, un fil hors plan ou un autre tour du même fil ne changent rien (plan rendu tel quel).
- * Exception : dans le fil d'un lot en ÉCHEC, un tour dont l'`orchestrate` est validé le rattrape.
+ * Exception : dans le fil d'un lot en ÉCHEC ou remis en file, un tour dont l'`orchestrate` est validé
+ * le rattrape (`lotRattrapable`).
  * Un échec ne relance rien ici (`reparerLot`). Un mur de QUOTA suspend le plan entier, jusqu'au retour d'un compte.
  *
  * La preuve automatique fait partir les dépendants. Une simple réponse, même affirmative,
@@ -494,7 +503,7 @@ export function noterFinDeTour(
   // Lot en échec repris À LA MAIN dans son fil (hors « Relancer ») : un travail validé par le
   // contrôle final le rattrape. Sans cela le tableau le gardait en échec et proposait de tout refaire.
   const rattrapage =
-    lot.etat === 'echec' &&
+    lotRattrapable(lot) &&
     issue.orchestrationReussie === true &&
     (!issue.tour || issue.tour !== lot.tour)
   // Un nouveau tour annule la reprise de l'envoi et renvoie toute la copie : c'est lui qui conclut.
