@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import type { ProjectEntry } from '../../../main/fichiers/project-files'
 import { langueCourante } from '../langue'
 import { traduireChatPanneaux, useTextesChatPanneaux } from '../textes-ecrans/chat-panneaux'
@@ -46,16 +47,19 @@ export function ProjectPane({
   const estModifie = (entry: ProjectEntry): boolean =>
     entry.kind === 'dir' ? dossiersModifies.has(entry.path) : fichiersModifies.has(entry.path)
 
-  const lister = useCallback(async (chemin: string): Promise<ProjectEntry[]> => {
-    const r = await window.api.listProjectDir(chemin, conversationId)
-    if (!r.ok) {
-      setErreur(
-        traduireChatPanneaux('projet.dossierIllisible', langueCourante(), { raison: r.reason })
-      )
-      return []
-    }
-    return r.entries
-  }, [conversationId])
+  const lister = useCallback(
+    async (chemin: string): Promise<ProjectEntry[]> => {
+      const r = await window.api.listProjectDir(chemin, conversationId)
+      if (!r.ok) {
+        setErreur(
+          traduireChatPanneaux('projet.dossierIllisible', langueCourante(), { raison: r.reason })
+        )
+        return []
+      }
+      return r.entries
+    },
+    [conversationId]
+  )
 
   // Nouveau CWD ou nouvelle conversation : l'ancien arbre et le fichier ouvert n'y existent plus.
   // Remise a zero PENDANT le rendu (motif React « ajuster l'etat quand une prop change ») plutot
@@ -151,7 +155,7 @@ export function ProjectPane({
           aria-label={t('projet.fermer')}
           onClick={fermer}
         >
-          ×
+          <Glyphe>×</Glyphe>
         </button>
       </div>
       <textarea
@@ -190,7 +194,7 @@ export function ProjectPane({
         onClick={() => void (entry.kind === 'dir' ? basculer(entry) : ouvrir(entry))}
       >
         <span className="pp-glyphe" aria-hidden="true">
-          {entry.kind === 'dir' ? (deplies[entry.path] ? '▾' : '▸') : '·'}
+          <Glyphe>{entry.kind === 'dir' ? (deplies[entry.path] ? '▾' : '▸') : '·'}</Glyphe>
         </span>
         <span className="pp-nom">{entry.name}</span>
       </button>

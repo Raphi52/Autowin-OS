@@ -280,7 +280,7 @@ describe('après une tâche', () => {
       expect(await annonceDuPassage(donnees, 'conv-3')).toBeDefined()
       await rendementEnFinDeTache(
         d,
-        tache('conv-3', { reponse: `2. Rendement — 1,00 $ · 2 min · ${EN_COULISSES}levier posé` })
+        tache('conv-3', { reponse: `2. Rendement — 2 min · ${EN_COULISSES}levier posé` })
       )
       expect(await annonceDuPassage(donnees, 'conv-4')).toBeUndefined()
     })

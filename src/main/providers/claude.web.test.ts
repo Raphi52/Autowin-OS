@@ -1,6 +1,9 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { lancerPar, outilsDe } from './claude-lance.test-helpers'
+
+vi.mock('node:child_process', async (original) =>
+  (await import('./claude-lance.test-helpers')).doublerLeLancement(await original())
+)
 
 /**
  * LE WEB EST UNE CAPACITÉ DE BASE, sur tous les chemins d'agent.
@@ -16,65 +19,33 @@ import { describe, expect, it } from 'vitest'
  * qu'aucun autre test ne s'en aperçoive. C'est ce silence-là qu'on interdit.
  */
 
-const source = readFileSync(join(__dirname, 'claude.ts'), 'utf8')
-
-/** Les branches d'outils du spawn, chacune avec son ancre dans le fichier. */
-const BRANCHES: Array<{ nom: string; ancre: string; fin: string }> = [
-  { nom: 'exécuteur', ancre: 'if (execution) {', fin: 'TOUR DE CHAT' },
-  // La branche « artefact matérialisé » a été SUPPRIMÉE le 2026-09-17 : elle court-circuitait
-  // la branche chat dès qu'une pièce jointe existait — outils réduits et cwd perdu. Les pièces jointes
-  // sont désormais un `--add-dir` de plus dans la branche chat, elles n'ont plus de branche à elles.
-  { nom: 'pièces jointes sans workspace', ancre: 'outilsSansWorkspace', fin: 'MEMOIRE AUTO' },
-  {
-    nom: 'fond autonome (watchdog)',
-    ancre: "toolProfile === 'watchdog-read-only'",
-    fin: '} else {'
-  },
-  // Ancre recalée le 2026-08-26 : `CHAT_READ_ONLY_SHELL` a disparu avec l'ouverture du chat, et
-  // `indexOf` retombait sur la DÉFINITION de la constante, donc sur une tranche qui n'était plus la
-  // branche testée. Le commentaire « TOUR DE CHAT » est l'ancre stable de la branche elle-même.
-  { nom: 'tour de chat', ancre: 'TOUR DE CHAT', fin: 'MEMOIRE AUTO' }
-]
+const CHEMINS = Object.keys(lancerPar) as Array<keyof typeof lancerPar>
 
 describe('capacité web', () => {
-  it('la liste des outils web est définie UNE fois, pas recopiée par branche', () => {
-    // Une constante partagée : sinon une branche garde `WebFetch` et une autre l'oublie, et la
-    // divergence ne se voit pas — c'est exactement la forme du défaut trouvé aujourd'hui sur le chemin
-    // du worker git (une valeur juste ici, absente là).
-    expect(source).toContain("const OUTILS_WEB = 'WebFetch,WebSearch'")
+  it.each(CHEMINS)('« %s » charge ET autorise les outils web', async (chemin) => {
+    // `--tools` charge, `--allowedTools` autorise : un seul des deux laisserait l'outil déclaré mais
+    // refusé, ou l'inverse. Des noms SÉPARÉS : une chaîne à virgules sur `--allowedTools` fait pendre
+    // la lecture d'une page jusqu'au délai maximum (mesuré sur le CLI réel).
+    const { charges, autorises } = outilsDe((await lancerPar[chemin]()).args)
+    for (const outil of ['WebFetch', 'WebSearch']) {
+      expect(charges).toContain(outil)
+      expect(autorises).toContain(outil)
+    }
   })
 
-  it.each(BRANCHES)('la branche « $nom » charge les outils web', ({ ancre, fin }) => {
-    const debut = source.indexOf(ancre)
-    expect(debut).toBeGreaterThan(-1)
-    const bloc = source.slice(debut, source.indexOf(fin, debut))
-    // `--tools` charge, `--allowedTools` autorise : les deux sont nécessaires, la doc du CLI les
-    // distingue. Un seul des deux laisserait l'outil déclaré mais refusé, ou l'inverse.
-    expect(bloc).toMatch(/OUTILS_WEB|WebFetch/)
-  })
-
-  it('AUCUNE branche ne coupe tous les outils', () => {
-    // `--disallowedTools '*'` était utilisé quand aucun workspace n'était résolu : l'agent se retrouvait
+  it.each(CHEMINS)('« %s » ne coupe pas tous les outils', async (chemin) => {
+    // `--disallowedTools '*'` était utilisé quand aucun dossier n'était résolu : l'agent se retrouvait
     // sans AUCUN moyen de fonder une réponse. Sans disque à lire, il garde au moins le web.
-    expect(source).not.toContain("'--disallowedTools', '*'")
+    expect((await lancerPar[chemin]()).args).not.toContain('--disallowedTools')
   })
 
-  it('le web n’ouvre NI écriture NI shell sur le FOND AUTONOME', () => {
-    // La capacité web ajoutée le 2026-08-13 est la lecture du monde extérieur, pas un élargissement
-    // des effets de bord. La cible de cette garde a CHANGÉ le 2026-08-26 : le tour de chat est
-    // désormais pleinement outillé sur demande explicite de l'utilisateur (voir
-    // `claude.chat-full-tools.test.ts`). La frontière qui reste fermée est celle du watchdog, dont
-    // le contexte d'événement n'est pas fiable et qu'aucun humain ne déclenche.
-    const debut = source.indexOf("toolProfile === 'watchdog-read-only'")
-    const blocWatchdog = source.slice(debut, source.indexOf('} else {', debut))
-    expect(blocWatchdog).toMatch(/WebFetch/)
-    expect(blocWatchdog).not.toMatch(/'Write'|'Edit'|'MultiEdit'|'Bash'/)
-  })
-
-  it('l’intention est TRACÉE dans le code, pour qu’on ne la « corrige » pas', () => {
-    // Sans cette trace, un futur lecteur verrait une capacité large et la refermerait en croyant
-    // réparer un oubli. La décision est celle de l'utilisateur ; elle doit se lire sur place.
-    expect(source).toMatch(/CAPACITÉ DE BASE/)
-    expect(source).toMatch(/2026-08-13/)
+  it('le web n’ouvre NI écriture NI shell sur le FOND AUTONOME', async () => {
+    // La capacité web est la lecture du monde extérieur, pas un élargissement des effets de bord. Le
+    // tour de chat, lui, est pleinement outillé sur demande de l'utilisateur
+    // (`claude.chat-full-tools.test.ts`). Le contexte du fond autonome n'est pas fiable et aucun
+    // humain ne le déclenche : sa frontière reste fermée.
+    const { charges, autorises } = outilsDe((await lancerPar['fond autonome']()).args)
+    for (const interdit of ['Write', 'Edit', 'MultiEdit', 'Bash'])
+      expect([...charges, ...autorises]).not.toContain(interdit)
   })
 })

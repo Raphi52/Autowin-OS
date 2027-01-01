@@ -1,7 +1,8 @@
-import { readdirSync, rmSync, mkdtempSync, writeFileSync, unlinkSync } from 'node:fs'
+import { readdirSync, mkdtempSync, writeFileSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { WorktreeManager } from './worktree-manager'
 import { racineDe, git, roots, tempRepo } from './worktree-manager.test-helpers'
 
@@ -25,11 +26,7 @@ import { racineDe, git, roots, tempRepo } from './worktree-manager.test-helpers'
 
 afterEach(() => {
   for (const d of roots.splice(0)) {
-    try {
-      rmSync(d, { recursive: true, force: true })
-    } catch {
-      // Un verrou Windows sur un dossier de test ne doit pas faire échouer la suite.
-    }
+    supprimerArbre(d)
   }
 })
 
@@ -54,7 +51,7 @@ describe('le balayage des coquilles n’emporte jamais un commit orphelin', () =
     // reste. C'est exactement l'état que ce balayage cible.
     unlinkSync(join(chemin, 'apport.txt'))
     for (const nom of readdirSync(chemin)) {
-      if (nom !== '.git') rmSync(join(chemin, nom), { recursive: true, force: true })
+      if (nom !== '.git') supprimerArbre(join(chemin, nom))
     }
 
     wm.balayerLesCoquilles()
@@ -79,7 +76,7 @@ describe('le balayage des coquilles n’emporte jamais un commit orphelin', () =
     const chemin = join(racine, 'agent__run-vraiment-vide')
     git(repo, 'worktree', 'add', '-q', '--detach', chemin, 'HEAD')
     for (const nom of readdirSync(chemin)) {
-      if (nom !== '.git') rmSync(join(chemin, nom), { recursive: true, force: true })
+      if (nom !== '.git') supprimerArbre(join(chemin, nom))
     }
 
     expect(wm.balayerLesCoquilles()).toContain('agent__run-vraiment-vide')

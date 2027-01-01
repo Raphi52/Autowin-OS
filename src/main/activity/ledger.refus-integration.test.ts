@@ -1,10 +1,18 @@
 import { mkdtempSync, readFileSync, readdirSync } from 'node:fs'
-import { corpsDeBloc } from '../../shared/corps-source'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { TraceLedger, REFUS_INTEGRATION, evenementRefusIntegration } from './ledger'
+import ts from 'typescript'
 import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import {
+  analyser,
+  appels,
+  appelUnique,
+  chercher,
+  lireLeCode,
+  nomDe
+} from '../app/structure-du-code.test-helpers'
 
 /**
  * COMPTER LES REFUS D'INTEGRATION — parce que RIEN ne les compte aujourd'hui.
@@ -137,27 +145,52 @@ describe('refus d’intégration — un événement structuré, pas de la prose'
  * impossible ici. Test de SOURCE, pis-aller assumé : il vérifie le CÂBLAGE, pas l'effet.
  */
 describe('le compteur de refus est branché de bout en bout', () => {
-  const lire = (f: string): string => readFileSync(join(__dirname, '..', f), 'utf8')
+  const ABONNE = 'onRefusIntegration'
+  /** La fonction donnée à `onRefusIntegration` transmet à `suivant` le refus reçu. */
+  const transmet = (fonction: ts.Node | undefined, suivant: string): boolean => {
+    if (!fonction || !ts.isArrowFunction(fonction)) return false
+    const refus = fonction.parameters[0]!.name.getText()
+    return appels(fonction, suivant).some(
+      (appel) =>
+        appel.arguments![0]!.getText() === refus ||
+        appels(appel, 'evenementRefusIntegration').some((e) => e.arguments![0]!.getText() === refus)
+    )
+  }
 
   it('le coordinateur ÉMET, au point de passage unique des refus', () => {
-    const src = lire('store/run-worktree-finalisation.ts')
-    // La fenetre etait FIXE (900 premiers caracteres) : un commentaire ajoute plus haut a repousse
-    // l'appel a 1034 et ce garde est passe au ROUGE alors que le cablage etait intact. On borne
-    // desormais sur la vraie fin de methode — elargir la fenetre n'aurait fait que repousser la
-    // prochaine fausse alerte.
-    expect(corpsDeBloc(src, 'private async applyFinalize')).toContain('this.compterLeRefus(')
-    expect(corpsDeBloc(src, 'private compterLeRefus')).toContain('this.deps.onRefusIntegration?.(')
+    const module = lireLeCode('src/main/store/run-worktree-finalisation.ts')
+    const methodes = chercher(module, ts.isMethodDeclaration)
+    const emetteurs = methodes.filter((m) => appels(m, `<ThisKeyword>.deps.${ABONNE}`).length > 0)
+    expect(emetteurs).toHaveLength(1)
+    const passage = methodes.find((m) => m.name.getText() === 'applyFinalize')!
+    // Premier niveau du corps : aucune condition ne peut faire sauter le compte.
+    const directs = passage.body!.statements.filter(ts.isExpressionStatement)
+    const compte = `<ThisKeyword>.${emetteurs[0]!.name.getText()}`
+    expect(directs.filter((d) => appels(d, compte).length === 1)).toHaveLength(1)
     // Le coordinateur assemble : sans ce maillon, le module compterait dans le vide.
-    expect(lire('store/run-worktree-coordinator.ts')).toContain(
-      'onRefusIntegration: deps.onRefusIntegration'
-    )
+    const assemblage = chercher(
+      lireLeCode('src/main/store/run-worktree-coordinator.ts'),
+      ts.isPropertyAssignment
+    ).filter((p) => p.name.getText() === ABONNE)
+    expect(assemblage.map((p) => nomDe(p.initializer))).toEqual([`deps.${ABONNE}`])
   })
 
   it('l’OS RELAIE vers un abonné', () => {
-    expect(lire('app/os.ts')).toContain('onRefusIntegration: (refus) =>')
+    const noyau = lireLeCode('src/main/app/os.ts')
+    const abonner = chercher(noyau, ts.isMethodDeclaration).find((m) => m.name.getText() === ABONNE)
+    const recu = abonner!.parameters[0]!.name.getText()
+    const [pose] = chercher(abonner!, ts.isBinaryExpression).filter(
+      (affectation) => affectation.right.getText() === recu
+    )
+    const relais = chercher(noyau, ts.isPropertyAssignment).filter(
+      (p) => p.name.getText() === ABONNE
+    )
+    expect(relais).toHaveLength(1)
+    expect(transmet(relais[0]!.initializer, nomDe(pose!.left))).toBe(true)
   })
 
   it('le point d’entrée BRANCHE l’abonné sur le ledger', () => {
-    expect(sourceProcessPrincipal()).toContain('os.onRefusIntegration((refus) => ledger.append(')
+    const pose = appelUnique(analyser(sourceProcessPrincipal()), `os.${ABONNE}`)
+    expect(transmet(pose.arguments![0], 'ledger.append')).toBe(true)
   })
 })

@@ -12,26 +12,27 @@ import { afterEach, describe, expect, it } from 'vitest'
  *  - tête détachée AILLEURS : refus qui dit, en clair, où est le dossier et quoi faire, sans rien
  *    toucher.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { WorktreeManager } from './worktree-manager'
 import { racineDe, git, roots, tempRepo } from './worktree-manager.test-helpers'
 
 afterEach(() => {
   for (const d of roots.splice(0)) {
-    try {
-      rmSync(d, { recursive: true, force: true })
-    } catch {
-      /* verrou windows */
-    }
+    supprimerArbre(d)
   }
 })
 
 function gestionnaire(repo: string): WorktreeManager {
   const racine = mkdtempSync(join(tmpdir(), 'autowin-detache-'))
   roots.push(racine)
-  return new WorktreeManager({ racineCopiesDeTaches: racineDe(racine), baseRepo: repo, worktreeRoot: racine })
+  return new WorktreeManager({
+    racineCopiesDeTaches: racineDe(racine),
+    baseRepo: repo,
+    worktreeRoot: racine
+  })
 }
 
 describe('lancer quand le dossier partagé n’est sur aucune branche', () => {

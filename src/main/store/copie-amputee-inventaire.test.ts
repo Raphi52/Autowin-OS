@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { WorktreeManager } from './worktree-manager'
 import { racineDe } from './worktree-manager.test-helpers'
 
@@ -37,11 +38,7 @@ import { racineDe } from './worktree-manager.test-helpers'
 const racines: string[] = []
 afterEach(() => {
   for (const chemin of racines.splice(0)) {
-    try {
-      rmSync(chemin, { recursive: true, force: true })
-    } catch {
-      /* Windows relâche ses verrous en différé : le ménage n'est pas le verdict */
-    }
+    supprimerArbre(chemin)
   }
 })
 

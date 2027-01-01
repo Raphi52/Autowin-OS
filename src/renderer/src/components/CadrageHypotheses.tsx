@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import './AskDecision.css'
 import './CadrageHypotheses.css'
 import { amorceDeCorrection, type HypotheseDeCadrage } from '../../../shared/cadrage-confiance'
@@ -78,7 +79,9 @@ export function CadrageHypotheses({
           }
         >
           {/* Chevron DESSINE comme celui des capsules du fil, pas un glyphe : bas ouvert, haut replie. */}
-          <span className="cadrage-hyp-chevron" aria-hidden="true" />
+          <span className="cadrage-hyp-chevron" aria-hidden="true">
+            <IconeGeste nom="deplier" taille={12} />
+          </span>
         </button>
       </div>
       {!replie && (
@@ -100,11 +103,11 @@ export function CadrageHypotheses({
                       aria-label={ouvert ? t('cadrage.replier') : t('cadrage.deplier')}
                       onClick={() => basculer(index)}
                     >
-                      {ouvert ? '▾' : '▸'}
+                      <Glyphe>{ouvert ? '▾' : '▸'}</Glyphe>
                     </button>
                   ) : (
                     <span className="askd-tri" aria-hidden="true">
-                      ▸
+                      <Glyphe>▸</Glyphe>
                     </span>
                   )}
                   <button

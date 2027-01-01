@@ -10,6 +10,7 @@
  * aucun panneau ni fond opaque, des filets fins, l'or pour les accents.
  */
 import { useRef } from 'react'
+import { Glyphe } from '../apparence/icones'
 import type {
   BlocDonnees as Donnees,
   CelluleDonnee,
@@ -167,7 +168,7 @@ function Etapes({
               aria-label={t(STATUTS[statut].libelle)}
               title={t(STATUTS[statut].libelle)}
             >
-              {STATUTS[statut].glyphe}
+              <Glyphe>{STATUTS[statut].glyphe}</Glyphe>
             </span>
             <span className="md-donnees__rang">{rang + 1}.</span>
             <span className="md-donnees__etape">

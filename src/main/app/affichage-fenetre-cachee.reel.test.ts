@@ -155,6 +155,9 @@ app.whenReady().then(async () => {
     const priorite = getPriority(pid)
     for (let i = 0; i < 3; i++) {
       const calcul = spawn(${JSON.stringify(process.execPath)}, ['-e', ${JSON.stringify(CALCUL)}], {
+        // Quand l'app joue la suite, ce programme est Electron : sans cette variable, il ouvrirait une
+        // application au lieu de calculer, et le cœur resterait libre.
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
         windowsHide: true,
         stdio: ['pipe', 'ignore', 'ignore']
       })

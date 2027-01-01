@@ -10,6 +10,7 @@
  * choisit, Échap referme et rend le focus au champ.
  */
 import { useEffect, useId, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { quotaEncoreValable, type QuotaDuPoste } from '../../../shared/fils-partages'
 import { quotaGradientColor } from './quota-gradient'
 import { PourcentPese } from './ChiffrePese'
@@ -182,7 +183,7 @@ export function ChoixDuCollegue({
       >
         <Personne personne={courante} maintenant={maintenant} jauge="is-courte" />
         <span className="choix-collegue-chevron" aria-hidden="true">
-          ▾
+          <Glyphe>▾</Glyphe>
         </span>
       </button>
       {ouvert && (

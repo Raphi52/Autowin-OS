@@ -31,6 +31,7 @@ import {
   withCodexAccountEnv
 } from './codex-comptes'
 import { armerGardesCodex } from './gardes-tour-codex'
+import { commandeDuTerminal } from './tests-du-terminal'
 import { suivreLesAttentes } from '../attentes/suivi-des-attentes'
 import { agirPermis } from '../attentes/interrupteur-attentes'
 import { REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
@@ -206,7 +207,11 @@ export function codexExecutionEvidenceKind(item: CodexExecItem): ExecutionEviden
     /\bif\s*\(/i.test(command) &&
     /\bexit\s+0\b/i.test(command) &&
     /(?:\bexit\s+[1-9]\d*\b|\bthrow\b)/i.test(command)
-  return isVerificationCommand(command) || powershellAssertion ? 'verification' : 'inspection'
+  // Sans l'enveloppe du shell : `"C:\…\powershell.exe" -Command 'npx vitest run'` cachait le test.
+  const lancee = commandeDuTerminal(command)
+  return isVerificationCommand(command) || isVerificationCommand(lancee) || powershellAssertion
+    ? 'verification'
+    : 'inspection'
 }
 
 /**

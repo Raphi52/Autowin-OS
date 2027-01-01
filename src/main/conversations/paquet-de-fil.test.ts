@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Conversation } from '../store/conversations'
-import { coutDuPlan, type LotDuPlan, type PlanDeLots } from '../../shared/plan-de-lots'
+import type { LotDuPlan, PlanDeLots } from '../../shared/plan-de-lots'
 import {
   construirePaquet,
   lirePaquet,
@@ -75,7 +75,6 @@ const paquetDe = (
     conversations: fils,
     plan: p,
     dossier: { chemin: 'D:\\MonDepot', commit: 'a'.repeat(40), distants: [] },
-    depenses: { 'conv-10': 5, 'conv-11': 20, 'conv-12': 7 },
     poste: 'raphael',
     maintenant: Date.UTC(2026, 11, 4)
   }),
@@ -213,27 +212,14 @@ describe('preparerImport', () => {
     expect(p.decisions?.[0].texte).toBe('le lot 2 (conv-502) garde le socle')
   })
 
-  it('garde la dépense du poste d’origine dans le coût du plan', () => {
-    const [p] = prepare.plans
-    expect(p.depenseAvantImport).toEqual({ lotsUsd: 27, chefUsd: 5 })
-    // Ici, rien n'est encore dépensé : le chef lit quand même ce que le plan a coûté.
-    expect(coutDuPlan(p, () => undefined)).toEqual({ lotsUsd: 27, chefUsd: 5 })
-    expect(coutDuPlan(p, (f) => (f === 'conv-500' ? 1 : 2))).toEqual({ lotsUsd: 31, chefUsd: 6 })
-  })
-
-  it('un plan déjà importé une fois cumule sa dépense d’avant, et prend un id libre', () => {
-    const repasse = paquetDe({ ...source, depenseAvantImport: { lotsUsd: 100, chefUsd: 10 } }, [
-      chef,
-      fil('conv-11'),
-      enCours
-    ])
+  it('un plan déjà importé une fois prend un id libre', () => {
+    const repasse = paquetDe(source, [chef, fil('conv-11'), enCours])
     const [p] = preparerImport(repasse, {
       ids,
       maintenant: 9,
       planIdLibre: () => 'plan-neuf'
     }).plans
     expect(p.id).toBe('plan-neuf')
-    expect(p.depenseAvantImport).toEqual({ lotsUsd: 127, chefUsd: 15 })
   })
 
   it('sans dossier choisi, les chemins restent ceux du paquet', () => {

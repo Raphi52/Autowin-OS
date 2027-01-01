@@ -6,9 +6,9 @@
  * (elle se dédoublerait, le réducteur concatène) ; un espace entre deux rafales perdu ; un tour qui
  * échoue sans que la dernière rafale soit écrite.
  */
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { bancDuTour } from './banc-du-tour-de-chat.test-helpers'
+import type { PilotEvent } from '../agent-pilot/agent-pilot'
 import { reduceChatTurn, type ChatTurnState } from '../../shared/chat-turn'
 import { hydrateStoredAssistant } from '../../renderer/src/components/chat-view-model'
 import { ecrivainDeRaisonnement } from './raisonnement-au-fil-du-tour'
@@ -85,17 +85,40 @@ describe('raisonnement écrit au fil du tour', () => {
 })
 
 /**
- * CÂBLAGE (contrat de source, même idiome que run-pilot-chat.orientation.test.ts) : le tour de chat
- * passe chaque événement à l'écrivain, vide l'attente à l'échec, et n'écrit plus la pensée ENTIÈRE à
- * la clôture — sinon elle serait dédoublée dans le store.
+ * CÂBLAGE : le vrai tour passe chaque événement à l'écrivain, vide l'attente à l'échec, et n'écrit pas
+ * la pensée ENTIÈRE à la clôture — sinon elle serait dédoublée dans le fil.
  */
-describe('câblage dans run-pilot-chat.ts', () => {
-  const source = readFileSync(join(__dirname, 'run-pilot-chat.ts'), 'utf8')
-  it("chaque événement du pilote passe par l'écrivain de raisonnement", () => {
-    expect(source).toMatch(/raisonnementDuTour\.recevoir\(pilotEvent\)/)
+describe('câblage dans le tour de chat', () => {
+  const pensees = (...textes: string[]): PilotEvent[] =>
+    textes.map((text) => ({ kind: 'reasoning', text, iteration: 0 }))
+
+  it('la pensée est dans le fil dès le premier geste, puis une seule fois à la clôture', async () => {
+    const { chat, lancer, conversations, fil } = bancDuTour()
+    const pensee = (): string | undefined => conversations.get(fil)?.messages.at(-1)?.reasoning
+    let pendantLeTour: string | undefined
+    chat.mockImplementationOnce(async (...appel) => {
+      const emettre = appel[1] as (e: PilotEvent) => void
+      pensees('Je lis ', 'le fichier.').forEach(emettre)
+      emettre({ kind: 'provider-status', text: 'Read · a.ts' })
+      pendantLeTour = pensee()
+      pensees(' Puis je corrige.').forEach(emettre)
+      emettre({ kind: 'done', text: 'Corrigé.' })
+    })
+    await lancer(undefined, [{ role: 'user', content: 'Corrige' }], fil)
+    expect(pendantLeTour).toBe('Je lis le fichier.')
+    expect(pensee()).toBe('Je lis le fichier. Puis je corrige.')
   })
-  it('la clôture et l’échec vident ce qui attend, sans réécrire le texte entier', () => {
-    expect(source.match(/raisonnementDuTour\.vider\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(2)
-    expect(source).not.toMatch(/kind: 'reasoning',\s*text: raisonnement\s*\}/)
+
+  it('un tour qui échoue en pleine pensée la garde dans le fil', async () => {
+    const { chat, lancer, conversations, fil } = bancDuTour()
+    chat.mockImplementationOnce(async (...appel) => {
+      pensees('Je réfléchis encore').forEach(appel[1] as (e: PilotEvent) => void)
+      throw new Error('flux coupé')
+    })
+    await lancer(undefined, [{ role: 'user', content: 'Corrige' }], fil)
+    expect(conversations.get(fil)?.messages.at(-1)).toMatchObject({
+      status: 'failed',
+      reasoning: 'Je réfléchis encore'
+    })
   })
 })

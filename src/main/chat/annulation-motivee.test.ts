@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { canauxDuTourEnCours } from './banc-des-canaux.test-helpers'
 import { abortFailure, abortReasonText } from '../providers/abort-diagnostic'
 import { MOTIF_STOP_DU_CHAT } from '../../shared/arret-par-stop'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
 
 /**
  * UNE ANNULATION DIT POURQUOI — jusqu'au message que l'utilisateur lit.
@@ -42,34 +40,35 @@ describe('une annulation d orchestration dit pourquoi', () => {
     expect(abortFailure('claude CLI', controller.signal).message).toContain('raison non rapportee')
   })
 
-  it('AUCUN appelant ne peut plus annuler une orchestration sans motif', () => {
-    // Le paramètre est obligatoire côté type ; ce test garde l'intention pour un lecteur, et attrape
-    // un `abort()` nu réintroduit directement sur le registre.
-    const source = readFileSync(join(__dirname, '../commands/commands.ts'), 'utf8')
-    expect(source).toContain('abortOrchestration(convId: string, reason: string)')
-    expect(source).toContain('controller.abort(reason)')
-    // Un `abort()` nu sur une orchestration est ce qui a produit le message illisible.
-    const registre = source.slice(source.indexOf('abortOrchestration'))
-    expect(registre.slice(0, registre.indexOf('registerOrchestration'))).not.toMatch(
-      /\.abort\(\s*\)/
-    )
+  it.each([
+    ['os:pilotChat:cancel', MOTIF_STOP_DU_CHAT],
+    ['os:orchestrate:cancel', "arret demande par l'utilisateur (Stop de l'orchestration)"]
+  ])('%s coupe le run en vol et lui dit pourquoi', async (canal, motif) => {
+    const { bus, ecran, fil } = canauxDuTourEnCours()
+    const run = bus.registerOrchestration(fil)
+    expect(await ecran(canal, fil)).toEqual({ ok: true })
+    // Ce que lit le fournisseur, donc ce que l'utilisateur verra.
+    expect(abortReasonText(run.signal)).toBe(motif)
+    expect(abortFailure('claude CLI', run.signal).message).toContain(motif)
   })
 
-  it('les deux chemins d annulation de l interface nomment leur motif', () => {
-    const source = sourceProcessPrincipal()
-    for (const canal of ['os:pilotChat:cancel', 'os:orchestrate:cancel']) {
-      // Ancré sur l'ENREGISTREMENT du canal, pas sur la première mention : la première occurrence de
-      // `os:orchestrate:cancel` est un commentaire, et mon oracle l'avait attrapé — un test qui lit un
-      // commentaire au lieu du code ne garde rien.
-      const debut = source.indexOf(`ipcMain.handle('${canal}'`)
-      expect(debut, `le canal ${canal} doit etre enregistre`).toBeGreaterThan(0)
-      const bloc = source.slice(debut, debut + 900)
-      // Le motif du Stop est la constante PARTAGÉE avec le graphe, qui y reconnaît un arrêt voulu
-      // Elle compte comme un motif nommé, et sa valeur est vérifiée juste dessous.
-      expect(bloc, `${canal} doit passer un motif d'annulation`).toMatch(
-        /abortOrchestration\([\s\S]{0,120}(Stop|utilisateur|MOTIF_STOP_DU_CHAT)/
-      )
-    }
+  it('un run remplacé par un second lancement le dit aussi', () => {
+    const { bus, fil } = canauxDuTourEnCours()
+    const premier = bus.registerOrchestration(fil)
+    bus.registerOrchestration(fil)
+    expect(abortReasonText(premier.signal)).toMatch(/nouveau lancement/)
+  })
+
+  it('le Stop du chat coupe aussi le tour, et rien d’autre que son fil', async () => {
+    const { bus, ecran, fil, ouvrirUnTour } = canauxDuTourEnCours()
+    const tour = ouvrirUnTour()
+    const voisin = bus.registerOrchestration('autre-fil')
+    expect(await ecran('os:pilotChat:cancel', fil)).toEqual({ ok: true })
+    expect(tour.signal.reason).toBe('user')
+    expect(voisin.signal.aborted).toBe(false)
+  })
+
+  it('le motif du Stop nomme son auteur et son bouton', () => {
     expect(MOTIF_STOP_DU_CHAT).toMatch(/utilisateur/)
     expect(MOTIF_STOP_DU_CHAT).toMatch(/Stop du chat/)
   })

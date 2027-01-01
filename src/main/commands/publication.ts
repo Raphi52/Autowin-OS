@@ -112,6 +112,8 @@ export interface MesureVerifiee {
   coupure?: string
   /** Voir `VerifyOutcome` : chemins relatifs au dossier mesuré. */
   rougesAvantCoupure?: string[]
+  /** Suite coupée : fichiers de test commencés et jamais finis, relatifs au dossier mesuré. */
+  enCoursALaCoupure?: string[]
 }
 
 /**

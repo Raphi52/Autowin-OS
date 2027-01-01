@@ -2,11 +2,81 @@ import { describe, expect, it, afterEach } from 'vitest'
 import { readFileSync, readdirSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
-
-/** Chemin lisible dans un message d'échec : `src/main/...` plutôt qu'un absolu illisible. */
-const entreeCourte = (chemin: string): string => relative(__dirname, chemin).replace(/\\/gu, '/')
+import ts from 'typescript'
+import {
+  fichiersDuTourDeChat,
+  modulesExtraitsDuDemarrage
+} from '../app/source-process-principal.test-helpers'
+import {
+  analyser,
+  appelUnique,
+  appels,
+  chercher,
+  lireLeCode,
+  nomDe,
+  nomDonneA,
+  option
+} from '../app/structure-du-code.test-helpers'
 import { loadTokens, saveTokens, type Tokens, type TokenVault } from '../providers/codex-auth'
+
+/** Les sources de `src/main`, hors tests, en chemins lisibles dans un message d'échec. */
+const sourcesDeMain = (): string[] =>
+  readdirSync('src/main', { recursive: true, encoding: 'utf8' })
+    .map((nom) => `src/main/${nom.replace(/\\/gu, '/')}`)
+    .filter((nom) => nom.endsWith('.ts') && !/\.test[.-]/u.test(nom))
+    .filter((nom) => /\.handle\(|assertTrusted|verifierExpediteur/u.test(readFileSync(nom, 'utf8')))
+
+const GARDE = /(^|\.)(assertTrusted(Renderer|Behaviour)?Sender|assertTrusted|verifierExpediteur)$/u
+
+/** La fonction contrôle SON évènement, dans son propre corps et avant toute attente. */
+function appelleLeGarde(fonction: ts.Node): boolean {
+  if (!ts.isArrowFunction(fonction) && !ts.isFunctionExpression(fonction)) return false
+  const evenement = fonction.parameters[0]?.name.getText()
+  const [garde] = chercher(fonction.body, ts.isCallExpression).filter((appel) => {
+    let hote: ts.Node = appel.parent
+    while (!ts.isFunctionLike(hote)) hote = hote.parent
+    return (
+      hote === fonction &&
+      GARDE.test(nomDe(appel.expression)) &&
+      appel.arguments[0]?.getText() === evenement
+    )
+  })
+  if (!garde) return false
+  return chercher(fonction.body, ts.isAwaitExpression).every((attente) => attente.pos > garde.pos)
+}
+
+/** Les deux canaux qui contrôlent autrement : garde passé à la fabrique du handler, ou origine lue et refusée. */
+function gardeParticulier(nom: string, fonction: ts.Node): boolean {
+  if (nom === 'app:storage-migration')
+    return appels(fonction, 'createStorageMigrationReadHandler').some(
+      (fabrique) => fabrique.arguments?.[1]?.getText() === 'assertTrustedRendererSender'
+    )
+  if (nom !== 'app:storage-migration-complete') return false
+  const refus = appelUnique(fonction, 'isTrustedRendererUrl').parent.parent
+  return ts.isIfStatement(refus) && chercher(refus.thenStatement, ts.isThrowStatement).length === 1
+}
+
+interface Canal {
+  fichier: string
+  nom: string
+  litteral: boolean
+  garde: boolean
+}
+
+function canauxDuCode(code: ts.SourceFile, fichier: string): Canal[] {
+  return [...appels(code, 'ipcMain.handle'), ...appels(code, 'ipc.handle')].map((appel) => {
+    const [canal, fonction] = appel.arguments!
+    const litteral = ts.isStringLiteralLike(canal!)
+    const nom = litteral ? canal.text : canal!.getText()
+    return {
+      fichier,
+      nom,
+      litteral,
+      garde: appelleLeGarde(fonction!) || gardeParticulier(nom, fonction!)
+    }
+  })
+}
+const canauxDe = (fichier: string): Canal[] => canauxDuCode(lireLeCode(fichier), fichier)
 
 const dir = mkdtempSync(join(tmpdir(), 'secfix-'))
 const authPath = join(dir, 'auth.json')
@@ -57,23 +127,13 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
    * mesuree a chaque demenagement, et un canal deplace echapperait au fil-piege sans que personne
    * ne le voie : exactement l'angle mort que ce controle existe pour fermer.
    */
-  const source = sourceProcessPrincipal()
+  const canauxDuProcessPrincipal = [
+    'src/main/index.ts',
+    ...[...modulesExtraitsDuDemarrage(), ...fichiersDuTourDeChat()].map((f) => relative('.', f))
+  ].flatMap(canauxDe)
   const guarded = (channel: string): boolean => {
-    const marker = `'${channel}'`
-    const start = source.indexOf(marker)
-    if (start < 0) return false
-    const next = source.indexOf('ipcMain.handle(', start + marker.length)
-    const block = source.slice(start, next < 0 ? source.length : next)
-    // Un canal peut garder EN DÉLÉGUANT : `app:storage-migration` construit son handler par une
-    // fabrique à laquelle on PASSE `assertTrustedRendererSender`, appelé en première ligne du
-    // handler produit (`renderer-storage-migration.ts:23`). N'accepter que l'appel littéral
-    // déclarait ce canal NON gardé alors qu'il l'est — un faux rouge, et un faux rouge finit par
-    // décrédibiliser tout le fichier. On exige donc que le garde soit bien celui-là, pas n'importe
-    // quelle fonction : il doit apparaître en argument de la fabrique.
-    return (
-      /assertTrustedRendererSender\(\s*event/.test(block) ||
-      /createStorageMigrationReadHandler\([^)]*assertTrustedRendererSender/.test(block)
-    )
+    const trouves = canauxDuProcessPrincipal.filter((canal) => canal.nom === channel)
+    return trouves.length === 1 && trouves[0]!.garde
   }
   it.each([
     // critiques
@@ -113,24 +173,8 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
   })
 
   it('couvre exhaustivement tous les ipcMain.handle exposes au renderer', () => {
-    const handlers = [...source.matchAll(/ipcMain\.handle\(\s*['"]([^'"]+)['"]/g)]
-    const unguarded = handlers.flatMap((match, index) => {
-      const block = source.slice(match.index, handlers[index + 1]?.index ?? source.length)
-      const channel = match[1]
-      // La fabrique doit recevoir LE garde, pas seulement exister : accepter
-      // `/createStorageMigrationReadHandler/` NU rendait cette variante plus LAXISTE que `guarded()`
-      // ci-dessus — et c'est celle-ci qui porte la garantie de sécurité. Signalé par un audit externe.
-      const genericGuard =
-        /assertTrusted(?:Renderer|Behaviour)Sender\(\s*event/.test(block) ||
-        /createStorageMigrationReadHandler\([^)]*assertTrustedRendererSender/.test(block) ||
-        // Handler enregistré hors `index.ts` : le garde y est INJECTÉ (`deps.assertTrusted`), et le
-        // site d'injection est vérifié séparément par le test « hors index.ts » plus bas.
-        /\bassertTrusted\(\s*event/.test(block)
-      const specializedGuard =
-        channel === 'app:storage-migration-complete' &&
-        /isTrustedRendererUrl\(event\.senderFrame/.test(block)
-      return genericGuard || specializedGuard ? [] : [channel]
-    })
+    const handlers = canauxDuProcessPrincipal.filter((canal) => canal.litteral)
+    const unguarded = handlers.filter((canal) => !canal.garde).map((canal) => canal.nom)
 
     // `unguarded` porte la garantie de SÉCURITÉ ; le compte n'est qu'un fil-piège qui force une
     // relecture explicite à chaque nouveau canal exposé.
@@ -1024,114 +1068,72 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     expect(unguarded).toEqual([])
   })
 
+  /*
+   * TOUT `src/main`, et pas le seul process principal compté plus haut : d'autres dossiers exposent aussi des
+   * canaux, parfois sous un nom tenu par une constante. Ce balayage partait du dossier de CE test : rangé dans
+   * `gardes/`, où aucun canal ne vit, il ne vérifiait plus rien.
+   */
   it('ne laisse AUCUN canal hors d’index.ts échapper au garde', () => {
-    // Le fil-piège ci-dessus ne lit QUE `index.ts` : deux canaux réels vivaient ailleurs
-    // (`workflow-bench-ipc.ts`, exposés par `preload/index.ts`) et étaient donc invisibles au compte
-    // comme à la détection. Ils sont gardés — mais rien ne l'imposait, et le compte « 138 » décrivait
-    // une surface de 140. Signalé par un audit externe. On DÉCOUVRE désormais les fichiers au lieu de
-    // les énumérer : un canal ajouté dans un nouveau fichier est couvert sans qu'on y pense.
-    const racine = __dirname
-    const fichiers: string[] = []
-    const explorer = (dossier: string): void => {
-      for (const entree of readdirSync(dossier, { withFileTypes: true })) {
-        const chemin = join(dossier, entree.name)
-        if (entree.isDirectory()) explorer(chemin)
-        else if (
-          entree.isFile() &&
-          entree.name.endsWith('.ts') &&
-          // Les fichiers de TEST et leurs AIDES ne sont pas embarqués dans l'application : ils
-          // n'enregistrent aucun canal. Mesure du 2026-09-02 :
-          // `source-process-principal.test-helpers.ts` CITE la chaîne `ipcMain.handle('os:pilotChat'`
-          // pour découper du texte source, et le scan la prenait pour un vrai canal non gardé —
-          // un faux rouge, sur un fichier qui n'existe pas à l'exécution. Le motif couvre
-          // `.test.ts` ET `.test-helpers.ts` : aucun fichier de production n'y répond.
-          !/\.test[.-]/.test(entree.name) &&
-          entree.name !== 'index.ts'
-        ) {
-          const contenu = readFileSync(chemin, 'utf8')
-          // `ipcMain.handle` OU `ipc.handle` : trois modules (tickets, task-manager, veille)
-          // recoivent l'`ipc` en parametre. Ils etaient invisibles a ce scan — 16 canaux reels,
-          // tous gardes, mais rien ne l'imposait. Mesure du 2026-09-02.
-          if (/(?:ipcMain|ipc)\.handle\(\s*['"]/.test(contenu)) fichiers.push(chemin)
-        }
-      }
-    }
-    explorer(racine)
+    const canaux = sourcesDeMain().flatMap(canauxDe)
+    expect(canaux.length).toBeGreaterThan(canauxDuProcessPrincipal.length)
+    expect(canaux.filter((canal) => !canal.garde).map((c) => `${c.fichier}:${c.nom}`)).toEqual([])
+  })
 
-    const nonGardes = fichiers.flatMap((chemin) => {
-      const contenu = readFileSync(chemin, 'utf8')
-      const trouves = [...contenu.matchAll(/(?:ipcMain|ipc)\.handle\(\s*['"]([^'"]+)['"]/g)]
-      return trouves.flatMap((match, index) => {
-        const bloc = contenu.slice(match.index, trouves[index + 1]?.index ?? contenu.length)
-        // Garde direct OU garde INJECTÉ (`deps.assertTrusted(event, …)`).
-        const garde =
-          /assertTrusted(?:Renderer|Behaviour)Sender\(\s*event/.test(bloc) ||
-          /\bassertTrusted\(\s*event/.test(bloc)
-        return garde ? [] : [`${entreeCourte(chemin)}:${match[1]}`]
-      })
-    })
-    expect(nonGardes).toEqual([])
-
-    // Et le site d'INJECTION doit passer LE VRAI garde : un `assertTrusted` injecté ne vaut que la
-    // fonction qu'on lui donne, et injecter un `() => {}` passerait la vérification ci-dessus.
-    // On exige donc que CHAQUE clé `assertTrusted:` d'`index.ts` délègue à `assertTrustedRendererSender`
-    // — formulation qui ne devine aucun nom de fabrique (ma première version attrapait le premier
-    // `export function` du fichier, soit `overrideFor`, qui n'enregistre rien : un test faux).
-    // FENÊTRE autour de l'injection, et non un segment coupé à la virgule : la forme
-    // `assertTrusted: (event, label) => assertTrustedRendererSender(event, label)` contient une
-    // virgule DANS ses paramètres, ce qui tronquait la capture à `(event` — un faux rouge.
-    const injections = [...source.matchAll(/assertTrusted:/g)].map((m) =>
-      source.slice(m.index, (m.index ?? 0) + 160)
+  it('un garde injecté EST le vrai garde, ou l’appelle avec l’évènement reçu', () => {
+    // Un garde reçu en option ne vaut que la fonction donnée : `() => {}` passerait la vérification ci-dessus.
+    const injections = sourcesDeMain().flatMap((fichier) =>
+      chercher(lireLeCode(fichier), ts.isPropertyAssignment)
+        .filter((p) => /^(assertTrusted|verifierExpediteur)$/u.test(p.name.getText()))
+        .map((p) => ({ fichier, valeur: p.initializer }))
     )
     expect(injections.length, 'aucune injection trouvée : ce test mentirait').toBeGreaterThan(0)
-    for (const fenetre of injections) {
-      expect(fenetre, 'un garde injecté doit déléguer au vrai garde').toMatch(
-        /assertTrustedRendererSender/
-      )
-    }
+    const fausses = injections.filter(
+      ({ valeur }) => valeur.getText() !== 'assertTrustedRendererSender' && !appelleLeGarde(valeur)
+    )
+    expect(fausses.map(({ fichier, valeur }) => `${fichier} : ${valeur.getText()}`)).toEqual([])
   })
 
-  it('exige un conversationId avant toute lecture Brain', () => {
-    const start = source.indexOf("'os:brainTraces'")
-    const next = source.indexOf('ipcMain.handle(', start + 1)
-    const block = source.slice(start, next)
-    expect(block).toMatch(/guardString\(rawConversationId, 'conversationId'\)/)
-    expect(block).not.toMatch(/readBrainTraces\([^)]*undefined/)
+  it.each([
+    ['garde retiré', "ipcMain.handle('x', (event) => lire())", false],
+    ['garde en place', "ipcMain.handle('x', (e) => { assertTrustedRendererSender(e, 'X') })", true],
+    ['garde sur autre chose', "ipcMain.handle('x', (e, a) => { assertTrusted(a, 'X') })", false],
+    [
+      'garde jamais appelé',
+      "ipcMain.handle('x', (e) => { const f = () => assertTrusted(e) })",
+      false
+    ],
+    ['garde cité', "ipcMain.handle('x', (e) => { /* assertTrusted(e) */ lire() })", false],
+    [
+      'garde après l’action',
+      "ipcMain.handle('x', async (e) => { await lire(); assertTrusted(e) })",
+      false
+    ]
+  ])('le contrôle lui-même : %s', (_cas, code, garde) => {
+    expect(canauxDuCode(analyser(code), 'essai.ts').map((canal) => canal.garde)).toEqual([garde])
   })
 
+  // L'effet de chaque canal du Brain est joué par `ipc/brain.test.ts` et `ipc/chat-comportement.test.ts`.
   it('invalide tous les workers et le coordinateur apres toute mutation du Brain', () => {
-    const helperStart = source.indexOf('const invalidateBrainRuntime')
-    const helperEnd = source.indexOf('// Conversations persist', helperStart)
-    const helper = source.slice(helperStart, helperEnd)
-    expect(helper).toMatch(/brainSearchCoordinator\.invalidate\(\)/)
-    expect(helper).toMatch(/brainWorker\.invalidate\(\)/)
-    expect(helper).toMatch(/brainSearchWorker\.invalidate\(\)/)
-    expect(helper).toMatch(/brainInboxWorker\.invalidate\(\)/)
-
-    for (const channel of ['os:promoteInbox', 'os:rejectInbox', 'os:refreshBrain']) {
-      const start = source.indexOf(`'${channel}'`)
-      const next = source.indexOf('ipcMain.handle(', start + 1)
-      expect(source.slice(start, next), channel).toMatch(/await invalidateBrainRuntime\(\)/)
-    }
-  })
-
-  it('execute la collecte inbox dans un worker dedie et borne', () => {
-    const start = source.indexOf("'os:listInbox'")
-    const next = source.indexOf('ipcMain.handle(', start + 1)
-    const block = source.slice(start, next)
-    expect(block).toMatch(/async\s*\(event/)
-    expect(block).toMatch(/brainInboxWorker\.requestWithTimeout\(/)
-    expect(block).toMatch(/'listInbox'/)
-    expect(block).not.toMatch(/listInboxCandidates\(/)
-  })
-
-  it('autorise le vault dans le worker borne avant tout retrieval global', () => {
-    const start = source.indexOf("'os:searchBrain'")
-    const next = source.indexOf('ipcMain.handle(', start + 1)
-    const block = source.slice(start, next)
-    expect(block).toMatch(/authorize:\s*\(root\).*?requestWithTimeout\(/s)
-    expect(block).toMatch(/'authorizeVault'/)
-    expect(block.indexOf('authorize:')).toBeLessThan(block.indexOf('retrieve:'))
+    const index = lireLeCode('src/main/index.ts')
+    const remise = option(appelUnique(index, 'OutcomeLearningSupervisor'), 'invalidate')!
+    const nom = ts.isPropertyAssignment(remise) ? remise.initializer.getText() : remise.getText()
+    const invalider = chercher(index, ts.isVariableDeclaration).find(
+      (v) => v.name.getText() === nom
+    )
+    const memoires = chercher(index, ts.isNewExpression)
+      .filter((n) => /^Brain(WorkerClient|SearchCoordinator)$/u.test(nomDe(n.expression)))
+      .map(nomDonneA)
+    expect(memoires).toHaveLength(4)
+    for (const memoire of memoires)
+      expect(appels(invalider!, `${memoire}.invalidate`), memoire).toHaveLength(1)
+    // Les canaux reçoivent CETTE remise à zéro, pas une fonction vide du même nom.
+    const donne = appelUnique(index, 'registerChatIpc').arguments![0] as ts.CallExpression
+    const contexte = chercher(index, ts.isFunctionDeclaration).find(
+      (f) => f.name?.text === nomDe(donne.expression)
+    )
+    expect(
+      chercher(contexte!, ts.isShorthandPropertyAssignment).filter((p) => p.name.text === nom)
+    ).toHaveLength(1)
   })
 })
 

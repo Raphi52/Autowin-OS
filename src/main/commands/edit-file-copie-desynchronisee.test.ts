@@ -5,12 +5,12 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { AppCommandBus } from './commands'
 import { WorktreeManager } from '../store/worktree-manager'
 import { RunWorktreeCoordinator } from '../store/run-worktree-coordinator'
@@ -41,11 +41,7 @@ const RACINE = realpathSync.native(mkdtempSync(join(tmpdir(), 'autowin-desync-')
 const temporaires: string[] = []
 afterEach(() => {
   for (const chemin of temporaires.splice(0)) {
-    try {
-      rmSync(chemin, { recursive: true, force: true })
-    } catch {
-      /* Windows relache ses verrous en differe */
-    }
+    supprimerArbre(chemin)
   }
 })
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import {
   type CandidatAffiche,
   type LotDeLancement,
@@ -233,7 +234,7 @@ export function CandidatsPickPanel({
                 deplies.has(index) ? t('candidats.replierDetails') : t('candidats.deplierDetails')
               }
             >
-              {deplies.has(index) ? '▾' : '▸'}
+              <Glyphe>{deplies.has(index) ? '▾' : '▸'}</Glyphe>
             </button>
             <span className="cpick-type" title={candidat.type ?? t('candidats.natureInconnue')}>
               {emojiType(candidat.type)}

@@ -182,10 +182,14 @@ export function choisirTheme(theme: ThemeId): void {
 }
 
 export function useApparence(): EtatApparence {
-  return useSyncExternalStore((prevenir) => {
-    abonnes.add(prevenir)
-    return () => abonnes.delete(prevenir)
-  }, etatApparence)
+  return useSyncExternalStore(
+    (prevenir) => {
+      abonnes.add(prevenir)
+      return () => abonnes.delete(prevenir)
+    },
+    etatApparence,
+    etatApparence
+  )
 }
 
 let panneauOuvert = false

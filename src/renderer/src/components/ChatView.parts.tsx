@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import { langueCourante } from '../langue'
 import { traduireChatFil, useTextesChatFil } from '../textes-ecrans/chat-fil'
 import { libelleSortieCommande } from './evidence-label'
@@ -107,7 +108,7 @@ function LignePipeline({ choix }: { choix: PipelineChoice }): React.JSX.Element 
             }
             onClick={() => setOuvert((etat) => !etat)}
           >
-            {ouvert ? '▼' : '▶'}
+            <Glyphe>{ouvert ? '▼' : '▶'}</Glyphe>
           </button>
         )}
         <span className="activity-pipeline-identite">
@@ -155,11 +156,13 @@ function LignePipeline({ choix }: { choix: PipelineChoice }): React.JSX.Element 
 
 /** Cible : l'icone de famille d'`orchestrate`, dessinee en SVG comme celles des capsules. */
 const ICONE_ORCHESTRATION = (
-  <svg viewBox="0 0 16 16" focusable="false">
-    <circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" strokeWidth="1.7" />
-    <circle cx="8" cy="8" r="3.1" fill="none" stroke="currentColor" strokeWidth="1.7" />
-    <circle cx="8" cy="8" r="1.1" fill="currentColor" />
-  </svg>
+  <IconeGeste nom="cible" taille={17}>
+    <svg viewBox="0 0 16 16" focusable="false">
+      <circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      <circle cx="8" cy="8" r="3.1" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      <circle cx="8" cy="8" r="1.1" fill="currentColor" />
+    </svg>
+  </IconeGeste>
 )
 
 /**
@@ -282,7 +285,7 @@ function EtageActivite({
           </span>
         )}
         <span className="activity-step-icon" data-testid="activity-step-icon" aria-hidden="true">
-          {iconeFamille(etape.name)}
+          <Glyphe>{iconeFamille(etape.name)}</Glyphe>
         </span>
         <span className="activity-step-label">{libelle}</span>
         {/* PAS DE CIBLE ICI (2026-09-03) : elle etait ecrite une seconde fois plus bas, sous le meme
@@ -303,7 +306,7 @@ function EtageActivite({
             }
             onClick={() => setOuvert((etat) => !etat)}
           >
-            {ouvert ? '▾' : '▸'}
+            <Glyphe>{ouvert ? '▾' : '▸'}</Glyphe>
           </button>
         )}
       </div>
@@ -323,6 +326,7 @@ function EtageActivite({
             }
             onClick={() => setOuvert((etat) => !etat)}
           >
+            <IconeGeste nom="deplier" tours={ouvert ? undefined : 3} />
             {cible}
           </button>
         ) : (
@@ -392,7 +396,7 @@ export function SubAgentText({ text }: { text: string }): React.JSX.Element {
           aria-label={ouvert ? t('sortie.replier') : t('sortie.deplier')}
           title={ouvert ? t('sortie.replier') : t('sortie.deplier')}
         >
-          {ouvert ? '▾' : '▸'}
+          <Glyphe>{ouvert ? '▾' : '▸'}</Glyphe>
         </button>
       )}
     </div>
@@ -454,7 +458,9 @@ export function SubAgentStep({ step: s }: { step: OrchStep }): React.JSX.Element
   return (
     <div className={`subagent-step${echec ? ' failed' : annule ? ' cancelled' : ''}`}>
       <div className="row gap2" style={{ fontSize: 'calc(11px * var(--taille-texte, 1))' }}>
-        <span>{meta.icon}</span>
+        <span>
+          <Glyphe>{meta.icon}</Glyphe>
+        </span>
         <span className="c-dim" style={{ fontWeight: 600 }}>
           {meta.label}
         </span>
@@ -567,7 +573,9 @@ function EvidenceList({ items }: { items: EvidencePart[] }): React.JSX.Element {
           <summary>
             <span className={`status-dot ${e.ok ? 'st-ok' : 'st-err'}`} />
             {e.type === 'file_change' ? (
-              <span className="mono">📝 {cheminsModifies(e) || t('preuve.fichierModifie')}</span>
+              <span className="mono">
+                <Glyphe>📝</Glyphe> {cheminsModifies(e) || t('preuve.fichierModifie')}
+              </span>
             ) : (
               <>
                 <span className="mono">{e.command ? `$ ${e.command}` : e.type}</span>
@@ -787,7 +795,7 @@ export function AssistantActivityGroup({
         onOpenLiveAction?.(running ? 'live' : 'history', failedActionRunId(actions))
       }}
     >
-      ↗
+      <Glyphe>↗</Glyphe>
     </button>
   ) : null
   const historique = useHistoriqueLocal({
@@ -836,11 +844,13 @@ export function AssistantActivityGroup({
         }
       }}
     >
-      {resumePending
-        ? t(estRelance ? 'reprise.boutonRelance' : 'reprise.boutonReprise')
-        : resumeError
-          ? t('reprise.boutonReessayer')
-          : t(estRelance ? 'reprise.boutonRelancer' : 'reprise.boutonReprendre')}
+      <Glyphe>
+        {resumePending
+          ? t(estRelance ? 'reprise.boutonRelance' : 'reprise.boutonReprise')
+          : resumeError
+            ? t('reprise.boutonReessayer')
+            : t(estRelance ? 'reprise.boutonRelancer' : 'reprise.boutonReprendre')}
+      </Glyphe>
     </button>
   ) : null
   /*
@@ -989,7 +999,9 @@ export function AssistantActivityGroup({
               </span>
               {boutonRun}
               {boutonReprise}
-              <span className="anneau-chevron" aria-hidden="true" />
+              <span className="anneau-chevron" aria-hidden="true">
+                <IconeGeste nom="deplier" taille={12} />
+              </span>
             </span>
           </summary>
           {/* Rendu SEULEMENT ouvert : un prompt fait des milliers de caracteres, et rien de cache
@@ -1160,11 +1172,13 @@ export function AssistantActivityGroup({
             <span
               className={`anneau-chevron activity-group-go${ouvert ? ' is-open' : ''}`}
               aria-hidden="true"
-            />
+            >
+              <IconeGeste nom="deplier" taille={12} />
+            </span>
           ) : (
             runConsultable && (
               <span className="activity-group-go" aria-hidden="true">
-                ↗
+                <Glyphe>↗</Glyphe>
               </span>
             )
           )}

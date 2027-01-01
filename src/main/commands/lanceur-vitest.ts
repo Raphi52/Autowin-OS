@@ -30,3 +30,31 @@ process.argv = [process.argv[0], vitest, ...${JSON.stringify(args)}]
 await import(pathToFileURL(vitest).href)
 `
 }
+
+/**
+ * Rapporteur vitest qui note, dans un fichier, chaque fichier de test commencé (« + ») et fini (« - »).
+ *
+ * Le rapporteur habituel ne nomme un fichier qu'une fois fini : sur une suite figée, celui qui la retient
+ * est justement celui qu'il tait. Rien n'est écrit sur la sortie, dont le silence décide de la coupure.
+ */
+export function sourceDuSuiviDesFichiers(vers: string): string {
+  return `import { appendFileSync } from 'node:fs'
+const noter = (signe, module) => {
+  try { appendFileSync(${JSON.stringify(vers)}, signe + module.moduleId + '\\n') } catch {}
+}
+export default class {
+  onTestModuleQueued(module) { noter('+', module) }
+  onTestModuleEnd(module) { noter('-', module) }
+}
+`
+}
+
+/** Les fichiers commencés et jamais finis, dans l'ordre où ils ont commencé. */
+export function fichiersEnCours(suivi: string): string[] {
+  const enCours = new Set<string>()
+  for (const ligne of suivi.split('\n')) {
+    if (ligne.startsWith('+')) enCours.add(ligne.slice(1))
+    else if (ligne.startsWith('-')) enCours.delete(ligne.slice(1))
+  }
+  return [...enCours]
+}

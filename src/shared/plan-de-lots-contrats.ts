@@ -76,7 +76,7 @@ export const CRITERE_MAX = 600
 export const MOTIF_MAX = 1_000
 /** Trois résultats refusés sur un même lot suffisent : au-delà, seul l'utilisateur le relance. */
 export const RENVOIS_MAX = 2
-/** Relances que l'app fait seule pour un même lot refusé sur typage ou tests rouges. */
+/** Relances que l'app fait seule pour un même lot en échec, avant de le rendre au chef. */
 export const REPARATIONS_DE_LOT_MAX = 2
 
 /**
@@ -141,10 +141,12 @@ export interface LotDuPlan {
   /** Refus sans nouveau départ. Seul le bouton du tableau permet de reprendre les essais. */
   relanceManuelle?: true
   /**
-   * Le dernier refus pour typage ou tests rouges sur la fusion, remis au lot qui repart. `essai` compte
-   * les relances faites seules par l'app (`reparerLot`) ; un geste du chef ou du tableau les rend.
+   * Ce qui a arrêté l'essai précédent, remis au lot qui repart. `essai` compte les relances faites
+   * seules par l'app (`reparerLot`) ; un geste du chef ou du tableau les rend.
    */
   reparation?: { essai: number; raison: string }
+  /** Rappels envoyés au chef pour ce lot qui l'attend (`lotsARappeler`), depuis son dernier départ. */
+  rappelsAuChef?: number
   /**
    * Ce que le chef a déclaré SOUS LE BUT du plan en validant ce lot (`validerLot`, `ecart`) : le lot
    * est fait, mais pas fini au regard de la demande. Compté à part dans l'avancement.
@@ -270,6 +272,10 @@ export interface PlanDeLots {
   refusPrecedents?: string[]
   /** Lots de correction ajoutés par l'app depuis le dernier accord du juge (`plan-de-lots-correction.ts`). */
   correctionsDuJuge?: number
+  /** Contrôles finaux sans avis que l'app a refaits seule (`relectureARefaire`). */
+  relecturesRefaites?: number
+  /** L'utilisateur a coupé le dernier tour du chef (Stop) : la veille ne le réveille plus. */
+  chefArrete?: true
   raison?: string
   avertissements: string[]
   creeLe: number
@@ -278,12 +284,6 @@ export interface PlanDeLots {
   contexte?: string
   /** Décisions notées en route par le chef ou un lot ; les lots lancés ensuite les reçoivent. */
   decisions?: DecisionDuPlan[]
-  /**
-   * Dépense faite sur un AUTRE poste avant que le plan n'arrive ici par un paquet d'export de fil
-   * (`src/main/conversations/paquet-de-fil.ts`) : le registre des coûts d'ici ne la connaît pas, et
-   * sans elle le chef lirait « 0 $ dépensé ». Absent : le plan est né ici.
-   */
-  depenseAvantImport?: { lotsUsd: number; chefUsd: number }
 }
 
 export interface DecisionDuPlan {

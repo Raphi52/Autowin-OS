@@ -96,6 +96,27 @@ const ROUGE_A_LA_FUSION = /blocage d[’']intégration:\s*fusion-rouge\b/u
 /** Le travail du lot est gardé, et des tests ou erreurs nommés l'ont retenu : son fil peut les corriger. */
 export const estRougeALaFusion = (raison: string | undefined): raison is string =>
   raison !== undefined && ROUGE_A_LA_FUSION.test(raison)
+/** L'utilisateur, ou le chef en son nom, a coupé ce lot : seul un geste explicite le relance. */
+const ARRET_VOULU = /arr[eê]t demand[eé] par l['’]utilisateur|^tour arrêté avant la fin/iu
+/** Le tour n'est jamais parti : le relancer dans la seconde rencontrerait la même panne. */
+const PANNE_DE_LANCEMENT =
+  /^(lancement refusé|réveil par l’ordre du chef non lancé|fil non créé|copie de la branche|lot à branche)/u
+export const estUnePanneDeLancement = (raison: string | undefined): boolean =>
+  PANNE_DE_LANCEMENT.test(raison ?? '')
+
+/**
+ * L'échec que l'app reprend seule : une panne passagère (git trop lent, copie changée, agent perdu) comme
+ * un contrôle rouge. Exceptions : un arrêt voulu, un refus sans relance, un compte vide (le plan entier
+ * est suspendu) et un fil qui se dit bloqué, à qui il manque une réponse et non un essai.
+ */
+export const echecQueLAppReprend = (
+  lot: Pick<LotDuPlan, 'etat' | 'raison' | 'relanceManuelle'>
+): boolean =>
+  lot.etat === 'echec' &&
+  !lot.relanceManuelle &&
+  !ARRET_VOULU.test(lot.raison ?? '') &&
+  !refusDuCompte(lot.raison) &&
+  !(lot.raison ?? '').startsWith('le fil se déclare bloqué')
 /**
  * La base bougeait ou une opération git y était en cours : personne n'a rien à commiter, l'app réessaie
  * d'elle-même (`store/repechage-automatique.ts`). Noté « échec », le chef relançait un travail déjà fini.

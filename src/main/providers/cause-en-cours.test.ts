@@ -1,17 +1,12 @@
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { spawn, spawnSync } from 'node:child_process'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync
-} from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import ts from 'typescript'
+import { appelUnique, chercher, lireLeCode } from '../app/structure-du-code.test-helpers'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { resoudreBash } from '../chat/relance-taches-de-fond'
 import { detectBlindFixLoop, SEUIL_FIX_GATE } from '../gates/hooks'
 import {
@@ -109,7 +104,7 @@ describe('même liste de commandes, même réponse que evidence-vocabulary', () 
 const FICHIER = 'src/main/bureau/navigateur-integre.ts'
 const dossiers: string[] = []
 afterAll(() => {
-  for (const d of dossiers) rmSync(d, { recursive: true, force: true })
+  for (const d of dossiers) supprimerArbre(d)
 })
 
 const dossierNeuf = (prefixe: string): string => {
@@ -529,9 +524,15 @@ describe('signal de cause — mêmes règles que le contrôle final', () => {
     expect(hook(edition(depot)).sortie).toBe('')
     expect(contexte(hook(edition(depot)).sortie)).toContain('2 édits')
 
-    const source = readFileSync(join(__dirname, '..', 'gates', 'hooks.ts'), 'utf8')
-    expect(source).toContain('threshold = SEUIL_FIX_GATE')
-    expect(source).not.toMatch(/causeTokensByFile,\s*3,/)
+    // Une copie qui vaut 3 aujourd'hui se comporte pareil : seule la structure la montre.
+    const controle = lireLeCode('src/main/gates/hooks.ts')
+    const [detection] = chercher(controle, ts.isFunctionDeclaration).filter(
+      (fonction) => fonction.name?.text === 'detectBlindFixLoop'
+    )
+    expect(detection!.parameters[2]!.initializer?.getText()).toBe('SEUIL_FIX_GATE')
+    expect(appelUnique(controle, 'detectBlindFixLoop').arguments![2]!.getText()).toBe(
+      'SEUIL_FIX_GATE'
+    )
   })
 
   it.each([
@@ -747,7 +748,7 @@ async function requetesApresChaqueGeste(
     // recues[0] est la demande ; recues[n] suit le résultat du geste n.
     return recues.slice(1)
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    supprimerArbre(dir)
   }
 }
 

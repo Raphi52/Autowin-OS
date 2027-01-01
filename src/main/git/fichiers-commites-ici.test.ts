@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { fichiersCommitesIci } from './fichiers-commites-ici'
 
 let racine = ''
@@ -34,7 +35,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  rmSync(racine, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  supprimerArbre(racine)
 })
 
 describe('fichiersCommitesIci', () => {

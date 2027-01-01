@@ -399,9 +399,13 @@ export class RunWorktreeCoordinator {
        *
        * On NE SUPPRIME rien : ni la branche de secours (elle porte peut-etre du travail), ni
        * l'entree (elle reste l'adresse d'une reprise). On repond juste honnetement a la question.
-       * Une valeur deja posee par le flux normal gagne toujours : on ne comble qu'un silence.
+       * Un `true` date de la creation de la copie, que le balayage retire ensuite : le disque le corrige.
+       * Un `false` pose par le flux normal reste.
        */
-      worktreeAvailable: t.worktreeAvailable ?? copiePresente(t.worktreePath),
+      worktreeAvailable:
+        t.worktreeAvailable === false
+          ? false
+          : (copiePresente(t.worktreePath) ?? t.worktreeAvailable),
       travailNonPublie: nonPublies.has(t.runId) || undefined,
       fichiersNonPublies: apercu.get(t.runId)?.fichiers,
       dateNonPublie: apercu.get(t.runId)?.date,

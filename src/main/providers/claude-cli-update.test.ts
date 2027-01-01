@@ -5,12 +5,23 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
-  rmSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import ts from 'typescript'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  appels,
+  appelUnique,
+  auChargement,
+  chercher,
+  lireLeCode,
+  nomDonneA,
+  option,
+  seJoue
+} from '../app/structure-du-code.test-helpers'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import {
   basculerClaudeCli,
   emplacementNpm,
@@ -33,7 +44,7 @@ describe('mise a jour automatique du CLI Claude', () => {
     return join(dir, 'claude-cli-update.json')
   }
   afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+    for (const dir of dirs.splice(0)) supprimerArbre(dir)
   })
 
   it('lance la mise a jour la premiere fois et rend son dernier message', async () => {
@@ -121,10 +132,30 @@ describe('mise a jour automatique du CLI Claude', () => {
     expect(imageEnCours('"autre.exe","1","","2","1 Ko"', 'claude.exe')).toBe(false)
   })
 
-  it('le démarrage branche la détection et réessaie plus tard sur un report', () => {
-    const source = readFileSync(join(__dirname, '../index.ts'), 'utf8')
-    expect(source).toMatch(/binaireEnUsage: claudeExeEnCours/)
-    expect(source).toMatch(/resultat\.outcome === 'postponed'/)
+  /*
+   * `index.ts` démarre l'application dès qu'on l'importe : son branchement se lit par sa structure.
+   */
+  const index = lireLeCode('src/main/index.ts')
+  const controle = appelUnique(index, 'maybeUpdateClaudeCli')
+  const tentative = nomDonneA(controle)
+  const reprises = appels(index, 'setTimeout').filter(
+    (minuterie) => minuterie.arguments?.[0]?.getText() === tentative
+  )
+
+  it('le démarrage branche la détection du binaire occupé et la lecture des versions', () => {
+    expect(option(controle, 'binaireEnUsage')?.getText()).toBe('claudeExeEnCours')
+    const versions = option(controle, 'versions')
+    // Donnée telle quelle ou enveloppée : c'est la même lecture.
+    const nomme = versions && ts.isIdentifier(versions) && versions.text === 'versionsDuCliClaude'
+    expect(nomme || (versions && appels(versions, 'versionsDuCliClaude').length === 1)).toBe(true)
+  })
+
+  it('seul un report est retenté plus tard', () => {
+    expect(reprises).toHaveLength(1)
+    const joue = (outcome: string): boolean =>
+      seJoue(reprises[0]!, index, { resultat: { outcome } })
+    expect(joue('postponed')).toBe(true)
+    for (const issue of ['updated', 'failed', 'skipped']) expect(joue(issue)).toBe(false)
   })
 
   /*
@@ -267,14 +298,15 @@ describe('mise a jour automatique du CLI Claude', () => {
     expect(await versionPubliee(fetch404 as unknown as typeof fetch)).toBeUndefined()
   })
 
-  it('le contrôle part au démarrage seulement, avec les versions branchées : aucune minuterie de fond', () => {
-    const source = readFileSync(join(__dirname, '../index.ts'), 'utf8')
-    expect(source).toMatch(/versions: \(bin\) => versionsDuCliClaude\(bin\)/)
-    // Choix de l'utilisateur : une app restée ouverte ne revérifie pas. La seule reprogrammation
-    // permise est celle d'un binaire occupé.
-    const reprogrammations = source.match(/setTimeout\(tenterMiseAJourCli,[^)]*\)/g) ?? []
-    expect(reprogrammations).toEqual(['setTimeout(tenterMiseAJourCli, REESSAI_MISE_A_JOUR_CLI_MS)'])
-    expect(source).not.toMatch(/setInterval\(tenterMiseAJourCli/)
+  // Choix de l'utilisateur : une app restée ouverte ne revérifie pas.
+  it('le contrôle part une fois au démarrage, sans aucune minuterie de fond', () => {
+    const departs = appels(index, tentative)
+    expect(departs).toHaveLength(1)
+    expect(auChargement(departs[0]!)).toBe(true)
+    const repetees = appels(index, 'setInterval').filter((minuterie) =>
+      chercher(minuterie, ts.isIdentifier).some((nom) => nom.text === tentative)
+    )
+    expect(repetees).toEqual([])
   })
 })
 
@@ -289,7 +321,7 @@ describe('mise a jour automatique du CLI Claude', () => {
 describe('bascule du CLI Claude quand le binaire est occupé', () => {
   const dirs: string[] = []
   afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+    for (const dir of dirs.splice(0)) supprimerArbre(dir)
   })
 
   /** Un préfixe npm global avec Claude Code installé, comme `%APPDATA%\npm`. */

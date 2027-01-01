@@ -50,14 +50,6 @@ export class ReperesDeCoutEnCours {
     this.parFil.set(t.conversationId, fil)
   }
 
-  /**
-   * Ce que ce fil a coûté jusqu'ici, exécutions comprises ; `undefined` s'il n'a aucune ligne au
-   * registre. Lu par les plans de lots (dépense à chaque réveil du chef).
-   */
-  depenseDuFil(conversationId: string): number | undefined {
-    return this.parFil.get(conversationId)?.depenseUsd
-  }
-
   reperes(conversationId?: string): ReperesDeCout {
     const fil = conversationId ? this.parFil.get(conversationId) : undefined
     return {

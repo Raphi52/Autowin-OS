@@ -1,3 +1,4 @@
+import { Glyphe } from '../apparence/icones'
 import { useEffect, useMemo, useState } from 'react'
 import './CapabilitiesView.css'
 import { ModuleHeader } from './ModuleHeader'
@@ -332,7 +333,9 @@ export function CapabilitiesView({
                 </button>
               ))}
               <button className="is-future" disabled>
-                <b>{t('capacites.sourceFuture')}</b>
+                <b>
+                  <Glyphe>{t('capacites.sourceFuture')}</Glyphe>
+                </b>
               </button>
             </>
           ) : kind === 'hooks' ? (

@@ -2,7 +2,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
   existsSync
@@ -10,6 +9,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { WorktreeManager } from './worktree-manager'
 import { racineDe, roots, tempRepo } from './worktree-manager.test-helpers'
 
@@ -26,11 +26,7 @@ import { racineDe, roots, tempRepo } from './worktree-manager.test-helpers'
 
 afterEach(() => {
   for (const d of roots.splice(0)) {
-    try {
-      rmSync(d, { recursive: true, force: true })
-    } catch {
-      /* verrou Windows */
-    }
+    supprimerArbre(d)
   }
 })
 
@@ -62,7 +58,7 @@ function manager(opts: {
       if (args[0] === 'worktree' && args[1] === 'remove') {
         const force = args.includes('--force')
         if (force && opts.forceReussit) {
-          rmSync(opts.chemin, { recursive: true, force: true })
+          supprimerArbre(opts.chemin)
           return { code: 0, stdout: '', stderr: '' }
         }
         return { code: 1, stdout: '', stderr: 'contains modified or untracked files' }
@@ -71,7 +67,7 @@ function manager(opts: {
     },
     removeDirFn: (p) => {
       if (!opts.disqueReussit) throw new Error('EBUSY: verrou Windows')
-      rmSync(p, { recursive: true, force: true })
+      supprimerArbre(p)
     }
   })
 }

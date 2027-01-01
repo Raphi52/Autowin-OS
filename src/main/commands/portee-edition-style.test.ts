@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { porteeDUneEdition } from './verify-command'
 import { readTestsCitant } from '../git/git-read-main'
 
@@ -153,11 +154,7 @@ describe('porteeDUneEdition — ce qu’une édition oblige à rejouer', () => {
 const temporaires: string[] = []
 afterAll(() => {
   for (const chemin of temporaires.splice(0)) {
-    try {
-      rmSync(chemin, { recursive: true, force: true })
-    } catch {
-      /* Windows relâche ses verrous en différé — le ménage est un confort, pas le verdict. */
-    }
+    supprimerArbre(chemin)
   }
 })
 

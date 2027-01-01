@@ -1,6 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { porteeDuVert } from './verify-command'
-import { sourceDuBus } from './source-du-bus.test-helpers'
+import { AppCommandBus } from './commands'
+import { readGitState } from '../git/git-read-main'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
+
+vi.mock('../git/git-read-main', async (importer) => ({
+  ...(await importer<typeof import('../git/git-read-main')>()),
+  readGitState: vi.fn()
+}))
 
 /**
  * UN VERT D'ARBRE SALE N'ATTESTE PAS L'ETAT COMMITE.
@@ -51,36 +61,29 @@ describe('verify — le vert nomme sa portée', () => {
   })
 })
 
-/**
- * GARDE ANTI-POTEMKINE — une fonction exportée que personne n'appelle est du théâtre.
- *
- * Ce dépôt a déjà vécu le défaut « exposé mais jamais alimenté » : atteignable en IPC, jamais
- * appelé. Test de SOURCE, pis-aller assumé (instancier le bus demanderait tout l'OS) : il vérifie
- * le CÂBLAGE, pas l'effet. La mesure sur l'app reste l'autorité.
- */
+/** Une note que personne n'ajoute au verdict serait du théâtre : le vrai `verify` est joué. */
 describe('la note de portée est réellement branchée sur `verify`', () => {
-  // runVerifyAt vit dans commands/verification.ts (lot 6) : on lit la famille du bus.
-  const source = sourceDuBus()
+  async function verifier(modifies: string[]): Promise<string> {
+    const dossier = mkdtempSync(join(tmpdir(), 'autowin-portee-'))
+    onTestFinished(() => supprimerArbre(dossier))
+    writeFileSync(join(dossier, 'package.json'), '{"scripts":{"test":"vitest run"}}')
+    writeFileSync(join(dossier, 'a.test.ts'), '')
+    const changes = modifies.map((path) => ({ path }))
+    vi.mocked(readGitState).mockResolvedValue({ state: { changes } } as never)
+    const bus = new AppCommandBus({ executionWorkspace: dossier } as never, () => {})
+    const vert = { allowed: true, ok: true, exitCode: 0, command: 'npm test', output: '1 passed' }
+    vi.spyOn(bus, 'spawnVerify').mockResolvedValue(vert)
+    return (await bus.runVerifyAt(dossier, undefined, 'a.test.ts')).output
+  }
 
-  it('`runVerifyAt` appelle porteeDuVert', () => {
-    /*
-     * LA FENETRE EST DELIMITEE PAR LA METHODE, plus par un nombre de caracteres.
-     *
-     * Ce test decoupait 1600 caracteres apres la signature. Le 2026-08-25, `runVerifyAt` a grandi de
-     * ~25 lignes (validation d'une cible de verification) et l'appel s'est retrouve HORS fenetre :
-     * rouge, alors que le cablage etait intact. Un test qui tombe parce que la methode a grossi
-     * mesure sa longueur, pas son comportement.
-     *
-     * On borne desormais a la methode SUIVANTE. La fenetre suit la methode au lieu de la contraindre.
-     */
-    const debut = source.indexOf('export async function runVerifyAt(')
-    expect(debut).toBeGreaterThan(-1)
-    const suite = source.indexOf(`${String.fromCharCode(10)}export `, debut + 1)
-    const bloc = source.slice(debut, suite > debut ? suite : undefined)
-    expect(bloc).toContain('porteeDuVert(')
+  it('arbre sale : la note du lecteur git précède la sortie, qui reste entière', async () => {
+    const note = porteeDuVert(['src/z.ts'])!
+    const sortie = await verifier(['src/z.ts'])
+    expect(sortie.startsWith(note)).toBe(true)
+    expect(sortie.endsWith('1 passed')).toBe(true)
   })
 
-  it('la liste des fichiers vient du lecteur git EXISTANT, pas d’un doublon', () => {
-    expect(source).toContain("import { readGitState } from '../git/git-read-main'")
+  it('arbre propre : la sortie part seule', async () => {
+    expect(await verifier([])).toBe('1 passed')
   })
 })

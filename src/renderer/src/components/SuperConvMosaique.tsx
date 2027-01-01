@@ -1,4 +1,5 @@
 import { memo, useEffect, useState } from 'react'
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import { relectureEnEchec, type LotDuPlan, type PlanDeLots } from '../../../shared/plan-de-lots'
 import { useTextesChatFilsEtLots } from '../textes-ecrans/chat-fils-et-lots'
 import { formatDuration, summarizeConversationCost } from './conversation-cost'
@@ -456,7 +457,10 @@ export function BandeauSuperConv({
             title={t('superConv.retour.titre', { titre: plan.titre })}
             onClick={onRetour}
           >
-            <span aria-hidden="true">←</span> {t('superConv.retour')}
+            <span aria-hidden="true">
+              <Glyphe>←</Glyphe>
+            </span>{' '}
+            {t('superConv.retour')}
           </button>
           <div className="scm-pistes">
             <div
@@ -570,7 +574,9 @@ export function BandeauSuperConv({
           >
             {/* Une flèche plutôt que le mot (2026-11-26) : bas = déplié, haut = réduit, comme les
                 chevrons du fil (CadrageHypotheses.css). Le mot reste dans aria-label et l'infobulle. */}
-            <span className="scm-reduire-fleche" aria-hidden="true" />
+            <span className="scm-reduire-fleche" aria-hidden="true">
+              <IconeGeste nom="deplier" taille={12} />
+            </span>
           </button>
         </span>
       </div>

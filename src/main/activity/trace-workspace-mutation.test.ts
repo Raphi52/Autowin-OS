@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import type { ExecutionEvidence } from '../providers/types'
 import * as preuves from '../providers/workspace-mutation-evidence'
 import {
@@ -72,7 +73,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true })
+  for (const dossier of dossiers.splice(0)) supprimerArbre(dossier)
 })
 
 /**

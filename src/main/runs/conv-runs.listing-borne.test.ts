@@ -1,3 +1,4 @@
+import '../fichiers/disque-en-memoire.test-helpers'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -77,7 +78,11 @@ describe('listConvRuns — le listage est BORNÉ', () => {
 
     await listConvRuns('conv-0', [], root)
 
-    expect(warn).toHaveBeenCalledWith('[conv-runs]', 'conv-0', expect.stringContaining('7 plus anciens non lus'))
+    expect(warn).toHaveBeenCalledWith(
+      '[conv-runs]',
+      'conv-0',
+      expect.stringContaining('7 plus anciens non lus')
+    )
     warn.mockRestore()
   })
 })

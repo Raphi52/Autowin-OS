@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   DELAI_LISTE_MS,
@@ -17,7 +15,8 @@ import {
  * LE JUGE REJOUE SES PROPRES REPROCHES.
  *
  * Chaque cas dit l'ENTRÉE qui ferait échouer le test si la correction était fausse : c'est elle
- * qu'il faut réinjecter pour vérifier que ce garde-fou mord encore.
+ * qu'il faut réinjecter pour vérifier que ce garde-fou mord encore. Le branchement dans un vrai run :
+ * `src/main/juge/objections-juge.rejeu-dans-le-run.test.ts`.
  */
 
 const RACINE = 'D:/depot'
@@ -363,19 +362,5 @@ describe('bornes du rejeu', () => {
     expect(env.PATH).toBe('x')
     // Une attente dans la file des tests dépasserait le délai court du rejeu.
     expect(env.AUTOWIN_PLACES_DE_TESTS).toBe('0')
-  })
-})
-
-describe('branchement dans le parcours du juge', () => {
-  // Entrée qui ferait échouer : retirer l'appel de l'orchestrateur (le rejeu ne servirait à rien).
-  it('le verdict est rejoué dans la copie du run AVANT d’être lu', () => {
-    const src = readFileSync(
-      join(__dirname, '..', 'orchestration', 'orchestrator-parcours-sequentiel.ts'),
-      'utf8'
-    )
-    const rejeu = src.indexOf('await rejouerTestsDuJuge(verdict.text, workCwd)')
-    const lecture = src.indexOf('lireVerdictJuge(verdictAvecObjectionsPortees(verdict.text))')
-    expect(rejeu).toBeGreaterThan(0)
-    expect(lecture).toBeGreaterThan(rejeu)
   })
 })

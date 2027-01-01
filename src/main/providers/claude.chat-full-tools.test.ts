@@ -1,7 +1,10 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { lancerPar, optionDe, outilsDe } from './claude-lance.test-helpers'
 import { reglagesCliAutowin } from './claude'
+
+vi.mock('node:child_process', async (original) =>
+  (await import('./claude-lance.test-helpers')).doublerLeLancement(await original())
+)
 
 /**
  * TOUR DE CHAT PLEINEMENT OUTILLÉ — décision explicite de l'utilisateur (2026-08-26) :
@@ -19,42 +22,22 @@ import { reglagesCliAutowin } from './claude'
  *     aucun shell — c'est le DISCRIMINANT : une ouverture faite « en gros » sur tout le fichier
  *     ferait tomber ce second test.
  *
- * Entrée qui doit faire échouer (2) si l'ouverture est mal faite : un `'Write'` ou un `'Bash'` posé
- * dans le bloc `toolProfile === 'watchdog-read-only'`.
+ * Entrée qui doit faire échouer (2) : un `Write` ou un `Bash` chargé ou autorisé sur ce chemin.
  */
 
-const source = readFileSync(join(__dirname, 'claude.ts'), 'utf8')
-
-const blocChat = () => {
-  const debut = source.indexOf('TOUR DE CHAT')
-  expect(debut).toBeGreaterThan(-1)
-  return source.slice(debut, source.indexOf('MEMOIRE AUTO', debut))
-}
-
-const blocWatchdog = () => {
-  const debut = source.indexOf("toolProfile === 'watchdog-read-only'")
-  expect(debut).toBeGreaterThan(-1)
-  return source.slice(debut, source.indexOf('} else {', debut))
-}
-
 describe('tour de chat — outils de mutation ouverts', () => {
-  it('charge Bash, Write, Edit et MultiEdit', () => {
-    // MultiEdit ajouté le 2026-08-27 par agence de la copie isolée run-f2f7fec8c587-1 (0734729).
-    // La liste vit dans `OUTILS_TOUR_DE_CHAT` : la question à côté déclare la même.
-    expect(blocChat()).toMatch(/'--tools',\s*OUTILS_TOUR_DE_CHAT,/)
-    expect(source).toMatch(
-      /OUTILS_TOUR_DE_CHAT =\s*'Read,Grep,Glob,Bash,Write,Edit,MultiEdit,WebFetch,WebSearch,'/
-    )
-  })
-
-  it('charge ET autorise Monitor et TaskStop, écrits dans une seule constante (conv-1370, lot 5)', () => {
-    // L'aide de Bash renvoie vers Monitor (« Foreground sleep is blocked ») : chargé sans être
-    // autorisé, ou l'inverse, l'outil serait annoncé puis refusé.
-    expect(source).toMatch(/export const OUTILS_ARRIERE_PLAN = 'Monitor,TaskStop'/)
-    expect(source).toMatch(
-      /OUTILS_TOUR_DE_CHAT =\s*'[^']*' \+\s*OUTILS_ETAPES \+\s*',' \+\s*OUTILS_ARRIERE_PLAN/
-    )
-    expect(blocChat()).toMatch(/\.\.\.autorises\(OUTILS_ARRIERE_PLAN\)/)
+  it.each([
+    'Bash',
+    'Write',
+    'Edit',
+    'MultiEdit',
+    // L'aide de Bash renvoie vers Monitor (« Foreground sleep is blocked »).
+    'Monitor',
+    'TaskStop'
+  ])('charge ET autorise %s, nu : un seul des deux serait annoncé puis refusé', async (outil) => {
+    const { charges, autorises } = outilsDe((await lancerPar['tour de chat']()).args)
+    expect(charges).toContain(outil)
+    expect(autorises).toContain(outil)
   })
 
   it('Monitor lance une commande : mêmes gardes que Bash, en échec fermé', () => {
@@ -69,39 +52,25 @@ describe('tour de chat — outils de mutation ouverts', () => {
     expect(autres.matcher.split('|')).not.toContain('Monitor')
   })
 
-  it('passe bypassPermissions — sans lui, les outils sont déclarés mais refusés', () => {
-    // Même agence : `--tools`/`--allowedTools` déclarent et autorisent, mais le CLI retombe sur une
-    // demande d'autorisation interactive sans ce mode — donc échoue en spawn non interactif.
-    expect(blocChat()).toMatch(/'--permission-mode',\s*'bypassPermissions'/)
+  it('passe bypassPermissions — sans lui, les outils sont déclarés mais refusés', async () => {
+    // `--tools`/`--allowedTools` déclarent et autorisent, mais le CLI retombe sur une demande
+    // d'autorisation interactive sans ce mode — donc échoue en lancement non interactif.
+    const { args } = await lancerPar['tour de chat']()
+    expect(optionDe(args, '--permission-mode')).toBe('bypassPermissions')
   })
 
-  it('AUTORISE Bash, Write et Edit nus (pas seulement chargés)', () => {
-    const bloc = blocChat()
-    for (const outil of ['Bash', 'Write', 'Edit']) {
-      expect(bloc, `${outil} doit être autorisé nu dans la branche chat`).toMatch(
-        new RegExp(`(?<![A-Za-z,])'${outil}'`)
-      )
-    }
+  it('ne conserve aucun périmètre git résiduel qui rétrécirait Bash', async () => {
+    const { autorises } = outilsDe((await lancerPar['tour de chat']()).args)
+    expect(autorises.filter((nom) => nom.startsWith('Bash'))).toEqual(['Bash'])
   })
 
-  it('ne conserve aucun périmètre git résiduel qui rétrécirait Bash', () => {
-    expect(blocChat()).not.toContain('CHAT_READ_ONLY_SHELL')
-  })
-
-  it('DISCRIMINANT — le fond autonome (watchdog) reste sans écriture ni shell', () => {
-    const bloc = blocWatchdog()
-    for (const interdit of ['Bash', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Monitor']) {
-      expect(bloc, `${interdit} ne doit pas apparaître dans la branche watchdog`).not.toMatch(
-        new RegExp(`'${interdit}'`)
-      )
-    }
+  it('DISCRIMINANT — le fond autonome (watchdog) reste sans écriture ni shell', async () => {
     // Monitor exécute une commande : ouvert ici, il rouvrirait le shell que cette branche ferme.
-    expect(bloc).not.toContain('OUTILS_ARRIERE_PLAN')
-    expect(bloc).not.toContain('OUTILS_TOUR_DE_CHAT')
-  })
-
-  it('la décision est TRACÉE dans le code, pour qu’on ne la « corrige » pas', () => {
-    expect(source).toMatch(/2026-08-26/)
+    // La liste EXACTE, plus forte qu'une liste d'interdits : tout outil ajouté se voit.
+    const { args } = await lancerPar['fond autonome']()
+    const lecture = ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch']
+    expect(outilsDe(args)).toEqual({ charges: lecture, autorises: lecture })
+    expect(args).not.toContain('bypassPermissions')
   })
 })
 
@@ -111,15 +80,15 @@ describe('tour de chat — outils de mutation ouverts', () => {
  * listait ses outils natifs SANS lui : les 55 outils du serveur Autowin partaient en entier à chaque
  * appel. Mesuré sur le CLI 2.1.317, 40 outils MCP de test : 15 236 jetons écrits sans `ToolSearch`,
  * 6 015 (3 810 écrits + 2 205 relus) avec ; l'outil différé reste appelable (ToolSearch puis appel).
- * Entrée qui fait échouer ce test : retirer `OUTIL_RECHERCHE_OUTILS` de `OUTILS_TOUR_DE_CHAT`, ou
- * le charger sans l'autoriser (chargé, il serait refusé au premier appel).
+ * Entrée qui fait échouer ce test : `ToolSearch` retiré du tour de chat, ou chargé sans être autorisé
+ * (il serait refusé au premier appel).
  */
 describe('tour de chat — définitions des outils MCP chargées à la demande', () => {
-  it('charge ET autorise ToolSearch, dans la liste partagée avec la question à côté', () => {
-    expect(source).toMatch(/export const OUTIL_RECHERCHE_OUTILS = 'ToolSearch'/)
-    expect(source).toMatch(
-      /OUTILS_TOUR_DE_CHAT =[^;]*?OUTILS_ARRIERE_PLAN \+\s*',' \+\s*OUTIL_RECHERCHE_OUTILS/
-    )
-    expect(blocChat()).toMatch(/\.\.\.autorises\(OUTIL_RECHERCHE_OUTILS\)/)
+  it('charge ET autorise ToolSearch, dans la liste partagée avec la question à côté', async () => {
+    const { OUTILS_TOUR_DE_CHAT } = await import('./claude')
+    const { args } = await lancerPar['tour de chat']()
+    expect(optionDe(args, '--tools')).toBe(OUTILS_TOUR_DE_CHAT)
+    expect(outilsDe(args).charges).toContain('ToolSearch')
+    expect(outilsDe(args).autorises).toContain('ToolSearch')
   })
 })

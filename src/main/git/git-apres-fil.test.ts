@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import {
   bandeauPublie,
   blocDuTour,
@@ -631,6 +632,28 @@ describe('autorisationDuFil — le refus que l’agent a compris', () => {
     expect(interdit([auto, consigne, reponse])).toBeUndefined()
   })
 
+  it('sans journal, une consigne tapée pendant un tour compte parmi les demandes ; un signe seul, non', () => {
+    const pendant = (content: string): Message => ({ role: 'user', content, orientation: true })
+    const [demande, reponse] = echange('Corrige', 'Fait.')
+    const fil = [demande, pendant('Sans push'), pendant('...'), reponse]
+    const vu = autorisationDuFil(source({ fil }), 'fil')
+    expect(vu.demandesDuFil).toEqual(['Corrige', 'Sans push'])
+    expect(vu.interdit).toBe('envoi')
+  })
+
+  it('un tour lancé hors du chat reste celui qui est jugé, déjà écrit dans le fil ou pas encore', () => {
+    const avant = echange('Corrige la facture', 'Fait.')
+    const lanceur = (messages: Message[], demande: string): string[] =>
+      autorisationDuFil(source({ fil: messages }), 'fil', { demande }).lancePar
+    expect(lanceur(avant, '/git').at(-1)).toBe('/git')
+    expect(
+      autorisationDuFil(source({ fil: avant }), 'fil', { demande: '/git' }).refus
+    ).toBeDefined()
+    const [ecrit, reponse] = echange('/git', 'Envoyé.', { runtime: { provider: 'claude' } })
+    expect(lanceur([...avant, ecrit, reponse], '/git').at(-1)).toBe('/git')
+    expect(lanceur(avant, '...').at(-1)).toBe('Corrige la facture')
+  })
+
   it('la suite d’un tour coupé répond toujours à la personne', () => {
     const [demande, coupee] = echange(REFUS, 'Je regarde', { status: 'interrupted' })
     const [, reprise] = echange('', DECLARE, { parentMessageId: coupee.messageId })
@@ -664,7 +687,7 @@ describe('autorisationDuFil — le refus que l’agent a compris', () => {
 describe('estDepotAutowin', () => {
   const dossiers: string[] = []
   afterEach(() => {
-    for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true })
+    for (const dossier of dossiers.splice(0)) supprimerArbre(dossier)
   })
   function dossierAvec(paquet?: string): string {
     const dossier = mkdtempSync(join(tmpdir(), 'autowin-depot-'))
@@ -689,7 +712,7 @@ describe('estDepotAutowin', () => {
 describe('estUnDepotGit', () => {
   const dossiers: string[] = []
   afterEach(() => {
-    for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true })
+    for (const dossier of dossiers.splice(0)) supprimerArbre(dossier)
   })
   function dossierVide(): string {
     const dossier = mkdtempSync(join(tmpdir(), 'autowin-depot-git-'))
@@ -776,6 +799,8 @@ describe('bandeauPublie', () => {
     const bandeau = bandeauPublie(commits, [commit, push])
     const position = (texte: string): number => bandeau.indexOf(texte)
     expect(bandeau).toContain('<div class="awp-rail">')
+    // Un seul point creux, celui de l'annulation : les deux étapes faites ont un point plein.
+    expect(bandeau.match(/awp-pt awp-vide"/g)).toHaveLength(1)
     expect(position('<b>Commit</b>')).toBeGreaterThan(-1)
     // La commande de commit est pliée sous Commit, celle du push sous Push, le bouton en dernier.
     expect(position('<b>Commit</b>')).toBeLessThan(position('git commit -q'))
@@ -1080,6 +1105,9 @@ describe('les commits restés sur la branche locale : à qui ils sont, et s’il
     // Aucun fil connu : la passe n'aurait nulle part où se dire, elle ne part pas.
     expect(filDesCommitsLocaux([commit({ sujet: 'wip' })], { filDuRun, connu })).toBeUndefined()
     expect(filDesCommitsLocaux([], { filDuRun, connu })).toBeUndefined()
+    // Le titre d'une fusion sur un commit qui n'en est pas une : il compte comme les autres.
+    const imite = commit({ parents: 1, sujet: "Merge branch 'x' (conv-7)" })
+    expect(filDesCommitsLocaux([imite], { filDuRun, connu })).toBe('conv-7')
   })
 })
 
@@ -1115,7 +1143,7 @@ describe('les travaux d’agents restés hors de la branche (conv-1544)', () => 
       writeFileSync(abime, '{pas du json')
       expect(travauxTentesSurDisque(abime).lire().size).toBe(0)
     } finally {
-      rmSync(dossier, { recursive: true, force: true })
+      supprimerArbre(dossier)
     }
   })
 })
@@ -1493,7 +1521,7 @@ describe('FileGitApresFil — une passe à la fois', () => {
 describe('commitsPublies — lu sur un vrai dépôt et son distant', () => {
   const dossiers: string[] = []
   afterEach(() => {
-    for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true })
+    for (const dossier of dossiers.splice(0)) supprimerArbre(dossier)
   })
   const git = (cwd: string, ...args: string[]): string =>
     execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true })
@@ -1596,7 +1624,7 @@ describe('commitsPublies — lu sur un vrai dépôt et son distant', () => {
 describe('depotsDesCopiesDeFil', () => {
   const dossiers: string[] = []
   afterEach(() => {
-    for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true })
+    for (const dossier of dossiers.splice(0)) supprimerArbre(dossier)
   })
   function depotGit(): string {
     const depot = mkdtempSync(join(tmpdir(), 'autowin-depots-copies-'))

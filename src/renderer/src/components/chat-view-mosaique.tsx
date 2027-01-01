@@ -1,3 +1,4 @@
+import { Glyphe } from '../apparence/icones'
 import type { ChatAttachment, ComposerDraft } from './chat-view-types'
 import { useRef, useMemo, useCallback, useState, useEffect, useLayoutEffect } from 'react'
 import { type ChatComposerHandle, ChatComposer } from './ChatComposer'
@@ -219,7 +220,9 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
                 />
               </button>
             ) : (
-              <span aria-hidden="true">▤</span>
+              <span aria-hidden="true">
+                <Glyphe>▤</Glyphe>
+              </span>
             )}
             <span className="attachment-name">{file.name}</span>
             <small>{formatFileSize(file.size)}</small>
@@ -229,7 +232,7 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
               aria-label={texteFil('pj.retirerNom', { nom: file.name })}
               title={texteFil('pj.retirer')}
             >
-              ×
+              <Glyphe>×</Glyphe>
             </button>
           </span>
         ))}
@@ -325,7 +328,7 @@ export function useRenduMosaique(ctx: RenduMosaiqueCtx) {
             >
               {/* Fenetre etroite : le carre SEUL (demande du 2026-09-04), pas le libelle. */}
               <span className="composer-btn-glyph" aria-hidden="true">
-                ■
+                <Glyphe>■</Glyphe>
               </span>
             </button>
           ) : null

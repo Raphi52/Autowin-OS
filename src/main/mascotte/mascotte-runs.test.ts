@@ -1,6 +1,18 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import ts from 'typescript'
 import { creerCompteDesRuns } from './mascotte-runs'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import { chercher, evaluer, lireLeCode } from '../app/structure-du-code.test-helpers'
+
+const canaux = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
+vi.mock('electron', () => ({
+  app: { getPath: () => '', getAppPath: () => '', isPackaged: false, on: vi.fn() },
+  ipcMain: { handle: (nom: string, f: (...args: unknown[]) => unknown) => canaux.set(nom, f) },
+  BrowserWindow: { getAllWindows: () => [] },
+  nativeTheme: {}
+}))
+vi.mock('../ipc/ipc-senders', () => ({ assertTrustedRendererSender: vi.fn() }))
+
+import { registerApplicationIpc } from '../ipc/chat-application'
 
 /**
  * Le compte des runs de la mascotte (ligne 1 du scout). Entrée qui doit faire échouer ce
@@ -47,22 +59,39 @@ describe('compte des runs de la mascotte, tenu par le moteur (conv-1196)', () =>
   })
 })
 
-/** Câblage : `broadcast` et le gestionnaire `os:presence` sont des fonctions internes de index.ts. */
-describe('câblage dans index.ts', () => {
-  const source = sourceProcessPrincipal()
-  const corps = (debut: string, fin: string): string => {
-    const i = source.indexOf(debut)
-    expect(i).toBeGreaterThanOrEqual(0)
-    return source.slice(i, source.indexOf(fin, i))
-  }
-
+/** Câblage : `broadcast` est une fonction interne d'index.ts, jouée ici hors du démarrage de l'app. */
+describe('câblage dans le moteur', () => {
   it('broadcast, passage unique des départs et fins de run, nourrit la mascotte', () => {
-    expect(corps('function broadcast(e: AppEvent): void {', '\n}\n')).toContain(
-      'mascotteDuBureau.evenementDeRun(e)'
-    )
+    const fonction = chercher(lireLeCode('src/main/index.ts'), ts.isFunctionDeclaration).find(
+      (f) => f.name?.text === 'broadcast'
+    )!
+    const compte = creerCompteDesRuns()
+    const broadcast = evaluer(fonction as unknown as ts.Expression, {
+      BrowserWindow: { getAllWindows: () => [] },
+      mascotteDuBureau: { evenementDeRun: compte.evenement },
+      wakeWatchdog: () => undefined
+    }) as (evenement: unknown) => void
+    broadcast({ type: 'orchestrate-start', convId: 'conv-1', runPath: 'run-a' })
+    expect(compte.nombre()).toBe(1)
+    broadcast({ type: 'orchestrate-end', convId: 'conv-1', runPath: 'run-a', status: 'green' })
+    expect(compte.nombre()).toBe(0)
   })
 
   it('la mascotte ne prend plus son nombre de runs de l’interface (os:presence)', () => {
-    expect(corps("ipcMain.handle('os:presence'", '\n  })\n')).not.toContain('mascotteDuBureau')
+    const refleterRunsVivants = vi.fn()
+    const mascotte = vi.fn()
+    registerApplicationIpc({
+      os: {},
+      bus: {},
+      refleterRunsVivants,
+      mascotteDuBureau: new Proxy({}, { get: () => mascotte })
+    } as never)
+    canaux.get('os:presence')!({}, { runsActifs: 3, etapesFaites: 1, etapesTotales: 5 })
+    expect(refleterRunsVivants).toHaveBeenCalledWith({
+      runsActifs: 3,
+      etapesFaites: 1,
+      etapesTotales: 5
+    })
+    expect(mascotte).not.toHaveBeenCalled()
   })
 })

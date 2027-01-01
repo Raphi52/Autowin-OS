@@ -117,6 +117,9 @@ export function resteAvantPlafond(plafond: number, ecouleMs: number, sortie: str
  */
 export const VERIFY_PLAFOND_MARQUEUR = /arr[eê]t[eé]e apr[eè]s \d+ s \(plafond\)/i
 
+/** Ce qui suit ces mots, dans la sortie d'une suite coupée au plafond, est de la suite elle-même. */
+export const ECRIT_AVANT_LA_COUPURE = "Ce que la suite avait écrit avant d'être coupée :"
+
 export function verifyTimeoutOutcome(
   command: string,
   ms: number,
@@ -142,9 +145,7 @@ export function verifyTimeoutOutcome(
     exitCode: null,
     command,
     rougesAvantCoupure: testsNommesEnEchec(partiel),
-    output: acquis
-      ? `${plafond}${SAUT}${SAUT}Ce que la suite avait écrit avant d'être coupée :${SAUT}${acquis}`
-      : plafond
+    output: acquis ? `${plafond}${SAUT}${SAUT}${ECRIT_AVANT_LA_COUPURE}${SAUT}${acquis}` : plafond
   }
 }
 
@@ -918,6 +919,37 @@ export function lectureBruteDuRapport(
     if (suite.status === 'failed') suitesEnEchec.push(suite.name)
   }
   return { suitesEnEchec, testsJoues: numTotalTests }
+}
+
+/**
+ * La première raison de chaque suite en échec, par nom de suite. `echecsDuRapport` refuse tout le rapport
+ * dès qu'un `beforeAll` jette ; or c'est là aussi qu'un rouge instable doit laisser son message.
+ */
+export function raisonsDesSuitesEnEchec(brut: string | undefined): Map<string, string> {
+  const raisons = new Map<string, string>()
+  if (!lectureBruteDuRapport(brut)) return raisons
+  const { testResults } = JSON.parse(brut as string) as {
+    testResults: Array<{
+      name: string
+      status?: unknown
+      message?: unknown
+      assertionResults?: unknown
+    }>
+  }
+  for (const suite of testResults) {
+    if (suite.status !== 'failed') continue
+    const cas = Array.isArray(suite.assertionResults) ? suite.assertionResults : []
+    const rouge = cas.find((c) => c?.status === 'failed')
+    const messages = rouge
+      ? [rouge.fullName, Array.isArray(rouge.failureMessages) ? rouge.failureMessages[0] : '']
+      : [suite.message]
+    const raison = messages
+      .filter((m): m is string => typeof m === 'string' && m.trim() !== '')
+      .map((m) => sansSequencesAnsi(m).trim().split(/\r?\n/)[0].slice(0, 200))
+      .join(' : ')
+    if (raison) raisons.set(suite.name, raison)
+  }
+  return raisons
 }
 
 /**

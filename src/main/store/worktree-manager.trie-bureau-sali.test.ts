@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { racineDe, git, nettoyerRacines, tempRepo } from './worktree-manager.test-helpers'
 import { WorktreeManager } from './worktree-manager'
@@ -82,18 +82,41 @@ describe('WorktreeManager — un bureau SALI trie se tait, et ressort des qu’i
     git(autre, 'worktree', 'add', '-q', '--detach', bureau, 'HEAD')
     writeFileSync(join(bureau, 'livrable.txt'), 'travail de l’autre dépôt\n')
     const gestionnaire = (baseRepo: string): WorktreeManager =>
-      new WorktreeManager({ racineCopiesDeTaches: racineDe(racine), baseRepo, worktreeRoot: racine })
+      new WorktreeManager({
+        racineCopiesDeTaches: racineDe(racine),
+        baseRepo,
+        worktreeRoot: racine
+      })
     const duPrincipal = gestionnaire(principal)
     const deLAutre = gestionnaire(autre)
     expect(deLAutre.travauxNonPublies()).toContain('run-etranger-1')
 
     expect(duPrincipal.marquerTravailTrie('run-etranger-1')).toBe(false)
-    expect(() =>
-      git(principal, 'config', '--local', '--get', 'autowin-trie-sali.run-etranger-1.empreinte')
-    ).toThrow()
+    expect(readFileSync(join(principal, '.git', 'config'), 'utf8')).not.toContain('run-etranger-1')
 
     expect(deLAutre.marquerTravailTrie('run-etranger-1')).toBe(true)
+    // Jumeau : le verdict s'écrit bien à cet endroit quand la copie est à soi.
+    expect(readFileSync(join(autre, '.git', 'config'), 'utf8')).toContain('run-etranger-1')
     expect(deLAutre.travauxNonPublies()).not.toContain('run-etranger-1')
+  })
+
+  it('le menage qui commite un bureau trie garde le verdict sur ce commit', () => {
+    const { wm } = bureauSali()
+    wm.marquerTravailTrie('run-sali-1')
+
+    expect(wm.preserverEtLiberer('run-sali-1').outcome).toBe('preserve-et-libere')
+
+    expect(wm.travauxNonPublies()).not.toContain('run-sali-1')
+  })
+
+  it('un bureau trie puis RE-MODIFIE ressort apres le menage', () => {
+    const { wm, bureau } = bureauSali()
+    wm.marquerTravailTrie('run-sali-1')
+    writeFileSync(join(bureau, 'livrable.txt'), 'travail repris, plus complet\n')
+
+    expect(wm.preserverEtLiberer('run-sali-1').outcome).toBe('preserve-et-libere')
+
+    expect(wm.travauxNonPublies()).toContain('run-sali-1')
   })
 
   it('oublier le verdict fait ressortir le bureau sali', () => {

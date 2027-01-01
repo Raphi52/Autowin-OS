@@ -1,14 +1,19 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import ts from 'typescript'
+import { appels, appelUnique, chercher, lireLeCode } from '../app/structure-du-code.test-helpers'
 import type { PilotEvent } from '../agent-pilot/agent-pilot'
 import { ConversationStore } from '../store/conversations'
 import * as journal from '../runs/turn-journal'
 import { recoverableChatProviderCallForTurn } from '../runs/chat-provider-recovery'
-import * as appels from '../activity/prompt-observability'
+import * as observabilite from '../activity/prompt-observability'
 import * as brain from '../activity/brain-trace-spool'
 import type { TraceEventV1 } from '../activity/trace-event'
+import { appendConvActivity } from '../activity/conv-activity'
+import { rattacherSaisieAuTour } from '../store/journal-saisie'
+import { REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
 import { ActiveChatTurns } from './active-chat-turns'
 import { motifInactivite } from './chat-turn-arret'
 import {
@@ -48,14 +53,6 @@ describe('annoncerFinDeTour', () => {
     expect(() => annoncerFinDeTour({ notifyAppEvent: echec }, 'conv-1065', 'tour-42')).not.toThrow()
     await Promise.resolve()
     expect(echec).toHaveBeenCalledTimes(1)
-  })
-  it('est appelé dans le `finally` du tour, APRÈS sa sortie des tours actifs', () => {
-    const source = readFileSync(join(__dirname, 'run-pilot-chat.ts'), 'utf8')
-    const fin = source.slice(source.indexOf('    } finally {\n      tourClos = true'))
-    const sortie = fin.indexOf('activeChatTurns.delete(conversationId, controller)')
-    const annonce = fin.indexOf('annoncerFinDeTour(deps.watchdogEngine(), conversationId, turnId)')
-    expect(sortie).toBeGreaterThan(0)
-    expect(annonce).toBeGreaterThan(sortie)
   })
 })
 
@@ -156,6 +153,8 @@ function bancDuPilote() {
   const { id } = conversations.create({ title: 'Rejeu', provider: 'codex' })
   const actifs = new ActiveChatTurns()
   const incident = vi.fn()
+  const currentSignal = vi.fn((): AbortSignal | undefined => undefined)
+  const notifyAppEvent = vi.fn(async (..._annonce: unknown[]) => {})
   const chat = vi.fn()
   const appliquer = vi.spyOn(conversations, 'applyTurnEvent')
   const ecrire = vi.spyOn(journal, 'appendTurnEvent')
@@ -167,7 +166,7 @@ function bancDuPilote() {
         getBinding: () => ({ provider: 'codex', model: 'test' })
       },
       conversations,
-      executionSupervisor: { currentSignal: () => undefined, currentSnapshot: () => undefined },
+      executionSupervisor: { currentSignal, currentSnapshot: () => undefined },
       runChatTurn: (_texte: string, _signal: AbortSignal, faire: () => unknown) => faire()
     },
     pilot: { chat },
@@ -185,7 +184,7 @@ function bancDuPilote() {
     broadcast: vi.fn(),
     drainPendingDirectives: () => [],
     notifyWatchdogWorkflowIncident: incident,
-    watchdogEngine: () => undefined
+    watchdogEngine: () => ({ notifyAppEvent })
   } as unknown as RunPilotChatDeps
   const lancer = createRunPilotChat(deps)
   async function jouer(
@@ -218,6 +217,8 @@ function bancDuPilote() {
     appliquer,
     ecrire,
     incident,
+    currentSignal,
+    notifyAppEvent,
     chat,
     actifs,
     conversations,
@@ -253,6 +254,79 @@ const sequence: PilotEvent[] = [
 ]
 
 describe('séquences du pilote sur le fil et son journal', () => {
+  it('annonce la fin du tour APRÈS sa sortie des tours actifs, même en erreur', async () => {
+    const { jouer, notifyAppEvent, actifs, id } = bancDuPilote()
+    const encoreActif: boolean[] = []
+    notifyAppEvent.mockImplementation(async () => void encoreActif.push(actifs.isInFlight(id)))
+    const { resultat } = await jouer([{ kind: 'done', text: 'Fin' }])
+    await jouer([], undefined, new Error('panne'))
+    expect(encoreActif).toEqual([false, false])
+    expect(notifyAppEvent.mock.calls[0]).toEqual([
+      'chat-turn-done',
+      expect.stringContaining(resultat.turnId),
+      id
+    ])
+  })
+
+  it('remet au pilote le signal du superviseur, sinon celui du tour, et aucun mode d’autorité', async () => {
+    const { jouer, chat, currentSignal } = bancDuPilote()
+    const signalRecu = (): unknown => chat.mock.calls.at(-1)!.find((a) => a instanceof AbortSignal)
+    const superviseur = new AbortController().signal
+    currentSignal.mockReturnValueOnce(superviseur)
+    await jouer([{ kind: 'done', text: 'Fin' }])
+    expect(signalRecu()).toBe(superviseur)
+    await jouer([{ kind: 'done', text: 'Fin' }])
+    expect(signalRecu()).toBeInstanceOf(AbortSignal)
+    expect(signalRecu()).not.toBe(superviseur)
+    for (const argument of chat.mock.calls.flat())
+      expect(Object.keys(Object(argument))).not.toContain('authorityMode')
+  })
+
+  it.each([
+    ['celui que le fournisseur dit avoir servi', 'servi', 'servi'],
+    ['à défaut, celui demandé', undefined, 'demandé']
+  ])('journalise le modèle, %s, et son niveau de réflexion', async (_cas, resolvedModel, model) => {
+    const { jouer, id } = bancDuPilote()
+    vi.mocked(appendConvActivity).mockClear()
+    vi.spyOn(brain, 'latestBrainTraceId').mockReturnValue(undefined)
+    const enregistrer = vi
+      .spyOn(observabilite, 'appendPromptCall')
+      .mockImplementation((call) => ({ ...call, id: 'appel', ts: new Date().toISOString() }))
+    const prompt = {
+      provider: 'codex',
+      model: 'demandé',
+      transport: 'test',
+      limitation: 'simulation',
+      messages: [{ role: 'user' as const, content: 'Relis le bilan' }],
+      options: { reasoningEffort: 'low' }
+    }
+    const { resultat } = await jouer([
+      {
+        kind: 'prompt-call',
+        iteration: 0,
+        status: 'completed',
+        resolvedModel,
+        prompt
+      } as PilotEvent,
+      { kind: 'done', text: 'Fin' }
+    ])
+    expect(resultat).toMatchObject({ ok: true })
+    expect(enregistrer.mock.calls[0]![0]).toMatchObject({ resolvedModel })
+    expect(vi.mocked(appendConvActivity).mock.calls).toContainEqual([
+      id,
+      expect.objectContaining({ kind: 'chat', provider: 'codex', model, reasoningEffort: 'low' })
+    ])
+  })
+
+  it('rattache au tour la saisie qui l’a lancé', async () => {
+    const { jouer, id } = bancDuPilote()
+    vi.mocked(rattacherSaisieAuTour).mockClear()
+    const { resultat } = await jouer([{ kind: 'done', text: 'Fin' }])
+    expect(vi.mocked(rattacherSaisieAuTour).mock.calls).toEqual([
+      [id, resultat.turnId, 'Relis le bilan']
+    ])
+  })
+
   it('le modèle du chat ne force pas les commandes, un choix externe les force', async () => {
     const { lancer, id, chat } = bancDuPilote()
     const gemini = { provider: 'agy', model: 'gemini' }
@@ -440,7 +514,7 @@ describe('séquences du pilote sur le fil et son journal', () => {
   it('rattache le résultat à la commande interrompue sans redoubler l’appel rejoué', async () => {
     const { chat, racine, lancer, jouer, id, traces, ecrire } = bancDuPilote()
     vi.spyOn(brain, 'latestBrainTraceId').mockReturnValue(undefined)
-    const enregistrer = vi.spyOn(appels, 'appendPromptCall').mockImplementation((call) => ({
+    const enregistrer = vi.spyOn(observabilite, 'appendPromptCall').mockImplementation((call) => ({
       ...call,
       id: 'appel-' + traces.length,
       ts: new Date().toISOString()
@@ -588,5 +662,95 @@ describe('verdictVeilleurInactivite', () => {
     expect(
       verdictVeilleurInactivite({ inactifDepuisMs: 0, commandesEnVol: 2, plafondMs: 1000 })
     ).toBe('commande-en-vol')
+  })
+})
+
+/*
+ * UN TOUR QUI NE FINIT JAMAIS NE RESTE PAS SILENCIEUX : deux fils sont restés figés, sans réponse ni erreur. Les
+ * contrôles de forme s'arment à la FIN d'un tour ; ici on surveille l'absence de signe de vie. L'horloge est
+ * simulée : le vrai tour est joué, sans attendre vingt minutes.
+ */
+describe('veilleur d’inactivité du tour de chat', () => {
+  const MINUTE = 60_000
+  afterEach(() => vi.useRealTimers())
+
+  /** Un tour ouvert, sans fin : `emettre` lui envoie un évènement, `finir` le clôt. */
+  async function tourOuvert() {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    const banc = bancDuPilote()
+    let emettre!: (evenement: PilotEvent) => void
+    let finir!: () => void
+    const motifs: unknown[] = []
+    const parti = new Promise<void>((pret) => {
+      banc.chat.mockImplementationOnce((...args: unknown[]) => {
+        emettre = args[1] as typeof emettre
+        const signal = args.find((a): a is AbortSignal => a instanceof AbortSignal)!
+        return new Promise<void>((resolve, reject) => {
+          finir = resolve
+          signal.addEventListener('abort', () => {
+            motifs.push(signal.reason)
+            reject(new Error('coupé'))
+          })
+          pret()
+        })
+      })
+    })
+    const tour = banc.lancer(undefined, [{ role: 'user', content: 'Relis' }], banc.id)
+    await parti
+    return { tour, motifs, emettre, finir }
+  }
+
+  it('coupe un tour muet, avec un motif NOMMÉ qui le range en échec', async () => {
+    const { tour, motifs } = await tourOuvert()
+    expect(REGLAGES_ATTENTES.filetDuTourMs).toBe(20 * MINUTE)
+    vi.advanceTimersByTime(19 * MINUTE)
+    expect(motifs).toEqual([])
+    vi.advanceTimersByTime(2 * MINUTE)
+    expect(motifs).toEqual([motifInactivite(REGLAGES_ATTENTES.filetDuTourMs)])
+    expect(await tour).toMatchObject({
+      ok: false,
+      cancelled: false,
+      error: expect.stringContaining('aucun signe de vie depuis 20 minutes')
+    })
+  })
+
+  it('tout évènement du pilote compte comme un signe de vie', async () => {
+    const { tour, motifs, emettre, finir } = await tourOuvert()
+    for (let i = 0; i < 4; i++) {
+      vi.advanceTimersByTime(15 * MINUTE)
+      emettre({ kind: 'reasoning', text: 'Je lis', iteration: 0 })
+    }
+    expect(motifs).toEqual([])
+    emettre({ kind: 'done', text: 'Fin' })
+    finir()
+    expect(await tour).toMatchObject({ ok: true })
+  })
+
+  it('une attente où l’app n’a vu avancer personne ne compte pas', async () => {
+    const { tour, motifs, emettre } = await tourOuvert()
+    vi.advanceTimersByTime(15 * MINUTE)
+    emettre({ kind: 'provider-status', text: 'Attente inconnu · Attend une commande' })
+    vi.advanceTimersByTime(6 * MINUTE)
+    expect(motifs).toHaveLength(1)
+    await tour
+  })
+
+  it('le signe de vie est noté dès la réception, avant tout tri', () => {
+    // Un évènement écarté ensuite (déjà connu, reçu après la fin) prouve quand même que le tour vit.
+    const code = lireLeCode('src/main/chat/pilot-evenements.ts')
+    const recevoir = chercher(code, ts.isPropertyDeclaration).find(
+      (p) => appels(p, 'signeDeVie').length > 0
+    )
+    const [sortie] = chercher(recevoir!, ts.isReturnStatement)
+    expect(appelUnique(recevoir!, 'signeDeVie').pos).toBeLessThan(sortie!.pos)
+  })
+
+  it('ne survit jamais à son tour', async () => {
+    const { tour, emettre, finir } = await tourOuvert()
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+    emettre({ kind: 'done', text: 'Fin' })
+    finir()
+    await tour
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

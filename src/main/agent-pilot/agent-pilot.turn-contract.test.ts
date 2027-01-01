@@ -2,8 +2,6 @@ import '../fichiers/disque-en-memoire.test-helpers'
 import { describe, expect, it, vi } from 'vitest'
 import { AgentPilot, type PilotEvent } from './agent-pilot'
 import type { PromptSnapshot } from '../commands/commands'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { CONCISE_STRUCTURED_RESPONSE_INSTRUCTION } from '../consignes/response-style'
 import { forgetEcho, noteRemembered } from '../brain/session-memory-echo'
 
@@ -42,14 +40,6 @@ const snapshotForPrompt = async (): Promise<PromptSnapshot> => ({
   runsBlocked: [],
   conversationsCount: 0
 })
-
-/** L'identité du modèle est commune à la mesure des coûts et à l'activité. */
-const sourceDuTourDeChat = (): string =>
-  [
-    readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8'),
-    readFileSync(join(process.cwd(), 'src/main/chat/run-pilot-chat.ts'), 'utf8'),
-    readFileSync(join(process.cwd(), 'src/main/chat/pilot-activite.ts'), 'utf8')
-  ].join('\n')
 
 /*
  * Chaque tour photographie son dossier avant et après, avec de vrais `git` sur CE dépôt : 3 à 6 s par
@@ -388,41 +378,7 @@ describe('AgentPilot turn contract', () => {
     expect(roles.getBinding).not.toHaveBeenCalled()
   })
 
-  it('does not pass an authority mode from the real pilotChat IPC path', () => {
-    const source = sourceDuTourDeChat()
-    expect(source).toContain(
-      'const supervisedSignal = os.executionSupervisor.currentSignal() ?? controller.signal'
-    )
-    expect(source).not.toContain('authorityMode')
-  })
-
-  it('journals the routed model and reasoning effort used by pilotChat', () => {
-    const source = sourceDuTourDeChat()
-    expect(source).toContain('turnPromptIdentity ??= {')
-    const activityBlock = source.match(
-      /appendConvActivity\(conversationId, \{[\s\S]*?kind: 'chat',[\s\S]*?\}\)/
-    )?.[0]
-
-    expect(activityBlock).toContain('...this.identite')
-    const normalizedActivityBlock = source
-      .match(/get identite\(\): Identite \{[\s\S]*?\n {2}\}/)?.[0]
-      .replace(/\s+/g, ' ')
-    expect(normalizedActivityBlock).toContain(
-      'model: turnResolvedModel ?? turnPromptIdentity?.model ?? duFil?.model'
-    )
-    expect(normalizedActivityBlock).toContain(
-      'reasoningEffort: turnPromptIdentity?.reasoningEffort ?? duFil?.reasoningEffort'
-    )
-  })
-
-  it('journalise aussi le modele concret rapporte par le provider', () => {
-    const source = sourceDuTourDeChat()
-    const promptCallBlock = source.match(
-      /const promptCall = appendPromptCall\(\{[\s\S]*?\n\s*\}\)/
-    )?.[0]
-
-    expect(promptCallBlock).toContain('resolvedModel: pilotEvent.resolvedModel')
-  })
+  // Signal remis, modèle et niveau de réflexion journalisés : joués dans `chat/run-pilot-chat.test.ts`.
 
   it('dispatches every command without an authority mode', async () => {
     const responses = [

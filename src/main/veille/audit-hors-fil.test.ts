@@ -6,6 +6,7 @@ import { Worker } from 'node:worker_threads'
 import { build } from 'esbuild'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { appels, evaluer, lireLeCode } from '../app/structure-du-code.test-helpers'
 import { candidatsInternesDuDepot, lireRegistreDesMurs } from './audit-depot'
 import { candidatsInternesHorsFil, type DemandeAudit, type FilAudit } from './audit-hors-fil'
 
@@ -132,13 +133,30 @@ describe('un fil en panne ne bloque pas la passe et ne ramène pas la lecture ic
   })
 })
 
+// Interdiction : nul autre fichier n'importe cette lecture, qui figeait la fenêtre. Aucun appel ne le montre.
 it('SITE D’APPEL : seul le fil séparé charge la lecture du dépôt', () => {
   const fautifs = readdirSync('src/main', { recursive: true, encoding: 'utf8' })
     .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
     .filter((f) => /from '[^']*\/audit-depot'/.test(readFileSync(join('src/main', f), 'utf8')))
     .map((f) => f.replace(/\\/g, '/'))
   expect(fautifs).toEqual(['veille/audit-depot-worker.ts'])
-  expect(readFileSync('src/main/ipc/chat-veille.ts', 'utf8')).toContain(
-    'await candidatsInternesHorsFil({'
-  )
+})
+
+it('la passe planifiée tire ses candidats internes du fil séparé', async () => {
+  // `registerChatIpc` démarre tout le chat : la passe qu'il donne au planificateur est prise et jouée.
+  const passe = appels(lireLeCode('src/main/ipc/chat-veille.ts'), 'unePasseALaFois')
+    .map((appel) => appel.arguments![0]!)
+    .find((argument) => appels(argument, 'executerPasse').length === 1)
+  const horsFil = vi.fn(async () => ['candidat'])
+  const executerPasse = vi.fn(async (_deps: Record<string, unknown>) => 'bilan')
+  const jouer = evaluer(passe!, {
+    genererCandidatsInternesVisibles: async () => undefined,
+    executerPasse,
+    candidatsInternesHorsFil: horsFil,
+    os: { executionWorkspace: 'depot' },
+    mursStorePath: () => 'murs.json'
+  }) as () => Promise<unknown>
+  await expect(jouer()).resolves.toBe('bilan')
+  expect(horsFil).toHaveBeenCalledWith({ racine: 'depot', cheminDesMurs: 'murs.json' })
+  expect(executerPasse.mock.calls[0]?.[0]).toMatchObject({ candidatsInternes: ['candidat'] })
 })

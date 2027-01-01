@@ -949,34 +949,46 @@ export function saveConversations(all: Conversation[], path = conversationsPath(
   rmSync(conversationJournalPath(path), { force: true })
 }
 
-function journalRecords(changes: readonly ConversationChange[]): ConversationJournalRecord[] {
-  return changes.map(({ id, conversation, journal }) => {
-    if (journal?.op === 'append-messages') {
-      return {
+function journalRecord({
+  id,
+  conversation,
+  journal
+}: ConversationChange): ConversationJournalRecord {
+  if (journal?.op === 'append-messages') {
+    return {
+      schema: 'autowin.conversation-change/v1',
+      id,
+      ...journal,
+      messages: journal.messages.map(messagePourLeDisque)
+    }
+  }
+  if (journal?.op === 'turn-event') {
+    return { schema: 'autowin.conversation-change/v1', id, ...journal }
+  }
+  return conversation
+    ? {
         schema: 'autowin.conversation-change/v1',
-        id,
-        ...journal,
-        messages: journal.messages.map(messagePourLeDisque)
+        op: 'upsert',
+        conversation: conversationPourLeDisque(conversation)
       }
-    }
-    if (journal?.op === 'turn-event') {
-      return { schema: 'autowin.conversation-change/v1', id, ...journal }
-    }
-    return conversation
-      ? {
-          schema: 'autowin.conversation-change/v1',
-          op: 'upsert',
-          conversation: conversationPourLeDisque(conversation)
-        }
-      : { schema: 'autowin.conversation-change/v1', op: 'delete', id }
-  })
+    : { schema: 'autowin.conversation-change/v1', op: 'delete', id }
 }
 
-/** Corps commun aux deux écritures du journal : les octets à poser. */
+/**
+ * La ligne d'un changement, figée à sa première écriture. Une création porte le fil VIVANT : relue après
+ * un refus du disque, elle emporterait les messages ajoutés depuis, que leurs propres lignes redoublent.
+ */
+const lignesFigees = new WeakMap<ConversationChange, string>()
+
+/** Corps commun à toutes les écritures du journal : les octets à poser. */
 function octetsDuJournal(changes: readonly ConversationChange[]): string {
-  return `${journalRecords(changes)
-    .map((record) => JSON.stringify(record))
-    .join('\n')}\n`
+  return changes
+    .map((change) => {
+      const ligne = lignesFigees.get(change) ?? JSON.stringify(journalRecord(change))
+      lignesFigees.set(change, ligne)
+      return `${ligne}\n`
+    })
+    .join('')
 }
 
 /** Repli de la FERMETURE seule : le snapshot a été refusé et plus personne n'attend l'interface. */
@@ -1136,6 +1148,16 @@ export function persistConversations(
   /** Compteur de changements par fil : la bascule n'archive qu'un fil que rien n'a touché depuis. */
   const versions = new Map<string, number>()
   const pending: ConversationChange[] = []
+  /**
+   * Rang d'arrivée de chaque changement. Quand plusieurs lots en vol échouent à la suite, chacun revient
+   * APRÈS le précédent : remis en tête, ils s'inverseraient et le fil se relirait dans le désordre.
+   */
+  const rangs = new WeakMap<ConversationChange, number>()
+  let prochainRang = 0
+  const remettre = (file: ConversationChange[], lot: readonly ConversationChange[]): void => {
+    file.push(...lot)
+    file.sort((a, b) => (rangs.get(a) ?? 0) - (rangs.get(b) ?? 0))
+  }
   let timer: ReturnType<typeof setTimeout> | undefined
   /** Snapshots posés par la fermeture ; ils gagnent sur une réécriture d'archivage encore en vol. */
   let snapshotsDeFermeture = 0
@@ -1145,11 +1167,7 @@ export function persistConversations(
    * revenir dans le journal derrière elles, où il serait compté deux fois.
    */
   let depotsDeReecriture = 0
-  const reecrituresEnAttente: Array<{
-    numero: number
-    lot: ConversationChange[]
-    confies: number
-  }> = []
+  const reecrituresEnAttente: Array<{ numero: number; lot: ConversationChange[] }> = []
 
   const armerDelai = (): void => {
     if (timer) return
@@ -1178,18 +1196,15 @@ export function persistConversations(
         },
         () => {
           // Une réécriture déposée APRÈS ce lot le contient déjà : elle décide de son sort — absorbé
-          // si son snapshot est posé, rendu au journal À SA PLACE sinon. Le confier dans l'ordre
-          // d'échec garde l'ordre chronologique des lots.
+          // si son snapshot est posé, rendu au journal À SA PLACE sinon.
           const reecriture = reecrituresEnAttente.find((r) => r.numero > reecrituresAuDepot)
           if (reecriture) {
-            reecriture.lot.splice(reecriture.confies, 0, ...changes)
-            reecriture.confies += changes.length
+            remettre(reecriture.lot, changes)
             return
           }
-          // Erreur disque transitoire : le lot RETOURNE en tête de file et sera rejoué au prochain
-          // vidage — comme avant, on n'efface qu'après succès. Il repasse devant les changements
-          // arrivés depuis, puisqu'il les précédait.
-          pending.unshift(...changes)
+          // Erreur disque transitoire : le lot RETOURNE dans la file, à son rang, et sera rejoué au
+          // prochain vidage : on n'efface qu'après succès.
+          remettre(pending, changes)
           armerDelai()
         }
       )
@@ -1278,6 +1293,7 @@ export function persistConversations(
       archivees.delete(change.id)
       change = { id: change.id, conversation: change.conversation, urgency: 'immediate' }
     }
+    rangs.set(change, prochainRang++)
     pending.push(change)
     if (change.urgency === 'immediate') {
       flushAsync()
@@ -1373,9 +1389,9 @@ export function persistConversations(
     timer = undefined
     const depot = {
       numero: ++depotsDeReecriture,
-      lot: pending.splice(0, pending.length),
-      confies: 0
+      lot: pending.splice(0, pending.length)
     }
+    octetsDuJournal(depot.lot) // figé ici, comme tout lot déposé
     reecrituresEnAttente.push(depot)
     const corps = JSON.stringify(actives().map(conversationPourLeDisque), null, 1)
     const fermeturesAuDepot = snapshotsDeFermeture
@@ -1402,15 +1418,9 @@ export function persistConversations(
           const lot = depot.lot
           if (lot.length) {
             try {
-              await appendFile(
-                conversationJournalPath(path),
-                `${journalRecords(lot)
-                  .map((record) => JSON.stringify(record))
-                  .join('\n')}\n`,
-                'utf8'
-              )
+              await appendFile(conversationJournalPath(path), octetsDuJournal(lot), 'utf8')
             } catch {
-              pending.unshift(...lot)
+              remettre(pending, lot)
               armerDelai()
             }
           }

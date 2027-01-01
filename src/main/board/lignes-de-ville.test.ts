@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import type { VilleDuPoste } from '../../shared/ville'
 import { exactLineFingerprint } from '../fichiers/exact-line-fingerprint'
 import { creerLecteurDesEcritures, empreinteCourte } from './fichiers-des-demandes'
@@ -14,7 +15,7 @@ const dossier = (): string => {
   dossiers.push(d)
   return d
 }
-afterEach(() => dossiers.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
+afterEach(() => dossiers.splice(0).forEach((d) => supprimerArbre(d)))
 
 const UN = ['export function un() {', '  return 1111', '}']
 const DEUX = ['export class Deux {', '  valeur = 2222', '  autre = 3333', '}']

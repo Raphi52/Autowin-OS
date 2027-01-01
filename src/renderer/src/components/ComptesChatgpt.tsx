@@ -1,3 +1,4 @@
+import { Glyphe } from '../apparence/icones'
 import { useTextesChatPanneaux } from '../textes-ecrans/chat-panneaux'
 import { Spinner } from './Spinner'
 import { useComptesChatgpt } from './comptes-chatgpt'
@@ -53,7 +54,7 @@ export function ComptesChatgpt({ idTest }: { idTest: string }): React.JSX.Elemen
           disabled={occupe}
           onClick={ajouter}
         >
-          {t('comptesChatgpt.ajouter')}
+          <Glyphe>{t('comptesChatgpt.ajouter')}</Glyphe>
         </button>
       </div>
       {erreur && (

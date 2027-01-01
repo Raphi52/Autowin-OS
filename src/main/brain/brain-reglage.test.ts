@@ -1,12 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { brainEstUnDepot, sharedBrainRoot } from './brain-paths'
 import { appliquerBrainReglage, brainReglageFile, effacerBrainReglage, lireBrainReglage } from './brain-reglage'
 import { resolveBrainRuntime } from './brain-server-launch'
 import { captureCloseBaseline, closeGreenRunOnDisk, type GitRunner } from '../runs/run-autoclose'
+import { construireLeNoyau } from '../app/noyau-sans-git.test-helpers'
 
 /**
  * LE BRAIN SE RENSEIGNE DANS LES RÉGLAGES (demande utilisateur du 2026-10-13) : un chemin et/ou un
@@ -14,7 +16,7 @@ import { captureCloseBaseline, closeGreenRunOnDisk, type GitRunner } from '../ru
  */
 const dossiers: string[] = []
 afterEach(() => {
-  for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true })
+  for (const d of dossiers.splice(0)) supprimerArbre(d)
 })
 function temp(prefixe = 'autowin-brain-reglage-'): string {
   const d = mkdtempSync(join(tmpdir(), prefixe))
@@ -116,9 +118,54 @@ describe('Brain sans dépôt : la clôture d’un run n’y lance aucune command
     expect(git(['status', '--porcelain', '-uall'], brain)).toContain('inbox/lecon.md')
   })
 
-  it('le réglage est bien branché dans la clôture des runs de l’app (os.ts)', () => {
-    const os = readFileSync(join(__dirname, '../app/os.ts'), 'utf8')
-    expect(os.match(/brainEstUnDepot\(\) \? sharedBrainRoot\(\) : undefined/g) ?? []).toHaveLength(3)
-    expect(os).not.toMatch(/brainRepo: sharedBrainRoot\(\)/)
+  it.each([
+    ['un dossier simple', false, undefined],
+    ['un dépôt', true, 'racine-du-brain']
+  ])('%s : le moteur clôt ses runs avec le bon Brain', async (_cas, depotDeclare, brainAttendu) => {
+    const photo = vi.fn(async () => 'photo')
+    const cloture = vi.fn(async (_options: { brainRepo?: string }) => {
+      throw new Error('clôture vue')
+    })
+    vi.doMock('../runs/run-autoclose', async (reel) => ({
+      ...(await reel<typeof import('../runs/run-autoclose')>()),
+      captureCloseBaseline: photo,
+      closeGreenRunOnDisk: cloture
+    }))
+    vi.doMock('./brain-paths', async (reel) => ({
+      ...(await reel<typeof import('./brain-paths')>()),
+      brainEstUnDepot: () => depotDeclare,
+      sharedBrainRoot: () => 'racine-du-brain'
+    }))
+    try {
+      const { os: noyau, depot, recu, fermer } = await construireLeNoyau()
+      try {
+        // L'accord de publier n'est pas le sujet : il est donné.
+        noyau.refusDePublicationDuRun = () => undefined
+        // La fin ordinaire d'un run : photo de départ, puis clôture.
+        const fermeture = (
+          noyau.fermetureDeRunPour as (depot: string) => {
+            begin: (runId: string) => void
+            close: (run: object) => Promise<unknown>
+          }
+        ).call(noyau, depot)
+        fermeture.begin('run-1')
+        expect(photo).toHaveBeenCalledWith(depot, brainAttendu)
+        await expect(fermeture.close({ runId: 'run-1', task: 't' })).rejects.toThrow('clôture vue')
+        // La reprise d'un run au démarrage suivant.
+        const reprise = recu.coordinateur.onRecoveredPublication as (p: object) => Promise<unknown>
+        await expect(reprise({ runId: 'run-2', baseSha: 'a', agentSha: 'b' })).rejects.toThrow(
+          'clôture vue'
+        )
+        expect(cloture.mock.calls.map(([options]) => options.brainRepo)).toEqual([
+          brainAttendu,
+          brainAttendu
+        ])
+      } finally {
+        fermer()
+      }
+    } finally {
+      vi.doUnmock('../runs/run-autoclose')
+      vi.doUnmock('./brain-paths')
+    }
   })
 })

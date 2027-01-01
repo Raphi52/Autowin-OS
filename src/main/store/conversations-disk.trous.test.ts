@@ -12,9 +12,7 @@ import {
   deposerOrientationDuFil,
   solderOrientationsDuFil
 } from '../conversations/orientations-en-cours-app'
-import { construirePaquet, preparerImport } from '../conversations/paquet-de-fil'
 import { lireMesMessages } from '../conversations/messages-entre-fils-app'
-import type { PlanDeLots } from '../../shared/plan-de-lots'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import {
   ConversationStore,
@@ -509,51 +507,32 @@ describe('la construction de l’index de recherche qui échoue', () => {
   })
 })
 
-describe('importer un plan : la dépense d’avant se cumule sans rien inventer', () => {
-  const plan = (depenses: Record<string, number>, avant?: { lotsUsd: number; chefUsd: number }) => {
-    const fil = (id: string): Conversation =>
-      ({ id, title: id, provider: 'claude', messages: [] }) as unknown as Conversation
-    const source = {
-      id: 'plan-1',
-      chef: 'conv-1',
-      statut: 'en-cours',
-      lots: [
-        { rang: 1, etat: 'fait', fil: 'conv-2' },
-        { rang: 2, etat: 'a-faire' }
-      ],
-      ...(avant ? { depenseAvantImport: avant } : {})
-    } as unknown as PlanDeLots
-    const paquet = construirePaquet({
-      depart: 'conv-1',
-      conversations: [fil('conv-1'), fil('conv-2')],
-      plan: source,
-      dossier: undefined,
-      depenses,
-      poste: 'ailleurs',
-      maintenant: 0
+describe('la construction de l’index de recherche en plusieurs tranches', () => {
+  it('reprend où elle s’est arrêtée, et cède la main entre deux tranches', async () => {
+    // Une tranche s'arrête à 48 messages au plus : 200 en demandent plusieurs.
+    const messages = Array.from({ length: 200 }, (_, rang) => ({
+      role: 'user',
+      content: `message ${rang}`,
+      ts: rang
+    }))
+    const fils = [
+      { id: 'conv-1', title: 'essai', provider: 'claude', updatedAt: 1, messages }
+    ] as unknown as Conversation[]
+    let photos = 0
+    let pauses = 0
+    const recherche = new RechercheConversations({
+      filsSansTri: () => {
+        // Une construction recommencée à chaque tranche ne finirait jamais : elle s'arrête ici.
+        if (++photos > 1) throw new Error('construction recommencée')
+        return fils
+      },
+      listAvecTexte: () => fils,
+      compterTranche: () => void pauses++
     })
-    return preparerImport(paquet, {
-      ids: new Map([
-        ['conv-1', 'conv-11'],
-        ['conv-2', 'conv-12']
-      ]),
-      maintenant: 1,
-      planIdLibre: (id) => id
-    }).plans[0].depenseAvantImport
-  }
-
-  it.each([
-    ['aucune dépense connue : rien d’écrit', {}, undefined, undefined],
-    ['le chef seul', { 'conv-1': 5 }, undefined, { lotsUsd: 0, chefUsd: 5 }],
-    ['un lot seul', { 'conv-2': 7 }, undefined, { lotsUsd: 7, chefUsd: 0 }],
-    [
-      'un import d’avant, sans dépense neuve',
-      {},
-      { lotsUsd: 3, chefUsd: 2 },
-      { lotsUsd: 3, chefUsd: 2 }
-    ]
-  ])('%s', (_cas, depenses, avant, attendu) => {
-    expect(plan(depenses, avant)).toEqual(attendu)
+    await recherche.prechaufferIndex()
+    expect(recherche.indexPret()).toBe(true)
+    expect(photos).toBe(1)
+    expect(pauses).toBeGreaterThanOrEqual(4)
   })
 })
 

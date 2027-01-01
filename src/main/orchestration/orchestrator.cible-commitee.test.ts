@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { CostAggregator } from '../dashboards/cost'
 import { ProviderRegistry } from '../providers/registry'
 import type {
@@ -90,7 +91,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  rmSync(racine, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  supprimerArbre(racine)
 })
 
 describe('contrôle final — cible écrite par un script puis commitée', () => {

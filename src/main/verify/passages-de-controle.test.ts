@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { controleDeLaFusion } from '../chat/chat-turn-publication'
 import type { GitRunner, VerificationAvantPublication } from '../runs/run-autoclose'
 import { AGE_MAX_D_UN_VERT_MS, chronometrer } from './passages-de-controle'
@@ -78,7 +79,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
-  rmSync(racine, { recursive: true, force: true })
+  supprimerArbre(racine)
 })
 
 describe('passages de contrôle d’un envoi', () => {

@@ -1,6 +1,43 @@
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
-import { physicalDisplayLayout, selectDisplayEntries } from './electron-desktop-capture'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+type Taille = { width: number; height: number }
+type SourceCapturee = { id: string; display_id: string; thumbnail: unknown }
+const bureau = vi.hoisted(() => ({
+  sources: vi.fn<(options: { types: string[] }) => Promise<SourceCapturee[]>>()
+}))
+vi.mock('electron', () => ({
+  desktopCapturer: { getSources: bureau.sources },
+  nativeImage: {},
+  screen: {
+    getAllDisplays: () => [
+      { id: 1, bounds: { x: 0, y: 0, width: 160, height: 90 }, scaleFactor: 1 }
+    ],
+    dipToScreenPoint: (point: unknown) => point
+  }
+}))
+// La position de la fenetre active vient de PowerShell : sa reponse seule est simulee.
+vi.mock('node:child_process', async (reel) => ({
+  ...(await reel<typeof import('node:child_process')>()),
+  execFile: (...args: unknown[]) => {
+    const repondre = args.at(-1) as (erreur: null, sortie: string, erreurs: string) => void
+    repondre(null, JSON.stringify({ handle: '42', left: 0, top: 0, width: 160, height: 90 }), '')
+  }
+}))
+
+import {
+  captureElectronDesktop,
+  physicalDisplayLayout,
+  selectDisplayEntries
+} from './electron-desktop-capture'
+
+/** Un ecran entierement noir, ou sans aucune image. */
+function ecranCapture({ vide = false }: { vide?: boolean }): SourceCapturee {
+  const thumbnail = {
+    isEmpty: () => vide,
+    resize: ({ width, height }: Taille) => ({ toBitmap: () => Buffer.alloc(width * height * 4) })
+  }
+  return { id: 'screen:1:0', display_id: '1', thumbnail }
+}
 
 /**
  * GARDE : quand la capture d'ECRAN echoue, le repli sur la fenetre active doit DIRE pourquoi.
@@ -12,31 +49,35 @@ import { physicalDisplayLayout, selectDisplayEntries } from './electron-desktop-
  * fenetre — qui n'avait aucun rapport. Plusieurs appels brules, et la sortie de secours (capturer
  * TOUS les ecrans, qui fonctionnait) n'etait nommee nulle part.
  *
- * Le comportement ne peut pas etre exerce ici : ces chemins appellent `desktopCapturer`, donc
- * Electron. On verrouille donc la FORME du code, comme le depot le fait pour ses feuilles de style.
- *
- * ENTREE QUI DOIT FAIRE ECHOUER CE TEST : remettre un `captureForegroundWindow()` sans argument a
- * l'un des deux points de repli, ou retirer la mention de la sortie de secours du message final.
+ * ENTREE QUI DOIT FAIRE ECHOUER CE TEST : replier sur la fenetre active sans motif a l'un des points
+ * de repli, ou retirer la mention de la sortie de secours du message final.
  */
 describe('le repli sur la fenetre active nomme son motif', () => {
-  const source = readFileSync('src/main/bureau/electron-desktop-capture.ts', 'utf8')
-
-  it('ne replie JAMAIS en silence', () => {
-    // Un appel nu ne peut subsister QUE dans la signature de la fonction elle-meme.
-    const appelsNus = [...source.matchAll(/captureForegroundWindow\(\)/g)]
-    expect(appelsNus).toEqual([])
+  beforeEach(() => {
+    bureau.sources.mockReset()
   })
 
-  it('passe un motif aux DEUX points de repli', () => {
-    const avecMotif = [...source.matchAll(/captureForegroundWindow\(\s*[^)\s]/g)]
-    expect(avecMotif.length).toBeGreaterThanOrEqual(2)
-  })
-
-  it('indique la sortie de secours dans le message final', () => {
+  it.each([
+    ['aucun ecran capturable', [], 'aucune source ecran'],
+    ['des ecrans sans image', [ecranCapture({ vide: true })], "n'a pu etre copie"],
+    [
+      'des ecrans tout noirs',
+      [ecranCapture({})],
+      '1 ecran(s) copie(s) (display 1), aucun pixel visible'
+    ]
+  ])('%s', async (_cas, ecrans, motif) => {
+    bureau.sources.mockImplementation(async ({ types }) =>
+      types[0] === 'screen' ? ecrans : [{ ...ecranCapture({}), id: 'window:42:0' }]
+    )
+    const message = await captureElectronDesktop({ display: 1 }).then(
+      () => 'aucun echec',
+      (erreur: Error) => erreur.message
+    )
+    expect(message).toContain(`(repli : `)
+    expect(message).toContain(motif)
     // « capturer tous les ecrans » est ce qui a REELLEMENT debloque le cas mesure : le message
     // doit l'offrir, sinon l'appelant relance a l'identique -- ce que la constitution interdit.
-    expect(source).toMatch(/noire ou protegee\$\{cause\}/)
-    expect(source).toContain('en omettant le parametre display')
+    expect(message).toContain('en omettant le parametre display')
   })
 })
 

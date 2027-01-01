@@ -43,6 +43,7 @@ import {
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { WorktreeManager } from './worktree-manager'
 import {
   racineDe,
@@ -794,7 +795,7 @@ exit 0
       tryGitFn,
       removeDirFn: (path) => {
         if (locked) throw new Error('EPERM')
-        rmSync(path, { recursive: true, force: true })
+        supprimerArbre(path)
       }
     })
     const agentPath = wm.acquire('builder')

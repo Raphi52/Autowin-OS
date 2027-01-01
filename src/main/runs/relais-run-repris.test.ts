@@ -6,7 +6,16 @@ import { suivreLAppelRepris } from '../attentes/reprise-des-attentes'
 import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { relayerRunRepris, type NouvelleDuRun } from './relais-run-repris'
 import * as stdoutJournal from './stdout-journal'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import ts from 'typescript'
+import {
+  appels,
+  appelUnique,
+  chercher,
+  evaluer,
+  lireLeCode,
+  nomDonneA,
+  option
+} from '../app/structure-du-code.test-helpers'
 
 vi.mock('./stdout-journal', async (importer) => {
   const reel = await importer<typeof import('./stdout-journal')>()
@@ -88,8 +97,6 @@ describe('relayerRunRepris — un travail qui survit au redémarrage parle encor
     expect(relais?.vivantA()).toBeUndefined()
     emettre('Attente avance · Attend une commande, elle travaille')
     expect(relais?.vivantA()).toBeGreaterThan(Date.now() - 5_000)
-    // Sans ce branchement, le rattachement abandonne au bout de 10 min sans écriture.
-    expect(sourceProcessPrincipal()).toContain('relais?.vivantA()')
   })
 
   it('dit tout de suite ce que l’agent faisait AVANT la relecture : sa phrase et son outil', async () => {
@@ -164,13 +171,25 @@ describe('relayerRunRepris — un travail qui survit au redémarrage parle encor
 })
 
 describe('câblage — le démarrage branche ce relais sur chaque agent rattaché', () => {
-  it('pendant l’attente de sa fin, vers le fil, et l’arrête avant la suite', () => {
-    const source = sourceProcessPrincipal()
-    const debut = source.indexOf("if (reprise === 'rattacher') {")
-    const fin = source.indexOf('.then(', debut)
-    const attente = source.slice(debut, fin)
-    expect(attente).toContain('relayerRunRepris(')
-    expect(attente).toContain("type: 'orchestrate-delta'")
-    expect(source.slice(fin, fin + 120)).toContain('await relais?.arreter()')
+  const demarrage = lireLeCode('src/main/index.ts')
+  const pose = appelUnique(demarrage, 'relayerRunRepris')
+  const relais = nomDonneA(pose)
+  const attente = appels(demarrage, 'waitUntilRunCanResume').find(
+    (appel) => appels(appel, `${relais}.vivantA`).length > 0
+  )
+
+  it('vers le fil du run, et son signe de vie prolonge l’attente', () => {
+    const envoi = appelUnique(option(pose, 'diffuser')!, 'broadcast')
+    expect(evaluer(option(envoi, 'type') as ts.Expression)).toBe('orchestrate-delta')
+    // Sans ce branchement, le rattachement abandonne au bout de 10 min sans écriture.
+    expect(attente).toBeDefined()
+    expect(pose.pos).toBeLessThan(attente!.pos)
+  })
+
+  it('l’arrête avant toute suite', () => {
+    const suite = (attente!.parent.parent as ts.CallExpression).arguments[0] as ts.ArrowFunction
+    const premier = (suite.body as ts.Block).statements[0]!
+    expect(appels(premier, `${relais}.arreter`)).toHaveLength(1)
+    expect(chercher(premier, ts.isAwaitExpression)).toHaveLength(1)
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { echecsDuRapport, lectureBruteDuRapport } from './verify-command'
+import { echecsDuRapport, lectureBruteDuRapport, raisonsDesSuitesEnEchec } from './verify-command'
 
 /**
  * Les SUITES en échec d'un rapport vitest, même quand `echecsDuRapport` le déclare non concluant.
@@ -43,6 +43,43 @@ describe('lectureBruteDuRapport — quelles suites rejouer seules', () => {
     expect(
       lectureBruteDuRapport(rapport({ numTotalTests: 3, testResults: [{ status: 'failed' }] }))
     ).toBeUndefined()
+  })
+})
+
+describe('raisonsDesSuitesEnEchec — le message qu’un rejeu vert ne redira pas', () => {
+  it('rend le premier test rouge, ou le message de la suite quand aucun test n’a tourné', () => {
+    const raisons = raisonsDesSuitesEnEchec(
+      rapport({
+        numTotalTests: 3,
+        testResults: [
+          {
+            name: 'a.test.ts',
+            status: 'failed',
+            message: '',
+            assertionResults: [
+              { fullName: 'passe', status: 'passed', failureMessages: [] },
+              {
+                fullName: 'attend',
+                status: 'failed',
+                failureMessages: ['Error: Test timed out in 20000ms.\n    at pile']
+              }
+            ]
+          },
+          { name: 'b.test.ts', status: 'failed', message: 'Error: EBUSY\n    at pile' },
+          { name: 'c.test.ts', status: 'failed' },
+          { name: 'd.test.ts', status: 'passed', message: 'un avis' }
+        ]
+      })
+    )
+    expect([...raisons]).toEqual([
+      ['a.test.ts', 'attend : Error: Test timed out in 20000ms.'],
+      ['b.test.ts', 'Error: EBUSY']
+    ])
+  })
+
+  it('ne devine rien sur un rapport illisible', () => {
+    expect(raisonsDesSuitesEnEchec('{pas du json').size).toBe(0)
+    expect(raisonsDesSuitesEnEchec(undefined).size).toBe(0)
   })
 })
 

@@ -36,7 +36,7 @@ function monter(preparer: Preparation = () => undefined): {
   preparer(copie, repo)
   expect(wm.noterSuppressionCommencee(copie)).toBe(true)
   const lien = /gitdir:\s*(.+)/u.exec(readFileSync(join(copie, '.git'), 'utf8'))![1].trim()
-  rmSync(lien, { recursive: true })
+  supprimerArbre(lien)
   return { wm, copie, repo }
 }
 

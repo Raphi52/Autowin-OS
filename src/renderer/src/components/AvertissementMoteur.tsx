@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import {
   messageMoteurPerime,
   type EtatDuMoteurAffiche,
@@ -56,7 +57,7 @@ export function AvertissementMoteur(): React.JSX.Element | null {
       role="status"
       title={compte ? `${message}\n${compte}` : message}
     >
-      ⚠
+      <Glyphe>⚠</Glyphe>
       {redemarrage && redemarrage.filsEnAttente > 0 && (
         <span className="rail-perime-nombre"> {redemarrage.filsEnAttente}</span>
       )}

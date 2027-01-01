@@ -1,8 +1,9 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { VARIABLE_COPIE_A_LA_DEMANDE } from '../../shared/copie-a-la-demande'
 import { armerCopieALaDemandeDuCli, inscrireCopieALaDemande } from './copie-a-la-demande-app'
 
@@ -22,7 +23,7 @@ afterEach(() => {
 
 async function banc(conversationId: string, armer = true) {
   const racine = realpathSync.native(mkdtempSync(join(tmpdir(), 'copie-demande-cli-')))
-  nettoyer.push(() => rmSync(racine, { recursive: true, force: true }))
+  nettoyer.push(() => supprimerArbre(racine))
   const depot = join(racine, 'depot')
   mkdirSync(join(depot, 'src'), { recursive: true })
   writeFileSync(join(depot, '.gitignore'), '.autowin-data/\n', 'utf8')
@@ -179,5 +180,20 @@ describe('le contrôle personnel de Codex, Grok et agy ouvre la copie à la prem
     expect(
       (await armerCopieALaDemandeDuCli({ conversationId: 'conv-fin', cwd: b.copie })).env
     ).toEqual({})
+  })
+
+  it('dossier temporaire inaccessible : le lancement part sans la copie, au lieu d’échouer', async () => {
+    const b = await banc('conv-sans-temp')
+    for (const nom of ['TEMP', 'TMP', 'TMPDIR']) vi.stubEnv(nom, join(b.depot, 'absent'))
+    try {
+      const arme = await armerCopieALaDemandeDuCli({
+        conversationId: 'conv-sans-temp',
+        cwd: b.depot
+      })
+      expect(arme.env).toEqual({})
+      expect(() => arme.arreter()).not.toThrow()
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })

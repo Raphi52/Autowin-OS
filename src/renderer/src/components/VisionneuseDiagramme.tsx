@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
+import { Glyphe } from '../apparence/icones'
 import { useTextesArtefactsEtBandeaux } from '../textes-ecrans/artefacts-et-bandeaux'
 import {
   TAILLE_DE_SECOURS,
@@ -196,7 +197,7 @@ export function VisionneuseDiagramme({
           aria-label={t('diagramme.zoomPlus')}
           onClick={() => zoomer(FACTEUR_BOUTON)}
         >
-          +
+          <Glyphe>+</Glyphe>
         </button>
         <button type="button" data-testid="visionneuse-ajuster" onClick={ajuster}>
           {t('diagramme.ajuster')}
@@ -208,7 +209,7 @@ export function VisionneuseDiagramme({
           aria-label={t('diagramme.fermer')}
           onClick={onFermer}
         >
-          ×
+          <Glyphe>×</Glyphe>
         </button>
       </div>
       <div

@@ -28,8 +28,8 @@ import { supprimerArbre } from '../src/main/fichiers/fs-supprimer'
  * 1. Seuls les dossiers CRÉÉS PENDANT ce run partent (`birthtime >= debutDuRun`). Un dossier
  *    temporaire qui appartient à une autre exécution — la suite d'un collègue, une autre copie de
  *    travail qui teste en parallèle, l'application elle-même — n'est jamais touché.
- * 2. `autowin-tests-appdata` est ÉPARGNÉ : ce n'est pas un résidu mais la racine de données isolée
- *    que `vitest.config.ts` impose à tous les tests (chemin stable et voulu, pas aléatoire).
+ * 2. `autowin-tests-appdata` est ÉPARGNÉ : ce n'est pas un résidu mais ce que les suites se passent de
+ *    l'une à l'autre (`tests/racine-donnees.ts`). Les données de chaque lancement, elles, partent avec lui.
  *
  * Le préfixe seul ne suffirait pas comme critère : `autowin-tests-appdata` le porte aussi.
  */
@@ -44,7 +44,7 @@ import { supprimerArbre } from '../src/main/fichiers/fs-supprimer'
  */
 export const PREFIXES_TEMPORAIRES_DE_TEST = ['autowin', 'aos-'] as const
 
-/** Racine de données isolée des tests — voir `vitest.config.ts`. Jamais supprimée. */
+/** Gardé d'une suite à l'autre ; les données de chaque lancement vivent à côté (`tests/racine-donnees.ts`). */
 export const DOSSIER_A_EPARGNER = 'autowin-tests-appdata'
 
 /**
@@ -84,7 +84,11 @@ export function processusVivant(pid: number): boolean {
 }
 
 /** Inscrit une suite qui démarre. Échec d'écriture → `undefined` : le nettoyage n'a pas le droit de casser la suite. */
-export function inscrireSuite(racine: string, pid: number, debut: number): SuiteInscrite | undefined {
+export function inscrireSuite(
+  racine: string,
+  pid: number,
+  debut: number
+): SuiteInscrite | undefined {
   const id = `${pid}-${debut}-${Math.random().toString(36).slice(2, 10)}.json`
   try {
     const dossier = join(racine, REGISTRE_DES_SUITES)
@@ -198,7 +202,8 @@ export interface ResultatNettoyage {
  * LIMITE ASSUMEE : un prefixe calcule (`mkdtempSync(join(tmpdir(), prefixe))`) n'est pas litteral,
  * donc pas vu. Ces dossiers restent au filet de la purge par age.
  */
-const MOTIF_PREFIXE = /mkdtempSync\(\s*(?:join|resolve)\(\s*(?:os\.)?tmpdir\(\)\s*,\s*['"`]([^'"`]+)['"`]/g
+const MOTIF_PREFIXE =
+  /mkdtempSync\(\s*(?:join|resolve)\(\s*(?:os\.)?tmpdir\(\)\s*,\s*['"`]([^'"`]+)['"`]/g
 
 /** Dossiers du depot ou vivent les appels a `mkdtempSync` (tests et sources). */
 const DOSSIERS_A_LIRE = ['src', 'tests', 'scripts'] as const

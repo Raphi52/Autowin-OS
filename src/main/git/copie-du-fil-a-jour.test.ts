@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { arbreDeLaCopie } from '../orchestration/garder-un-essai'
-import { defaultGitRunner } from '../runs/run-autoclose'
+import { defaultGitRunner, type GitRunner } from '../runs/run-autoclose'
 import {
   ligneDeMiseAJour,
   mettreLaCopieDuFilAJour,
@@ -276,4 +276,88 @@ describe('recalerLaBaseSurLaCopie — base posée sur une photo du dossier parta
     expect(issue.fait === 'laissee' && issue.raison).toMatch(/c\.txt/)
     expect(await lireLaBaseDuFil({ dossier: copie, conversationId: 'conv-1' })).toBe(photo)
   })
+})
+
+/** Aucun de ces deux gestes ne lève : une panne de git avalée ferait croire la copie à jour. */
+describe('git tombe en route : la copie reste, et la cause est rendue', () => {
+  const tombeSur = async (commande: string): Promise<GitRunner> => {
+    const vrai = await defaultGitRunner()
+    return async (args, dossier, options) => {
+      if (args[0] === commande)
+        throw Object.assign(new Error(`${commande} en panne`), { code: 128 })
+      return vrai(args, dossier, options)
+    }
+  }
+
+  it('au début du tour : ni la copie ni sa base ne bougent', async () => {
+    const { repo, copie } = await depotEtCopie()
+    const entree = { copie, conversationId: 'conv-1', depot: repo }
+    const etat = async (): Promise<unknown[]> => [
+      await git(copie, 'status', '--porcelain'),
+      await git(copie, 'rev-parse', 'HEAD'),
+      await lireLaBaseDuFil({ dossier: copie, conversationId: 'conv-1' })
+    ]
+    const avant = await etat()
+    await unAutreFilPublie(repo)
+    for (const commande of ['diff', 'write-tree', 'read-tree']) {
+      const issue = await mettreLaCopieDuFilAJour({ ...entree, runGit: await tombeSur(commande) })
+      expect(issue).toEqual({ fait: 'laissee', raison: `git a refusé : ${commande} en panne` })
+      expect(await etat()).toEqual(avant)
+    }
+    const absent = { ...entree, depot: join(repo, 'absent') }
+    expect(await mettreLaCopieDuFilAJour(absent)).toMatchObject({ fait: 'laissee' })
+  })
+
+  it('après un refus de la porte : le point de départ ne suit pas, et c’est dit', async () => {
+    const { repo, copie } = await depotEtCopie()
+    const avant = await lireLaBaseDuFil({ dossier: copie, conversationId: 'conv-1' })
+    await unAutreFilPublie(repo)
+    await git(copie, 'checkout', '-q', '--detach', await git(repo, 'rev-parse', 'HEAD'))
+    for (const commande of ['merge-base', 'diff']) {
+      const issue = await recalerLaBaseSurLaCopie({
+        copie,
+        conversationId: 'conv-1',
+        depot: repo,
+        runGit: await tombeSur(commande)
+      })
+      expect(issue).toEqual({
+        fait: 'laissee',
+        raison: `Le point de départ du fil n’a pas pu suivre la copie : ${commande} en panne`
+      })
+      expect(await lireLaBaseDuFil({ dossier: copie, conversationId: 'conv-1' })).toBe(avant)
+    }
+  })
+
+  it('des fichiers restés à l’ancienne version sont nommés, cinq au plus', async () => {
+    const { repo, copie } = await depotEtCopie()
+    const recaler = (): ReturnType<typeof recalerLaBaseSurLaCopie> =>
+      recalerLaBaseSurLaCopie({ copie, conversationId: 'conv-1', depot: repo })
+    const publier = async (noms: string[]): Promise<void> => {
+      for (const nom of noms) writeFileSync(join(repo, nom), `${nom}\n`)
+      await git(repo, 'add', '-A')
+      await git(repo, 'commit', '-qm', 'autre fil')
+      await git(copie, 'update-ref', '--no-deref', 'HEAD', await git(repo, 'rev-parse', 'HEAD'))
+    }
+    await publier(['n1.txt'])
+    expect(await recaler()).toMatchObject({
+      raison: expect.stringMatching(
+        /un fichier y est resté à l’ancienne version : n1\.txt\. Le point/
+      )
+    })
+    await publier(['n2.txt', 'n3.txt', 'n4.txt', 'n5.txt'])
+    expect(await recaler()).toMatchObject({
+      raison: expect.stringMatching(/5 fichiers y sont restés .*n4\.txt, n5\.txt\. Le point/)
+    })
+    await publier(['n6.txt'])
+    expect(await recaler()).toMatchObject({
+      raison: expect.stringMatching(/6 fichiers y sont restés .*n5\.txt…\. Le point/)
+    })
+  })
+})
+
+it('un seul fichier venu des autres fils se dit au singulier', () => {
+  const ligne = (fichiers: number): string | null =>
+    ligneDeMiseAJour({ fait: 'mise-a-jour', fichiers, main: 'm' })
+  expect(ligne(1)).toContain(': 1 fichier venu des')
+  expect(ligne(2)).toContain(': 2 fichiers venus des')
 })

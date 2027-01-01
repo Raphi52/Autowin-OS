@@ -7,6 +7,7 @@
  * réponse ou par le contrôle du processus principal.
  */
 import { memo, useMemo, useRef, useState } from 'react'
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import { MAX_INLINE_HTML_CHARS, prepareChatHtml } from './chat-html-inline'
 import { useAjusterALaLargeur } from './ajuster-a-la-largeur'
 import { retirerLignePromptSuivant } from '../../../shared/prompt-suivant'
@@ -240,7 +241,10 @@ function renderMarkdownBlocks(text: string, keyPrefix: string): React.ReactNode[
                 bouton.dataset.copie = ''
               }, 1500)
             }}
-          />
+          >
+            <IconeGeste nom="copier" />
+            <IconeGeste nom="valider" />
+          </button>
           <code>{block.content}</code>
         </pre>
       )
@@ -599,11 +603,13 @@ function FileRefLink({ label, target }: { label: string; target: string }): Reac
       {erreur && (
         <span role="alert" style={{ overflowWrap: 'anywhere' }}>
           {' — '}
-          {erreur === 'hors-racine'
-            ? t('markdown.horsDossier')
-            : erreur === 'introuvable'
-              ? t('apercu.fichierIntrouvable')
-              : t('markdown.ouvertureImpossible')}{' '}
+          {erreur === 'hors-racine' ? (
+            t('markdown.horsDossier')
+          ) : erreur === 'introuvable' ? (
+            <Glyphe>{t('apercu.fichierIntrouvable')}</Glyphe>
+          ) : (
+            t('markdown.ouvertureImpossible')
+          )}{' '}
           <code>{ref.path}</code>
         </span>
       )}

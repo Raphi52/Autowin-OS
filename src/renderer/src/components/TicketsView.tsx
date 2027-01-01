@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import {
   buildTicketListRequest,
   type TicketItem,
@@ -1106,7 +1107,7 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
             aria-expanded={showSourceForm}
             onClick={() => setShowSourceForm((visible) => !visible)}
           >
-            {showSourceForm ? '✕' : t('source.ajouterCourt')}
+            <Glyphe>{showSourceForm ? '✕' : t('source.ajouterCourt')}</Glyphe>
           </button>
         </div>
       </header>
@@ -1253,7 +1254,7 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
                 runServerSearch('')
               }}
             >
-              ×
+              <Glyphe>×</Glyphe>
             </button>
           </span>
         )}
@@ -1656,7 +1657,7 @@ export function TicketsView({ active }: { active: boolean }): React.JSX.Element 
                       }
                       onClick={() => void openTicketConversation(item, treatment)}
                     >
-                      💬
+                      <Glyphe>💬</Glyphe>
                     </BulleDuTicket>
                   </div>
                 )

@@ -1,3 +1,4 @@
+import { Glyphe } from '../apparence/icones'
 import { summarizeRagTrace } from './rag-trace-model'
 import { formaterDate, formaterNombre } from '../langue'
 import { useTextesObservatory } from '../textes-ecrans/observatory'
@@ -75,7 +76,9 @@ export function ObservatoryRagCausalStep({
       data-evidence={isFirstDelivery && brainTrace ? 'retrieval' : 'injection'}
     >
       <header>
-        <span aria-hidden="true">↳</span>
+        <span aria-hidden="true">
+          <Glyphe>↳</Glyphe>
+        </span>
         <div>
           <strong>
             {isFirstDelivery && brainTrace

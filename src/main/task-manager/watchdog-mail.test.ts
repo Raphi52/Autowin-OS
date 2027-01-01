@@ -12,7 +12,8 @@ import {
   seedMailWatchdogTask
 } from './watchdog-mail'
 import type { ScheduledTask, TaskOccurrence } from './types'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import ts from 'typescript'
+import { appelUnique, evaluer, lireLeCode } from '../app/structure-du-code.test-helpers'
 
 const mail = (id: string, nonLu = true) => ({ id, nonLu, sujet: 's', corps: 'c' })
 const snap = (...mails: unknown[]) => ({ ok: true, mails })
@@ -165,10 +166,28 @@ describe('Watchdog mail — une instance de test isolée ne pose pas la règle p
     )
   })
 
-  it('index.ts pose la règle par cette porte, avec le drapeau de l’instance isolée', () => {
-    const index = sourceProcessPrincipal()
-    expect(index).toMatch(
-      /reglesMailsPersoAutorisees\(\{\s*instanceIsolee:\s*isolatedTestInstance,\s*reglagePose:\s*mailsPerso\s*\}\)\s*&&\s*seedMailWatchdogTask\(/
-    )
+  const TACHES = { listTasks: () => [] }
+  it.each([
+    ['isolée', true, []],
+    ['ordinaire', false, [[TACHES]]]
+  ])('le démarrage pose la règle par cette porte : instance %s', async (_nom, isolee, posees) => {
+    // `registerChatIpc` démarre tout le chat : la suite donnée au démarrage des tâches est prise et jouée.
+    const chat = lireLeCode('src/main/ipc/chat.ts')
+    let suite: ts.Node = appelUnique(chat, 'seedMailWatchdogTask')
+    while (!ts.isFunctionLike(suite)) suite = suite.parent
+    const poser = vi.fn()
+    const demarrerLesVeilles = vi.fn(async () => undefined)
+    const demarrer = evaluer(suite as ts.ArrowFunction, {
+      reglesMailsPersoAutorisees,
+      seedMailWatchdogTask: poser,
+      isolatedTestInstance: isolee,
+      scheduledTasks: TACHES,
+      process: { env: { AUTOWIN_WATCHDOG_MAILS: '1' } },
+      ctx: { watchdogEngine: { start: demarrerLesVeilles } },
+      console: { log: () => undefined }
+    }) as () => Promise<void>
+    await demarrer()
+    expect(demarrerLesVeilles).toHaveBeenCalledTimes(1)
+    expect(poser.mock.calls).toEqual(posees)
   })
 })

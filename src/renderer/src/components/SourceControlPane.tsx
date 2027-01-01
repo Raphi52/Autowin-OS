@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Glyphe, IconeGeste } from '../apparence/icones'
 import { formaterDate, formaterNombre } from '../langue'
 import {
   traduireChatPanneaux,
@@ -622,7 +623,7 @@ export function SourceControlPane({
       <div className="sc-scroll">
         <div className="sc-repo" data-testid="sc-repo">
           <span className="sc-repo-path" title={paneLabel}>
-            {view === 'brain' ? '◇' : '📁'} {paneLabel}
+            <Glyphe>{view === 'brain' ? '◇' : '📁'}</Glyphe> {paneLabel}
             {!scopeLoaded && (
               <span className="sc-loading" data-testid="sc-loading">
                 {' '}
@@ -779,7 +780,7 @@ export function SourceControlPane({
                             </span>
                             {onSendPrompt && (
                               <span className="sc-diff-astuce" title={t('sc.diff.astuce.titre')}>
-                                {t('sc.diff.astuce')}
+                                <Glyphe>{t('sc.diff.astuce')}</Glyphe>
                               </span>
                             )}
                             <span className="sc-diff-wrap-mode">{t('sc.diff.retourLigne')}</span>
@@ -868,7 +869,7 @@ export function SourceControlPane({
             {annules.map((path) => (
               <div className="sc-annule" data-testid="sc-annule" key={path}>
                 <span className="sc-annule-path" title={path}>
-                  ↺ {path}
+                  <Glyphe>↺</Glyphe> {path}
                 </span>
                 <button
                   className="sc-btn"
@@ -975,6 +976,7 @@ export function SourceControlPane({
                     {ecartees.length > 0 && (
                       <details className="sc-brain-ecartees">
                         <summary className="sc-brain-groupe" title={t('sc.brain.ecartees.titre')}>
+                          <IconeGeste nom="deplier" tours={3} />
                           {t('sc.brain.ecartees', { n: ecartees.length })}
                         </summary>
                         {listeNotes(ecartees, true)}
@@ -994,7 +996,9 @@ export function SourceControlPane({
               <span className="sc-branch">{visibleGit.state.branch || '—'}</span>
               {(visibleGit.state.ahead > 0 || visibleGit.state.behind > 0) && (
                 <span className="sc-ab">
-                  ↑{visibleGit.state.ahead} ↓{visibleGit.state.behind}
+                  <Glyphe>↑</Glyphe>
+                  {visibleGit.state.ahead} <Glyphe>↓</Glyphe>
+                  {visibleGit.state.behind}
                 </span>
               )}
               <button

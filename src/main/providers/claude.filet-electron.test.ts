@@ -3,8 +3,8 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { dossierModAutowin, envFiletElectronAgent, FILET_ELECTRON_AGENT } from './claude'
 import { runtimeRelaisCourant } from '../runs/survivable-spawn'
+import { dossierModAutowin, envFiletElectronAgent, FILET_ELECTRON_AGENT } from './claude'
 
 /**
  * Conv-149 (2026-10-10) : un banc Electron lancé par un agent a ouvert sur l'écran de l'utilisateur
@@ -60,14 +60,15 @@ describe('envFiletElectronAgent', () => {
 
 describe('filet Electron — comportement réel', () => {
   it('node seul : aucun écouteur ajouté, un plantage reste un plantage', () => {
-    const r = lancer(
-      // Le vrai `node` : `process.execPath` est l'exécutable de l'app quand la suite de nuit joue ce test.
-      runtimeRelaisCourant(),
-      ['-e', "console.log(process.listenerCount('uncaughtException'))"],
-      {
-        NODE_OPTIONS: filet
-      }
-    )
+    // Un vrai `node.exe` : l'app joue ces tests sous son Electron, et `lancer` retire le drapeau qui le
+    // fait agir en Node. Sans Node sur le poste, l'exe courant garde ce drapeau : jamais d'application.
+    const node = runtimeRelaisCourant()
+    const r = lancer(node, ['-e', "console.log(process.listenerCount('uncaughtException'))"], {
+      NODE_OPTIONS: filet,
+      ...(node === process.execPath && process.versions.electron
+        ? { ELECTRON_RUN_AS_NODE: '1' }
+        : {})
+    })
     expect(r.status).toBe(0)
     expect(String(r.stdout).trim()).toBe('0')
   })

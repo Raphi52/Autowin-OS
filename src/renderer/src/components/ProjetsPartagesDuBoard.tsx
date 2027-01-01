@@ -11,6 +11,7 @@
  * (`board-projets-partages.ts`). Le processus principal garde le choix et l'applique à l'écriture.
  */
 import React from 'react'
+import { Glyphe } from '../apparence/icones'
 import {
   basculerProjetPartage,
   projetPartage,
@@ -133,7 +134,7 @@ export function ProjetsPartagesDuBoard({
                 aria-label={t('projets.retirer', { chemin: p.retirable })}
                 onClick={() => onRetirer(p.retirable as string)}
               >
-                ×
+                <Glyphe>×</Glyphe>
               </button>
             )}
             {/* Sans croix, la place reste : les cases « masquer » s'alignent sur l'en-tête. */}

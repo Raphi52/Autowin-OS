@@ -4,7 +4,28 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import ts from 'typescript'
+import {
+  affectations,
+  appels,
+  appelUnique,
+  auChargement,
+  chercher,
+  evaluer,
+  lireLeCode,
+  nomDonneA,
+  option
+} from '../app/structure-du-code.test-helpers'
+import { chargerLePont } from '../../preload/pont.test-helpers'
+import { observeOutcomeLearning } from '../commands/apprentissage'
+import { CostAggregator } from '../dashboards/cost'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { Orchestrator } from '../orchestration/orchestrator'
+import { makeTestWorktrees } from '../orchestration/orchestrator.test-helpers'
+import { RoleModelConfig } from '../profil/roles'
+import { ProviderRegistry } from '../providers/registry'
+import type { Message, ProviderAdapter, SendResult } from '../providers/types'
+import { TrustLedger } from '../trust/ledger'
 import { promoteInboxCandidate, promoteOutcomeLearningCandidate } from './brain-inbox'
 import { brainCorpusForWorkspace } from './brain-corpus-scope'
 import { invalidateVaultBrainNotesCache, searchVaultBrainNotesAsync } from '../viz/fs-brains'
@@ -12,7 +33,6 @@ import { OutcomeLearningLedger } from '../activity/outcome-learning-ledger'
 import { readBrainTraces } from '../activity/brain-trace-spool'
 import { forgetSessionDeposits, rememberFact } from './brain-remember'
 import { AppCommandBus } from '../commands/commands'
-import { sourceDuBus } from '../commands/source-du-bus.test-helpers'
 import { OutcomeLearningSupervisor } from './outcome-learning-supervisor'
 import {
   createIndependentLearningAttestation,
@@ -70,105 +90,283 @@ const causalEvidence = [
   }
 ]
 
+const index = lireLeCode('src/main/index.ts')
+const DONNEES = 'dossier-des-donnees'
+
 /**
- * Éléments de PREMIER NIVEAU de la liste entre parenthèses ouverte à `ouverture` — arguments d'un
- * appel ou paramètres d'un constructeur —, commentaires retirés, chaînes respectées.
+ * Ce que vaut une expression d'`index.ts` au démarrage : les noms qu'elle lit sont calculés d'après
+ * leur propre déclaration (ou leur seule affectation), quel que soit leur nom.
  */
-function elementsDeListe(texte: string, ouverture: number): string[] {
-  const elements: string[] = []
-  let courant = ''
-  let profondeur = 0
-  let chaine: string | null = null
-  for (let i = ouverture; i < texte.length; i++) {
-    const c = texte[i]
-    if (chaine) {
-      courant += c
-      if (c === '\\') courant += texte[++i]
-      else if (c === chaine) chaine = null
-      continue
-    }
-    if (c === '/' && (texte[i + 1] === '/' || texte[i + 1] === '*')) {
-      const fin = texte[i + 1] === '/' ? texte.indexOf('\n', i) : texte.indexOf('*/', i + 2) + 1
-      if (fin <= i) break
-      i = fin
-      continue
-    }
-    if (c === "'" || c === '"' || c === '`') chaine = c
-    else if ('([{'.includes(c) && ++profondeur === 1) continue
-    else if (')]}'.includes(c) && --profondeur === 0) {
-      elements.push(courant.trim())
-      return elements.filter(Boolean)
-    } else if (c === ',' && profondeur === 1) {
-      elements.push(courant.trim())
-      courant = ''
-      continue
-    }
-    courant += c
+function auDemarrage(noeud: ts.Node, donnees: Record<string, unknown> = {}): unknown {
+  const connus: Record<string, unknown> = {
+    join,
+    app: { getPath: () => DONNEES },
+    process: { env: {} },
+    readFileSync: (chemin: string) => `contenu de ${chemin}`,
+    parseOutcomeLearningMode: (mode: unknown) => mode,
+    ...donnees
   }
-  throw new Error(`liste non fermée à partir de ${ouverture}`)
+  for (const { text: nom } of chercher(noeud, ts.isIdentifier)) {
+    if (nom in connus) continue
+    const declaration = chercher(index, ts.isVariableDeclaration).find(
+      (d) => auChargement(d) && d.name.getText() === nom
+    )
+    const valeur = declaration?.initializer ?? affectations(index, nom)[0]?.right
+    if (declaration && valeur) connus[nom] = auDemarrage(valeur, donnees)
+  }
+  return evaluer(noeud as ts.Expression, connus)
 }
 
 describe('outcome learning — contrat visible par les modèles', () => {
   it('branche le ledger durable, le kill switch et le promoteur réel au démarrage', () => {
-    // La ZONE du process principal, pas un chemin : les canaux du Brain ont quitte `index.ts`
-    // pour `src/main/ipc/brain.ts` le 2026-09-02 sans qu'aucun cablage ne change.
-    const source = sourceProcessPrincipal()
-    expect(source).toContain("join(outcomeLearningDirectory, 'events-v1.jsonl')")
-    expect(source).toContain("join(outcomeLearningDirectory, 'mode.txt')")
-    expect(source).toContain('process.env.AUTOWIN_OUTCOME_LEARNING_MODE')
-    expect(source).toContain(
-      'promoteOutcomeLearningCandidate(sharedBrainRoot(), candidateId, scope)'
-    )
-    // Le superviseur doit arriver à SON rang dans le constructeur (positionnel), pas seulement en
-    // DERNIER : l'ancienne forme (`outcomeLearning\s*\)`) rougissait dès qu'un paramètre était ajouté
-    // après lui (`porteProd`, `guichetProd`), sans que le câblage ait changé
-    // (2026-09-28).
-    const commandes = readFileSync(join(process.cwd(), 'src/main/commands/commands.ts'), 'utf8')
-    const constructeur = commandes.indexOf(
-      'constructor(',
-      commandes.indexOf('export class AppCommandBus')
-    )
-    const parametres = elementsDeListe(commandes, constructeur + 'constructor'.length)
-    const rang = parametres.findIndex((p) =>
-      /\boutcomeLearning\?:\s*OutcomeLearningSupervisor\b/u.test(p)
+    const dossier = join(DONNEES, 'outcome-learning')
+    const superviseur = appelUnique(index, 'OutcomeLearningSupervisor')
+    const [journal] = appelUnique(index, 'OutcomeLearningLedger').arguments!
+    expect(auDemarrage(journal)).toBe(join(dossier, 'events-v1.jsonl'))
+
+    // Le mode : la variable d'environnement d'abord, sinon le réglage enregistré.
+    const mode = option(superviseur, 'mode')!
+    expect(auDemarrage(mode)).toBe(`contenu de ${join(dossier, 'mode.txt')}`)
+    const env = { AUTOWIN_OUTCOME_LEARNING_MODE: 'off' }
+    expect(auDemarrage(mode, { process: { env } })).toBe('off')
+
+    const promouvoir = vi.fn()
+    const promote = evaluer(option(superviseur, 'promote') as ts.Expression, {
+      promoteOutcomeLearningCandidate: promouvoir,
+      sharedBrainRoot: () => 'racine-du-brain'
+    }) as (candidat: string, portee: string) => void
+    promote('inbox/lecon', 'autowin-os')
+    expect(promouvoir).toHaveBeenCalledWith('racine-du-brain', 'inbox/lecon', 'autowin-os')
+
+    // Le superviseur doit arriver à SON rang dans le constructeur du bus, qui est positionnel.
+    const [bus] = chercher(
+      lireLeCode('src/main/commands/commands.ts'),
+      ts.isClassDeclaration
+    ).filter((classe) => classe.name?.text === 'AppCommandBus')
+    const rang = chercher(bus, ts.isConstructorDeclaration)[0].parameters.findIndex(
+      (parametre) => parametre.type?.getText() === 'OutcomeLearningSupervisor'
     )
     expect(rang).toBeGreaterThan(0)
-    const appel = source.indexOf('new AppCommandBus(')
-    expect(appel).toBeGreaterThanOrEqual(0)
-    expect(elementsDeListe(source, appel + 'new AppCommandBus'.length)[rang]).toBe(
-      'outcomeLearning'
+    const nom = nomDonneA(superviseur)
+    expect(appelUnique(index, 'AppCommandBus').arguments![rang].getText()).toBe(nom)
+
+    // Les canaux reçoivent ce superviseur, ce dossier, et la reprise des curations interrompues.
+    const [contexte] = chercher(index, ts.isObjectLiteralExpression)
+      .map((objet) => new Map(objet.properties.map((p) => [p.name?.getText(), p])))
+      .filter((proprietes) => proprietes.has('curationRecoveryReady'))
+    const donne = (cle: string): ts.Node => {
+      const propriete = contexte.get(cle)!
+      return ts.isPropertyAssignment(propriete) ? propriete.initializer : propriete.name!
+    }
+    expect(donne('outcomeLearning').getText()).toBe(nom)
+    expect(donne('curationRecoveryReady').getText()).toBe(
+      nomDonneA(appelUnique(index, 'reconcileCurationIntents'))
     )
-    expect(source).toContain("ipcMain.handle('os:retractKnowledge'")
-    expect(source).toContain("'os:supersedeKnowledge'")
-    expect(source).toContain("ipcMain.handle('os:outcomeLearning:setMode'")
-    expect(source).toContain("ipcMain.handle('os:outcomeLearning:undoCuration'")
-    expect(source).toContain('const curationRecoveryReady = reconcileCurationIntents(')
-    expect(source.match(/await curationRecoveryReady/gu)).toHaveLength(3)
-    expect(
-      source.indexOf(
-        'await curationRecoveryReady',
-        source.indexOf("'os:outcomeLearning:undoCuration'")
-      )
-    ).toBeLessThan(
-      source.indexOf(
-        'outcomeLearning.eventById(eventId)',
-        source.indexOf("'os:outcomeLearning:undoCuration'")
-      )
-    )
-    expect(source.match(/return executeCurationTransaction\(/gu)).toHaveLength(3)
-    const graph = readFileSync(join(__dirname, '../../renderer/src/components/GraphView.tsx'), 'utf8')
-    expect(graph).toContain('window.api.retractKnowledge(selected, node.id)')
+    expect(auDemarrage(donne('outcomeLearningModePath'))).toBe(join(dossier, 'mode.txt'))
+    expect(auDemarrage(donne('outcomeLearningDirectory'))).toBe(dossier)
   })
 
-  it('sépare l’auteur de la leçon de son attestation par le judge', () => {
-    // observeOutcomeLearning vit dans commands/apprentissage.ts (lot 6) : famille du bus.
-    const commands = sourceDuBus()
-    const orchestrator = ['orchestration/orchestrator-contrats.ts', 'orchestration/orchestrator.ts', 'orchestration/orchestrator-run.ts', 'orchestration/orchestrator-parcours-glouton.ts', 'orchestration/orchestrator-parcours-sequentiel.ts'].map((f) => readFileSync(join(__dirname, '..', f), 'utf8')).join(String.fromCharCode(10))
+  it('les canaux enregistrent le mode, et ne corrigent le Brain qu’après la reprise des curations', async () => {
+    const racine = mkdtempSync(join(tmpdir(), 'autowin-learning-canaux-'))
+    const note = (nom: string): string => join(racine, 'knowledge', `${nom}.md`)
+    mkdirSync(join(racine, 'knowledge'))
+    for (const nom of ['fausse', 'ancienne', 'nouvelle'])
+      writeFileSync(note(nom), `# ${nom}\n\nContenu de ${nom}.\n`, 'utf8')
+    const lire = (nom: string): string => readFileSync(note(nom), 'utf8')
+    const ledger = new OutcomeLearningLedger(join(racine, 'events.jsonl'))
+    const superviseur = new OutcomeLearningSupervisor({ ledger, mode: 'auto' })
+    const canaux = new Map<string, (...args: unknown[]) => Promise<unknown>>()
+    let finDeReprise = (): void => undefined
+    const reprise = new Promise<void>((fini) => (finDeReprise = fini))
+    vi.stubEnv('AUTOWIN_BRAIN_ROOT', racine)
+    vi.resetModules()
+    vi.doMock('electron', () => ({ ipcMain: { handle: canaux.set.bind(canaux) } }))
+    vi.doMock('../ipc/ipc-senders', () => ({ assertTrustedRendererSender: () => undefined }))
+    try {
+      const { registerBrainEtApprentissageIpc } = await import('../ipc/chat-brain')
+      registerBrainEtApprentissageIpc({
+        os: { executionWorkspace: racine },
+        bus: {},
+        outcomeLearning: superviseur,
+        outcomeLearningDirectory: racine,
+        outcomeLearningModePath: join(racine, 'mode.txt'),
+        curationRecoveryReady: reprise,
+        invalidateBrainRuntime: async () => undefined
+      } as never)
+      const jouer = async (canal: string, ...args: unknown[]): Promise<unknown> =>
+        canaux.get(canal)!({}, ...args)
+      const curations = (): unknown[] =>
+        ledger.read().events.filter(({ kind }) => kind === 'curation')
 
-    expect(commands).toContain('verifyIndependentLearningAttestation(')
-    expect(commands).toContain("input.role !== 'judge'")
-    expect(orchestrator).toContain('createIndependentLearningAttestation(')
-    expect(orchestrator).toContain('attestJudgeApprovedLearning(')
+      await expect(jouer('os:outcomeLearning:setMode', 'shadow')).resolves.toEqual({
+        mode: 'shadow'
+      })
+      expect(readFileSync(join(racine, 'mode.txt'), 'utf8')).toBe('shadow\n')
+
+      const retrait = jouer('os:retractKnowledge', racine, 'knowledge/fausse')
+      const remplacement = jouer(
+        'os:supersedeKnowledge',
+        racine,
+        'knowledge/ancienne',
+        'knowledge/nouvelle'
+      )
+      const annulationPrecoce = jouer('os:outcomeLearning:undoCuration', 'inconnue').catch(String)
+      const premier = await Promise.race([
+        Promise.any([retrait, remplacement, annulationPrecoce]),
+        new Promise((suite) => setImmediate(() => suite('aucun')))
+      ])
+      expect(premier).toBe('aucun')
+      expect(ledger.read().events).toEqual([])
+      expect(lire('fausse')).toContain('Contenu de fausse')
+
+      finDeReprise()
+      await Promise.all([retrait, remplacement])
+      expect(await annulationPrecoce).toContain('curation introuvable')
+      expect(lire('fausse')).not.toContain('Contenu de fausse')
+      expect(lire('ancienne')).not.toContain('Contenu de ancienne')
+      expect(curations()).toHaveLength(2)
+
+      const retiree = ledger
+        .read()
+        .events.find((e) => e.kind === 'curation' && e.value.action === 'retract')!
+      // Le retrait laisse une marque à l'ancienne place : la note revient à côté, sous le nom rendu.
+      const remise = (await jouer('os:outcomeLearning:undoCuration', retiree.value.eventId)) as {
+        to: string
+      }
+      expect(readFileSync(join(racine, `${remise.to}.md`), 'utf8')).toContain('Contenu de fausse')
+      expect(curations()).toHaveLength(3)
+    } finally {
+      vi.doUnmock('electron')
+      vi.doUnmock('../ipc/ipc-senders')
+      vi.unstubAllEnvs()
+      supprimerArbre(racine)
+    }
+  })
+
+  it('le bouton « retirer » du graphe atteint ce canal avec le Brain et la note choisis', async () => {
+    const graphe = lireLeCode('src/renderer/src/components/GraphView.tsx')
+    const retrait = appelUnique(graphe, 'window.api.retractKnowledge')
+    const [coffre, note] = retrait.arguments!
+    expect(coffre.getText()).toBe(
+      appelUnique(graphe, 'window.api.supersedeKnowledge').arguments![0].getText()
+    )
+    expect(ts.isPropertyAccessExpression(note) && note.name.text).toBe('id')
+    let geste: ts.Node = retrait
+    while (!ts.isFunctionDeclaration(geste)) geste = geste.parent
+    const nom = geste.name!.text
+    const gestes = chercher(graphe, ts.isJsxAttribute).flatMap((bouton) => appels(bouton, nom))
+    expect(gestes).not.toEqual([])
+    const pont = await chargerLePont()
+    await pont.api.retractKnowledge('coffre', 'knowledge/fausse')
+    expect(pont.appels).toEqual([['os:retractKnowledge', 'coffre', 'knowledge/fausse']])
+  })
+
+  describe('sépare l’auteur de la leçon de son attestation par le judge', () => {
+    const LECON = {
+      outcome: 'success',
+      title: 'Leçon jugée',
+      body: 'Le même signal rouge puis vert prouve la correction.',
+      type: 'lesson',
+      scope: 'autowin-os',
+      tags: [],
+      confidence: 'high'
+    } satisfies AttestedLearningProposal
+
+    /** Un run entier, modèle simulé : la leçon est écrite par le build, le verdict par le juge. */
+    async function run(verdict: string, enSousTaches: boolean) {
+      // Une seule leçon par run : la seconde sous-tâche n'en propose pas.
+      const reponse = (id: string, messages: Message[]): string => {
+        if (id === 'juge') return verdict
+        return messages.some(({ content }) => content.includes('volet B'))
+          ? 'Fait.'
+          : `Fait.\nAUTOWIN_LESSON_V1: ${JSON.stringify(LECON)}`
+      }
+      const provider = (id: string): ProviderAdapter => ({
+        id,
+        supportsExecution: true,
+        auth: async () => true,
+        // eslint-disable-next-line require-yield
+        async *send(messages: Message[]): AsyncGenerator<never, SendResult, void> {
+          return { text: reponse(id, messages), provider: id, model: id, systemInjected: true }
+        }
+      })
+      const role = (id: string) => ({ provider: id, model: id })
+      return new Orchestrator({
+        registry: new ProviderRegistry().register(provider('auteur')).register(provider('juge')),
+        roles: new RoleModelConfig({
+          orchestrator: role('auteur'),
+          subagent: role('auteur'),
+          judge: role('juge'),
+          scout: role('auteur')
+        }),
+        cost: new CostAggregator(),
+        trust: new TrustLedger(),
+        executionWorkspace: 'C:/Travail/Autowin OS',
+        worktrees: makeTestWorktrees('C:/Travail/Autowin OS'),
+        execPhases: ['build'],
+        sleep: async () => undefined,
+        ...(enSousTaches
+          ? {
+              greedyConcurrency: 2,
+              classifyPhases: () => ['build' as const],
+              decompose: async () => [
+                { id: 'A', deps: [], prompt: 'volet A' },
+                { id: 'B', deps: [], prompt: 'volet B' }
+              ]
+            }
+          : {})
+      }).run('explique le défaut nommé')
+    }
+
+    it.each([
+      ['d’un seul tenant', false],
+      ['découpé en sous-tâches', true]
+    ])('un run %s porte l’attestation du juge, et de lui seul', async (_cas, enSousTaches) => {
+      const approuve = await run('VALIDE\nSCORE: 90\nOBJECTIONS:\n- aucune', enSousTaches)
+      expect(approuve.learningAttestations).toEqual([
+        expect.objectContaining({
+          proposalHash: learningProposalAttestation(LECON),
+          attestorId: 'juge:juge'
+        })
+      ])
+      const refuse = await run('INVALIDE\nSCORE: 10\nOBJECTIONS:\n- BLOQUANT: faux', enSousTaches)
+      expect(refuse.learningAttestations ?? []).toEqual([])
+    })
+
+    it('le bus ne compte que l’attestation d’un juge sur la leçon d’un autre', async () => {
+      const observer = vi.fn(async (_issue: { attestedProposalHashes: string[] }) => undefined)
+      const empreinte = learningProposalAttestation(LECON)
+      const attestation = createIndependentLearningAttestation(empreinte, 'run-1', 'juge:m')
+      const observerPour = (role: string, runId = 'run-1'): Promise<unknown> =>
+        observeOutcomeLearning(
+          {
+            workspaceDuTour: 'C:/Travail/Autowin OS',
+            outcomeLearning: { reserveProposal: () => undefined, observeOutcome: observer }
+          } as unknown as AppCommandBus,
+          {
+            conversationId: 'conv-1',
+            turnId: 'tour-1',
+            runId,
+            resultText: `AUTOWIN_LESSON_V1: ${JSON.stringify(LECON)}`,
+            valid: true,
+            gateBlocked: false,
+            gateReasons: [],
+            reused: false,
+            evidence: [],
+            role,
+            proposalAttestations: [attestation]
+          }
+        )
+      await observerPour('orchestrator')
+      await observerPour('judge')
+      // Une attestation délivrée pour un autre run ne vaut rien ici.
+      await observerPour('orchestrator', 'run-2')
+      expect(observer.mock.calls.map(([issue]) => issue.attestedProposalHashes)).toEqual([
+        [empreinte],
+        [],
+        []
+      ])
+    })
   })
 
   it('refuse un échec narratif et accepte seulement ses quatre champs réutilisables', async () => {

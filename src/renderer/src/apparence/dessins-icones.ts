@@ -1,13 +1,16 @@
 import type { JeuIcones } from './apparence'
+import { TRACES_DES_GESTES, type ObjetGeste } from './dessins-gestes'
 
 /**
- * LES JEUX D'ICÔNES du menu de gauche, des tuiles de l'Accueil et de la barre du haut du fil.
+ * LES JEUX D'ICÔNES de toute l'app : ici le menu de gauche, les tuiles de l'Accueil et la barre du haut du
+ * fil ; dans `dessins-gestes.ts`, les gestes et les états (boutons, menus, chevrons).
  *
  * Trois sortes, sous le même nom d'objet :
  *  - `autowin` : ce que l'app affichait déjà (l'émoji du menu, rien sur une tuile) ;
- *  - deux planches dessinées (`assets/apparence/icones/`) : `<jeu>.webp`, 5 colonnes et 4 rangées dans
- *    l'ordre de `OBJETS`, et `<jeu>-barre.webp`, 4 colonnes et 4 rangées dans l'ordre de
- *    `OBJETS_DE_LA_BARRE`. En ajouter un : les deux fichiers, une ligne dans `JEUX_ICONES` et ses
+ *  - quatre planches dessinées (`assets/apparence/icones/`) : `<jeu>.webp`, 5 colonnes et 4 rangées dans
+ *    l'ordre de `OBJETS`, `<jeu>-barre.webp`, 4 colonnes et 4 rangées dans l'ordre de
+ *    `OBJETS_DE_LA_BARRE`, `<jeu>-gestes.webp` et `<jeu>-etats.webp`, 6 colonnes et 5 rangées dans l'ordre
+ *    de `OBJETS_DES_GESTES` et `OBJETS_DES_ETATS`. En ajouter un : les quatre fichiers, une ligne dans `JEUX_ICONES` et ses
  *    règles dans apparence.css ;
  *  - un jeu vectoriel : les tracés ci-dessous, peints par apparence.css selon leur rôle, donc aux
  *    couleurs du thème.
@@ -49,17 +52,19 @@ export const OBJETS_DE_LA_BARRE = [
   'details',
   'collegue'
 ] as const
-export type ObjetIcone = (typeof OBJETS)[number] | (typeof OBJETS_DE_LA_BARRE)[number]
+export type ObjetIcone = (typeof OBJETS)[number] | (typeof OBJETS_DE_LA_BARRE)[number] | ObjetGeste
 
 export const JEUX_DESSINES: readonly JeuIcones[] = ['vives', 'vitrail']
 
-/** Le rôle d'un tracé : `p` le corps, `s` la deuxième matière, `d` le détail, `l` un simple trait. */
-type Trace = readonly ['p' | 's' | 'd' | 'l', string]
+/** Le rôle d'un tracé : `p` le corps, `s` la deuxième matière, `d` le détail, `l` un trait posé sur le
+ *  corps, `g` un trait qui fait l'icône à lui seul. */
+export type Trace = readonly ['p' | 's' | 'd' | 'l' | 'g', string]
 
 const disque = (x: number, y: number, r: number): string =>
   `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0-${2 * r} 0`
 
 export const TRACES: Readonly<Record<ObjetIcone, readonly Trace[]>> = {
+  ...TRACES_DES_GESTES,
   accueil: [
     ['p', 'M5 10v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V10l-7-6z'],
     ['s', 'M12 2.6 2.2 11.2l1.7 1.9L12 6l8.1 7.1 1.7-1.9z'],

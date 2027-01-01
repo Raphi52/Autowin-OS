@@ -4,6 +4,7 @@ import {
   CORRECTION_A_LIVRER_MS,
   CORRECTIONS_MAX,
   correctionDuJuge,
+  ordreDeLivrer,
   RAPPEL_DE_LIVRAISON_MS
 } from '../../shared/plan-de-lots-correction'
 import { ciblesNommees } from '../gardes/root-execution-contract'
@@ -146,6 +147,19 @@ describe('refus du juge final : la correction part toute seule', () => {
     expect(ciblesNommees('Corrige src/ecrans/equipe.ts:353')).toEqual(['src/ecrans/equipe.ts'])
   })
 
+  // plan-502d009e, 31/12/2026 : le juge réclamait un essai de 23 min, la demande interdisait toute commande
+  // de plus de 10 min. Le lot ne pouvait que désobéir ou se faire refuser une deuxième fois.
+  it('une preuve longue que le défaut réclame reste permise, à la limite de temps comprise', async () => {
+    const b = banc()
+    b.juger.mockResolvedValueOnce(refus)
+    await b.jusquAuJuge()
+    expect(b.demandes['fil-3']).toContain('jamais une commande de plus de 10 min')
+    expect(b.demandes['fil-3']).toMatch(/Seule exception : la preuve qu’un défaut réclame/)
+    expect(ordreDeLivrer(b.plan().lots[2], Date.now())).toMatch(
+      /sauf la preuve qu’un défaut réclame/
+    )
+  })
+
   it('des défauts très longs tiennent dans la demande, et chacun y figure', async () => {
     const b = banc()
     const objections = Array.from({ length: 9 }, (_, i) => `Défaut n° ${i + 1} ${'x'.repeat(900)}`)
@@ -265,16 +279,17 @@ describe('refus du juge final : les corrections ont une fin', () => {
     const b = banc()
     b.juger.mockResolvedValueOnce(refus)
     await b.jusquAuJuge()
-    await b.fin(3, { ok: false, erreur: 'erreur locale' })
+    await b.fin(3, { ok: false, annule: true, erreur: 'erreur locale' })
     expect(b.plan().statut).toBe('bloque')
     expect(b.juger).toHaveBeenCalledTimes(1)
     expect(b.reveils).toHaveLength(1)
   })
 
-  it('un juge indisponible ne lance aucune correction', async () => {
+  it('un juge indisponible est rappelé une fois, sans correction, puis le chef est prévenu', async () => {
     const b = banc()
-    b.juger.mockRejectedValueOnce(new Error('service hors ligne'))
+    b.juger.mockRejectedValue(new Error('service hors ligne'))
     await b.jusquAuJuge()
+    expect(b.juger).toHaveBeenCalledTimes(2)
     expect(b.plan().lots).toHaveLength(2)
     expect(b.reveils).toHaveLength(1)
     expect(b.annonces).toEqual([])

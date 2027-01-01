@@ -21,7 +21,7 @@ import { DecorDeFond } from './components/DecorDeFond'
 import { FondTableau } from './apparence/FondTableau'
 import { BoutonApparence, PanneauApparence } from './apparence/PanneauApparence'
 import { peintureAffichee, useApparence } from './apparence/apparence'
-import { Icone } from './apparence/icones'
+import { Icone, IconeGeste } from './apparence/icones'
 import { useDecorEnVeille } from './components/decor-veille'
 import { installerLumiereDesPanneaux } from './panneaux-lumiere'
 import { ObservatoryView } from './components/ObservatoryView'
@@ -685,7 +685,9 @@ export function MainApp(): React.JSX.Element {
                 mesurées). Ce <span> remplit le bouton, donc il est arrondi comme lui ; le tracé,
                 recentré dans sa viewBox, vit dans app-shell.css (`.rail-toggle-trait`) :
                 0/1040. Le sens suit `.rail.is-collapsed`. */}
-            <span className="rail-toggle-trait" aria-hidden="true" />
+            <IconeGeste nom="deplier" tours={railCollapsed ? 3 : 1} taille={15}>
+              <span className="rail-toggle-trait" aria-hidden="true" />
+            </IconeGeste>
           </button>
         </div>
         <nav className="nav">

@@ -1,11 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import {
-  loadWorkflowSelections,
-  workflowForConversation
-} from './workflow-selection'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { noyauReel } from '../app/os-reel.test-helpers'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { Orchestrator, type WorkflowRunOverride } from '../orchestration/orchestrator'
+import { loadWorkflowSelections, workflowForConversation } from './workflow-selection'
 
 let dossier: string
 let chemin: string
@@ -14,7 +14,7 @@ beforeEach(() => {
   dossier = mkdtempSync(join(tmpdir(), 'wf-sel-'))
   chemin = join(dossier, 'workflow-selection.json')
 })
-afterEach(() => rmSync(dossier, { recursive: true, force: true }))
+afterEach(() => supprimerArbre(dossier))
 
 describe('un workflow par conversation', () => {
   it('une conversation sans choix n’impose rien', () => {
@@ -49,49 +49,72 @@ describe('survie au disque', () => {
 describe('le choix atteint réellement le run du chat', () => {
   // Un magasin parfait que personne n'interroge au moment d'exécuter ne change RIEN au déroulé : le
   // défaut d'origine était exactement là — une sélection persistée que nul consommateur ne lisait.
-  const os = readFileSync(new URL('../app/os.ts', import.meta.url), 'utf8')
+  // L'ordre entre choix automatique et workflow actif est prouvé dans `app/os.workflow-par-defaut.test.ts`.
+  afterEach(() => vi.restoreAllMocks())
 
-  it('la façade pose le workflow de la conversation autour de l’appel à l’orchestrateur', () => {
-    // La pose est ATTENDUE depuis le mode dynamique : choisir peut demander un appel de modèle.
-    // On vérifie l'ordre pose-avant-run, pas la forme exacte de l'appel.
-    const pose = os.indexOf('await this.poseConversationWorkflow(conversationId')
-    // L'orchestrateur est construit PAR RUN autour du workflow résolu : la variable locale a
-    // remplacé le champ d'instance, donc l'appel n'est plus `this.orchestrator.run(`.
-    const run = os.indexOf('await orchestrator.run(', pose)
-    expect(pose).toBeGreaterThan(-1)
-    expect(run).toBeGreaterThan(pose) // posé AVANT, sinon le run part sans lui
+  const TACHE =
+    'Implémente le thème actuel dans toutes les vues, avec un test qui vérifie les couleurs.'
+
+  /** Une demande de `fil` au vrai noyau : le workflow reçu par l'orchestrateur, et les appels au modèle. */
+  async function lancer(
+    fil: string,
+    tache: string,
+    reponse: () => Promise<{ text: string }>
+  ): Promise<{ recu?: WorkflowRunOverride; departs: number; appels: number }> {
+    const profil = (id: string, name: string): unknown => ({ id, name, phases: ['frame', 'build'] })
+    const { os } = noyauReel({
+      preparer: (donnees) => {
+        writeFileSync(
+          join(donnees, 'workflow-profiles.json'),
+          JSON.stringify({
+            profiles: [profil('a-la-main', 'Choisi à la main'), profil('auto', 'Choisi seul')],
+            activeId: null,
+            seeded: true
+          })
+        )
+        writeFileSync(
+          join(donnees, 'workflow-selection.json'),
+          JSON.stringify({ byConversation: { 'conv-choisi': 'a-la-main' } })
+        )
+      }
+    })
+    const envoi = vi.spyOn(os.registry, 'send').mockImplementation(reponse as never)
+    const recus: Array<WorkflowRunOverride | undefined> = []
+    vi.spyOn(Orchestrator.prototype, 'run').mockImplementation(async function (this: Orchestrator) {
+      recus.push(this.deps.currentWorkflow?.())
+      return { result: '' } as never
+    })
+    const args = [tache, ...Array(6).fill(undefined), fil] as unknown
+    await os.runTask(...(args as Parameters<typeof os.runTask>))
+    return { recu: recus[0], departs: recus.length, appels: envoi.mock.calls.length }
+  }
+  const choisitSeul = async (): Promise<{ text: string }> => ({
+    text: 'WORKFLOW: auto'
   })
 
-  /**
-   * Le mode dynamique doit être ATTEINT quand aucun workflow n'est choisi à la main. Sans ce test,
-   * `poseWorkflowDynamique` pourrait exister, être parfaitement testée, et n'être jamais appelée —
-   * le défaut exact que ce fichier existe pour empêcher.
-   */
-  it('faute de choix manuel, le mode dynamique est sollicité', () => {
-    expect(os).toMatch(
-      /if \(!profileId\) \{\s*const proposition = task\s*\?\s*await this\.poseWorkflowDynamique\(task, conversationId\)/
-    )
-    // Et il retombe sur « aucun workflow » plutôt que d'empêcher le run de partir.
-    expect(os).toMatch(/if \(!meriteUneDecision\(task\)\) return undefined/)
+  it('le workflow choisi à la main pilote le run, sans interroger de modèle', async () => {
+    const { recu, appels } = await lancer('conv-choisi', TACHE, choisitSeul)
+    expect(recu).toMatchObject({ explicit: true, identity: { name: 'Choisi à la main' } })
+    expect(appels).toBe(0)
   })
 
-  it('et le retire ensuite, y compris quand le run échoue', () => {
-    // Il n'y a plus RIEN a retirer : le workflow vit dans la closure d'un orchestrateur construit
-    // pour ce run seul. Le `finally` existait parce que la pose etait globale — sa disparition EST
-    // la correction (cf. workflow-isolation.test.ts).
-    expect(os).not.toMatch(/this\.activeWorkflow/)
+  /** Sans ce branchement, le choix automatique existerait, parfaitement testé, et jamais appelé. */
+  it('faute de choix manuel, le modèle est sollicité et son choix pilote le run', async () => {
+    const { recu, appels } = await lancer('conv-libre', TACHE, choisitSeul)
+    expect(appels).toBe(1)
+    expect(recu?.identity).toEqual({ name: 'Choisi seul', source: 'modele' })
   })
 
-  it('le workflow actif de la vue ne passe plus avant le choix automatique', () => {
-    // Inversé le 2026-10-22 : la confrontation qui justifiait cette priorité n'existe
-    // plus, et le workflow actif court-circuitait le choix automatique sur 39 démarrages sur 39.
-    // Le comportement est prouvé dans `os.workflow-par-defaut.test.ts` ; ici, le retour anticipé.
-    expect(os).not.toMatch(
-      /poseConversationWorkflow[\s\S]{0,300}if \(this\.workflowParDefaut\) return/
-    )
-    // Le repli ne vient qu'après la proposition, et passe la garde du cadrage.
-    expect(os).toMatch(
-      /if \(proposition\) return proposition[\s\S]{0,700}profilEcraseLeCadrage\(task \?\? '', phasesParDefaut\)\) return undefined\s*return parDefaut/
-    )
+  it('une demande de trois mots ne paie pas ce choix et part sans workflow', async () => {
+    expect(await lancer('conv-libre', 'corrige ça vite', choisitSeul)).toEqual({
+      recu: undefined,
+      departs: 1,
+      appels: 0
+    })
+  })
+
+  it('le modèle en panne n’empêche pas le run de partir', async () => {
+    const panne = await lancer('conv-libre', TACHE, () => Promise.reject(new Error('en panne')))
+    expect(panne).toEqual({ recu: undefined, departs: 1, appels: 1 })
   })
 })

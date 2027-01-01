@@ -24,7 +24,6 @@ import {
   type StatutDuPlan,
   type VuePlanDeLots
 } from '../../shared/plan-de-lots-contrats'
-import { coutDuPlan } from '../../shared/plan-de-lots-couts'
 import {
   annonceDAccord,
   correctionDuJuge,
@@ -66,6 +65,15 @@ import {
   suivreLesPublications,
   validerLot
 } from '../../shared/plan-de-lots-transitions'
+import {
+  LOT_SANS_AGENT_MS,
+  lotsARappeler,
+  lotsMuets,
+  noterRappels,
+  relectureARefaire,
+  REPRISE_EN_FILE_MAX_MS,
+  reveillerLesLots
+} from '../../shared/plan-de-lots-veille'
 import type { LotFini } from '../fichiers/reservation-fichiers-app'
 import type { TravailGarde } from '../../shared/plan-de-lots-travail-garde'
 import type { ControleDUnLot } from './controle-d-un-lot'
@@ -192,6 +200,10 @@ export interface DepsPlans {
   activiteDesRuns?: () => readonly ActiviteDeRun[]
   /** Une sortie déjà engagée interdit tout nouveau lancement automatique. */
   fermetureEngagee?: () => boolean
+  /** L'app se ferme pour de bon : un tour qui échoue maintenant a été coupé par elle. */
+  appSeFerme?: () => boolean
+  /** Un run repris après un redémarrage travaille dans ce fil, sans tour de chat (`travailReprisSurLeFil`). */
+  travailRepris?: (fil: string) => boolean
   /**
    * Combien de comptes répondraient maintenant (`ProviderRegistry.comptesLibres`). Absent : un lot coupé
    * par le quota suspend le plan.
@@ -212,11 +224,6 @@ export interface DepsPlans {
   }
   maintenant?: () => number
   nouvelId?: () => string
-  /**
-   * Dépense d'un fil telle que le registre des coûts la tient (`CostAggregator.depenseDuFil`). Sert
-   * la dépense réelle à chaque réveil du chef. Absent : rien n'est chiffré.
-   */
-  depenseDuFil?: (fil: string) => number | undefined
   journaliser?: (message: string, detail?: unknown) => void
 }
 
@@ -337,6 +344,10 @@ export class CoordinateurDesPlans {
    * donc un redémarrage au milieu la rejoue.
    */
   readonly #suitesEnCours = new Set<string>()
+  /** « plan:rang:passage » → depuis quand ce lot en cours n'a plus d'agent visible. */
+  readonly #muetsDepuis = new Map<string, number>()
+  /** Les agents survivants sont reconnus : avant, relancer un lot en mettrait un second dans son fil. */
+  #survivantsReconnus = false
 
   constructor(deps: DepsPlans) {
     this.#deps = deps
@@ -375,11 +386,11 @@ export class CoordinateurDesPlans {
       .map(planSansPlafond)
       .filter(estPlanLisible)
       .map((p) => relireAuDemarrage(p, this.#tourActif))
-    // Un lot rendu avant le redémarrage attend toujours le chef : le prochain tour fini du chef le
-    // réveille pour lui (la file des réveils, elle, est morte avec l'app).
+    // Un lot rendu avant le redémarrage attend toujours le chef, et la file des réveils est morte avec
+    // l'app : `reprendreApresRedemarrage` le réveille pour lui.
     for (const p of this.#plans) {
       if (jugementAAnnoncer(p)) this.#noterAttente(p.chef, p.id)
-      if (p.statut === 'en-cours')
+      if (['en-cours', 'interrompu', 'bloque'].includes(p.statut))
         for (const l of p.lots)
           if (l.etat === 'a-recevoir') this.#noterAttente(p.chef, p.id, l.rang)
     }
@@ -881,6 +892,9 @@ export class CoordinateurDesPlans {
    */
   async surFinDeTour(fil: string, issue: IssueDuTour): Promise<void> {
     try {
+      // Coupé par la fermeture : le lot reste en cours sur disque, et repart au démarrage.
+      if ((!issue.ok || issue.annule) && this.#deps.appSeFerme?.()) return
+      this.#noterArretDuChef(fil, issue.annule === true)
       // 1. Le fil est un chef : son tour vient de finir, les comptes rendus en attente partent.
       const finDeReveil = this.#reveilEnCours.delete(fil)
       if (finDeReveil) this.#rappelerLaReception(fil)
@@ -917,7 +931,9 @@ export class CoordinateurDesPlans {
       if (await this.#relancerSurUnAutreCompte(note.plan, note.lot)) return
       const repare = reparerLot(note.plan, note.lot.rang)
       if (repare) {
-        this.#journal(`lot ${note.lot.rang} du plan ${plan.id} relancé sur ses tests rouges`)
+        this.#journal(
+          `lot ${note.lot.rang} du plan ${plan.id} relancé seul : ${note.lot.raison ?? ''}`
+        )
         await this.#appliquer(repare)
         return
       }
@@ -1224,11 +1240,7 @@ export class CoordinateurDesPlans {
     if (!rangs.length && !annoncerJugement) return
     this.#reveilEnCours.add(chef)
     this.#rangsDuReveil.set(chef, { planId: plan.id, rangs })
-    const r = await tenterLancement(() => {
-      const depense = this.#deps.depenseDuFil
-      const cout = depense ? coutDuPlan(plan, depense) : undefined
-      return this.#deps.lancer(chef, promptDeReveil(plan, rangs, cout))
-    })
+    const r = await tenterLancement(() => this.#deps.lancer(chef, promptDeReveil(plan, rangs)))
     if (!r.ok) {
       // Pas de tour lancé : la fin de tour attendue ne viendra pas. Les rangs restent en attente
       // pour le prochain tour du chef, quel qu'il soit.
@@ -1299,6 +1311,95 @@ export class CoordinateurDesPlans {
     }
   }
 
+  /** Le Stop de l'utilisateur sur le chef tait la veille ; tout autre tour du chef la rétablit. */
+  #noterArretDuChef(chef: string, arrete: boolean): void {
+    for (const plan of [...this.#plans]) {
+      if (plan.chef !== chef || !PLAN_VIVANT.has(plan.statut)) continue
+      if (Boolean(plan.chefArrete) === arrete) continue
+      this.#poser({ ...plan, chefArrete: arrete || undefined })
+    }
+  }
+
+  /**
+   * LA VEILLE (`shared/plan-de-lots-veille.ts`) : passe périodique qui relance tout plan à l'arrêt sans
+   * raison voulue. Muette tant que les agents survivants d'un redémarrage ne sont pas reconnus. Ne lève
+   * jamais ; un plan illisible n'empêche pas les autres.
+   */
+  async veiller(): Promise<void> {
+    if (!this.#survivantsReconnus) return
+    await Promise.all(
+      [...this.#plans].map(async ({ id }) => {
+        if (this.#deps.fermetureEngagee?.()) return
+        try {
+          await this.#veillerSurLePlan(id)
+        } catch (e) {
+          this.#journal(`veille du plan ${id} interrompue`, e)
+        }
+      })
+    )
+  }
+
+  async #veillerSurLePlan(id: string): Promise<void> {
+    const lu = this.#plan(id)
+    if (!lu || !PLAN_VIVANT.has(lu.statut) || !this.#deps.existe(lu.chef)) return
+    if (lu.statut === 'suspendu-quota') return this.#reprendreApresQuota(lu)
+    const plan = reprendreApresRedemarrage(lu)
+    const maintenant = this.#maintenant()
+    const { plan: reveille, relances } = reveillerLesLots(
+      plan,
+      maintenant,
+      this.#lotsSansAgent(plan, maintenant)
+    )
+    if (relances.length)
+      this.#journal(`veille : lots ${relances.join(', ')} du plan ${id} relancés seuls`)
+    const suite = relectureARefaire(reveille, maintenant) ?? reveille
+    if (suite !== lu) this.#poser(suite)
+    if (suite.statut === 'en-cours') await this.#jusquAuJuge(id, this.#lancerLesSuivants(id))
+    await this.#rappelerLeChef(id)
+  }
+
+  /** Suspendu par la limite d'usage : repart dès qu'un compte répond. Une connexion refusée attend l'utilisateur. */
+  async #reprendreApresQuota(plan: PlanDeLots): Promise<void> {
+    if (plan.suspension || !this.#deps.comptesLibres) return
+    if (!(await this.#deps.comptesLibres())) return
+    const actuel = this.#plan(plan.id)
+    if (actuel?.statut !== 'suspendu-quota' || actuel.suspension) return
+    const r = reprendrePlan(actuel, this.#tourActif)
+    if (!r.ok) return
+    this.#journal(`veille : un compte répond de nouveau, le plan ${plan.id} repart`)
+    await this.#appliquer(r.plan)
+  }
+
+  /** Les lots « en cours » muets depuis assez longtemps : agent mort, fin manquée, ou reprise jamais partie. */
+  #lotsSansAgent(plan: PlanDeLots, maintenant: number): Set<number> {
+    const perdus = new Set<number>()
+    const vus = new Set<string>()
+    const occupe = (fil: string): boolean =>
+      this.#tourActif(fil) || this.#deps.travailRepris?.(fil) === true
+    for (const lot of lotsMuets(plan, occupe)) {
+      const cle = `${plan.id}:${lot.rang}:${lot.passage ?? ''}`
+      vus.add(cle)
+      const depuis = lot.repriseEnFile?.depuis ?? this.#muetsDepuis.get(cle) ?? maintenant
+      this.#muetsDepuis.set(cle, depuis)
+      const delai = lot.repriseEnFile ? REPRISE_EN_FILE_MAX_MS : LOT_SANS_AGENT_MS
+      if (maintenant - depuis >= delai) perdus.add(lot.rang)
+    }
+    for (const cle of [...this.#muetsDepuis.keys()])
+      if (cle.startsWith(`${plan.id}:`) && !vus.has(cle)) this.#muetsDepuis.delete(cle)
+    return perdus
+  }
+
+  /** Un réveil refusé ou perdu repart, et un lot qui attend le chef depuis trop longtemps lui est rappelé. */
+  async #rappelerLeChef(id: string): Promise<void> {
+    const plan = this.#plan(id)
+    if (!plan || plan.chefArrete) return
+    if (this.#reveilEnCours.has(plan.chef) || this.#tourActif(plan.chef)) return
+    const rangs = lotsARappeler(plan, this.#maintenant())
+    if (rangs.length) this.#poser(noterRappels(plan, rangs))
+    for (const rang of rangs) this.#noterAttente(plan.chef, id, rang)
+    if (this.#enAttente.get(plan.chef)?.planId === id) await this.#reveiller(plan.chef)
+  }
+
   #confirmerAnnonce(plan: PlanDeLots): void {
     const actuel = this.#plan(plan.id)
     const avis = actuel?.jugementFinal
@@ -1337,6 +1438,9 @@ export class CoordinateurDesPlans {
         if (repris !== plan) await this.#appliquer(repris)
       })
     )
+    // Un échec noté juste avant la fermeture, un compte rendu jamais lu : sans attendre la prochaine passe.
+    this.#survivantsReconnus = true
+    await this.veiller()
   }
 
   /** Les chefs dont le plan joue sa suite finale : un redémarrage la ferait repartir de zéro. */
@@ -1491,6 +1595,14 @@ export class CoordinateurDesPlans {
 
   /** Un refus du juge se corrige tout de suite ; le chef n'est réveillé que si l'app ne le peut pas. */
   async #suivreLeRefus(plan: PlanDeLots): Promise<void> {
+    // Un juge muet se rappelle une fois tout de suite ; ensuite, au rythme de la veille.
+    const refaite = plan.relecturesRefaites
+      ? undefined
+      : relectureARefaire(plan, this.#maintenant())
+    if (refaite) {
+      this.#poser(refaite)
+      return this.#lancerLesSuivants(plan.id)
+    }
     const correction = this.#deps.existe(plan.chef) ? correctionDuJuge(plan) : undefined
     if (!correction) {
       this.#noterAttente(plan.chef, plan.id)

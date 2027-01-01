@@ -152,4 +152,35 @@ describe('ciblesNommees : un fichier cité en exemple n’est pas un fichier à 
       'src/vue.tsx'
     ])
   })
+
+  // 2026-12-31 : piste d'un lot de plan, recopiée mot pour mot. Les deux tests illustraient qui se
+  // sert de l'aide à corriger ; le contrôle a exigé leur modification et arrêté deux fois un travail
+  // fait et prouvé, l'aide elle-même étant citée sans numéro de ligne.
+  it('piste verbatim : « Exemples : X:74 et :106, Y:53 » illustre, sans rien exiger', () => {
+    expect(
+      ciblesNommees(
+        '2. `tempRepo` (src/main/store/worktree-manager.test-helpers.ts, utilisée par environ 70 fichiers) : un dépôt modèle créé une fois par fichier puis copié, au lieu de init, add et commit à chaque cas. Exemples : src/main/chat/chat-turn-publication.test.ts:74 et :106, src/main/chat/commits-du-lot.test.ts:53.'
+      )
+    ).toEqual([])
+  })
+
+  it('jumeau : des exemples d’endroits à corriger restent des cibles', () => {
+    expect(
+      ciblesNommees('Remplace les appels bloquants. Exemples : src/a.ts:12, src/b.ts:30.')
+    ).toEqual(['src/a.ts', 'src/b.ts'])
+  })
+
+  it('jumeau : la correction demandée dans la liste d’exemples garde la cible', () => {
+    expect(ciblesNommees('Exemples : src/a.ts:12, et corrige src/b.ts:30.')).toEqual(['src/b.ts'])
+  })
+
+  it('jumeau : la phrase qui suit les exemples garde sa cible', () => {
+    expect(ciblesNommees('Exemples : src/a.ts:12. Le défaut est dans src/b.ts:30.')).toEqual([
+      'src/b.ts'
+    ])
+  })
+
+  it('jumeau : « exemples » sans deux-points ne protège rien', () => {
+    expect(ciblesNommees('Les exemples de src/a.ts:12 sont faux.')).toEqual(['src/a.ts'])
+  })
 })

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import type { BlocDeTests } from '../../../shared/blocs-de-tests'
 import { useTextesBoardEtMaintenance } from '../textes-ecrans/board-et-maintenance'
 import { Spinner } from './Spinner'
@@ -77,7 +78,9 @@ export function BlocsDeTests({
                   aria-expanded={ouvert}
                   onClick={() => setOuverts((p) => ({ ...p, [bloc.id]: !ouvert }))}
                 >
-                  <span aria-hidden="true">{ouvert ? '▾' : '▸'}</span>
+                  <span aria-hidden="true">
+                    <Glyphe>{ouvert ? '▾' : '▸'}</Glyphe>
+                  </span>
                   <span>
                     {nom}
                     <small>
@@ -88,11 +91,13 @@ export function BlocsDeTests({
                           className={verdict.ok ? 'est-vert' : 'est-rouge'}
                           title={new Date(verdict.quand).toLocaleString()}
                         >
-                          {verdict.ok
-                            ? `✓ ${verdict.passes}`
-                            : verdict.echecs > 0
-                              ? `✕ ${t('maint.echecs', { n: verdict.echecs })}`
-                              : `✕ ${t('maint.blocs.sansRapport')}`}
+                          <Glyphe>
+                            {verdict.ok
+                              ? `✓ ${verdict.passes}`
+                              : verdict.echecs > 0
+                                ? `✕ ${t('maint.echecs', { n: verdict.echecs })}`
+                                : `✕ ${t('maint.blocs.sansRapport')}`}
+                          </Glyphe>
                         </span>
                       )}
                     </small>
