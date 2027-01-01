@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { attendreQue } from '../fichiers/attendre-que.test-helpers'
+import { runtimeDuRelais } from '../runs/survivable-spawn'
 import { arreterLesProcessus, couperCommande, type MoyensDeCoupure } from './couper-commande'
 import { lireReglagesAttentes } from './reglages-attentes'
 import { creerSondeComplete } from './sonde-processus'
@@ -168,6 +169,11 @@ describe('le dernier contrôle avant l’arrêt', () => {
 
 const GIT_BASH = 'C:/Program Files/Git/bin/bash.exe'
 const DORT = ['-e', 'setTimeout(() => {}, 9e4)']
+/**
+ * Un vrai `node.exe`. Quand l'app joue la suite, `process.execPath` est `electron.exe` : la sonde ne lit pas le
+ * programme d'une application, répond « inconnu », et rien n'est coupé. C'est voulu, et ce n'est pas ce cas-ci.
+ */
+const NODE = runtimeDuRelais()
 /** Vraiment bloqué : il lit une entrée ouverte où personne n'écrira. */
 const BLOQUE = 'process.stdin.resume()'
 
@@ -239,7 +245,7 @@ describe.runIf(process.platform === 'win32')('vrais processus', () => {
       const depuis = Date.now()
       const shell = lancer(GIT_BASH, [
         '-c',
-        `exec >>"${posix(sortie)}" 2>&1; echo debut; "${posix(process.execPath)}" -e '${BLOQUE}'; echo suite`
+        `exec >>"${posix(sortie)}" 2>&1; echo debut; "${posix(NODE)}" -e '${BLOQUE}'; echo suite`
       ])
       await new Promise((fini) => setTimeout(fini, 3_000))
       const attente = nouvelleAttente(

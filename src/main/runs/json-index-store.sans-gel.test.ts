@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import * as fs from 'node:fs'
+import * as promesses from 'node:fs/promises'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,6 +20,11 @@ vi.mock('node:fs', async (importOriginal) => {
     readFileSync: vi.fn(original.readFileSync),
     existsSync: vi.fn(original.existsSync)
   }
+})
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...original, readFile: vi.fn(original.readFile) }
 })
 
 // Le réglage commun des tests charge ce module avant l'espion : on le recharge pour qu'il le voie.
@@ -87,6 +93,29 @@ describe('l’index JSON — sans gel', () => {
       expect(store.lire(base)).toEqual({ a: 1 })
       await new Promise((r) => setTimeout(r, 10))
     }
+  })
+
+  it('une écriture arrivée pendant la relecture se pose : Windows refuse de remplacer un fichier ouvert', async () => {
+    const { store, base, chemin } = await magasin('{"a":1}')
+    let ouvert = false
+    // Un disque lent : la relecture tient encore le fichier quand l'écriture arrive.
+    vi.mocked(promesses.readFile).mockImplementationOnce(async () => {
+      const tenu = await promesses.open(chemin)
+      try {
+        ouvert = true
+        await new Promise((r) => setTimeout(r, 300))
+        return await tenu.readFile('utf8')
+      } finally {
+        await tenu.close()
+      }
+    })
+    store.lire(base)
+    await attendreQue(() => ouvert)
+    store.ecrire({ a: 1, b: 2 }, base)
+    const { attendreFichier } = await import('../gel/ecriture-hors-fil')
+    expect(await attendreFichier(chemin)).toBe(true)
+    expect(JSON.parse(await readFile(chemin, 'utf8'))).toEqual({ a: 1, b: 2 })
+    expect(store.lire(base)).toEqual({ a: 1, b: 2 })
   })
 
   it('un index absent rend vide, sans rien demander de nouveau au disque', async () => {
