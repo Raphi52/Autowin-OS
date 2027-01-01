@@ -352,4 +352,33 @@ describe('le chrono du gel ne repart pas a chaque re-emission de l alerte', () =
     )
     expect(banc.recharges()).toBe(0)
   })
+
+  it('ne touche plus a une fenetre FERMEE pendant son gel', () => {
+    // 2027-01-01 : le minuteur a tire apres la fermeture ; lire `webContents` d'une fenetre detruite
+    // leve, et l'exception non rattrapee a interrompu les travaux en cours.
+    const minuteurs: Array<() => void> = []
+    const gels: Gel[] = []
+    let detruite = false
+    let instant = 0
+    const fenetre = Object.defineProperty(new EventEmitter(), 'webContents', {
+      get() {
+        if (detruite) throw new TypeError('Object has been destroyed')
+        return new EventEmitter()
+      }
+    })
+    surveillerFenetreInjoignable(
+      fenetre,
+      (gel) => gels.push(gel),
+      () => instant,
+      { seuilMs: 20_000, delaiEntreDeuxMs: 120_000 },
+      (action) => minuteurs.push(action)
+    )
+    fenetre.emit('unresponsive')
+    detruite = true
+    fenetre.emit('closed')
+    instant = 20_000
+
+    expect(() => minuteurs.forEach((tirer) => tirer())).not.toThrow()
+    expect(gels.map((gel) => gel.operation)).toEqual([OPERATION_ENTREE_EN_GEL])
+  })
 })

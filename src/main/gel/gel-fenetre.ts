@@ -24,8 +24,8 @@ import type { Gel } from '../../shared/gel-detector'
 
 /** Le minimum vital d'une fenetre pour cette surveillance — pour ne pas exiger un vrai Electron en test. */
 export interface FenetreSurveillee {
-  on(evenement: 'unresponsive' | 'responsive', ecouteur: () => void): unknown
-  off?(evenement: 'unresponsive' | 'responsive', ecouteur: () => void): unknown
+  on(evenement: 'unresponsive' | 'responsive' | 'closed', ecouteur: () => void): unknown
+  off?(evenement: 'unresponsive' | 'responsive' | 'closed', ecouteur: () => void): unknown
   /** Optionnel : le contenu de la fenetre, seul emetteur de la disparition de son processus. */
   webContents?: {
     on(evenement: 'render-process-gone', ecouteur: (...args: unknown[]) => void): unknown
@@ -189,10 +189,20 @@ export function surveillerFenetreInjoignable(
     fenetre.webContents?.reload?.()
   }
 
+  // Fenetre detruite : l'episode de gel est clos, et le minuteur deja arme n'a plus rien a recharger.
+  // Lire `webContents` y leverait `Object has been destroyed`, non rattrapee dans un minuteur : le
+  // 2027-01-01, cette exception a interrompu les travaux en cours.
+  const surFermeture = (): void => {
+    debut = undefined
+  }
+
+  fenetre.on('closed', surFermeture)
   fenetre.on('unresponsive', surInjoignable)
   fenetre.on('responsive', surRevenue)
   fenetre.webContents?.on('render-process-gone', surDisparition)
   return () => {
+    surFermeture()
+    fenetre.off?.('closed', surFermeture)
     fenetre.off?.('unresponsive', surInjoignable)
     fenetre.off?.('responsive', surRevenue)
     fenetre.webContents?.off?.('render-process-gone', surDisparition)

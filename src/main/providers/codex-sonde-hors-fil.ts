@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough, Writable } from 'node:stream'
 import { Worker } from 'node:worker_threads'
+import { CODE_VERROU_DE_LANCEMENT } from '../gel/verrou-de-lancement'
 
 // La création de codex.exe seule a pris 15 s dans Windows. La sonde dialogue avec le CLI
 // sur plusieurs lignes, donc execFileHorsFil (une sortie à la fin) ne suffit pas.
@@ -9,7 +10,8 @@ const CODE_SONDE = `
 const { parentPort: port, workerData } = require('node:worker_threads')
 const { spawn } = require('node:child_process')
 const { commande, args, env } = workerData
-const enfant = spawn(commande, args, { windowsHide: true, stdio: 'pipe', env })
+${CODE_VERROU_DE_LANCEMENT}
+const enfant = lancerSousVerrou(() => spawn(commande, args, { windowsHide: true, stdio: 'pipe', env }))
 const erreur = e => port.postMessage({ type: 'erreur', message: e.message, code: e.code })
 enfant.once('spawn', () => port.postMessage({ type: 'pid', pid: enfant.pid }))
 enfant.once('error', erreur)

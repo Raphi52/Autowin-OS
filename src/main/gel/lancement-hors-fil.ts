@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads'
+import { CODE_VERROU_DE_LANCEMENT } from './verrou-de-lancement'
 
 /**
  * LANCER UN PROCESSUS DÉTACHÉ SANS TENIR LE FIL PRINCIPAL (2026-10-31).
@@ -14,8 +15,9 @@ import { Worker } from 'node:worker_threads'
 const CODE_DU_FIL = `const { spawn } = require('node:child_process')
 const { parentPort, workerData } = require('node:worker_threads')
 const { bin, args, options } = workerData
+${CODE_VERROU_DE_LANCEMENT}
 try {
-  const enfant = spawn(bin, args, options)
+  const enfant = lancerSousVerrou(() => spawn(bin, args, options))
   enfant.once('error', (erreur) => parentPort.postMessage({ erreur: erreur.message }))
   enfant.once('spawn', () => {
     enfant.unref()

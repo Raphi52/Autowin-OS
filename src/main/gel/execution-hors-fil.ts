@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads'
+import { CODE_VERROU_DE_LANCEMENT } from './verrou-de-lancement'
 
 /**
  * EXÉCUTER UNE COMMANDE SANS TENIR LE FIL PRINCIPAL (heal « les lags », 2026-10-31).
@@ -38,6 +39,7 @@ const FIN_SANS_EOF_MS = 1500
 const CODE_DU_FIL = `const { execFile } = require('node:child_process')
 const { parentPort } = require('node:worker_threads')
 const FIN_SANS_EOF_MS = ${FIN_SANS_EOF_MS}
+${CODE_VERROU_DE_LANCEMENT}
 function finirApresSortie(enfant) {
   let dernierOctet = Date.now()
   const noter = () => { dernierOctet = Date.now() }
@@ -61,7 +63,7 @@ function finirApresSortie(enfant) {
 }
 parentPort.on('message', ({ id, fichier, args, options }) => {
   try {
-    const enfant = execFile(fichier, args, options, (erreur, stdout, stderr) => {
+    const enfant = lancerSousVerrou(() => execFile(fichier, args, options, (erreur, stdout, stderr) => {
       parentPort.postMessage({
         id,
         stdout,
@@ -70,7 +72,7 @@ parentPort.on('message', ({ id, fichier, args, options }) => {
           ? { message: erreur.message, code: erreur.code, signal: erreur.signal, killed: erreur.killed }
           : undefined
       })
-    })
+    }))
     finirApresSortie(enfant)
   } catch (erreur) {
     parentPort.postMessage({ id, stdout: '', stderr: '', erreur: { message: String(erreur && erreur.message || erreur) } })

@@ -18,6 +18,7 @@ import {
   type ResumeGels
 } from '../../shared/gel-detector'
 import { demarrerProfilPendantGel, lireNomDuGelProfile } from './profil-pendant-gel'
+import { installerVerrouDeLancement, sousVerrouDeLancement } from './verrou-de-lancement'
 
 /**
  * BATTEMENT du process main — l'instrument qui attrape « ce programme ne repond pas ».
@@ -688,6 +689,20 @@ export function instrumenterAccesBloquants<H extends Record<string, unknown>>(
   }
 }
 
+/** Tient le verrou de lancement pendant chaque commande synchrone (voir `verrou-de-lancement.ts`). */
+function protegerLancementsSynchrones(hote: Record<string, unknown>): () => void {
+  installerVerrouDeLancement()
+  const originales = ['execSync', 'execFileSync', 'spawnSync'].map(
+    (nom) => [nom, hote[nom] as (...a: unknown[]) => unknown] as const
+  )
+  for (const [nom, originale] of originales) {
+    hote[nom] = (...args: unknown[]) => sousVerrouDeLancement(() => originale(...args))
+  }
+  return () => {
+    for (const [nom, originale] of originales) hote[nom] = originale
+  }
+}
+
 /**
  * Cable l'instrumentation sur les entrees-sorties SYNCHRONES reellement utilisees par le main.
  *
@@ -756,6 +771,10 @@ export function instrumenterEntreesSortiesDuMain(
     ],
     ['node:child_process', ['execSync', 'execFileSync', 'spawnSync']]
   ]
+  // Posé AVANT la mesure, donc enrobé par elle : l'attente du verrou compte dans le gel relevé.
+  defaires.push(
+    protegerLancementsSynchrones(requiert('node:child_process') as Record<string, unknown>)
+  )
   for (const [module, fonctions] of cibles) {
     try {
       const hote = requiert(module) as Record<string, unknown>
@@ -788,6 +807,6 @@ export function instrumenterEntreesSortiesDuMain(
     /* observabilite best-effort, comme ci-dessus */
   }
   return () => {
-    for (const defaire of defaires) defaire()
+    for (const defaire of defaires.reverse()) defaire()
   }
 }
