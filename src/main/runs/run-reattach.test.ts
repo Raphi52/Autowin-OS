@@ -2799,7 +2799,7 @@ describe('câblage — le démarrage consulte la garde avant de relancer', () =>
       'const startupResumeQueue = new StartupResumeQueue(FILS_EN_PARALLELE_MAX)'
     )
     expect(source).toMatch(
-      /startupResumeQueue\.enqueue\(async \(\) => \{[\s\S]{0,200}await tache\(\)\s*\}, run\.conversationId\)/
+      /startupResumeQueue\.enqueue\(\s*async \(\) => \{[\s\S]{0,200}await tache\(\)\s*\},\s*run\.conversationId,\s*resteSeulementALivrer\(run\)\s*\)/
     )
     expect(source.match(/startupResumeQueue\.enqueue\(/g)).toHaveLength(1)
     expect(source).toContain('await mettreEnFile(() => relaunchResumableRun(latest), latest)')
