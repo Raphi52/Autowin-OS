@@ -652,13 +652,15 @@ function appliquerLesTraces(
        * marqueur physique — qui change à toute réécriture, même à l'identique (mtime/ctime) : rien
        * n'a été écrit depuis. Elle n'apporte donc aucun auteur. Retiré, ce garde rend
        * `proprietaire-fichier.test.ts` rouge (« garde à son auteur… »).
+       * Vaut aussi pour un fichier SUPPRIMÉ : son marqueur (`missing:<session>:<compteur>`) change
+       * dès que le chemin bouge. L'écarter ne gardait que le dernier témoin d'une suppression, et
+       * l'envoi des autres était refusé pour un fichier qu'ils n'avaient pas touché.
        */
       const memeEtat =
         generation.owners.size > 0 &&
         fingerprint !== undefined &&
         fingerprint === generation.fingerprint &&
         generationMarker !== undefined &&
-        !generationMarker.startsWith('missing:') &&
         generationMarker === generation.generationMarker
       if (vue && memeEtat) {
         // Si personne ne l'a écrit avec un outil, chaque fil qui l'a vu reste un candidat.

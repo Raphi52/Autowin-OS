@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -519,14 +519,15 @@ describe('proprietaire_fichier : à qui est ce fichier ?', () => {
   const comparaisonDeFinDeTour = async (
     ws: string,
     fil: string,
-    avant: Awaited<ReturnType<typeof captureMutationTraceBase>>
+    avant: Awaited<ReturnType<typeof captureMutationTraceBase>>,
+    chemin = 'src/partage.ts'
   ): Promise<void> => {
     await appendWorkspaceMutationTrace({
       conversationId: fil,
       turnId: `tour-${fil}`,
       workspaceRoot: ws,
       source: 'chat_tool',
-      paths: ['src/partage.ts'],
+      paths: [chemin],
       before: avant
     })
   }
@@ -609,6 +610,26 @@ describe('proprietaire_fichier : à qui est ce fichier ?', () => {
     expect(fichier.fils.map((f) => [f.conversation, f.vuSeulement]).sort()).toEqual([
       ['conv-1575', true],
       ['conv-1587', true]
+    ])
+  })
+
+  it('garde tous les témoins d’un fichier SUPPRIMÉ, comme pour un fichier présent', async () => {
+    // Vrai cas du 01/01/2027 : une image supprimée par un fil, vue par quatre autres avec le même
+    // marqueur d'absence. Chaque comparaison effaçait la précédente : l'envoi d'un simple témoin
+    // était refusé (« aussi touché par … ») et une réparation partait sur le travail d'un autre.
+    donnees()
+    const ws = depot()
+    const avantLeTourDeA = await captureMutationTraceBase(ws, [])
+    const avantLeTourDeB = await captureMutationTraceBase(ws, [])
+    unlinkSync(join(ws, 'src/propre.ts'))
+    await comparaisonDeFinDeTour(ws, 'conv-a', avantLeTourDeA, 'src/propre.ts')
+    await comparaisonDeFinDeTour(ws, 'conv-b', avantLeTourDeB, 'src/propre.ts')
+
+    const [fichier] = await demander(bus(ws), ['src/propre.ts'], 'conv-a')
+
+    expect(fichier.fils.map((f) => [f.conversation, f.vuSeulement]).sort()).toEqual([
+      ['conv-a', true],
+      ['conv-b', true]
     ])
   })
 
