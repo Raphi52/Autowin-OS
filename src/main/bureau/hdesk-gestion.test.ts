@@ -7,6 +7,7 @@ import {
   bureauxGeres,
   choisirExecutable,
   creerBureau,
+  dependancesCreation,
   fermerBureauGere,
   lireGestes,
   lireRecents,
@@ -205,7 +206,10 @@ function depsCreation(
   etat: Record<string, unknown> | null,
   sortieLancement = '{"pid":4242,"horsJob":true}'
 ) {
-  const executer = vi.fn(async (_args: string[]) => ({ code: 0, sortie: sortieLancement }))
+  const executer = vi.fn(async (_args: string[], _delaiMs: number) => ({
+    code: 0,
+    sortie: sortieLancement
+  }))
   let t = 0
   const deps: DependancesCreation = {
     executer,
@@ -330,6 +334,37 @@ describe('vue Bureaux cachés — Créer', () => {
     expect(r.message).toContain('Win32_Process.Create a rendu 9')
   })
 
+  // Poste chargé (conv-630 à 646, 2026-12-31) : le lanceur détaché était tué à 30 s alors que l'application
+  // s'ouvrait ; l'agent recevait « code null », et le verdict « prêt » restait sur le disque, lu par personne.
+  it('lanceur encore en route quand le verdict arrive : le verdict compte', async () => {
+    const { deps } = depsCreation({
+      code: 0,
+      sortie: '{"id":"zox2","pid":77,"pret":true}',
+      erreur: ''
+    })
+    deps.executer = () => new Promise(() => undefined)
+    expect(await creerBureau(RACINE, demande, deps, 1000)).toMatchObject({ ok: true, pid: 77 })
+  })
+
+  it('lanceur lent : il reçoit tout le délai de la création, pas un délai plus court à lui', async () => {
+    const { deps, executer } = depsCreation({
+      code: 0,
+      sortie: '{"pid":77,"pret":true}',
+      erreur: ''
+    })
+    await creerBureau(RACINE, demande, deps, 90_000)
+    expect(executer.mock.calls[0][1]).toBe(90_000)
+  })
+
+  it('lanceur sans réponse jusqu’au bout : le dit en clair, jamais « code null »', async () => {
+    const { deps } = depsCreation(null)
+    deps.executer = async () => ({ code: null, sortie: '', interrompu: true })
+    const r = await creerBureau(RACINE, demande, deps, 90_000)
+    expect(r).toMatchObject({ ok: false, code: null })
+    expect(r.message).toMatch(/pas répondu en 90 s/)
+    expect(r.message).not.toContain('null')
+  })
+
   it('aucun verdict dans le délai : le dit, sans prétendre au succès', async () => {
     const { deps } = depsCreation(null)
     const r = await creerBureau(RACINE, demande, deps, 1000)
@@ -352,6 +387,14 @@ describe.skipIf(process.platform !== 'win32')('vue Bureaux cachés — chaîne r
     } finally {
       capteur.detruire()
     }
+  }, 30_000)
+
+  it('un processus qui dépasse son délai est dit interrompu, pas « code null » sans raison', async () => {
+    const r = await dependancesCreation().executer(
+      ['-NoProfile', '-Command', 'Start-Sleep -Seconds 20'],
+      300
+    )
+    expect(r).toMatchObject({ code: null, interrompu: true })
   }, 30_000)
 
   // Apostrophes TYPOGRAPHIQUES (’ ‘) : PowerShell les prend aussi pour des fins de chaîne. Courantes

@@ -278,9 +278,18 @@ export async function fermerBureauGere(
 export { CREATION_ATTENTE_MS }
 const CREATION_SONDE_MS = 300
 
+interface SortieLanceur {
+  code: number | null
+  sortie: string
+  interrompu?: boolean
+}
+
 export interface DependancesCreation {
-  /** Lance powershell.exe (attaché, fenêtre cachée) et rend son code et sa sortie standard. */
-  executer: (args: string[]) => Promise<{ code: number | null; sortie: string }>
+  /**
+   * Lance powershell.exe (attaché, fenêtre cachée) et rend son code et sa sortie standard.
+   * `interrompu` : arrêté par nous au bout de `delaiMs`, il n'a donc rendu aucun code.
+   */
+  executer: (args: string[], delaiMs: number) => Promise<SortieLanceur>
   /** Contenu du fichier d'état, ou null tant qu'il n'existe pas. */
   lire: (chemin: string) => Promise<string | null>
   supprimer: (chemin: string) => void
@@ -291,15 +300,15 @@ export interface DependancesCreation {
 
 export function dependancesCreation(): DependancesCreation {
   return {
-    executer: (args) =>
+    executer: (args, delaiMs) =>
       new Promise((resolve) => {
-        execFile('powershell.exe', args, { windowsHide: true, timeout: 30_000 }, (err, out) => {
+        execFile('powershell.exe', args, { windowsHide: true, timeout: delaiMs }, (err, out) => {
           const code = err
             ? typeof (err as { code?: unknown }).code === 'number'
               ? (err as { code: number }).code
               : null
             : 0
-          resolve({ code, sortie: String(out ?? '') })
+          resolve({ code, sortie: String(out ?? ''), ...(err?.killed ? { interrompu: true } : {}) })
         })
       }),
     // Pas encore écrit, ou tenu à l'instant par l'enveloppe qui l'écrit : la sonde suivante le relira.
@@ -452,6 +461,10 @@ export function interpreterCreation(id: string, etat: EtatEnveloppe): ResultatCr
  * Crée un bureau caché et y lance `executable`. Ne rend { ok: true } qu'une fois le lanceur prêt
  * (fenêtre visible ET application vivante après sa période de survie). Une demande invalide est
  * refusée sans rien lancer.
+ *
+ * Seul le verdict écrit par l'enveloppe fait foi : il est guetté PENDANT le lancement détaché. Celui-ci
+ * avait son propre délai de 30 s ; sur un poste chargé il était tué alors que l'application s'ouvrait, et
+ * l'agent recevait « code null » (mesuré le 2026-12-31 : échecs à 30,0 s, réussites jusqu'à 85 s).
  */
 export async function creerBureau(
   racine: string,
@@ -464,29 +477,46 @@ export async function creerBureau(
   const id = d.id.trim()
   const statut = deps.fichierStatut(id)
   deps.supprimer(statut)
-  const lancement = await deps.executer(argumentsLancementCreation(racine, d, statut))
-  const lance = derniereLigneJson(lancement.sortie)
-  if (typeof lance?.pid !== 'number') {
-    const cause =
-      typeof lance?.erreur === 'string'
-        ? lance.erreur
-        : `lancer-detache.ps1 a rendu le code ${lancement.code}`
-    return { ok: false, code: null, message: `Le lanceur n'a pas pu démarrer (${cause}).` }
-  }
-  const fin = deps.maintenant() + attenteMs
+  const suivi: { lancement?: SortieLanceur } = {}
+  void deps.executer(argumentsLancementCreation(racine, d, statut), attenteMs).then((l) => {
+    suivi.lancement = l
+  })
+  const secondes = Math.round(attenteMs / 1000)
+  let fin = deps.maintenant() + attenteMs
+  let pid: number | undefined
   for (;;) {
+    // Relevé AVANT la lecture : un lanceur fini entre les deux ne fait pas ignorer son verdict.
+    const { lancement } = suivi
     const etat = lireEtatEnveloppe(await deps.lire(statut))
     if (etat) {
       deps.supprimer(statut)
       return interpreterCreation(id, etat)
     }
+    if (lancement && pid === undefined) {
+      const lance = derniereLigneJson(lancement.sortie)
+      if (typeof lance?.pid !== 'number') {
+        if (lancement.interrompu) break
+        const cause =
+          typeof lance?.erreur === 'string'
+            ? lance.erreur
+            : `lancer-detache.ps1 a rendu le code ${lancement.code ?? 'inconnu'}`
+        return { ok: false, code: null, message: `Le lanceur n'a pas pu démarrer (${cause}).` }
+      }
+      // L'enveloppe est partie : elle a tout le délai pour ouvrir l'application.
+      pid = lance.pid
+      fin = deps.maintenant() + attenteMs
+    }
     if (deps.maintenant() >= fin) break
     await deps.attendre(CREATION_SONDE_MS)
   }
   deps.supprimer(statut)
+  const suite = 'Le bureau existe peut-être : regarde la liste.'
   return {
     ok: false,
     code: null,
-    message: `Le lanceur (processus ${lance.pid}) n'a rendu aucun verdict en ${Math.round(attenteMs / 1000)} s. Le bureau existe peut-être : regarde la liste.`
+    message:
+      pid === undefined
+        ? `Le lanceur n'a pas répondu en ${secondes} s : le poste est sans doute très chargé. ${suite}`
+        : `Le lanceur (processus ${pid}) n'a rendu aucun verdict en ${secondes} s. ${suite}`
   }
 }
