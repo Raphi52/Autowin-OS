@@ -47,6 +47,7 @@ const depart = corps(['un', 'deux', 'trois'])
 const duTravail = corps(['un travail', 'deux travail', 'trois travail'])
 const deLaBranche = corps(['un branche', 'deux branche', 'trois branche'])
 const RETIREES = ['un', 'deux', 'trois']
+const avance = (mot: string): string => corps(RETIREES.map((zone) => `${zone} ${mot}`))
 
 const verification = (ok = true): ExecutionEvidence => ({
   type: 'command_execution',
@@ -82,8 +83,10 @@ function monter(
   options: {
     regler?: (copie: string, signal?: AbortSignal) => Promise<void> | void
     avecSession?: boolean
-    /** Ce que la branche principale reçoit pendant que le travail attend son tour d'entrer. */
-    pendantLAttente?: string
+    /** La branche principale ne bouge pas pendant le travail : le premier conflit naît dans la file. */
+    sansConflitAuDepart?: boolean
+    /** Ce que la branche principale reçoit à chaque attente du travail avant d'entrer, dans l'ordre. */
+    pendantLAttente?: string[]
     bloquant?: boolean
   } = {}
 ) {
@@ -98,11 +101,13 @@ function monter(
     git(repo, 'commit', '-q', '-m', 'autre travail')
   }
   publier(depart)
+  const aRecevoir = [...(options.pendantLAttente ?? [])]
   const co = new RunWorktreeCoordinator({
     manager: vraiGestionnaire(repo),
     nowFn: () => 1,
     controlerLaFusion: async () => {
-      if (options.pendantLAttente) publier(options.pendantLAttente)
+      const recu = aRecevoir.shift()
+      if (recu) publier(recu)
       return { etat: 'sans-controle' }
     }
   })
@@ -126,7 +131,7 @@ function monter(
       } else {
         copie = envoi.execution?.cwd ?? ''
         ecrire(copie, duTravail)
-        publier(deLaBranche)
+        if (!options.sansConflitAuDepart) publier(deLaBranche)
       }
       return {
         provider: 'local',
@@ -294,14 +299,65 @@ describe('un lot validé dont la branche principale a changé les mêmes lignes'
     expect(sauve(banc)).toEqual({ sha: sauvegarde, contenu: duTravail.trim() })
   })
 
-  it('la branche principale avance encore pendant l’attente : refus actuel, dit clairement', async () => {
-    const banc = monter({ pendantLAttente: corps(['un encore', 'deux encore', 'trois encore']) })
+  // conv-660 : un lot fini à 18 h 51, refusé à 20 h 32 pour un conflit né dans la file, puis relancé en entier.
+  it('la branche principale avance encore pendant l’attente : réglé de nouveau, et il entre', async () => {
+    const banc = monter({ pendantLAttente: [avance('encore')] })
     const r = await banc.lancer()
+    expect(r.gateReasons).toEqual([])
+    expect(r).toMatchObject({ valid: true, gateBlocked: false })
+    // Le travail, puis un règlement avant la file et un après : jamais un second travail.
+    expect(banc.appels.map((a) => a.consigne.startsWith('CONFLIT À RÉGLER'))).toEqual([
+      false,
+      true,
+      true
+    ])
+    expect(banc.appels[2].reprise).toBe('session-du-build')
+    expect(r.costUsd).toBe(1.5)
+    for (const zone of RETIREES) {
+      expect(lu(banc.repo)).toContain(`${zone} travail`)
+      expect(lu(banc.repo)).toContain(`${zone} encore`)
+    }
+    expect(lu(banc.repo)).not.toMatch(/^[<>]{7}/m)
+    expect(r.result.match(/Conflit réglé par l’agent/g)).toHaveLength(2)
+  })
+
+  it('conflit né pendant l’attente seulement : réglé aussi', async () => {
+    const banc = monter({ sansConflitAuDepart: true, pendantLAttente: [avance('encore')] })
+    const r = await banc.lancer()
+    expect(r.gateReasons).toEqual([])
     expect(banc.appels).toHaveLength(2)
+    expect(lu(banc.repo)).toContain('un travail')
+    expect(lu(banc.repo)).toContain('un encore')
+  })
+
+  it('elle avance à chaque attente : refus après trois nouveaux règlements, dit clairement', async () => {
+    const banc = monter({ pendantLAttente: ['a', 'b', 'c', 'd', 'e'].map(avance) })
+    const r = await banc.lancer()
+    expect(banc.appels).toHaveLength(5)
     expect(r.gateBlocked).toBe(true)
     expect(r.gateReasons.join('\n')).toContain('a encore changé les mêmes lignes pendant l’attente')
     expect(r.conflitRegle).toBeUndefined()
     expect(lu(banc.repo)).not.toContain('travail')
+  })
+
+  it('l’utilisateur arrête pendant un règlement né dans la file : rien n’entre, travail gardé', async () => {
+    const arret = new AbortController()
+    const banc = monter({
+      sansConflitAuDepart: true,
+      pendantLAttente: [avance('encore')],
+      regler: async (_copie, signal) => {
+        arret.abort(new Error('arrêt demandé'))
+        await new Promise((_, reject) => {
+          if (signal?.aborted) reject(new Error('coupé'))
+          signal?.addEventListener('abort', () => reject(new Error('coupé')))
+        })
+      }
+    })
+    const r = await banc.lancer(arret.signal).catch(() => undefined)
+    expect(r?.valid ?? false).toBe(false)
+    expect(banc.appels).toHaveLength(2)
+    expect(lu(banc.repo)).not.toContain('travail')
+    expect(sauve(banc).contenu).toBe(duTravail.trim())
   })
 
   it('quota épuisé pendant le règlement : refus actuel, avec sa raison, travail d’avant rendu', async () => {

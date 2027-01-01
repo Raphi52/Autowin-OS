@@ -69,7 +69,9 @@ export async function reglerAvantLaFin(e: {
   result.trace.push(etape)
   e.onStep?.(etape)
   if (issue.etat === 'refuse') return detail
-  result.conflitRegle = phraseDuConflitRegle(issue.conflit)
+  // Un second règlement, après l'attente dans la file, s'ajoute au premier.
+  const phrase = phraseDuConflitRegle(issue.conflit)
+  result.conflitRegle = result.conflitRegle ? `${result.conflitRegle}\n${phrase}` : phrase
   return undefined
 }
 

@@ -45,6 +45,12 @@ interface RappelsDePublication {
   onPublished?: (publication: PublicationExacte) => void | Promise<void>
 }
 
+/**
+ * Combien de fois un conflit né PENDANT l'attente est réglé avant de renoncer. Chaque entrée retentée prend
+ * tout ce qui est entré entre-temps ; au-delà, la branche bouge plus vite que le travail.
+ */
+const REGLEMENTS_DANS_LA_FILE_MAX = 3
+
 export interface OptionsDeFin extends RappelsDePublication {
   /**
    * `false` : le travail n'est PAS fusionné dans la base et sa copie est CONSERVÉE. C'est le cas d'un run
@@ -55,6 +61,11 @@ export interface OptionsDeFin extends RappelsDePublication {
   retainGreen?: boolean
   /** Run SUSPENDU (mur de quota) : rouge, mais pas refusé. Sa copie reste en place, même vide. */
   suspendu?: boolean
+  /**
+   * Fait régler, hors de la file, un conflit apparu pendant que le travail y attendait son tour. `true` :
+   * la copie est réunie à la branche, l'entrée est retentée. Sinon le refus habituel suit.
+   */
+  reglerLeConflit?: () => Promise<boolean>
 }
 
 export interface RefusDIntegration {
@@ -197,10 +208,19 @@ export class FinalisationDesRuns {
       tracked.files = await this.mesurer(runId)
       this.suivi.persist(tracked, 'green', 'integrating')
       const publication = this.suivreLaPublication(tracked)
-      const res = await this.fusionner(runId, {
-        ...optionsDeFusion(tracked),
-        ...publication.rappels
-      })
+      const entrer = (): Promise<FinalizeResult> =>
+        this.fusionner(runId, { ...optionsDeFusion(tracked), ...publication.rappels })
+      let res = await entrer()
+      // AVANT `conclure`, qui range la copie : l'agent y règle les zones, puis le travail reprend la file.
+      // Sans cela, un lot fini repartait en entier pour quelques lignes (conv-660 : deux heures de plus).
+      for (
+        let fois = 0;
+        res.outcome === 'conflict' &&
+        fois < REGLEMENTS_DANS_LA_FILE_MAX &&
+        (await options.reglerLeConflit?.());
+        fois += 1
+      )
+        res = await entrer()
       await this.conclure(tracked, res, publication.preparee())
       this.suivi.emit()
       return res

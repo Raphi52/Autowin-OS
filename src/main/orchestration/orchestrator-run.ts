@@ -31,6 +31,7 @@ import type { RunLifecycleEvent } from '../../shared/run-execution'
 import type { WorktreeAgentActivity } from '../../shared/worktree-activity-model'
 import { allocateExecutionTopology } from './execution-quote'
 import { protegerRappel } from '../gel/observabilite-non-bloquante'
+import { raisonDeLErreur } from '../../shared/raison-de-l-erreur'
 import { annoncerLeReglement, reglerAvantLaFin } from './reglement-avant-fin'
 import type { RepriseDuBuild } from '../store/reglement-de-conflit'
 import { attendSaPublication, causeDInterruption } from './classe-terminale-echec'
@@ -363,6 +364,18 @@ export async function run(
   let produced: OrchestrationResult | undefined
   // Pourquoi un conflit vu avant la fin n'a pas pu être réglé : dit seulement si l'entrée est refusée.
   let motifDuConflitNonRegle: string | undefined
+  let reprendreLeBuild: RepriseDuBuild | undefined
+  const reglerLeConflit = (result: OrchestrationResult): Promise<string | undefined> =>
+    reglerAvantLaFin({
+      worktrees: this.deps.worktrees,
+      runId,
+      task,
+      result,
+      reprendre: reprendreLeBuild,
+      signal,
+      quote: executionQuote,
+      onStep
+    })
   // Photo de l'arbre AVANT le run → la clôture ne publiera que le delta produit par ce run.
   this.deps.closeGreenRun?.begin(runId)
   // SURVIE : l'acquis n'était persisté qu'à la FIN d'une phase. Un run tué avant la première (le cas
@@ -613,7 +626,6 @@ export async function run(
         }
       }
     }
-    let reprendreLeBuild: RepriseDuBuild | undefined
     const result = await this.runInner(
       task,
       workCwd,
@@ -637,16 +649,7 @@ export async function run(
     )
     // Un travail retenu dans sa copie n'entre pas dans la branche principale : rien à régler.
     if (!result.gateBlocked && isolatedCwd && runOptions.publication !== 'hold') {
-      motifDuConflitNonRegle = await reglerAvantLaFin({
-        worktrees: this.deps.worktrees,
-        runId,
-        task,
-        result,
-        reprendre: reprendreLeBuild,
-        signal,
-        quote: executionQuote,
-        onStep
-      })
+      motifDuConflitNonRegle = await reglerLeConflit(result)
     }
     green = !result.gateBlocked
     produced = result
@@ -660,11 +663,6 @@ export async function run(
     const lectureDeFond = this.lecturesDeFondByRun.get(runId)
     this.lecturesDeFondByRun.delete(runId)
     if (lectureDeFond) await lectureDeFond
-    this.processObservers.delete(runId)
-    this.causalWatchPathsByRun.delete(runId)
-    this.costContextByRun.delete(runId)
-    this.learningOraclesByRun.delete(runId)
-    this.basculesDitesByRun.delete(runId)
     // Le bureau caché du run se ferme à la fin, quelle que soit l'issue (lot 1). Sans
     // conversation, hdesk-lancer refuse de lancer : rien à fermer. Non attendu, jamais levé.
     if (conversationId && this.deps.fermerBureauCache) {
@@ -763,6 +761,18 @@ export async function run(
       merge: retained ? false : green,
       ...(retained ? { retainGreen: true } : {}),
       ...(murDeQuota ? { suspendu: true } : {}),
+      // Le conflit peut aussi naître pendant l'attente dans la file, après le règlement d'avant la fin.
+      reglerLeConflit: async (): Promise<boolean> => {
+        // Un premier règlement refusé (session absente, trop de zones) le serait de nouveau.
+        if (!produced || motifDuConflitNonRegle) return false
+        try {
+          motifDuConflitNonRegle = await reglerLeConflit(produced)
+        } catch (erreur) {
+          // L'arrêt demandé : la copie est déjà rendue, le refus habituel garde le travail.
+          motifDuConflitNonRegle = `Conflit non réglé avant l’entrée : ${raisonDeLErreur(erreur)}.`
+        }
+        return motifDuConflitNonRegle === undefined
+      },
       onPublished
     }
     // L'activite est lue AVANT `end` : la finalisation supprime la copie, donc apres l'appel on ne
@@ -794,9 +804,19 @@ export async function run(
       activityBeforeFinalize !== undefined &&
       copieMesureeVide &&
       hasVerifiedExternalGitMutation(executionEvidence, this.deps.executionWorkspace)
-    const finalized = this.deps.worktrees?.endAsync
-      ? await this.deps.worktrees.endAsync(runId, finalizeOptions)
-      : this.deps.worktrees?.end?.(runId, finalizeOptions)
+    let finalized: unknown
+    try {
+      finalized = this.deps.worktrees?.endAsync
+        ? await this.deps.worktrees.endAsync(runId, finalizeOptions)
+        : this.deps.worktrees?.end?.(runId, finalizeOptions)
+    } finally {
+      // Gardés jusqu'ici : la fin peut encore rappeler l'agent, dont l'appel se compte et s'observe par eux.
+      this.processObservers.delete(runId)
+      this.causalWatchPathsByRun.delete(runId)
+      this.costContextByRun.delete(runId)
+      this.learningOraclesByRun.delete(runId)
+      this.basculesDitesByRun.delete(runId)
+    }
     endReturned = true
     const finalizeOutcome =
       typeof finalized === 'object' && finalized !== null

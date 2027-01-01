@@ -1161,6 +1161,8 @@ export interface RunWorktrees {
       retainGreen?: boolean
       /** Run suspendu par le mur de quota : copie gardée pour la reprise, jamais classée triée. */
       suspendu?: boolean
+      /** La branche a changé les mêmes lignes pendant l'attente : `true` = réglé, l'entrée est retentée. */
+      reglerLeConflit?: () => Promise<boolean>
       onPrepared?: (publication: { baseSha: string; agentSha: string }) => void
       onPublished?: (publication: { baseSha: string; agentSha: string }) => void | Promise<void>
     }
