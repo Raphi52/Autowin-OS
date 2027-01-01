@@ -67,13 +67,16 @@ function sondeParent(parametres) {
       pendant: window.__phase
     })
     if (message.etat === 'pret') {
+      const theme = outils.lireThemePourPage(hote)
+      if (parametres.hauteurFil > 0)
+        theme.variables[outils.VARIABLE_HAUTEUR_DU_FIL] = `${parametres.hauteurFil}px`
       cadre.contentWindow.postMessage(
         {
           type: 'autowin-scene-3d',
           page: {
             html: parametres.html,
             style: outils.STYLE_PAGE_INTERACTIVE,
-            theme: outils.lireThemePourPage(hote),
+            theme,
             stockage
           }
         },
@@ -597,6 +600,7 @@ app
         `${config.protocole}\n;(${sondeParent.toString()})(${JSON.stringify({
           html: config.html,
           react: config.react,
+          hauteurFil: config.hauteurFil,
           url: urlScene
         })})`
       )

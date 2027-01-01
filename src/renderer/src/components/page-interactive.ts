@@ -452,6 +452,39 @@ export function lireThemePourPage(element: Element): ThemePage {
   return { variables, colorScheme }
 }
 
+/**
+ * La hauteur visible du fil, offerte a la page : son cadre suit son contenu, elle ne peut donc pas la
+ * mesurer elle-meme (`100vh` y vaut sa propre hauteur). Une page qui doit tenir d'un seul regard borne
+ * sa hauteur avec `var(--aw-hauteur-fil, <repli>)` (le tri de /swipe).
+ */
+export const VARIABLE_HAUTEUR_DU_FIL = '--aw-hauteur-fil'
+
+/** Place visible pour la page, marges du fil et barre du bloc retirees ; null hors d'un fil affiche. */
+export function hauteurDuFilPourPage(hote: HTMLElement): number | null {
+  const fil = hote.closest<HTMLElement>('.chat-scroll')
+  // Un fil masque mesure 0 : la page garde alors sa derniere hauteur.
+  if (!fil || fil.clientHeight === 0) return null
+  const px = (valeur: string): number => Number.parseFloat(valeur) || 0
+  const duFil = getComputedStyle(fil)
+  const duBloc = getComputedStyle(hote)
+  const barre = hote.querySelector<HTMLElement>('.bloc-html-interactif__barre')
+  const pris =
+    px(duFil.paddingTop) +
+    px(duFil.paddingBottom) +
+    px(duBloc.marginTop) +
+    px(duBloc.marginBottom) +
+    (barre ? barre.offsetHeight + px(getComputedStyle(barre).marginTop) : 0)
+  return Math.max(0, Math.floor(fil.clientHeight - pris))
+}
+
+/** Le theme de la page, avec la hauteur visible du fil quand elle est connue. */
+export function lireThemeEtHauteurDuFil(hote: HTMLElement): ThemePage {
+  const theme = lireThemePourPage(hote)
+  const hauteur = hauteurDuFilPourPage(hote)
+  if (hauteur !== null) theme.variables[VARIABLE_HAUTEUR_DU_FIL] = `${hauteur}px`
+  return theme
+}
+
 /*
  * CARROUSEL /draft (scripts/draft-carrousel.mjs) : seule la proposition affichee travaille.
  *

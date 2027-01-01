@@ -36,6 +36,7 @@ import {
   SANDBOX_PAGE_INTERACTIVE,
   SEUIL_PAGE_FIGEE_MS,
   STYLE_PAGE_INTERACTIVE,
+  VARIABLE_HAUTEUR_DU_FIL,
   ajouterAvis,
   chargerStockageDeLaPage,
   defilerLeFilVers,
@@ -44,6 +45,7 @@ import {
   gesteRecentDeLUtilisateur,
   hauteurConnueDeLaPage,
   lireMessagePage,
+  lireThemeEtHauteurDuFil,
   lireThemePourPage,
   nomFichierDePage,
   pageIsoleePour,
@@ -235,7 +237,7 @@ export function BlocHtmlInteractif({ html }: { html: string }): React.JSX.Elemen
                 page: {
                   html,
                   style: STYLE_PAGE_INTERACTIVE,
-                  theme: lireThemePourPage(hote),
+                  theme: lireThemeEtHauteurDuFil(hote),
                   stockage
                 }
               },
@@ -417,17 +419,28 @@ export function BlocHtmlInteractif({ html }: { html: string }): React.JSX.Elemen
   }
 
   // Changement de theme (attributs de la racine, theme-mode.ts) : la page suit sans se recharger.
+  // Changement de hauteur du fil (fenetre, saisie qui grandit) : seulement pour une page qui s'en
+  // sert, les autres se redessineraient pour rien (`aw-theme`).
   useEffect(() => {
-    if (!monte || typeof MutationObserver === 'undefined') return
-    const observateur = new MutationObserver(() => {
+    if (!monte) return
+    const envoyer = (): void => {
       const cadre = cadreRef.current?.contentWindow
       const hote = hoteRef.current
       if (!cadre || !hote) return
-      cadre.postMessage({ type: TYPE_MESSAGE_SCENE_3D, theme: lireThemePourPage(hote) }, '*')
-    })
-    observateur.observe(document.documentElement, { attributes: true })
-    return () => observateur.disconnect()
-  }, [monte])
+      cadre.postMessage({ type: TYPE_MESSAGE_SCENE_3D, theme: lireThemeEtHauteurDuFil(hote) }, '*')
+    }
+    const attributs = typeof MutationObserver === 'undefined' ? null : new MutationObserver(envoyer)
+    attributs?.observe(document.documentElement, { attributes: true })
+    const fil = html.includes(VARIABLE_HAUTEUR_DU_FIL)
+      ? hoteRef.current?.closest('.chat-scroll')
+      : null
+    const taille = fil && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(envoyer) : null
+    if (fil) taille?.observe(fil)
+    return () => {
+      attributs?.disconnect()
+      taille?.disconnect()
+    }
+  }, [monte, html])
 
   const boutonCorriger = (probleme: string): React.JSX.Element | null =>
     remplirSaisie ? (
