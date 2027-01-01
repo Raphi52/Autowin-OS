@@ -8,10 +8,13 @@ ATTENDRE LA FIN d'un travail lancé ailleurs et rendre la main AUSSITÔT, au lie
   confondre la fin avec un trou entre deux commandes d'une série).
 - -Motif : fini dès que le journal contient ce texte. A préférer quand une série rouvre le même
   journal à chaque étape. Si plus personne ne tient le journal depuis 60 s, l'attente s'arrête (code 4).
+- Un fichier .output (travail lancé en fond par un agent) : rend aussi la main dès qu'un AUTRE travail du même
+  dossier, encore en cours au départ, finit. Un agent qui attend le plus long laisserait sinon dormir un échec
+  déjà sorti, et ne lirait pas ses messages.
 - -Id : fini quand ce processus Windows s'arrête.
 
 Codes : 0 fini · 2 journal ou processus introuvable, ou journal de la commande qui appelle ce script · 3 délai atteint, le travail tourne encore ·
-4 plus personne n'écrit et le motif n'est jamais venu.
+4 plus personne n'écrit et le motif n'est jamais venu · 5 un autre travail du même agent vient de finir, celui-ci tourne encore.
 
 « Qui tient ce fichier » vient du gestionnaire de redémarrage de Windows : il n'ouvre pas le fichier,
 donc n'empêche jamais le travail attendu d'y écrire.
@@ -109,6 +112,16 @@ if ([QuiTient]::Lesquels($Journal) | Where-Object { $lignee -contains $_ }) {
   Rendre 2 'ce journal est celui de ta propre commande : donne le fichier annoncé au lancement du travail attendu'
 }
 
+# Les autres travaux en cours : les seuls dont la fin est une nouvelle. Fichier -> depuis quand plus personne ne le tient.
+$autres = @{}
+if ([IO.Path]::GetExtension($Journal) -eq '.output') {
+  foreach ($f in Get-ChildItem -LiteralPath (Split-Path $Journal) -Filter '*.output' -File) {
+    if ($f.FullName -eq $Journal) { continue }
+    $tenants = [QuiTient]::Lesquels($f.FullName)
+    if ($tenants.Count -and -not ($tenants | Where-Object { $lignee -contains $_ })) { $autres[$f.FullName] = $null }
+  }
+}
+
 $libreDepuis = $null
 while ($true) {
   # Lu AVANT le motif : ce qui s'écrit entre les deux est revu au tour suivant.
@@ -118,6 +131,17 @@ while ($true) {
     $libre = ((Get-Date) - $libreDepuis).TotalSeconds
     if (-not $Motif -and $libre -ge 6) { Rendre 0 'plus aucun processus ne tient le journal' }
     if ($Motif -and $libre -ge 60) { Rendre 4 "plus personne n'écrit, motif jamais venu" }
+  }
+  # Après le travail attendu : s'ils finissent ensemble, c'est lui qu'on annonce.
+  foreach ($f in @($autres.Keys)) {
+    if (-not (Test-Path -LiteralPath $f)) { $autres.Remove($f); continue }
+    if ([QuiTient]::Lesquels($f).Count) { $autres[$f] = $null }
+    elseif (-not $autres[$f]) { $autres[$f] = Get-Date }
+    elseif (-not $libreDepuis -and ((Get-Date) - $autres[$f]).TotalSeconds -ge 6) {
+      $attendu = $Journal
+      $Journal = $f
+      Rendre 5 "un autre de tes travaux vient de finir : $f. Traite son résultat, puis reprends l'attente de $attendu, qui tourne encore"
+    }
   }
   if ((Get-Date) -gt $limite) { Rendre 3 'délai atteint, le travail tourne encore' }
   Start-Sleep -Seconds 2
