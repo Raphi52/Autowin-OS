@@ -1,34 +1,50 @@
-import { describe, expect, it } from 'vitest'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-/**
- * Le corps d'un canal, borne par le canal SUIVANT quel qu'il soit.
- *
- * Bornee par un canal NOMME, la tranche cassait au premier demenagement : les canaux de prerequis
- * ont quitte `index.ts` pour `src/main/ipc/preflight.ts` le 2026-09-02 et `os:roles` ne les suivait
- * plus. Le voisin n'est pas le contrat — la garde AVANT la dependance l'est.
- */
-function handlerBody(source: string, channel: string): string {
-  const start = source.indexOf(`ipcMain.handle('${channel}'`)
-  expect(start).toBeGreaterThanOrEqual(0)
-  const suivant = source.indexOf('ipcMain.handle(', start + 1)
-  return source.slice(start, suivant < 0 ? undefined : suivant)
-}
+const etat = vi.hoisted(() => ({
+  canaux: new Map<string, (...args: unknown[]) => unknown>(),
+  diagnostiquer: vi.fn(async () => ({ ok: true })),
+  dernier: vi.fn(() => ({ ok: true })),
+  garde: vi.fn()
+}))
+vi.mock('electron', () => ({
+  ipcMain: {
+    handle: (canal: string, geste: (...args: unknown[]) => unknown) => etat.canaux.set(canal, geste)
+  },
+  BrowserWindow: { getAllWindows: () => [] }
+}))
+vi.mock('./preflight-probes', () => ({
+  runAppPreflight: etat.diagnostiquer,
+  getLastAppPreflightResult: etat.dernier,
+  appPreflightProbes: vi.fn()
+}))
+vi.mock('./preflight-repair', () => ({ repairPreflightCheck: vi.fn() }))
+vi.mock('../ipc/ipc-senders', () => ({ assertTrustedRendererSender: etat.garde }))
+
+import { registerPreflightIpc } from '../ipc/preflight'
+
+const EVENEMENT = { senderFrame: { url: 'https://ailleurs.example' } }
 
 describe('preflight IPC trust contract', () => {
-  it('garde le recheck et la lecture courante avant toute dépendance', () => {
-    // La ZONE du process principal, pas un chemin : `index.ts` plus les modules qui en sont sortis.
-    const source = sourceProcessPrincipal()
-    const recheck = handlerBody(source, 'preflight:recheck')
-    const current = handlerBody(source, 'preflight:current')
+  beforeEach(() => {
+    vi.clearAllMocks()
+    etat.garde.mockReset()
+    registerPreflightIpc({ preflightProviderOptions: () => ({ standbyProviders: [] }) })
+  })
 
-    expect(recheck).toContain("assertTrustedRendererSender(event, 'Preflight')")
-    expect(recheck.indexOf('assertTrustedRendererSender')).toBeLessThan(
-      recheck.indexOf('runAppPreflight')
-    )
-    expect(current).toContain("assertTrustedRendererSender(event, 'Preflight')")
-    expect(current.indexOf('assertTrustedRendererSender')).toBeLessThan(
-      current.indexOf('getLastAppPreflightResult')
-    )
+  it.each([
+    ['preflight:recheck', etat.diagnostiquer],
+    ['preflight:current', etat.dernier]
+  ])('%s : un expéditeur refusé n’atteint jamais la dépendance', async (canal, dependance) => {
+    const jouer = async (): Promise<unknown> => etat.canaux.get(canal)!(EVENEMENT)
+    etat.garde.mockImplementationOnce(() => {
+      throw new Error('origine refusée')
+    })
+    await expect(jouer()).rejects.toThrow('origine refusée')
+    expect(etat.garde).toHaveBeenCalledWith(EVENEMENT, 'Preflight')
+    expect(dependance).not.toHaveBeenCalled()
+
+    // Jumeau accepté : l'expéditeur reconnu reçoit le résultat.
+    expect(await jouer()).toEqual({ ok: true })
+    expect(dependance).toHaveBeenCalledTimes(1)
   })
 })

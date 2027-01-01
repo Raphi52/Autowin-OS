@@ -1,70 +1,104 @@
-import { describe, expect, it } from 'vitest'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AutowinOS } from '../app/os'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { registerProvidersIpc } from '../ipc/providers'
+import { ProviderStateStore } from './provider-state-store'
+import type { SendOptions, SendResult } from './types'
+
+const canaux = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
+vi.mock('electron', () => ({ ipcMain: { handle: canaux.set.bind(canaux) } }))
+vi.mock('../ipc/ipc-senders', () => ({ assertTrustedRendererSender: vi.fn() }))
 
 /**
- * Contrat de SOURCE sur la borne du probe provider (zone du process principal).
+ * LE BOUTON « TESTER » D'UN FOURNISSEUR, joué par son vrai canal.
  *
- * Pourquoi un test sur le texte source plutot que sur le comportement : ce message n'est emis
- * qu'apres 20 s d'attente reelle d'un appel provider. Le simuler demanderait d'injecter l'horloge et
- * le registre dans `probeProviderConnection`, une restructuration hors de proportion avec l'enjeu.
- * Ce qui est verifiable a cout nul, en revanche, c'est l'invariant qui compte.
- *
- * L'invariant piegeur : le `catch` en aval classe le resultat en lisant le MESSAGE d'erreur, et
- * cherche `authenticate|oauth|expired|not logged|login`. Si une reecriture future glissait l'un de ces
- * mots dans le message de timeout (« session expired ? », « login timeout »…), un provider qui ne
- * REPOND PAS serait silencieusement classe « session expiree » — donc l'UI proposerait de se
- * reconnecter alors que le service est juste muet. Ce test ferme cette porte.
+ * Le piège : une erreur est rangée en lisant son MESSAGE. Si celui de l'attente dépassée contenait un
+ * mot comme « login », un service simplement muet serait affiché « session expirée », et l'interface
+ * proposerait de se reconnecter pour rien.
  */
-/*
- * La sonde a quitte `index.ts` pour `src/main/ipc/providers.ts` le 2026-09-02, avec les canaux
- * dont elle etait le seul appelant. On lit donc la ZONE du process principal : un contrat qui lit
- * « le process principal » doit suivre le demenagement, sinon il rougit sans qu'aucun invariant
- * n'ait bouge.
- */
-const source = sourceProcessPrincipal()
+const BORNE_MS = 20_000
 
-/** Les mots sur lesquels le `catch` de `probeProviderConnection` bascule vers « expire ». */
-const MOTS_QUI_RECLASSENT = ['authenticate', 'oauth', 'expired', 'not logged', 'login']
+let dossier = ''
+beforeEach(() => {
+  dossier = mkdtempSync(join(tmpdir(), 'sonde-fournisseur-'))
+  vi.useFakeTimers()
+})
+afterEach(() => {
+  vi.useRealTimers()
+  supprimerArbre(dossier)
+})
 
-function messageDuTimeout(): string {
-  const found = source.match(/reject\(new Error\(`([^`]*apres[^`]*)`\)\)/)
-  return found?.[1] ?? ''
+type Envoi = (opts: SendOptions) => Promise<Partial<SendResult>>
+
+/** Lance la sonde de Codex, dont le modèle répond par `envoi`. */
+function sonder(envoi: Envoi) {
+  const devis = vi.fn()
+  const send = vi.fn((_id: string, _messages: unknown, opts: SendOptions) => envoi(opts))
+  const store = new ProviderStateStore(join(dossier, 'etats.json'))
+  registerProvidersIpc({
+    os: {
+      registry: { send, configurerFast: vi.fn(), quandAppelReussi: vi.fn() },
+      roles: { getCatalog: () => [] },
+      executionSupervisor: {
+        run: (quote: unknown, _signal: unknown, appel: () => unknown) => {
+          devis(quote)
+          return appel()
+        }
+      }
+    } as unknown as AutowinOS,
+    providerStateStore: store,
+    broadcast: vi.fn()
+  })
+  const resultat = canaux.get('os:providerTest')!({}, 'codex') as Promise<{ status: string }>
+  return { resultat, send, devis, retenu: () => store.get('codex').lastProbe?.status }
 }
 
-describe('borne du probe provider — le message doit rester diagnostique', () => {
-  it('le test explicite du provider passe par ExecutionSupervisor', () => {
-    const probe = source.match(/async function probeProviderConnection[\s\S]*?\n}/)?.[0] ?? ''
-    expect(probe).toContain('executionSupervisor.run(')
-    expect(probe).toContain('maxProviderCalls: 1')
+const muet: Envoi = () => new Promise(() => undefined)
+
+describe('sonde d’un fournisseur — un service muet n’est pas une session expirée', () => {
+  it('sans réponse après 20 s : statut inconnu, et retenu comme tel', async () => {
+    const sonde = sonder(muet)
+    await vi.advanceTimersByTimeAsync(BORNE_MS)
+    await expect(sonde.resultat).resolves.toMatchObject({ provider: 'codex', status: 'unknown' })
+    expect(sonde.retenu()).toBe('unknown')
   })
 
-  it('la constante est NOMMEE, plus un nombre nu dans l’appel', () => {
-    expect(source).toContain('const PROVIDER_PROBE_TIMEOUT_MS = 20_000')
-    // La constante doit etre CONSOMMEE, pas seulement declaree : declaration + message + delai = 3.
-    // (Compter plutot que matcher une fenetre autour de `setTimeout` : un commentaire insere entre les
-    // deux ferait tomber un tel motif sans qu'aucun invariant reel ne soit casse.)
-    expect(source.split('PROVIDER_PROBE_TIMEOUT_MS').length - 1).toBeGreaterThanOrEqual(3)
-    // Et la valeur nue ne doit pas revenir en dur dans un setTimeout.
-    expect(source).not.toMatch(/setTimeout\([^)]*,\s*20000\s*\)/)
+  it('l’appel est alors arrêté, pas avant, avec un motif qui nomme le fournisseur et le délai', async () => {
+    const sonde = sonder(muet)
+    const signal = sonde.send.mock.calls[0]![2].signal!
+    await vi.advanceTimersByTimeAsync(BORNE_MS - 1)
+    expect(signal.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(signal.aborted).toBe(true)
+    expect(signal.reason).toContain('codex')
+    expect(signal.reason).toContain(String(BORNE_MS))
+    await sonde.resultat
   })
 
-  it('le message NOMME le provider et le delai', () => {
-    const message = messageDuTimeout()
-    expect(message).not.toBe('')
-    expect(message).toContain('${id}')
-    expect(message).toContain('${PROVIDER_PROBE_TIMEOUT_MS}')
-  })
-
-  it('le message ne contient AUCUN mot qui le ferait passer pour une session expiree', () => {
-    const message = messageDuTimeout().toLowerCase()
-    expect(message).not.toBe('')
-    for (const mot of MOTS_QUI_RECLASSENT) {
-      expect(message).not.toContain(mot)
+  it.each(['authenticate', 'OAuth', 'expired', 'not logged', 'login'])(
+    'jumeau — « %s », en erreur ou en réponse : la session est bien expirée',
+    async (mot) => {
+      const enErreur = sonder(() => Promise.reject(new Error(`please ${mot} again`)))
+      await expect(enErreur.resultat).resolves.toMatchObject({ status: 'expired' })
+      const enReponse = sonder(async () => ({ text: `please ${mot} again` }))
+      await expect(enReponse.resultat).resolves.toMatchObject({ status: 'expired' })
     }
+  )
+
+  it('une réponse normale confirme la connexion et désarme le délai', async () => {
+    const sonde = sonder(async () => ({ text: 'pong' }))
+    await expect(sonde.resultat).resolves.toMatchObject({ status: 'authenticated' })
+    expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('le `catch` classe bien sur ces mots — sinon ce test garderait une porte qui n’existe plus', () => {
-    // Si cette regex disparait du source, l'invariant ci-dessus perd son objet : il faut le savoir.
-    expect(source).toContain('/authenticate|oauth|expired|not logged|login/.test(message)')
+  it('la sonde passe par le superviseur, avec droit à un seul appel', async () => {
+    const sonde = sonder(async () => ({ text: 'pong' }))
+    await sonde.resultat
+    expect(sonde.devis).toHaveBeenCalledOnce()
+    expect(sonde.devis.mock.calls[0]![0]).toMatchObject({ limits: { maxProviderCalls: 1 } })
+    expect(sonde.send).toHaveBeenCalledOnce()
   })
 })

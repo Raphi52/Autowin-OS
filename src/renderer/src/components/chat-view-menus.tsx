@@ -1,3 +1,4 @@
+import { Glyphe } from '../apparence/icones'
 import { texteFil } from './chat-view-outils'
 import { traduireChatFilsEtLots } from '../textes-ecrans/chat-fils-et-lots'
 import { langueCourante } from '../langue'
@@ -94,7 +95,7 @@ export function MenuDossierConversation({
             }}
           >
             <span className="conv-menu-ic" aria-hidden="true">
-              💻
+              <Glyphe>💻</Glyphe>
             </span>
             This computer
           </button>
@@ -117,7 +118,7 @@ export function MenuDossierConversation({
               }}
             >
               <span className="conv-menu-ic" aria-hidden="true">
-                🗂
+                <Glyphe>🗂</Glyphe>
               </span>
               {texteFil('dossiers.parDefaut', { nom: nomDeDossier(defaultWorkspace.trim()) })}
             </button>
@@ -143,7 +144,7 @@ export function MenuDossierConversation({
                   }}
                 >
                   <span className="conv-menu-ic" aria-hidden="true">
-                    🗂
+                    <Glyphe>🗂</Glyphe>
                   </span>
                   {chemin}
                 </button>
@@ -159,7 +160,7 @@ export function MenuDossierConversation({
                     oublierDossier(chemin)
                   }}
                 >
-                  ✕
+                  <Glyphe>✕</Glyphe>
                 </button>
               </div>
             ))
@@ -177,7 +178,7 @@ export function MenuDossierConversation({
             }}
           >
             <span className="conv-menu-ic" aria-hidden="true">
-              📁
+              <Glyphe>📁</Glyphe>
             </span>
             {texteFil('dossiers.parcourir')}
           </button>
@@ -213,7 +214,7 @@ export function MenuDossierConversation({
             }}
           >
             <span className="conv-menu-ic" aria-hidden="true">
-              🗂
+              <Glyphe>🗂</Glyphe>
             </span>
             {nomDeDossier(chemin)}
           </button>
@@ -232,7 +233,7 @@ export function MenuDossierConversation({
             }}
           >
             <span className="conv-menu-ic" aria-hidden="true">
-              🏷
+              <Glyphe>🏷</Glyphe>
             </span>
             {libelle}
           </button>
@@ -244,7 +245,7 @@ export function MenuDossierConversation({
             onClick={() => setSaisieCategorie('')}
           >
             <span className="conv-menu-ic" aria-hidden="true">
-              ＋
+              <Glyphe>＋</Glyphe>
             </span>
             {texteFil('dossiers.nouvelleCategorie')}
           </button>
@@ -434,7 +435,7 @@ export function MenuConversation({
           }}
         >
           <span className="conv-menu-ic" aria-hidden="true">
-            ✎
+            <Glyphe>✎</Glyphe>
           </span>
           {texteFil('menu.renommer')}
         </button>
@@ -452,7 +453,7 @@ export function MenuConversation({
           }}
         >
           <span className="conv-menu-ic" aria-hidden="true">
-            🗂
+            <Glyphe>🗂</Glyphe>
           </span>
           {texteFil('liste.rangerCategorie')}
         </button>
@@ -477,7 +478,7 @@ export function MenuConversation({
             }}
           >
             <span className="conv-menu-ic" aria-hidden="true">
-              ↩
+              <Glyphe>↩</Glyphe>
             </span>
             {texteFil('menu.sortirDossier')}
           </button>
@@ -496,7 +497,7 @@ export function MenuConversation({
           }}
         >
           <span className="conv-menu-ic" aria-hidden="true">
-            ★
+            <Glyphe>★</Glyphe>
           </span>
           {convMenu.conv.surlignee
             ? texteFil('menu.retirerSurlignage')
@@ -512,7 +513,7 @@ export function MenuConversation({
           }}
         >
           <span className="conv-menu-ic" aria-hidden="true">
-            {convMenu.conv.inactive ? '●' : '○'}
+            <Glyphe>{convMenu.conv.inactive ? '●' : '○'}</Glyphe>
           </span>
           {convMenu.conv.inactive ? texteFil('liste.desarchiver') : texteFil('liste.archiver')}
         </button>
@@ -528,7 +529,7 @@ export function MenuConversation({
           }}
         >
           <span className="conv-menu-ic" aria-hidden="true">
-            {convMenu.conv.prive ? '◉' : '◌'}
+            <Glyphe>{convMenu.conv.prive ? '◉' : '◌'}</Glyphe>
           </span>
           {convMenu.conv.prive ? texteFil('menu.retirerPrive') : texteFil('menu.marquerPrive')}
         </button>
@@ -543,7 +544,7 @@ export function MenuConversation({
           }}
         >
           <span className="conv-menu-ic" aria-hidden="true">
-            ⚑
+            <Glyphe>⚑</Glyphe>
           </span>
           {texteFil('menu.signaler')}
         </button>
@@ -560,7 +561,7 @@ export function MenuConversation({
             }}
           >
             <span className="conv-menu-ic" aria-hidden="true">
-              ⇪
+              <Glyphe>⇪</Glyphe>
             </span>
             {traduireChatFilsEtLots('export.menu', langueCourante())}
           </button>
@@ -581,7 +582,7 @@ export function MenuConversation({
             }}
           >
             <span className="conv-menu-ic" aria-hidden="true">
-              ☑
+              <Glyphe>☑</Glyphe>
             </span>
             {texteFil('menu.selectionner')}
           </button>
@@ -596,7 +597,7 @@ export function MenuConversation({
           }}
         >
           <span className="conv-menu-ic" aria-hidden="true">
-            🗑
+            <Glyphe>🗑</Glyphe>
           </span>
           {texteFil('menu.supprimer')}
         </button>

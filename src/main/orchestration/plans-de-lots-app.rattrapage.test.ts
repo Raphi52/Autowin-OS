@@ -11,9 +11,6 @@ import { CoordinateurDesPlans, type DepsPlans } from './plans-de-lots-app'
  * dans le fil d'un lot en échec le passe « fait » ; une simple réponse dans ce fil ne change rien.
  */
 
-const REFUS =
-  'refusé par le contrôle final : Échec déjà déclaré ; Promis mais pas fait : « Cible nommee dans la demande reellement modifiee : src/main/crash-handlers.ts ».'
-
 const planDeDeux = {
   titre: 'Coffre',
   parallele: 1,
@@ -70,12 +67,8 @@ function banc() {
 async function lotEnEchec(b: ReturnType<typeof banc>): Promise<void> {
   await b.coord.outil('conv-1', { plan: planDeDeux })
   expect(b.lot(1)?.fil).toBe('conv-100')
-  await b.coord.surFinDeTour('conv-100', {
-    ok: true,
-    tour: 'tour-1',
-    texte: `Échec du workflow : ${REFUS}`,
-    echecOrchestration: REFUS
-  })
+  // Arrêté par l'utilisateur : le seul échec que l'app laisse en place.
+  await b.coord.surFinDeTour('conv-100', { ok: true, tour: 'tour-1', annule: true })
   expect(b.lot(1)?.etat).toBe('echec')
 }
 
@@ -115,8 +108,7 @@ describe('lot en échec rattrapé dans son propre fil', () => {
     expect(b.lot(1)?.etat).toBe('en-cours')
     await b.coord.surFinDeTour('conv-100', {
       ok: true,
-      texte: `Échec du workflow : ${REFUS}`,
-      echecOrchestration: REFUS
+      annule: true
     })
     expect(b.lot(1)?.etat).toBe('echec')
     expect(b.coord.arreter('conv-1', b.plan()?.id ?? '').ok).toBe(true)
@@ -162,6 +154,6 @@ describe('lot en échec rattrapé dans son propre fil', () => {
     })
 
     expect(b.lot(1)?.etat).toBe('echec')
-    expect(b.lot(1)?.raison).toMatch(/contrôle final/)
+    expect(b.lot(1)?.raison).toMatch(/tour arrêté/)
   })
 })

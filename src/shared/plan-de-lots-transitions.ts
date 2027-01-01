@@ -21,7 +21,8 @@ import {
 } from './plan-de-lots-contrats'
 import {
   activiteDeLEnvoi,
-  estRougeALaFusion,
+  echecQueLAppReprend,
+  estUnePanneDeLancement,
   examinerFinDeTour,
   RAISON_ENVOI_A_REPRENDRE,
   refusDuCompte,
@@ -155,6 +156,7 @@ export function marquerLance(
     tour: undefined,
     agentAdopte: undefined,
     raison: undefined,
+    rappelsAuChef: undefined,
     debut: premierDebut ?? maintenant,
     fin: undefined,
     passage: maintenant,
@@ -437,7 +439,7 @@ const suspensionPar = (
   refus === 'quota'
     ? {
         suspension: undefined,
-        raison: `limite de quota atteinte pendant le lot ${rang} : aucun lot ne repart seul.`
+        raison: `limite de quota atteinte pendant le lot ${rang} : le plan repart seul dès qu’un compte répond.`
       }
     : {
         suspension: 'connexion',
@@ -448,7 +450,7 @@ const suspensionPar = (
  * Fin d'un tour dans le fil `fil`. Seule la fin du tour d'un lot EN COURS compte : une seconde
  * annonce, un fil hors plan ou un autre tour du même fil ne changent rien (plan rendu tel quel).
  * Exception : dans le fil d'un lot en ÉCHEC, un tour dont l'`orchestrate` est validé le rattrape.
- * Un échec ne relance rien. Un mur de QUOTA suspend le plan entier : aucun lot ne repart seul.
+ * Un échec ne relance rien ici (`reparerLot`). Un mur de QUOTA suspend le plan entier, jusqu'au retour d'un compte.
  *
  * La preuve automatique fait partir les dépendants. Une simple réponse, même affirmative,
  * laisse le lot « à recevoir » et ses dépendants attendent le chef.
@@ -697,16 +699,13 @@ export function interrompreAuDemarrage(plan: PlanDeLots): PlanDeLots {
       avis.detail.trim()
     )
       return plan
+    const statut = plan.statut === 'termine' ? 'en-cours' : plan.statut
+    // Coupée par le redémarrage, la relecture n'a rien rendu : elle se refait, sans attendre personne.
+    if (avis?.etat === 'en-cours') return statutApres({ ...plan, statut, jugementFinal: undefined })
     return statutApres({
       ...plan,
-      statut: plan.statut === 'termine' ? 'en-cours' : plan.statut,
-      jugementFinal: {
-        etat: 'indisponible',
-        detail:
-          avis?.etat === 'en-cours'
-            ? 'Redémarrage pendant la relecture. Aucun résultat enregistré, aucun second appel automatique.'
-            : 'Décision illisible sur disque. Aucun second appel automatique.'
-      }
+      statut,
+      jugementFinal: { etat: 'indisponible', detail: 'Décision illisible sur disque.' }
     })
   }
   const tournait = plan.lots.some((l) => l.etat === 'en-cours')
@@ -889,7 +888,7 @@ function refusDeRelance(plan: PlanDeLots): { ok: false; erreur: string } | undef
   if (plan.statut === 'suspendu-quota')
     return {
       ok: false,
-      erreur: `${planSuspendu(plan)} : seul l’utilisateur le reprend (bouton « Reprendre » du tableau).`
+      erreur: `${planSuspendu(plan)} : ${plan.suspension ? 'seul l’utilisateur le reprend (bouton « Reprendre » du tableau)' : 'l’app le reprend seule dès qu’un compte répond (« Reprendre » du tableau le fait tout de suite)'}.`
     }
   if (!['en-cours', 'termine', 'bloque'].includes(plan.statut))
     return { ok: false, erreur: `plan ${LIBELLE_STATUT[plan.statut]} : relance impossible.` }
@@ -957,7 +956,7 @@ export function relancerLot(
     etat: 'a-faire',
     ...(origine === 'tableau' ? { renvois: 0, relanceManuelle: undefined } : {}),
     raison: undefined,
-    reparation: estRougeALaFusion(lot.raison) ? { essai: 0, raison: lot.raison } : undefined,
+    reparation: echecQueLAppReprend(lot) ? { essai: 0, raison: lot.raison ?? '' } : undefined,
     tour: undefined,
     ...(enFile
       ? {
@@ -970,19 +969,42 @@ export function relancerLot(
 }
 
 /**
- * UN LOT REFUSÉ SUR DES TESTS ROUGES SE CORRIGE SEUL, comme le fil d'une conversation
- * (`reparation-du-refus.ts`). Le 30/12/2026, trois lots de plan-502d009e se sont arrêtés en échec pour
- * une icône ou un mot manquant, travail fini par ailleurs. Rend `undefined` quand le chef doit agir :
- * autre échec, plan à l'arrêt, relances épuisées.
+ * UN LOT EN ÉCHEC REPART SEUL, comme le fil d'une conversation (`reparation-du-refus.ts`). Le 30/12/2026,
+ * quatre lots de plan-502d009e se sont arrêtés pour une icône, un mot manquant ou un git trop lent après
+ * un redémarrage, travail gardé par ailleurs. Rend `undefined` quand il faut attendre
+ * (`plan-de-lots-veille.ts`) ou que le chef doit agir : relances épuisées, arrêt voulu, plan à l'arrêt.
  */
 export function reparerLot(plan: PlanDeLots, rang: number): PlanDeLots | undefined {
   const lot = plan.lots.find((l) => l.rang === rang)
   const faits = lot?.reparation?.essai ?? 0
-  if (lot?.etat !== 'echec' || !estRougeALaFusion(lot.raison) || faits >= REPARATIONS_DE_LOT_MAX)
-    return undefined
+  if (!lot || !echecQueLAppReprend(lot) || estUnePanneDeLancement(lot.raison)) return undefined
+  if (faits >= REPARATIONS_DE_LOT_MAX) return undefined
   const relance = relancerLot(plan, rang)
   if (!relance.ok) return undefined
-  return avecLot(relance.plan, rang, { reparation: { essai: faits + 1, raison: lot.raison } })
+  return avecLot(relance.plan, rang, { reparation: { essai: faits + 1, raison: lot.raison ?? '' } })
+}
+
+/**
+ * Un lot passé « fait » par les contrôles automatiques n'a jamais été reçu : un chiffre visé et manqué
+ * n'avait alors aucune place sur sa ligne. Seul l'écart s'ajoute ; l'issue, sa raison et sa date restent.
+ */
+function noterLEcartDUnLotFait(
+  plan: PlanDeLots,
+  lot: LotDuPlan,
+  preuve: unknown,
+  ecart: unknown
+): { ok: true; plan: PlanDeLots } | { ok: false; erreur: string } {
+  const controle = verifierPreuveEtEcart(
+    plan,
+    { du: `du lot ${lot.rang}`, sujet: `le lot ${lot.rang}`, critere: lot.critere },
+    preuve,
+    ecart
+  )
+  if (!controle.ok) return controle
+  const { sousLeBut } = controle.champs
+  if (!sousLeBut)
+    return { ok: false, erreur: `le lot ${lot.rang} est déjà fait : seul un écart s’y ajoute.` }
+  return { ok: true, plan: avecLot(plan, lot.rang, { sousLeBut }) }
 }
 
 /** Une réception individuelle peut débloquer le plan sans consommer un tour. */
@@ -996,6 +1018,7 @@ export function validerLot(
   const lot = plan.lots.find((l) => l.rang === rang)
   if (!lot)
     return { ok: false, erreur: `lot ${rang} inconnu : le plan a ${plan.lots.length} lots.` }
+  if (lot.etat === 'fait' && !lot.sousLeBut) return noterLEcartDUnLotFait(plan, lot, preuve, ecart)
   // « attend-publication » : son travail peut entrer par une autre copie que le run guetté, qui ne
   // publiera alors jamais. Sans ce geste, le plan attendrait sans fin.
   if (lot.etat !== 'echec' && lot.etat !== 'a-recevoir' && lot.etat !== 'attend-publication')

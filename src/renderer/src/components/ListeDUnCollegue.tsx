@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Glyphe } from '../apparence/icones'
 import { useLangue } from '../langue'
 import type { Conv } from './chat-view-types'
 import type { FilsDesCollegues } from '../../../shared/fils-partages'
@@ -73,7 +74,7 @@ function MenuDUnFilDeCollegue({
           }}
         >
           <span className="conv-menu-ic" aria-hidden="true">
-            ↗
+            <Glyphe>↗</Glyphe>
           </span>
           {texteFil('collegues.menu.ouvrir')}
         </button>
@@ -102,7 +103,7 @@ function MenuDUnFilDeCollegue({
           }}
         >
           <span className="conv-menu-ic" aria-hidden="true">
-            ⧉
+            <Glyphe>⧉</Glyphe>
           </span>
           {texteFil('collegues.menu.copier')}
         </button>

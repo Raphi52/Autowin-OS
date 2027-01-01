@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { AgentPilot, type PilotEvent } from './agent-pilot'
 import { configureAutowinAppDataBase } from '../app/app-data'
 import { cloreLesGestes, noterGesteEnDirect, suivreLesGestes } from '../activity/gestes-en-direct'
@@ -38,8 +39,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   configureAutowinAppDataBase(undefined)
-  rmSync(appData, { recursive: true, force: true })
-  rmSync(racine, { recursive: true, force: true })
+  supprimerArbre(appData)
+  supprimerArbre(racine)
 })
 
 /**

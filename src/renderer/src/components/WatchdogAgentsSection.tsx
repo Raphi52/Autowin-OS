@@ -1,3 +1,4 @@
+import { Glyphe } from '../apparence/icones'
 import {
   describeOccurrenceStatus,
   describeOutcome,
@@ -54,7 +55,7 @@ export function WatchdogAgentsSection({
           <p>{riche(t('section.intro'))}</p>
         </div>
         <button type="button" className="task-manager-primary" onClick={onCreate}>
-          {t('section.nouvelleRegle')}
+          <Glyphe>{t('section.nouvelleRegle')}</Glyphe>
         </button>
       </header>
 

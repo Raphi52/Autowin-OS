@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { LIBELLES_FOURNISSEURS } from './provider-labels'
 import {
   fenetreDeLaBarre,
@@ -572,7 +573,7 @@ export function ModelQuotaIndicator({
                   }}
                   disabled={loading}
                 >
-                  {loading ? '…' : '↻'}
+                  <Glyphe>{loading ? '…' : '↻'}</Glyphe>
                 </button>
               </header>
               <div

@@ -14,11 +14,13 @@
  * verifier en direct ferait mourir le worker vitest au lieu de rendre un rouge lisible. L'enfant
  * absorbe le crash, et son CODE DE SORTIE est la preuve.
  *
- * FALSIFICATION incluse : le meme enfant, sur le chemin BRUT non canonicalise, doit crasher. Sans
- * ce second volet, un `realCanonique` devenu l'identite passerait au vert sans rien proteger.
+ * FALSIFICATION incluse, sur deux plans. La forme rendue ne porte plus aucun nom court : un
+ * `realCanonique` devenu l'identite rougit donc sous tous les moteurs. Et le meme enfant, sur le chemin
+ * BRUT, doit crasher, mais seulement sous un Node ordinaire : le libuv d'Electron 44 est compile sans ses
+ * assertions et surveille un chemin court sans mourir (mesure le 2026-12-31, memes evenements, code 0).
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -56,15 +58,18 @@ describe('fs.watch et les noms courts 8.3 de Windows', () => {
 
       const canonique = realCanonique(DOSSIER)
       expect(existsSync(canonique)).toBe(true)
+      expect(canonique).toBe(realpathSync.native(DOSSIER))
+      expect(canonique).not.toMatch(/~\d/)
 
       // VERT : la forme rendue par `realCanonique` survit toujours.
       expect(codeSortieEnSurveillant(canonique)).toBe(0)
 
-      // ROUGE attendu — mais UNIQUEMENT si ce poste expose reellement une forme courte. Sur une
+      // ROUGE attendu — mais UNIQUEMENT sous un Node ordinaire (voir l'en-tete) et si ce poste expose
+      // reellement une forme courte. Sur une
       // machine ou tmpdir est deja long, les deux chemins sont identiques : rien a falsifier, et
       // exiger un crash rendrait ce test faux ailleurs. On l'annonce au lieu de le supposer.
       const posteAvecNomCourt = canonique.toLowerCase() !== DOSSIER.toLowerCase()
-      if (posteAvecNomCourt) {
+      if (posteAvecNomCourt && !process.versions.electron) {
         expect(codeSortieEnSurveillant(DOSSIER)).not.toBe(0)
       }
     }

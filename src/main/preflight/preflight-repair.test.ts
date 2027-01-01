@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   AUTOWIN_PACKAGE_NAME,
@@ -9,7 +8,7 @@ import {
   resolveRepoScriptCwd
 } from './preflight-repair'
 import { PREFLIGHT_REPAIRS } from '../../renderer/src/components/preflight-repair-affordance'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import { chargerLePont } from '../../preload/pont.test-helpers'
 
 /**
  * RÉPARER depuis la popup de diagnostic.
@@ -377,29 +376,50 @@ describe('contrat — les deux listes de réparables sont identiques', () => {
 })
 
 describe('câblage IPC — la réparation est atteignable et gardée', () => {
-  const source = (rel: string): string => readFileSync(join(__dirname, '..', rel), 'utf8')
+  it('le main garde le canal AVANT d’exécuter quoi que ce soit', async () => {
+    const canaux = new Map<string, (...args: unknown[]) => unknown>()
+    const garde = vi.fn()
+    const reparer = vi.fn(() => ({ started: true, detail: 'lancé' }))
+    vi.resetModules()
+    vi.doMock('electron', () => ({
+      ipcMain: { handle: (canal: string, geste: never) => canaux.set(canal, geste) },
+      BrowserWindow: {}
+    }))
+    vi.doMock('../ipc/ipc-senders', () => ({ assertTrustedRendererSender: garde }))
+    vi.doMock('./preflight-repair', () => ({ repairPreflightCheck: reparer }))
+    vi.doMock('./preflight-probes', () => ({ appPreflightProbes: vi.fn() }))
+    try {
+      const { registerPreflightIpc } = await import('../ipc/preflight')
+      registerPreflightIpc({ preflightProviderOptions: () => ({ standbyProviders: [] }) })
+    } finally {
+      for (const module of [
+        'electron',
+        '../ipc/ipc-senders',
+        './preflight-repair',
+        './preflight-probes'
+      ])
+        vi.doUnmock(module)
+    }
+    const evenement = {}
+    const jouer = (id?: unknown): unknown => canaux.get('preflight:repair')!(evenement, id)
 
-  it('le main garde le canal AVANT d’exécuter quoi que ce soit', () => {
-    // La ZONE du process principal, pas un chemin : les canaux de prerequis ont quitte `index.ts`
-    // pour `src/main/ipc/preflight.ts` le 2026-09-02 sans qu'aucun cablage ne change.
-    const main = sourceProcessPrincipal()
-    const start = main.indexOf("ipcMain.handle('preflight:repair'")
-    expect(start).toBeGreaterThan(0)
-    const suivant = main.indexOf('ipcMain.handle(', start + 1)
-    const body = main.slice(start, suivant < 0 ? undefined : suivant)
-    expect(body).toContain("assertTrustedRendererSender(event, 'Preflight')")
-    expect(body.indexOf('assertTrustedRendererSender')).toBeLessThan(
-      body.indexOf('repairPreflightCheck')
-    )
+    garde.mockImplementationOnce(() => {
+      throw new Error('origine refusée')
+    })
+    expect(() => jouer('brain')).toThrow('origine refusée')
+    expect(garde).toHaveBeenCalledWith(evenement, 'Preflight')
     // Un id non-string ne doit jamais atteindre la réparation.
-    expect(body).toContain("typeof checkId !== 'string'")
+    for (const id of [undefined, 3, { id: 'brain' }]) expect(jouer(id)).toMatchObject({ started: false })
+    expect(reparer).not.toHaveBeenCalled()
+
+    expect(jouer('brain')).toEqual({ started: true, detail: 'lancé' })
+    expect(reparer).toHaveBeenCalledWith('brain', expect.anything())
   })
 
-  it('le preload expose le canal (sinon le bouton ne fait rien)', () => {
-    expect(source('../preload/index.ts')).toContain(
-      "ipcRenderer.invoke('preflight:repair', checkId)"
-    )
-    expect(source('../preload/index.d.ts')).toContain('repairPreflight:')
+  it('le preload expose le canal (sinon le bouton ne fait rien)', async () => {
+    const { api, appels } = await chargerLePont()
+    await api.repairPreflight('brain')
+    expect(appels).toEqual([['preflight:repair', 'brain']])
   })
 })
 

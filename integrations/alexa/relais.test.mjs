@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { createSign } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { CONSIGNE, creerDemandes, texteALire } from './demandes.mjs'
 import { comprendre, repondre } from './dialogue.mjs'
 import { creerServeur } from './relais.mjs'
@@ -12,8 +12,16 @@ import { urlDeCertificatValide, verifierRequete } from './signature.mjs'
 
 const dossier = mkdtempSync(join(tmpdir(), 'alexa-'))
 afterAll(() => rmSync(dossier, { recursive: true, force: true }))
+/** Windows n'a pas openssl ; Git l'apporte, là où il est installé (pour tout le poste ou pour un seul compte). */
+const OPENSSL =
+  process.platform === 'win32'
+    ? resolve(
+        execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(),
+        '../../../usr/bin/openssl.exe'
+      )
+    : 'openssl'
 const openssl = (args) =>
-  execFileSync('C:/Program Files/Git/usr/bin/openssl.exe', args.split(' '), {
+  execFileSync(OPENSSL, args.split(' '), {
     cwd: dossier,
     stdio: 'pipe'
   })

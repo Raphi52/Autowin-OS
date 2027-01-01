@@ -1,3 +1,4 @@
+import { Glyphe } from '../apparence/icones'
 import { texteFil } from './chat-view-outils'
 import type { RunEntry, Conv } from './chat-view-types'
 
@@ -38,7 +39,7 @@ export function CarteSuppressionRun({
         onClick={(event) => event.stopPropagation()}
       >
         <div className="delete-confirm-orbit" aria-hidden="true">
-          ✦
+          <Glyphe>✦</Glyphe>
         </div>
         <span className="delete-confirm-kicker">
           {deleteRunCandidate.scope === 'conv' && deleteRunCandidate.run.session === 'attaché'
@@ -56,7 +57,11 @@ export function CarteSuppressionRun({
             ? texteFil('run.detacherDetail')
             : texteFil('run.supprimerDetail')}
         </p>
-        {runDeleteError && <div className="attachment-error">⚠️ {runDeleteError}</div>}
+        {runDeleteError && (
+          <div className="attachment-error">
+            <Glyphe>⚠️</Glyphe> {runDeleteError}
+          </div>
+        )}
         <div className="delete-confirm-actions">
           <button
             className="btn delete-confirm-cancel run-delete-cancel"
@@ -170,7 +175,7 @@ export function ImageAgrandie({
           aria-label={texteFil('apercu.fermer')}
           onClick={() => setOpenImage(null)}
         >
-          ×
+          <Glyphe>×</Glyphe>
         </button>
         <img src={openImage.src} alt={openImage.name} />
       </div>

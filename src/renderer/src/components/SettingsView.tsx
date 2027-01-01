@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import type { SettingsSection } from '../tabs'
 import { langueCourante } from '../langue'
 import { traduire, useTextes } from '../textes'
@@ -52,7 +53,6 @@ export function SettingsView({
   const [error, setError] = useState<string | null>(null)
   const [repairing, setRepairing] = useState<string | null>(null)
   const [repairDone, setRepairDone] = useState<string | null>(null)
-
 
   /**
    * `keepError` : le recheck déclenché par un échec de réparation ne doit PAS effacer le message
@@ -186,7 +186,9 @@ export function SettingsView({
               key={tab.id}
               type="button"
               className={`settings-nav-item${tab.id === (section === 'providers' ? 'routing' : section) ? ' is-active' : ''}`}
-              aria-current={tab.id === (section === 'providers' ? 'routing' : section) ? 'page' : undefined}
+              aria-current={
+                tab.id === (section === 'providers' ? 'routing' : section) ? 'page' : undefined
+              }
               onClick={() => onSectionChange(tab.id)}
             >
               <span className="settings-nav-label">{tab.label}</span>
@@ -268,7 +270,9 @@ export function SettingsView({
                     {preflight.checks.map((check) => (
                       <li key={check.id} className={check.ok ? 'is-ok' : 'is-ko'}>
                         <strong>
-                          <span className="settings-check-mark">{check.ok ? '✓' : '✗'}</span>{' '}
+                          <span className="settings-check-mark">
+                            <Glyphe>{check.ok ? '✓' : '✗'}</Glyphe>
+                          </span>{' '}
                           {check.label}
                         </strong>
                         {check.detail && <span>{check.detail}</span>}

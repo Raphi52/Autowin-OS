@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -8,7 +7,13 @@ import {
   taskOccurrenceFromAdditionalData,
   windowsRelayTaskName
 } from './windows-relay'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import {
+  appelUnique,
+  declaration,
+  evaluer,
+  lireLeCode,
+  option
+} from '../app/structure-du-code.test-helpers'
 
 function probeLegacyDisarm(
   legacyArguments: string,
@@ -27,16 +32,46 @@ function probeLegacyDisarm(
   })
 }
 
+/**
+ * Le script du relais, analysé sans être lancé : ses commandes dans l'ordre (nom, puis arguments), et pour
+ * chaque boucle la commande qui a produit ce qu'elle parcourt.
+ */
+function analyseDuRelais(): { commandes: string[][]; boucles: string[] } {
+  const script = join(process.cwd(), 'resources', 'autowin-task-relay.ps1').replaceAll("'", "''")
+  const analyse = `
+    $arbre = [Management.Automation.Language.Parser]::ParseFile('${script}', [ref]$null, [ref]$null)
+    function Noeuds($type) { $arbre.FindAll({ $args[0].GetType().Name -eq $type }.GetNewClosure(), $true) }
+    $commandes = @(Noeuds 'CommandAst' | Sort-Object { $_.Extent.StartOffset } | ForEach-Object {
+      ,@($_.CommandElements | ForEach-Object { if ($_.Value -is [string]) { $_.Value } else { $_.Extent.Text } })
+    })
+    $boucles = @(Noeuds 'ForEachStatementAst' | ForEach-Object {
+      $source = $_.Condition.Extent.Text
+      Noeuds 'AssignmentStatementAst' | Where-Object { $_.Left.Extent.Text -eq $source } |
+        ForEach-Object { $_.Right.PipelineElements[0].GetCommandName() }
+    })
+    ConvertTo-Json -Depth 4 -Compress @{ commandes = $commandes; boucles = $boucles }`
+  return JSON.parse(
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', analyse], {
+      encoding: 'utf8'
+    })
+  )
+}
+
 describe('Task Manager — relais Windows unique', () => {
   it('branche un nom de tache Windows propre a la racine canonique', () => {
-    const indexSource = sourceProcessPrincipal()
-    const e2eSource = readFileSync(join(process.cwd(), 'scripts/cdp-task-manager-e2e.mjs'), 'utf8')
-    const relayAt = indexSource.indexOf('const relay = new PowerShellWindowsRelay({')
-    const relayBranch = indexSource.slice(relayAt, relayAt + 600)
-
-    expect(relayAt).toBeGreaterThanOrEqual(0)
-    expect(relayBranch).toContain("taskName: windowsRelayTaskName(app.getPath('userData'))")
-    expect(relayBranch).toContain('migrateUnscopedLegacy: !explicitUserDataDir')
+    // Le démarrage du chat ne s'exécute pas en test : les options qu'il donne au relais sont calculées.
+    const relais = appelUnique(lireLeCode('src/main/ipc/chat-veille.ts'), 'PowerShellWindowsRelay')
+    const app = { getPath: () => 'C:\\Profils\\A\\autowin-os' }
+    const donnee = (nom: string, valeurs: Record<string, unknown>): unknown =>
+      evaluer(option(relais, nom) as Parameters<typeof evaluer>[0], valeurs)
+    expect(donnee('taskName', { app, windowsRelayTaskName })).toBe(
+      windowsRelayTaskName('C:\\Profils\\A\\autowin-os')
+    )
+    expect(
+      [undefined, 'C:\\Profils\\A'].map((explicitUserDataDir) =>
+        donnee('migrateUnscopedLegacy', { explicitUserDataDir })
+      )
+    ).toEqual([true, false])
     expect(windowsRelayTaskName('C:\\Profils\\A\\autowin-os')).toBe(
       windowsRelayTaskName('c:\\profils\\a\\autowin-os')
     )
@@ -44,10 +79,12 @@ describe('Task Manager — relais Windows unique', () => {
       windowsRelayTaskName('C:\\Profils\\B\\autowin-os')
     )
     expect(windowsRelayTaskName('C:\\Profils\\A\\autowin-os').length).toBeLessThanOrEqual(64)
-    expect(e2eSource).toContain(
-      'const relayTaskName = `Autowin OS - Prompt Relay - ${relayTaskSuffix}`'
-    )
-    expect(e2eSource).not.toContain("const relayTaskName = 'Autowin OS - Prompt Relay'")
+    // L'essai de bout en bout guette ce même nom, propre à sa racine.
+    expect(
+      evaluer(declaration(lireLeCode('scripts/cdp-task-manager-e2e.mjs'), 'relayTaskName'), {
+        relayTaskSuffix: 'suffixe'
+      })
+    ).toBe('Autowin OS - Prompt Relay - suffixe')
   })
 
   it('conserve chaque option technique isolée dans un argument distinct', () => {
@@ -199,15 +236,27 @@ describe('Task Manager — relais Windows unique', () => {
     )
   })
 
-  it('utilise le nom LogonType réellement accepté par le module ScheduledTasks Windows', () => {
-    const bridge = readFileSync(join(process.cwd(), 'resources', 'autowin-task-relay.ps1'), 'utf8')
-    expect(bridge).toContain('-LogonType Interactive')
-    expect(bridge).not.toContain('-LogonType InteractiveToken')
-    expect(bridge).toContain('foreach ($launchArgument in $decodedLaunchArguments)')
-    expect(bridge).toContain('[string]$LegacyTaskName = ""')
-    expect(bridge).toContain('Unregister-ScheduledTask -TaskName $LegacyTaskName -Confirm:$false')
-    expect(bridge.lastIndexOf('\nRemove-OwnedLegacyRelayTask')).toBeGreaterThan(
-      bridge.indexOf('Register-ScheduledTask -TaskName $TaskName')
-    )
-  })
+  it.runIf(process.platform === 'win32')(
+    'utilise le nom LogonType réellement accepté par le module ScheduledTasks Windows',
+    () => {
+      // Armer inscrirait une vraie tâche sur le poste : le script est analysé par PowerShell, jamais lancé.
+      const { commandes, boucles } = analyseDuRelais()
+      const seule = (nom: string): string[] => {
+        const trouvees = commandes.filter(([commande]) => commande === nom)
+        expect(trouvees).toHaveLength(1)
+        return trouvees[0]!
+      }
+      const principal = seule('New-ScheduledTaskPrincipal')
+      expect(principal[principal.indexOf('-LogonType') + 1]).toBe('Interactive')
+      // Windows PowerShell rend le tableau JSON en un seul objet : il se parcourt, il ne se recopie pas.
+      const decodage = commandes.find(([commande]) => commande === 'ConvertFrom-Json')
+      expect(decodage).toBeDefined()
+      expect(boucles).toEqual(['ConvertFrom-Json'])
+      // L'ancien relais ne part qu'une fois son remplaçant inscrit (son retrait est joué plus haut).
+      const noms = commandes.map(([commande]) => commande)
+      expect(noms.lastIndexOf('Remove-OwnedLegacyRelayTask')).toBeGreaterThan(
+        commandes.indexOf(seule('Register-ScheduledTask'))
+      )
+    }
+  )
 })

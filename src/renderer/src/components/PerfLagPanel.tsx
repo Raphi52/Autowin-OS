@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import {
   resumerSondeRenderer,
   SEUIL_SEGMENT_LENT_MS,
@@ -272,7 +273,9 @@ export function PerfLagPanel(): React.JSX.Element {
             </tbody>
           </table>
           {rapport.lignesIllisibles > 0 && (
-            <p className="tests-invalid">{t('perf.illisibles', { n: rapport.lignesIllisibles })}</p>
+            <p className="tests-invalid">
+              <Glyphe>{t('perf.illisibles', { n: rapport.lignesIllisibles })}</Glyphe>
+            </p>
           )}
         </>
       )}

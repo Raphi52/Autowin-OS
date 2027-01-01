@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { sourceProcessPrincipal } from './source-process-principal.test-helpers'
-import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { RunWorktreeCoordinator } from '../store/run-worktree-coordinator'
+import { chargerLeFenetrage } from './fausse-fenetre.test-helpers'
+import { appelUnique, lireLeCode, nomDe, option } from './structure-du-code.test-helpers'
 import { interfaceVisible, signalerInterfaceVisible } from './startup-gate'
 
 /**
@@ -27,92 +27,97 @@ describe('garde de démarrage', () => {
     }).not.toThrow()
   })
 
-  it('garde un filet, sinon un démarrage sans fenêtre ne récupérerait JAMAIS les runs', () => {
+  it('garde un filet, sinon un démarrage sans fenêtre ne récupérerait JAMAIS les runs', async () => {
     // Les pilotes de fumée et les scénarios sans fenêtre n'émettent jamais `ready-to-show`. Un
     // démarrage rapide au prix d'un état jamais restauré serait une régression, pas un gain.
-    const source = readFileSync(join(__dirname, 'startup-gate.ts'), 'utf8')
-    expect(source).toMatch(/const FILET_MS = 20_000/)
-    expect(source).toMatch(/setTimeout\(resolve, FILET_MS\)/)
-    // Sans `unref`, ce minuteur retiendrait tout seul un processus prêt à sortir.
-    expect(source).toMatch(/filet\.unref\?\.\(\)/)
+    vi.useFakeTimers()
+    const minuteur = vi.spyOn(globalThis, 'setTimeout')
+    try {
+      vi.resetModules()
+      const garde = await import('./startup-gate')
+      const passee = vi.fn()
+      void garde.interfaceVisible.then(passee)
+      await vi.advanceTimersByTimeAsync(19_999)
+      expect(passee).not.toHaveBeenCalled()
+      // Sans `unref`, ce minuteur retiendrait tout seul un processus prêt à sortir.
+      expect((minuteur.mock.results[0].value as NodeJS.Timeout).hasRef()).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(passee).toHaveBeenCalledTimes(1)
+    } finally {
+      minuteur.mockRestore()
+      vi.useRealTimers()
+    }
   })
 })
 
 describe('le report de la réconciliation attend un ÉVÉNEMENT, jamais un délai', () => {
-  const coordinateur = readFileSync(join(__dirname, '../store/run-worktree-coordinator.ts'), 'utf8')
-  const reconciliation = readFileSync(
-    join(__dirname, '../store/run-worktree-reconciliation.ts'),
-    'utf8'
-  )
-  const os = readFileSync(join(__dirname, 'os.ts'), 'utf8')
-  // La ZONE du process principal, pas un chemin : le fenetrage a quitte `index.ts` pour
-  // `window.ts` le 2026-09-02 — un demenagement de code n'est pas une regression.
-  const index = sourceProcessPrincipal()
+  /** Le vrai coordinateur sur un gestionnaire de copies espionné. */
+  function coordonner(deferRecoveryUntil?: Promise<unknown>) {
+    const manager = {
+      reconcileResidues: vi.fn(() => ({ swept: [], blocked: [] })),
+      reconcileResiduesAsync: vi.fn(async () => ({ swept: [], blocked: [] })),
+      listAgentIds: () => [],
+      operationsAreIsolated: () => false
+    }
+    new RunWorktreeCoordinator({
+      manager,
+      pointsDeRepriseVivants: () => new Set(),
+      ...(deferRecoveryUntil ? { deferRecoveryUntil } : {})
+    } as never)
+    return manager
+  }
+  const laisserPasser = (): Promise<void> => new Promise((resoudre) => setImmediate(resoudre))
 
-  it('le coordinateur n’expose aucun report exprimé en millisecondes', () => {
-    expect(coordinateur).toContain('deferRecoveryUntil?: Promise<unknown>')
-    expect(coordinateur + reconciliation).not.toMatch(/deferRecoveryMs/)
-    // Le coordinateur transmet la garde telle quelle au module qui l'attend.
-    expect(coordinateur).toContain('this.reconciliation.demarrer(deps.deferRecoveryUntil)')
-  })
-
-  it('un rejet de la garde ne fait pas sauter la récupération', () => {
-    // Les deux branches de `then` réconcilient : une garde en échec doit dégrader vers « tout de
-    // suite », jamais vers « jamais ».
-    expect(reconciliation).toMatch(
-      /\(\) => this\.reconcileExistingAsync\(\),\s*\(\) => this\.reconcileExistingAsync\(\)/
-    )
-  })
-
-  it('la branche différée passe par la variante NON BLOQUANTE', () => {
+  it('attend la garde, puis passe par la variante NON BLOQUANTE', async () => {
     // MESURÉ : le balayage des copies abandonnées pesait 19,7 s des 23 s, et balayait 0 copie. Derrière
     // une interface chargée, ce travail synchrone gelait quand même tous les IPC.
-    expect(reconciliation).toContain('private async reconcileExistingAsync()')
-    expect(reconciliation).toContain('await this.manager.reconcileResiduesAsync()')
+    let ouvrir: () => void = () => undefined
+    const manager = coordonner(new Promise<void>((resolve) => (ouvrir = resolve)))
+    await laisserPasser()
+    expect(manager.reconcileResiduesAsync).not.toHaveBeenCalled()
+    ouvrir()
+    await laisserPasser()
+    expect(manager.reconcileResiduesAsync).toHaveBeenCalledTimes(1)
+    expect(manager.reconcileResidues).not.toHaveBeenCalled()
+  })
+
+  it('un rejet de la garde ne fait pas sauter la récupération', async () => {
+    // Une garde en échec doit dégrader vers « tout de suite », jamais vers « jamais ».
+    const manager = coordonner(Promise.reject(new Error('aucune fenêtre')))
+    await laisserPasser()
+    expect(manager.reconcileResiduesAsync).toHaveBeenCalledTimes(1)
   })
 
   it('reste SYNCHRONE quand aucune garde n’est fournie', () => {
     // C'est le contrat que lisent les tests du coordinateur : construire, puis lire l'état réconcilié.
-    // La garde des copies s'y lit aussi dans le fil, juste avant.
-    expect(reconciliation).toMatch(
-      /} else {\s*this\.alignerLesCopiesProtegees\(\)\s*this\.reconcileExisting\(\)\s*}/
+    const manager = coordonner()
+    expect(manager.reconcileResidues).toHaveBeenCalledTimes(1)
+    expect(manager.reconcileResiduesAsync).not.toHaveBeenCalled()
+  })
+
+  it('la production branche la garde sur la fenêtre visible', () => {
+    // Structure : le moteur n'ouvre ses copies que dans une vraie app (worker, dépôt, dossier de données).
+    const garde = option(
+      appelUnique(lireLeCode('src/main/app/os.ts'), 'RunWorktreeCoordinator'),
+      'deferRecoveryUntil'
     )
+    expect(garde && nomDe(garde as never)).toBe('interfaceVisible')
   })
 
-  it('la production branche la garde, et seule la production', () => {
-    expect(os).toContain("import { interfaceVisible } from './startup-gate'")
-    expect(os).toContain('deferRecoveryUntil: interfaceVisible')
-  })
-
-  it('le signal part du CHARGEMENT de l’interface, pas de `ready-to-show`', () => {
+  it('le signal part du CHARGEMENT de l’interface, ni de `ready-to-show` ni de l’écran d’attente', async () => {
     // MESURÉ : signalé à `ready-to-show`, le travail synchrone occupait le fil principal avant même
-    // que `loadURL` soit demandé — écran d'attente à 6,5 s, interface réelle à 32,8 s. Reculer ce
-    // signal d'un cran annulerait tout le gain.
-    // Le corps de l'ECOUTE, pas une suite de lignes collees : `cloreDemarrage()` s'y est
-    // intercale depuis, et exiger l'adjacence rendait ce contrat rouge sans qu'aucun cablage
-    // n'ait change (2026-09-02).
-    const ecouteChargement = index.slice(
-      index.indexOf(
-        "webContents.once('did-finish-load', () => {",
-        index.indexOf('const chargerInterface = ()')
-      )
-    )
-    const corps = ecouteChargement.slice(0, ecouteChargement.indexOf('})'))
-    expect(corps).toContain("jalonDemarrage('interface chargée')")
-    expect(corps).toContain('signalerInterfaceVisible()')
-    // ET l'écoute doit être posée DANS `chargerInterface`. Posée à la création de la fenêtre, elle
-    // captait le `did-finish-load` de l'écran d'attente — MESURÉ, elle partait à 7 149 ms et le gain
-    // était nul. C'est l'erreur exacte qui a été commise ici.
-    const charger = index.indexOf('const chargerInterface = ()')
-    // On cherche l'occurrence qui suit `chargerInterface` : le fichier en contient une autre, pour une
-    // fenêtre sans rapport, et la viser donnait un faux échec.
-    const ecoute = index.indexOf("webContents.once('did-finish-load'", charger)
-    expect(charger).toBeGreaterThan(-1)
-    expect(ecoute).toBeGreaterThan(charger)
-    // La borne haute : l'écoute est bien DANS la fonction, pas quelque part plus loin dans le fichier.
-    expect(ecoute).toBeLessThan(index.indexOf('mainWindow.loadURL(', charger))
-    const readyToShow = index.indexOf("mainWindow.on('ready-to-show'")
-    const finDeBloc = index.indexOf('})', readyToShow)
-    expect(index.slice(readyToShow, finDeBloc)).not.toContain('signalerInterfaceVisible')
+    // que l'interface soit demandée — écran d'attente à 6,5 s, interface réelle à 32,8 s. Écouté dès la
+    // création de la fenêtre, le signal partait au chargement de l'écran d'attente : gain nul.
+    const { createWindow, fenetres, signalerInterfaceVisible } = await chargerLeFenetrage()
+    createWindow()
+    const [fenetre] = fenetres
+    fenetre.webContents.emit('did-finish-load')
+    fenetre.emit('ready-to-show')
+    fenetre.chargements[0].reussir()
+    await laisserPasser()
+    expect(fenetre.chargements).toHaveLength(2)
+    expect(signalerInterfaceVisible).not.toHaveBeenCalled()
+    fenetre.webContents.emit('did-finish-load')
+    expect(signalerInterfaceVisible).toHaveBeenCalledTimes(1)
   })
 })

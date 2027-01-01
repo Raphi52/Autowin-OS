@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import ForceGraph3D, { type ForceGraphMethods } from 'react-force-graph-3d'
+import { Glyphe } from '../apparence/icones'
 import type { BrainGraphRef } from '../../../main/viz/fs-brains'
 import { brainSubjectOf, libelleDeSujet } from './graph-brain-categories'
 import { formaterNombre, langueCourante } from '../langue'
@@ -692,59 +693,61 @@ export function GraphView({
   const renderedGraph = useMemo(
     () =>
       mesurerBlocGraphe('graph:objets3d', () => {
-    if (layoutMode !== 'tree' || !visibleTree) {
-      return {
-        nodes: displayGraph.nodes.map((graphNode) => ({ ...graphNode })),
-        links: displayGraph.links.map((graphLink) => ({ ...graphLink }))
-      }
-    }
-    {
-      // Une fiche = une FEUILLE. Les nœuds internes (dossiers) ne sont pas des fiches : ils sont
-      // dessinés à part, avec les branches et les anneaux.
-      const parNote = new Map(
-        visibleTree.nodes.filter((n) => n.noteId !== undefined).map((n) => [String(n.noteId), n])
-      )
-      return {
-        nodes: [
-          ...displayGraph.nodes.flatMap((graphNode) => {
-            const feuille = parNote.get(String(graphNode.id))
-            if (!feuille) return []
-            return [
-              {
-                ...graphNode,
-                fx: feuille.fx,
-                fy: feuille.fy,
-                fz: 0,
-                x: feuille.fx,
-                y: feuille.fy,
-                z: 0
-              }
-            ]
-          }),
-          ...visibleTree.nodes
-            .filter((treeNode) => !treeNode.isLeaf && treeNode.depth > 0)
-            .map((treeNode): GraphNode => ({
-              id: `__tree__:${treeNode.id}`,
-              label: libelleDeSujet(treeNode.label, langue),
-              group: treeNode.depth,
-              treeNodeId: treeNode.id,
-              treeDepth: treeNode.depth,
-              treeLeaves: treeNode.leaves,
-              treeCollapsed: collapsedTreeNodeIds.has(treeNode.id),
-              fx: treeNode.fx,
-              fy: treeNode.fy,
-              fz: 4,
-              x: treeNode.fx,
-              y: treeNode.fy,
-              z: 4
-            }))
-        ],
-        // Les liens SÉMANTIQUES restent absents : le commentaire du mode bandes vaut ici aussi, ils
-        // traverseraient le disque en tous sens. Ce qui est dessiné, ce sont les branches de
-        // FILIATION — un jeu d'arêtes différent, et celui-là a bien un parent unique.
-        links: []
-      }
-    }
+        if (layoutMode !== 'tree' || !visibleTree) {
+          return {
+            nodes: displayGraph.nodes.map((graphNode) => ({ ...graphNode })),
+            links: displayGraph.links.map((graphLink) => ({ ...graphLink }))
+          }
+        }
+        {
+          // Une fiche = une FEUILLE. Les nœuds internes (dossiers) ne sont pas des fiches : ils sont
+          // dessinés à part, avec les branches et les anneaux.
+          const parNote = new Map(
+            visibleTree.nodes
+              .filter((n) => n.noteId !== undefined)
+              .map((n) => [String(n.noteId), n])
+          )
+          return {
+            nodes: [
+              ...displayGraph.nodes.flatMap((graphNode) => {
+                const feuille = parNote.get(String(graphNode.id))
+                if (!feuille) return []
+                return [
+                  {
+                    ...graphNode,
+                    fx: feuille.fx,
+                    fy: feuille.fy,
+                    fz: 0,
+                    x: feuille.fx,
+                    y: feuille.fy,
+                    z: 0
+                  }
+                ]
+              }),
+              ...visibleTree.nodes
+                .filter((treeNode) => !treeNode.isLeaf && treeNode.depth > 0)
+                .map((treeNode): GraphNode => ({
+                  id: `__tree__:${treeNode.id}`,
+                  label: libelleDeSujet(treeNode.label, langue),
+                  group: treeNode.depth,
+                  treeNodeId: treeNode.id,
+                  treeDepth: treeNode.depth,
+                  treeLeaves: treeNode.leaves,
+                  treeCollapsed: collapsedTreeNodeIds.has(treeNode.id),
+                  fx: treeNode.fx,
+                  fy: treeNode.fy,
+                  fz: 4,
+                  x: treeNode.fx,
+                  y: treeNode.fy,
+                  z: 4
+                }))
+            ],
+            // Les liens SÉMANTIQUES restent absents : le commentaire du mode bandes vaut ici aussi, ils
+            // traverseraient le disque en tous sens. Ce qui est dessiné, ce sont les branches de
+            // FILIATION — un jeu d'arêtes différent, et celui-là a bien un parent unique.
+            links: []
+          }
+        }
       }),
     [collapsedTreeNodeIds, displayGraph, langue, layoutMode, visibleTree]
   )
@@ -1140,12 +1143,17 @@ export function GraphView({
         positionEcran: (id) => {
           const graphApi = graphRef.current
           const cible = renderedGraph.nodes.find((n) => n.id === id) as
-            | (GraphNode & { x?: number; y?: number; z?: number })
-            | undefined
+            (GraphNode & { x?: number; y?: number; z?: number }) | undefined
           if (!graphApi || !cible) return null
-          if (![cible.x, cible.y, cible.z].every((v) => typeof v === 'number' && Number.isFinite(v)))
+          if (
+            ![cible.x, cible.y, cible.z].every((v) => typeof v === 'number' && Number.isFinite(v))
+          )
             return null
-          const ecran = graphApi.graph2ScreenCoords(cible.x as number, cible.y as number, cible.z as number)
+          const ecran = graphApi.graph2ScreenCoords(
+            cible.x as number,
+            cible.y as number,
+            cible.z as number
+          )
           if (!Number.isFinite(ecran.x) || !Number.isFinite(ecran.y)) return null
           const cadre = wrap.current?.getBoundingClientRect()
           return { x: ecran.x + (cadre?.left ?? 0), y: ecran.y + (cadre?.top ?? 0) }
@@ -1269,7 +1277,9 @@ export function GraphView({
     const couche = themeLabelsRef.current
     const graphApi = graphRef.current
     const camera = graphApi
-      ? (graphApi as unknown as { cameraPosition(): { x: number; y: number; z: number } }).cameraPosition()
+      ? (
+          graphApi as unknown as { cameraPosition(): { x: number; y: number; z: number } }
+        ).cameraPosition()
       : null
     const signature = signatureCamera(
       camera,
@@ -2078,7 +2088,9 @@ export function GraphView({
                   void openNode(resultNode)
                 }}
               >
-                <i aria-hidden="true">✦</i>
+                <i aria-hidden="true">
+                  <Glyphe>✦</Glyphe>
+                </i>
                 <span>{resultNode.label}</span>
                 {persoOuvert && <MarquePerso />}
                 <small className="node-search-result__meta">
@@ -2330,7 +2342,7 @@ export function GraphView({
                     )}
                   >
                     <span aria-hidden="true">
-                      {collapsedTreeNodeIds.has(treeNode.id) ? '▸' : '▾'}
+                      <Glyphe>{collapsedTreeNodeIds.has(treeNode.id) ? '▸' : '▾'}</Glyphe>
                     </span>
                     {libelleDeSujet(treeNode.label, langue)}
                     <small>{treeNode.leaves}</small>
@@ -2360,7 +2372,9 @@ export function GraphView({
                     <button type="button" onClick={() => void openNode(issue.source)}>
                       {issue.source.label}
                     </button>
-                    <i aria-hidden="true">→</i>
+                    <i aria-hidden="true">
+                      <Glyphe>→</Glyphe>
+                    </i>
                     <button type="button" onClick={() => void openNode(issue.target)}>
                       {issue.target.label}
                     </button>
@@ -2385,7 +2399,9 @@ export function GraphView({
               }}
             />
             <strong>{node.label}</strong>
-            <span>{t('graphe.ouvrirDetail')}</span>
+            <span>
+              <Glyphe>{t('graphe.ouvrirDetail')}</Glyphe>
+            </span>
           </button>
         )}
         {/* Les trois panneaux du menu « Plus » s'ouvrent en haut à droite de la scène. */}
@@ -2398,7 +2414,7 @@ export function GraphView({
                 onClick={() => setPanelTab('node')}
                 aria-label={t('graphe.poste.fermer')}
               >
-                ×
+                <Glyphe>×</Glyphe>
               </button>
             </div>
             <KnowledgeInboxPanel
@@ -2423,7 +2439,7 @@ export function GraphView({
                 onClick={() => setPanelTab('node')}
                 aria-label={t('graphe.visibilite.fermer')}
               >
-                ×
+                <Glyphe>×</Glyphe>
               </button>
             </div>
             <div className="visibility-settings">
@@ -2536,7 +2552,7 @@ export function GraphView({
                 onClick={() => setPanelTab('node')}
                 aria-label={t('dossiers.fermer')}
               >
-                ×
+                <Glyphe>×</Glyphe>
               </button>
             </div>
             <div className="visibility-settings">

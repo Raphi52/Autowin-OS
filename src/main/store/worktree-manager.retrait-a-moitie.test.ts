@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { WorktreeManager } from './worktree-manager'
 import { DOSSIER_DES_FICHES_DE_SUPPRESSION } from './worktree-manager-copies'
 import { git, roots, tempRepo } from './worktree-manager.test-helpers'
@@ -24,11 +25,7 @@ import { git, roots, tempRepo } from './worktree-manager.test-helpers'
 
 afterEach(() => {
   for (const d of roots.splice(0)) {
-    try {
-      rmSync(d, { recursive: true, force: true })
-    } catch {
-      // Un verrou Windows sur un dossier de test ne doit pas faire échouer la suite.
-    }
+    supprimerArbre(d)
   }
 })
 

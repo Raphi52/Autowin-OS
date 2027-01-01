@@ -11,6 +11,7 @@
  * sont retirés ; la vue ne défile plus, seul le tableau de la rivière défile (`RiviereDuProjet`).
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { formaterDate, langueCourante } from '../langue'
 import { nomDeDestination } from '../textes'
 import {
@@ -425,12 +426,14 @@ export function CarteDesBesoinsView({
                     }
                     onClick={() => void choisirDossier()}
                   >
-                    <span aria-hidden="true">📁</span>{' '}
+                    <span aria-hidden="true">
+                      <Glyphe>📁</Glyphe>
+                    </span>{' '}
                     {dossier?.dossier ? nomCourtDuDossier(dossier.dossier) : t('vue.dossier')}
                     {dossier?.erreur && (
                       <span className="is-alerte" data-testid="besoins-dossier-erreur">
                         {' '}
-                        ⚠
+                        <Glyphe>⚠</Glyphe>
                       </span>
                     )}
                   </button>
@@ -443,7 +446,7 @@ export function CarteDesBesoinsView({
                       aria-label={t('vue.dossierOublier')}
                       onClick={() => void oublierDossier()}
                     >
-                      ×
+                      <Glyphe>×</Glyphe>
                     </button>
                   )}
                   {/* Le rouage : « Actualiser », le nom de ce poste sur le Board, puis

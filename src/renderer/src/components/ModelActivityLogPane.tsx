@@ -6,6 +6,7 @@
  * complet, mais nettoyé après 7 jours) et les parts persistées du message (durables). Le composant
  * ne fait QUE : charger les journaux des tours affichés, et rendre le résultat du modèle pur.
  */
+import { Glyphe } from '../apparence/icones'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { formaterDate, formaterNombre } from '../langue'
 import { useTextesChatPanneaux, type traduireChatPanneaux } from '../textes-ecrans/chat-panneaux'
@@ -585,7 +586,7 @@ function LogGroupe({
             <span className="model-log-compte">×{entries.length}</span>
             <span className="model-log-label is-plein">{titre}</span>
             <span className="model-log-chevron" aria-hidden="true">
-              ›
+              <Glyphe>›</Glyphe>
             </span>
           </div>
         </div>
@@ -718,7 +719,7 @@ function LogRow({
             </span>
             {resume ? <span className="model-log-resume">{resume}</span> : null}
             <span className="model-log-chevron" aria-hidden="true">
-              ›
+              <Glyphe>›</Glyphe>
             </span>
           </summary>
           <div className="model-log-expand">

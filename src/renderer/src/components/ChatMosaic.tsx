@@ -20,6 +20,7 @@ import {
   type ComponentProps,
   type ReactElement
 } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { useTextesChatFil } from '../textes-ecrans/chat-fil'
 import { BarriereErreur } from './BarriereErreur'
 import { ChatMessageRow } from './ChatMessageRow'
@@ -205,7 +206,7 @@ function FenetreChatBrut({
           title={t('mosaique.ouvrirSeule')}
           onClick={() => onOuvrirSeule(fenetre.id)}
         >
-          ↗
+          <Glyphe>↗</Glyphe>
         </button>
         <button
           type="button"
@@ -215,7 +216,7 @@ function FenetreChatBrut({
           })}
           onClick={() => onClose(fenetre.id)}
         >
-          ×
+          <Glyphe>×</Glyphe>
         </button>
       </header>
       {bandeau}
@@ -263,7 +264,7 @@ function FenetreChatBrut({
             setColleEnBas(true)
           }}
         >
-          {t('mosaique.dernierMessage')}
+          <Glyphe>{t('mosaique.dernierMessage')}</Glyphe>
         </button>
       )}
       {/* Pas d'enveloppe : la saisie doit etre ENFANT DIRECT de `.chat`, comme en chat plein. */}
@@ -478,7 +479,7 @@ export function ChatMosaic({
           data-testid="chat-mosaic-new"
           onClick={onNouvelleConversation}
         >
-          {t('mosaique.nouvelle')}
+          <Glyphe>{t('mosaique.nouvelle')}</Glyphe>
         </button>
         {t('mosaique.vide')}
       </div>

@@ -1,7 +1,6 @@
 import {
   mkdtempSync,
   mkdirSync,
-  rmSync,
   symlinkSync,
   truncateSync,
   utimesSync,
@@ -10,6 +9,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import type { ChatArtifact } from '../../shared/artifacts'
 import { MAX_ARTIFACT_PREVIEW_BYTES } from '../store/chat-artifact-store'
 import {
@@ -73,7 +73,7 @@ beforeEach(() => {
   racine = mkdtempSync(join(tmpdir(), 'videos-livrees-'))
   preparerOk.mockClear()
 })
-afterEach(() => rmSync(racine, { recursive: true, force: true }))
+afterEach(() => supprimerArbre(racine))
 
 describe('imagesLivreesDuTour', () => {
   it('écarte les anciennes images, les captures de travail, les commandes et les sorties du dossier', async () => {

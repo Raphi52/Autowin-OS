@@ -1,87 +1,79 @@
-import { EventEmitter } from 'node:events'
-import { readFileSync } from 'node:fs'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-
-const spawnCapture = vi.hoisted(() => ({
-  calls: [] as Array<{
-    bin: string
-    args: string[]
-    options: Record<string, unknown>
-  }>
-}))
-
-vi.mock('node:child_process', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('node:child_process')>()),
-  spawn: (bin: string, args: string[], options: Record<string, unknown> = {}) => {
-    spawnCapture.calls.push({ bin, args, options })
-    const child = new EventEmitter() as EventEmitter & Record<string, unknown>
-    const stdout = new EventEmitter()
-    child.stdout = stdout
-    child.stderr = new EventEmitter()
-    child.stdin = { end: (): void => {} }
-    child.kill = (): boolean => true
-    child.unref = (): void => {}
-    child.exitCode = null
-
-    queueMicrotask(() => {
-      if (args.includes('--version')) {
-        child.emit('close', 0)
-        return
-      }
-      if (bin === 'powershell.exe' || bin === 'cmd.exe') return
-      const event =
-        bin === 'claude-test'
-          ? {
-              type: 'result',
-              subtype: 'success',
-              result: 'ok',
-              is_error: false,
-              usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0 }
-            }
-          : { delta: 'ok' }
-      stdout.emit('data', Buffer.from(`${JSON.stringify(event)}\n`))
-      child.emit('close', 0)
-    })
-
-    return child
-  }
-}))
-
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { ClaudeCliAdapter } from './claude'
+import { lancements, lancerClaude } from './claude-lance.test-helpers'
+import { CodexAdapter } from './codex'
+import { compteCodexDeTest } from './fixtures/compte-codex'
 
-async function drain(stream: AsyncGenerator<unknown, unknown, void>): Promise<void> {
-  let step = await stream.next()
-  while (!step.done) step = await stream.next()
-}
+vi.mock('node:child_process', async (original) =>
+  (await import('./claude-lance.test-helpers')).doublerLeLancement(await original())
+)
 
+let journaux = ''
 beforeEach(() => {
-  spawnCapture.calls = []
+  journaux = mkdtempSync(join(tmpdir(), 'fournisseurs-journaux-'))
+  lancements.length = 0
+})
+afterEach(() => {
+  vi.unstubAllEnvs()
+  supprimerArbre(journaux)
 })
 
-describe('providers CLI — consoles Windows non interactives', () => {
+/** Note, à l'annonce du journal, combien de processus étaient déjà partis. */
+function guetterLeJournal() {
+  const annonces: { jeton: string; chemin: string; dejaPartis: number }[] = []
+  const onJournal = (jeton: string, chemin: string): void =>
+    void annonces.push({ jeton, chemin, dejaPartis: lancements.length })
+  return { annonces, onJournal }
+}
+
+describe('fournisseurs CLI — consoles Windows non interactives', () => {
   it('masque les contrôles et exécutions Claude', async () => {
-    const adapter = new ClaudeCliAdapter({ bin: 'claude-test' })
+    await new ClaudeCliAdapter({ bin: 'claude-test' }).auth()
+    await lancerClaude()
+    expect(lancements).toHaveLength(2)
+    for (const { options } of lancements) expect(options.windowsHide).toBe(true)
+  })
+})
 
-    await adapter.auth()
-    await drain(adapter.send([{ role: 'user', content: 'test' }]))
-
-    expect(spawnCapture.calls).toHaveLength(2)
-    expect(spawnCapture.calls.every((call) => call.options.windowsHide === true)).toBe(true)
+/*
+ * L'app retrouve un agent survivant par son journal : annoncé après le départ du processus, une
+ * coupure entre les deux perdrait l'agent.
+ */
+describe('le journal d’un appel est annoncé AVANT que son processus parte', () => {
+  it('claude', async () => {
+    const { annonces, onJournal } = guetterLeJournal()
+    await lancerClaude({ onJournal }, { journaux })
+    expect(annonces).toHaveLength(1)
+    expect(annonces[0]).toMatchObject({ dejaPartis: 0, jeton: expect.stringMatching(/.+/) })
+    expect(annonces[0]!.chemin.startsWith(journaux)).toBe(true)
+    expect(lancements).toHaveLength(1)
   })
 
-  it('persiste le journal Claude avant de lancer le provider', () => {
-    const source = readFileSync('src/main/providers/claude.ts', 'utf8')
-    const journal = source.indexOf('onJournal(spawnToken, journal.path)')
-    const spawn = source.indexOf('const child = spawn(invocation.bin')
-    expect(journal).toBeGreaterThanOrEqual(0)
-    expect(spawn).toBeGreaterThan(journal)
-  })
-
-  it.each(['codex'])(
-    'confie la persistance pré-spawn du journal commun à %s',
-    (provider) => {
-      const source = readFileSync(`src/main/providers/${provider}.ts`, 'utf8')
-      expect(source).toContain('onJournalPrepared:')
+  it('codex', async () => {
+    vi.stubEnv('CODEX_BIN', 'codex-fixture')
+    vi.stubEnv('AUTOWIN_RUN_JOURNAL_ROOT', journaux)
+    vi.stubEnv('AUTOWIN_DETACHED_RUNS', undefined)
+    const { annonces, onJournal } = guetterLeJournal()
+    const flux = new CodexAdapter().send([{ role: 'user', content: 'bonjour' }], {
+      onJournal,
+      execution: {
+        cwd: process.cwd(),
+        sandbox: 'read-only',
+        agentEnv: { CODEX_HOME: compteCodexDeTest() }
+      }
+    })
+    const lire = async (): Promise<void> => {
+      while (!(await flux.next()).done);
     }
-  )
+    // Le faux processus répond dans le format de Claude : l'appel échoue, une fois parti.
+    await expect(lire()).rejects.toThrow()
+    expect(annonces).toHaveLength(1)
+    expect(annonces[0]).toMatchObject({ dejaPartis: 0, jeton: expect.stringMatching(/.+/) })
+    expect(annonces[0]!.chemin.startsWith(journaux)).toBe(true)
+    expect(lancements).toHaveLength(1)
+  })
 })

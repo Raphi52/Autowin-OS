@@ -196,6 +196,34 @@ describe('photographierLeCode — au début du tour, sans toucher au dossier par
   })
 })
 
+describe('une panne ne se lit jamais comme une absence', () => {
+  // Une photo refaite sur un index vide perdrait les fichiers suivis que `.gitignore` écarte.
+  it('index du dépôt illisible : pas de photo, plutôt qu’une photo incomplète', async () => {
+    const repo = await depot()
+    const vrai = await defaultGitRunner()
+    const runGit: GitRunner = async (args, dossier, options) =>
+      args.includes('--git-path') ? repo : vrai(args, dossier, options)
+    expect(
+      await photographierLeCode({ dossier: repo, conversationId: 'conv-1', quand: 1, runGit })
+    ).toBeNull()
+    expect(await git(repo, 'for-each-ref', 'refs/autowin/')).toBe('')
+  })
+
+  it('base du fil : git en panne remonte ; introuvable, elle est absente', async () => {
+    const lire = (code: number): Promise<string | null> =>
+      lireLaBaseDuFil({
+        dossier: 'D:/depot',
+        conversationId: 'conv-1',
+        runGit: async (args) => {
+          if (args.includes('--show-toplevel')) return 'D:/depot'
+          throw Object.assign(new Error(`git sort en ${code}`), { code })
+        }
+      })
+    await expect(lire(128)).rejects.toThrow('git sort en 128')
+    expect(await lire(1)).toBeNull()
+  })
+})
+
 describe('photoDuTour — la photo prise au début du tour d’un message', () => {
   it('la dernière photo jusqu’au message, après le message précédent', async () => {
     const repo = await depot()

@@ -1,11 +1,10 @@
-import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WorktreeManager } from './worktree-manager'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
-import { racineDe } from './worktree-manager.test-helpers'
+import { git, nettoyerRacines, racineDe, roots, tempRepo } from './worktree-manager.test-helpers'
 
 /**
  * COPIES ORPHELINES — des dossiers que git ne connaît plus, et que rien ne pouvait supprimer.
@@ -19,27 +18,13 @@ import { racineDe } from './worktree-manager.test-helpers'
  * Ces tests écrivent de VRAIS dépôts git jetables : le comportement en cause est celui de git, pas
  * celui d'une imitation.
  */
-const racines: string[] = []
-afterEach(() => {
-  for (const r of racines.splice(0)) supprimerArbre(r)
-})
-
-const git = (cwd: string, ...args: string[]): string =>
-  execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+afterEach(() => nettoyerRacines())
 
 /** Un dépôt de base avec un commit, et une racine de copies à côté. */
 function depotAvecCopie(): { base: string; worktreeRoot: string; copie: string; agentId: string } {
   const racine = mkdtempSync(join(tmpdir(), 'wt-orphelin-'))
-  racines.push(racine)
-  const base = join(racine, 'base')
-  mkdirSync(base, { recursive: true })
-  git(base, 'init', '-q', '-b', 'main')
-  git(base, 'config', 'user.email', 't@t')
-  git(base, 'config', 'user.name', 'T')
-  git(base, 'config', 'commit.gpgsign', 'false')
-  writeFileSync(join(base, 'a.txt'), 'base\n')
-  git(base, 'add', '-A')
-  git(base, 'commit', '-q', '-m', 'base')
+  roots.push(racine)
+  const base = tempRepo()
 
   const worktreeRoot = join(racine, 'copies')
   mkdirSync(worktreeRoot, { recursive: true })

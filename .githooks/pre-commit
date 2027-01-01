@@ -49,7 +49,15 @@ fi
 # Troisième, né des gels du 2026-11-13 : aucun appel bloquant de plus (execFileSync…) dans src/main.
 # Code 1 = refus ; 2 = le contrôle n'a pas pu tourner et l'a dit lui-même : le commit passe.
 bloquants="$(dirname "$0")/../scripts/appels-bloquants.mjs"
-[ -f "$bloquants" ] || exit 0
-node "$bloquants" --commit
-[ "$?" = 1 ] && exit 1
+if [ -f "$bloquants" ]; then
+  node "$bloquants" --commit
+  [ "$?" = 1 ] && exit 1
+fi
+# Quatrième, né du 2026-12-31 : `rmSync` récursif casse sous le moteur de l'app (Electron), dans le processus
+# principal comme dans un test qui crée un dépôt git. Mêmes codes.
+suppressions="$(dirname "$0")/../scripts/suppressions-recursives.mjs"
+if [ -f "$suppressions" ]; then
+  node "$suppressions" --commit
+  [ "$?" = 1 ] && exit 1
+fi
 exit 0

@@ -1,7 +1,14 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  appels,
+  auChargement,
+  declaration,
+  evaluer,
+  lireLeCode
+} from '../app/structure-du-code.test-helpers'
 import { TEST_MODEL_CATALOG } from '../modeles/models.fixture'
 import { DEFAULT_IMPORTED_MODELS, type ImportedModel } from '../modeles/models'
 import { createDefaultTopology, setSlot, bindingForModel } from './topology'
@@ -238,26 +245,30 @@ describe('loadAgentTopology — un échec de lecture ne remplace plus la config 
  * le fournir : chargement initial et rechargement après actualisation du catalogue.
  */
 describe('câblage — les deux appelants signalent l’incident', () => {
-  const source = (): string => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const fs = require('node:fs') as typeof import('node:fs')
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const path = require('node:path') as typeof import('node:path')
-    return fs.readFileSync(path.join(__dirname, '../index.ts'), 'utf8')
-  }
+  it('au chargement et au rechargement, une topologie illisible est signalée avec fichier et cause', () => {
+    // `index.ts` démarre l'app dès qu'on l'importe : ses deux appels y sont pris et joués.
+    const index = lireLeCode('src/main/index.ts')
+    const chargements = appels(index, 'loadAgentTopology')
+    expect(chargements.map(auChargement)).toEqual([true, false])
 
-  it('les deux appels passent le rapporteur', () => {
-    const appels = source().split('loadAgentTopology(').length - 1
-    const avecRapporteur = source().split('signalerIncidentTopologie').length - 1
-    expect(appels).toBe(2)
-    // une definition + deux passages
-    expect(avecRapporteur).toBe(3)
-  })
-
-  it('l’incident est rendu lisible, avec fichier et cause', () => {
-    const src = source()
-    expect(src).toContain('[topologie]')
-    expect(src).toContain('incident.chemin')
-    expect(src).toContain('incident.detail')
+    const dir = mkdtempSync(join(tmpdir(), 'topologie-incident-'))
+    directories.push(dir)
+    const chemin = join(dir, 'topology.json')
+    writeFileSync(chemin, 'pas du json', 'utf8')
+    for (const chargement of chargements) {
+      const console = { warn: vi.fn() }
+      evaluer(chargement, {
+        loadAgentTopology,
+        agentTopologyPath: chemin,
+        agentModels: TEST_MODEL_CATALOG,
+        signalerIncidentTopologie: evaluer(declaration(index, 'signalerIncidentTopologie'), {
+          console
+        })
+      })
+      expect(console.warn).toHaveBeenCalledTimes(1)
+      const message = String(console.warn.mock.calls[0]?.[0])
+      expect(message).toContain(chemin)
+      expect(message).toMatch(/JSON/u)
+    }
   })
 })

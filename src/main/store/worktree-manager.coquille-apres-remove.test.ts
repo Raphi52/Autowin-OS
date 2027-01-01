@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { WorktreeManager } from './worktree-manager'
 import { racineDe, nettoyerRacines, roots, tempRepo } from './worktree-manager.test-helpers'
 
@@ -48,7 +49,7 @@ function managerDontLeRemoveMent(): { wm: WorktreeManager; racine: string } {
     },
     // Le disque, LUI, repond normalement. C'est le defaut reel : git ment, le systeme de fichiers
     // aurait tres bien pu retirer le dossier — encore fallait-il REGARDER s'il etait la.
-    removeDirFn: (chemin: string) => rmSync(chemin, { recursive: true, force: true })
+    removeDirFn: (chemin: string) => supprimerArbre(chemin)
   })
   return { wm, racine }
 }
@@ -57,7 +58,7 @@ function managerDontLeRemoveMent(): { wm: WorktreeManager; racine: string } {
 function viderSaufGit(chemin: string): void {
   for (const entree of readdirSync(chemin)) {
     if (entree === '.git') continue
-    rmSync(join(chemin, entree), { recursive: true, force: true })
+    supprimerArbre(join(chemin, entree))
   }
 }
 

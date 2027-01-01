@@ -6,8 +6,8 @@
  * pour le test), un scout en ENTRÉE de graphe, un graphe fait du seul scout, et une demande qui
  * n'est PAS une sélection — elle doit garder son scout.
  */
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { AutowinOS } from '../app/os'
 import { DEFAULT_WORKFLOWS } from '../workflow/workflow-defaults'
 import { graphOf } from '../workflow/workflow-profiles'
 import { graphDefects, graphFromPhases, linearPhasesOf, type WorkflowGraph } from '../workflow/workflow-graph'
@@ -123,12 +123,44 @@ describe('régime par défaut (aucun workflow sur le fil)', () => {
 })
 
 describe('branchement réel', () => {
-  it('os.ts retire le scout autour du workflow du fil, workflow actif par défaut compris', () => {
+  /** Le workflow que le moteur donne à l'orchestrateur, pour ce que le fil a choisi. */
+  async function workflowDuRun(
+    task: string,
+    duFil: WorkflowRunOverride | undefined,
+    impose?: WorkflowRunOverride
+  ): Promise<WorkflowRunOverride | undefined> {
+    const orchestrateurPour = vi.fn((_workflow?: WorkflowRunOverride) => ({
+      run: async () => ({ result: '' })
+    }))
+    const noyau = Object.assign(Object.create(AutowinOS.prototype) as object, {
+      waitUntilReady: async () => undefined,
+      liveOrchestrationRunIds: new Set(),
+      executionSupervisor: {
+        run: (_quote: unknown, _signal: unknown, jouer: () => unknown) => jouer(),
+        currentSignal: () => undefined,
+        currentSnapshot: () => undefined
+      },
+      coordinateurDuDepot: () => ({}),
+      poseConversationWorkflow: async () => duFil,
+      orchestrateurPour
+    }) as unknown as AutowinOS
+    const options = impose ? { workflowOverride: impose } : {}
+    const vides = Array<undefined>(16).fill(undefined) as []
+    await noyau.runTask(task, ...vides, options as never)
+    expect(orchestrateurPour).toHaveBeenCalledTimes(1)
+    return orchestrateurPour.mock.calls[0][0]
+  }
+
+  it('le moteur retire le scout du workflow du fil, et de lui seul', async () => {
     // Plus de workflow imposé : le workflow actif de la vue est rendu par
     // `poseConversationWorkflow` comme valeur par défaut, donc filtré comme les autres.
-    const os = readFileSync(new URL('../app/os.ts', import.meta.url), 'utf8')
-    expect(os).toMatch(
-      /runOptions\.workflowOverride\s*\?\?\s*workflowSansScoutPourSelection\(\s*await this\.poseConversationWorkflow\(conversationId, task\)/u
-    )
+    const duFil = { graph: livre('chantier-autowin') } as WorkflowRunOverride
+    const attendu = workflowSansScoutPourSelection(duFil, SELECTION)
+    expect(attendu).not.toEqual(duFil)
+    expect(await workflowDuRun(SELECTION, duFil)).toEqual(attendu)
+    // Jumeaux : une demande ordinaire garde son scout, un workflow choisi pour ce run passe tel quel.
+    expect(await workflowDuRun('Refonds l’architecture du routeur', duFil)).toBe(duFil)
+    const impose = { graph: livre('chantier-autowin') } as WorkflowRunOverride
+    expect(await workflowDuRun(SELECTION, undefined, impose)).toBe(impose)
   })
 })

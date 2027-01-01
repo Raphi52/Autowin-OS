@@ -1,8 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync, readdirSync, readFileSync } from 'node:fs'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, writeFileSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { dependancesDuRun, noyauReel } from '../app/os-reel.test-helpers'
+import { attendreQue } from '../fichiers/attendre-que.test-helpers'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { jouerLaRepriseAuDemarrage, jouerLeDemarrage } from './reprise-au-demarrage.test-helpers'
 import { compileExecutionQuote } from '../orchestration/execution-quote'
+import { Orchestrator } from '../orchestration/orchestrator'
 import {
   clearOrchestrationState,
   DatesDesCheckpoints,
@@ -21,6 +26,17 @@ import {
   type OrchestrationRunState
 } from './orchestration-state'
 
+/** Le disque réel, sauf un remplacement refusé à la demande : ce que fait un antivirus sous Windows. */
+const remplacement = vi.hoisted(() => ({ refuse: false }))
+vi.mock('node:fs', async (importOriginal) => {
+  const reel = await importOriginal<typeof import('node:fs')>()
+  const renameSync = (depuis: string, vers: string): void => {
+    if (remplacement.refuse) throw new Error('EPERM : remplacement refusé')
+    reel.renameSync(depuis, vers)
+  }
+  return { ...reel, renameSync }
+})
+
 let root: string
 const state = (runId: string, updatedAt: number, phases: string[]): OrchestrationRunState => ({
   runId,
@@ -30,11 +46,17 @@ const state = (runId: string, updatedAt: number, phases: string[]): Orchestratio
   updatedAt
 })
 
+/** Un checkpoint encore en route est rendu pour toute racine : une racine vide dit quand il n'y en a plus. */
+const checkpointsPoses = (donnees: string): Promise<void> =>
+  attendreQue(() => loadOrchestrationStates(join(donnees, 'racine-vide')).length === 0)
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'orch-state-'))
 })
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true })
+  vi.restoreAllMocks()
+  remplacement.refuse = false
+  supprimerArbre(root)
 })
 
 /**
@@ -560,9 +582,7 @@ describe('état reprenable d’orchestration (survie niveau 3)', () => {
       conversationId: 'conv-1',
       turnId: 'turn-chat-originel'
     })
-    const indexSource = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
-    expect(indexSource).toContain('const resumeTurnId = liveReattachment.turnId')
-    expect(indexSource).toContain('resumeExisting: liveReattachment.resumeExisting')
+    // Le rattachement rouvre ce tour : voir « fait aussi passer le rattachement vivant… » plus bas.
     // L'ouverture du tour de RELANCE est exercee dans relaunch-resumable-run.test.ts
     // (« reprend le tour d origine quand son identite concorde, en ouvre un neuf sinon ») :
     // le texte ne montrait pas QUEL tour etait ouvert, le test comportemental si.
@@ -575,15 +595,13 @@ describe('état reprenable d’orchestration (survie niveau 3)', () => {
     expect(loadOrchestrationStates(root)[0].phaseOutputs).toHaveLength(2)
   })
 
-  it('remplace le JSON sans fenêtre destructive avant le rename atomique', () => {
-    const source = readFileSync(new URL('./orchestration-state.ts', import.meta.url), 'utf8')
-    const saveBlock = source.slice(
-      source.indexOf('export function saveOrchestrationState'),
-      source.indexOf('export function clearOrchestrationState')
+  it('remplace le JSON sans jamais le retirer d’abord : un remplacement refusé garde l’ancien', () => {
+    saveOrchestrationState(root, state('run-a-1', 1000, ['frame']))
+    remplacement.refuse = true
+    expect(() => saveOrchestrationState(root, state('run-a-1', 2000, ['frame', 'build']))).toThrow(
+      'remplacement refusé'
     )
-
-    expect(saveBlock).toContain('renameSync(temporary, target)')
-    expect(saveBlock).not.toContain('rmSync(target')
+    expect(loadOrchestrationStates(root)[0]).toMatchObject({ runId: 'run-a-1', updatedAt: 1000 })
   })
 
   it("persiste avec l'agent le snapshot actif deja reserve", () => {
@@ -633,16 +651,36 @@ describe('état reprenable d’orchestration (survie niveau 3)', () => {
     ).toThrow('checkpoint orchestration absent')
   })
 
-  it('branche le callback de spawn sur le snapshot actif du superviseur', () => {
-    const source = readFileSync(join(process.cwd(), 'src/main/app/os.ts'), 'utf8')
-    const start = source.indexOf('onAgentsChanged:')
-    const end = source.indexOf('onRunSettled:', start)
-    const callback = source.slice(start, end)
+  it('le noyau note l’agent lancé avec la consommation du moment', async () => {
+    const { os, donnees } = noyauReel()
+    const dossier = join(donnees, 'run-state')
+    saveOrchestrationState(dossier, state('run-active', 1000, []))
+    const usage = {
+      quoteId: 'quote-active',
+      startedAgents: 1,
+      startedCalls: 1,
+      completedCalls: 0,
+      failedCalls: 0,
+      activeCalls: 1,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      totalTokens: 0,
+      freshTokens: 0,
+      knownCostUsd: null,
+      unpricedCalls: 0,
+      unmeteredCalls: 0,
+      tokenCoverage: 'complete' as const
+    }
+    vi.spyOn(os.executionSupervisor, 'currentSnapshot').mockReturnValue(usage)
 
-    expect(start).toBeGreaterThanOrEqual(0)
-    expect(end).toBeGreaterThan(start)
-    expect(callback).toContain('saveOrchestrationAgentCheckpointAsync(')
-    expect(callback).toContain('this.executionSupervisor.currentSnapshot()')
+    dependancesDuRun(os).onAgentsChanged?.('run-active', [{ token: 'agent-1', pid: 4242 }])
+    await checkpointsPoses(donnees)
+
+    expect(loadOrchestrationStates(dossier)[0]).toMatchObject({
+      agents: [{ token: 'agent-1', pid: 4242 }],
+      usage: { quoteId: 'quote-active', activeCalls: 1 }
+    })
   })
 
   it('reprend le run le PLUS RÉCENT qui a déjà produit une phase', () => {
@@ -795,18 +833,29 @@ describe('état reprenable d’orchestration (survie niveau 3)', () => {
     expect(election.suppressed).toEqual([{ state: older, electedRunId: 'run-duplicate-new' }])
   })
 
-  it('ne remet jamais un checkpoint doublon dans la file de relance', () => {
-    const indexSource = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
-    const branchStart = indexSource.indexOf('const electedDuplicateRunId =')
-    const branchEnd = indexSource.indexOf("\n    if (reprise === 'bloquer') {", branchStart)
-    const duplicateBranch = indexSource.slice(branchStart, branchEnd)
+  /** Deux runs de la même demande : le plus récent est élu, l'autre est le doublon. */
+  const demandeEnDouble = (): OrchestrationRunState[] =>
+    [1000, 2000].map((date) => ({
+      ...state(date === 1000 ? 'run-doublon' : 'run-elu', date, ['frame']),
+      conversationId: 'conv-double',
+      turnId: 'tour-double'
+    }))
 
-    expect(branchStart).toBeGreaterThanOrEqual(0)
-    expect(branchEnd).toBeGreaterThan(branchStart)
-    expect(duplicateBranch).toContain('waitUntilRunCanResume(')
-    expect(duplicateBranch).toContain('os.forgetResumableOrchestration(latest.runId)')
-    expect(duplicateBranch).not.toContain('mettreEnFile(')
-  })
+  it.each(['relancer', 'ignorer', 'bloquer'] as const)(
+    'ne remet jamais un checkpoint doublon dans la file de relance (fin observée : %s)',
+    async (fin) => {
+      const { gestes, attente } = await jouerLaRepriseAuDemarrage(demandeEnDouble(), {
+        action: 'rattacher',
+        fin
+      })
+      expect(attente).toHaveBeenCalledTimes(2)
+      expect(gestes).not.toContain('relance run-doublon')
+      // Son point de reprise ne part qu'avec la preuve de fin.
+      expect(gestes.includes('point retiré run-doublon')).toBe(fin === 'relancer')
+      // Le jumeau : le run élu, lui, repart.
+      expect(gestes.includes('relance run-elu')).toBe(fin === 'relancer')
+    }
+  )
 
   it('ne reelit pas le doublon apres un second crash quand le workflow elu a disparu', () => {
     const suppressed: OrchestrationRunState = {
@@ -845,74 +894,60 @@ describe('état reprenable d’orchestration (survie niveau 3)', () => {
     expect(secondBoot.suppressed).toEqual([{ state: persisted, electedRunId: 'run-elected-gone' }])
   })
 
-  it('persiste les suppressions de pipeline avant de parcourir la file de demarrage', () => {
-    const indexSource = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
-    const electionAt = indexSource.indexOf('const resumeElection =')
-    const persistenceAt = indexSource.indexOf(
-      'os.suppressDuplicateOrchestrationPipeline(',
-      electionAt
-    )
-    const loopAt = indexSource.indexOf('for (const resumableRun of resumableRuns)', electionAt)
-
-    expect(electionAt).toBeGreaterThanOrEqual(0)
-    expect(persistenceAt).toBeGreaterThan(electionAt)
-    expect(persistenceAt).toBeLessThan(loopAt)
+  it('persiste les suppressions de pipeline avant de parcourir la file de demarrage', async () => {
+    const { gestes } = await jouerLaRepriseAuDemarrage(demandeEnDouble(), { action: 'relancer' })
+    expect(gestes.filter((geste) => geste.startsWith('doublon'))).toEqual([
+      'doublon écarté run-doublon run-elu'
+    ])
+    expect(gestes[0]).toBe('doublon écarté run-doublon run-elu')
+    expect(gestes).toContain('run examiné')
   })
 
-  it('reserve aussi en dev la racine userData avant toute reprise automatique', () => {
-    const indexSource = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
-    const lockAt = indexSource.indexOf('const ownsInstanceLock =')
-    const rejectionAt = indexSource.indexOf('if (!ownsInstanceLock)', lockAt)
-    const hardStopAt = indexSource.indexOf('process.exit(0)', rejectionAt)
-    const osConstructionAt = indexSource.indexOf('const os = new AutowinOS()', lockAt)
-    const appDataAt = indexSource.indexOf('const appDataRoot =', 0)
-    const createIdentityAt = indexSource.indexOf('createAutowinAppDataRoot(appDataRoot)', appDataAt)
-    const setIdentityAt = indexSource.indexOf(
-      "app.setPath('userData', canonicalAppDataRoot)",
-      appDataAt
-    )
-    const configureBaseAt = indexSource.indexOf('configureAutowinAppDataBase(', appDataAt)
-    const configureMemoryAt = indexSource.indexOf('configureSessionMemoryEcho(', appDataAt)
-    const configureRememberAt = indexSource.indexOf('configureRememberDepositStore(', appDataAt)
-    const ensureDataAt = indexSource.indexOf('ensureAutowinAppData(', appDataAt)
-    const recoveryAt = indexSource.indexOf('const resumableRuns = os.resumableOrchestrations()')
-    const lockBranch = indexSource.slice(lockAt, recoveryAt)
+  it.each([true, false])(
+    'reserve la racine userData avant toute reprise automatique (app empaquetée : %s)',
+    async (empaquetee) => {
+      const avantLeVerrou = [
+        'dossier créé racine',
+        'chemin posé userData racine-reelle',
+        'verrou demandé'
+      ]
+      // Une autre instance tient la racine : rien n'est écrit, aucun noyau, donc aucune reprise.
+      expect(await jouerLeDemarrage({ verrou: false, empaquetee })).toEqual([
+        ...avantLeVerrou,
+        'arrêt'
+      ])
+      const premier = await jouerLeDemarrage({ verrou: true, empaquetee })
+      expect(premier.slice(0, 3)).toEqual(avantLeVerrou)
+      expect(premier).toEqual(
+        expect.arrayContaining([
+          'écriture : base racine',
+          'écriture : dossiers racine',
+          'écriture : mémoire racine-reelle/session-memory.json',
+          'écriture : dépôts racine-reelle/remember-deposits.json'
+        ])
+      )
+      expect(premier.at(-1)).toBe('noyau construit')
+    }
+  )
 
-    expect(lockAt).toBeGreaterThanOrEqual(0)
-    expect(createIdentityAt).toBeGreaterThan(appDataAt)
-    expect(createIdentityAt).toBeLessThan(setIdentityAt)
-    expect(setIdentityAt).toBeLessThan(lockAt)
-    expect(rejectionAt).toBeGreaterThan(lockAt)
-    expect(hardStopAt).toBeGreaterThan(rejectionAt)
-    expect(hardStopAt).toBeLessThan(osConstructionAt)
-    expect(configureBaseAt).toBeGreaterThan(hardStopAt)
-    expect(configureMemoryAt).toBeGreaterThan(hardStopAt)
-    expect(configureRememberAt).toBeGreaterThan(hardStopAt)
-    expect(ensureDataAt).toBeGreaterThan(hardStopAt)
-    expect(lockAt).toBeLessThan(recoveryAt)
-    expect(lockBranch).toContain('app.requestSingleInstanceLock(')
-    expect(lockBranch).not.toContain("if (!explicitUserDataDir) app.setPath('userData'")
-    expect(lockBranch).not.toMatch(/!app\.isPackaged\s*\|\|/)
-  })
-
-  it('observe un doublon supprime sans ouvrir de tour ni publier une fausse cloture verte', () => {
-    const indexSource = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
-    const loopAt = indexSource.indexOf('for (const resumableRun of resumableRuns)')
-    const duplicateAt = indexSource.indexOf('if (electedDuplicateRunId) {', loopAt)
-    const liveTurnAt = indexSource.indexOf(
-      "if ((reprise === 'rattacher' || reprise === 'bloquer')",
-      loopAt
-    )
-    const duplicateBranch = indexSource.slice(duplicateAt, liveTurnAt)
-
-    expect(duplicateAt).toBeGreaterThan(loopAt)
-    expect(duplicateAt).toBeLessThan(liveTurnAt)
-    expect(duplicateBranch).toContain('waitUntilRunCanResume(')
-    expect(duplicateBranch).not.toContain('admitLiveReattachment(')
-    expect(duplicateBranch).not.toContain('createOrchestrateTurnPersistence(')
-    expect(duplicateBranch).not.toContain("status: 'green'")
-    expect(duplicateBranch).not.toContain('durableLiveReattachment')
-  })
+  it.each(['relancer', 'rattacher', 'bloquer'] as const)(
+    'observe un doublon supprime sans ouvrir de tour ni publier de cloture (trouvé : %s)',
+    async (action) => {
+      const [doublon, elu] = demandeEnDouble()
+      const { ouvrirUnTour, broadcast } = await jouerLaRepriseAuDemarrage([doublon!, elu!], {
+        action
+      })
+      const tours = action === 'relancer' ? 0 : 1
+      // Un seul tour au plus, celui du run élu.
+      expect(ouvrirUnTour).toHaveBeenCalledTimes(tours)
+      const clotures = broadcast.mock.calls
+        .map(([evenement]) => evenement)
+        .filter((evenement) => evenement.type === 'orchestrate-end')
+      expect(clotures.map((evenement) => [evenement.runPath, evenement.status])).toEqual(
+        action === 'bloquer' ? [['run-elu', 'red']] : []
+      )
+    }
+  )
 
   it('ignore un état tronqué par un crash sans perdre les autres', () => {
     saveOrchestrationState(root, state('run-a-1', 1000, ['frame']))
@@ -1211,46 +1246,72 @@ describe('admission de la reprise automatique au démarrage', () => {
    * capturee au demarrage » distingue les deux topologies, ce qu'aucun `toContain` ne pouvait
    * faire. Reste ici la moitie qui vit dans `os.ts`, hors du module extrait.
    */
-  it('persiste le snapshot avec l acquis a chaque phase terminee', () => {
-    const osSource = readFileSync(join(process.cwd(), 'src/main/app/os.ts'), 'utf8')
-    expect(osSource).toMatch(
-      /onPhaseCompleted:[\s\S]*runtimeSnapshot,[\s\S]*saveOrchestrationState/
-    )
+  it('persiste le snapshot avec l acquis a chaque phase terminee', async () => {
+    const { os, donnees } = noyauReel()
+    const runtimeSnapshot = os.captureOrchestrationRuntime()
+    dependancesDuRun(os).onPhaseCompleted?.({
+      runId: 'run-phase-1',
+      task: 'ajoute un bouton',
+      runtimeSnapshot,
+      phaseOutputs: [{ phase: 'frame', text: 'livrable frame' }]
+    })
+    await checkpointsPoses(donnees)
+    expect(loadOrchestrationStates(join(donnees, 'run-state'))[0]).toMatchObject({
+      runId: 'run-phase-1',
+      runtimeSnapshot,
+      phaseOutputs: [{ phase: 'frame', text: 'livrable frame' }]
+    })
   })
 
-  it('fait aussi passer le rattachement vivant par une admission d’identité', () => {
-    const indexSource = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
-    const attachStart = indexSource.indexOf(
-      "if ((reprise === 'rattacher' || reprise === 'bloquer')"
+  const codex = { provider: 'codex', model: 'gpt-5.6-sol', reasoningEffort: 'low' as const }
+  /** Un run encore vivant, lancé avec `codex` ; `runtime` est ce que la carte de son tour affiche. */
+  const rattacher = (runtime: unknown) =>
+    jouerLaRepriseAuDemarrage(
+      [
+        {
+          ...state('run-vivant', 1000, ['frame']),
+          conversationId: 'conv-vivante',
+          turnId: 'tour-origine',
+          runtimeSnapshot: {
+            roles: { orchestrator: codex, subagent: codex, judge: codex, scout: codex },
+            phaseFanOut: { scout: [], frame: [], terrain: [] },
+            judgeFanOut: []
+          }
+        }
+      ],
+      {
+        action: 'rattacher',
+        conversation: {
+          messages: [{ role: 'assistant', turnId: 'tour-origine', runtime }]
+        }
+      }
     )
-    const attachEnd = indexSource.indexOf('const relaunchResumableRun =', attachStart)
-    const attachSource = indexSource.slice(attachStart, attachEnd)
 
-    expect(attachSource).toContain('admitLiveReattachment(')
-    expect(attachSource).toContain('resumeExisting: liveReattachment.resumeExisting')
-    expect(attachSource).toContain('runtime: liveReattachment.turnBinding')
-    expect(attachSource).toContain('liveReattachment.task')
+  it('fait aussi passer le rattachement vivant par une admission d’identité', async () => {
+    const reconnu = await rattacher(codex)
+    expect(reconnu.ouvrirUnTour.mock.calls[0]?.[0]).toMatchObject({
+      turnId: 'tour-origine',
+      runtime: codex,
+      resumeExisting: true
+    })
+    expect(reconnu.gestes).toContain('tour ouvert ajoute un bouton')
+
+    const autreModele = await rattacher({ provider: 'gemini', model: 'gemini-2.5-pro' })
+    expect(autreModele.ouvrirUnTour.mock.calls[0]?.[0]).toMatchObject({
+      turnId: 'tour-neuf',
+      runtime: codex,
+      resumeExisting: false
+    })
+    expect(autreModele.gestes).toContain('tour ouvert [Rattachement automatique] ajoute un bouton')
   })
 
-  it('clôture le tour de rattachement inconnu avant d’ouvrir le tour de relance', () => {
-    const indexSource = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
-    const attachStart = indexSource.indexOf(
-      "if ((reprise === 'rattacher' || reprise === 'bloquer')"
-    )
-    const continuationEnd = indexSource.indexOf("if (reprise === 'relancer') {", attachStart)
-    const continuationSource = indexSource.slice(attachStart, continuationEnd)
-
-    expect(continuationSource).toContain(
-      'durableLiveReattachment = createOrchestrateTurnPersistence('
-    )
-    const newTurnBranchAt = continuationSource.indexOf('if (!liveReattachment?.resumeExisting)')
-    const closeAt = continuationSource.indexOf('durableLiveReattachment?.succeed(', newTurnBranchAt)
-    const relaunchAt = continuationSource.indexOf(
-      'await mettreEnFile(() => relaunchResumableRun(latest), latest)',
-      newTurnBranchAt
-    )
-    expect(closeAt).toBeGreaterThan(newTurnBranchAt)
-    expect(closeAt).toBeLessThan(relaunchAt)
+  it('clôture le tour de rattachement inconnu avant d’ouvrir le tour de relance', async () => {
+    const suite = (gestes: string[]): string[] =>
+      gestes.filter((geste) => geste === 'tour clos' || geste.startsWith('relance'))
+    const inconnu = await rattacher({ provider: 'gemini', model: 'gemini-2.5-pro' })
+    expect(suite(inconnu.gestes)).toEqual(['tour clos', 'relance run-vivant'])
+    // Le tour d'origine, lui, reste ouvert : c'est lui que la relance continue.
+    expect(suite((await rattacher(codex)).gestes)).toEqual(['relance run-vivant'])
   })
 
   /**
@@ -1376,15 +1437,35 @@ describe('dates d’un checkpoint : premier départ et dernière activité réel
     expect(dates.pourEcriture('run-clos-1', T1)).toEqual({ startedAt: T1, updatedAt: T1 })
   })
 
-  /*
-   * Aucun banc ne construit `AutowinOS` : le branchement se garde par sa source, comme
-   * « persiste le snapshot avec l acquis » plus haut. Sans lui, `os.ts` reviendrait à dater
-   * chaque écriture de maintenant et le défaut renaîtrait sans qu'un test le voie.
-   */
-  it('os.ts date ses checkpoints par DatesDesCheckpoints, reprise comprise', () => {
-    const osSource = readFileSync(join(process.cwd(), 'src/main/app/os.ts'), 'utf8')
-    expect(osSource).toMatch(/onPhaseCompleted:[\s\S]*datesDesCheckpoints\.pourEcriture\(runId/)
-    expect(osSource).toMatch(/datesDesCheckpoints\.reprendre\(resumeControl\)/)
-    expect(osSource).not.toContain('orchestrationStartedAt')
+  // Sans ce branchement, le noyau reviendrait à dater chaque écriture de maintenant.
+  it('le noyau garde ces dates sur un run repris, et date de maintenant un run neuf', async () => {
+    const { os, donnees } = noyauReel()
+    const depart = Date.now() - 40 * HEURE
+    const activite = Date.now() - 20 * HEURE
+    const deps = dependancesDuRun(os)
+    const phase = (runId: string): void =>
+      deps.onPhaseCompleted?.({
+        runId,
+        task: 'ajoute un bouton',
+        runtimeSnapshot: os.captureOrchestrationRuntime(),
+        phaseOutputs: [{ phase: 'frame', text: 'livrable frame' }]
+      })
+    // Le premier geste du run repris est son écriture d'ouverture.
+    const run = vi.spyOn(Orchestrator.prototype, 'run').mockImplementation(async () => {
+      phase('run-repris-1')
+      phase('run-neuf-1')
+      return { result: '' } as never
+    })
+    const reprise = { runId: 'run-repris-1', startedAt: depart, updatedAt: activite }
+    const avant = Date.now()
+    const args = ['bonjour', ...Array(11).fill(undefined), reprise] as unknown
+    await os.runTask(...(args as Parameters<typeof os.runTask>))
+    await checkpointsPoses(donnees)
+    expect(run).toHaveBeenCalledOnce()
+    const ecrits = new Map(
+      loadOrchestrationStates(join(donnees, 'run-state')).map((s) => [s.runId, s])
+    )
+    expect(ecrits.get('run-repris-1')).toMatchObject({ startedAt: depart, updatedAt: activite })
+    expect(ecrits.get('run-neuf-1')!.startedAt).toBeGreaterThanOrEqual(avant)
   })
 })

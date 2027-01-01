@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import ts from 'typescript'
 import {
   agentVerdict,
   settleCompletedDetachedPhase,
@@ -34,6 +35,19 @@ import { SORTIE_QUOTA_EPUISE } from '../providers/fixtures/faux-agy'
 import { TrustLedger } from '../trust/ledger'
 import { writeSurvivableExit } from './stdout-journal'
 import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import {
+  analyser,
+  appelUnique,
+  appels,
+  auChargement,
+  chercher,
+  evaluer,
+  filetAutourDe,
+  lireLeCode,
+  nomDonneA,
+  option,
+  seJoue
+} from '../app/structure-du-code.test-helpers'
 
 describe('fin réussie pendant le rattachement', () => {
   let root = ''
@@ -2763,50 +2777,110 @@ describe('étape de run dont le compte s’est vidé pendant le redémarrage', (
 })
 
 /**
- * CÂBLAGE. La logique de vivacité ne sert à rien si le démarrage ne la consulte pas — c'était
- * précisément le défaut : la reprise relançait sans jamais poser la question.
+ * CÂBLAGE de la reprise au démarrage. `index.ts` démarre l'application dès qu'on l'importe : son branchement se lit
+ * dans l'arbre du code. Les noms locaux sont suivis, jamais écrits ici, et les conditions sont calculées pour chaque
+ * verdict : renommer ou reformuler reste vert, relancer un agent encore vivant rougit.
  */
-describe('câblage — le démarrage consulte la garde avant de relancer', () => {
-  const source = sourceProcessPrincipal()
+const demarrage = lireLeCode('src/main/index.ts')
+const VERDICTS = ['relancer', 'rattacher', 'bloquer', 'ignorer']
+const [boucle, ...autresBoucles] = chercher(demarrage, ts.isForOfStatement).filter(
+  (b) => appels(b, 'resumeActionFor').length > 0
+)
+const runRepris = chercher(boucle!.initializer, ts.isVariableDeclaration)[0]!.name.getText()
+/** Les verdicts directs de la boucle ; les autres appels sondent plus tard, dans l'attente. */
+const verdictDirect = appels(boucle!, 'resumeActionFor').filter(
+  (appel) => ts.isVariableDeclaration(appel.parent) && appel.arguments![0]!.getText() === runRepris
+)
+const verdict = nomDonneA(verdictDirect[0]!)
+const relancer = nomDonneA(appelUnique(demarrage, 'creerRelanceDeRunReprenable'))
+const file = nomDonneA(appelUnique(demarrage, 'StartupResumeQueue'))
+const miseEnFile = nomDonneA(appelUnique(demarrage, `${file}.enqueue`))
+const tourRattache = nomDonneA(appelUnique(boucle!, 'createOrchestrateTurnPersistence'))
 
+/** L'objet de réglages du chargement des fils : celui qui porte `resumableTurnIds`. */
+const reglagesDuChargement = (): ts.ObjectLiteralExpression => {
+  const objets = chercher(demarrage, ts.isObjectLiteralExpression).filter((objet) =>
+    objet.properties.some((p) => p.name?.getText() === 'resumableTurnIds')
+  )
+  expect(objets).toHaveLength(1)
+  return objets[0]!
+}
+const cle = (nom: string): string | undefined => {
+  const propriete = reglagesDuChargement().properties.find((p) => p.name?.getText() === nom)
+  return propriete && ts.isPropertyAssignment(propriete)
+    ? propriete.initializer.getText()
+    : propriete?.name?.getText()
+}
+const toursReprenables = (): string => cle('resumableTurnIds')!
+
+/** Ce qui s'exécute quand l'attente d'un agent encore vivant se termine. */
+const suiteDe = (attente: ts.Node): ts.ArrowFunction => {
+  const suite = attente.parent.parent
+  return (suite as ts.CallExpression).arguments[0] as ts.ArrowFunction
+}
+const attentes = appels(boucle!, 'waitUntilRunCanResume')
+const dans = (noeud: ts.Node, zone: ts.Node): boolean =>
+  noeud.pos >= zone.pos && noeud.end <= zone.end
+
+/** Les situations où `noeud` s'exécute : « verdict », ou « verdict puis issue de l'attente ». */
+const situations = (noeud: ts.Node): string[] => {
+  const suite = attentes.map(suiteDe).find((s) => dans(noeud, s))
+  const issue = suite?.parameters[0]!.name.getText()
+  return VERDICTS.flatMap((v) =>
+    issue === undefined
+      ? seJoue(noeud, boucle!, { [verdict]: v })
+        ? [v]
+        : []
+      : ['relancer', 'bloquer', 'ignorer']
+          .filter((i) => seJoue(noeud, boucle!, { [verdict]: v, [issue]: i }))
+          .map((i) => `${v} puis ${i}`)
+  )
+}
+
+describe('câblage — le démarrage consulte la garde avant de relancer', () => {
   it('parcourt TOUS les runs reprenables plutôt qu’un seul', () => {
-    expect(source).toContain('const resumableRuns = os.resumableOrchestrations()')
-    expect(source).toContain('for (const resumableRun of resumableRuns)')
-    expect(source).not.toContain('const resumableRun = os.resumableOrchestration()')
+    expect(autresBoucles).toEqual([])
+    const parcourus = chercher(demarrage, ts.isVariableDeclaration).find(
+      (v) => v.name.getText() === boucle!.expression.getText()
+    )
+    expect(appels(parcourus!, 'os.resumableOrchestrations')).toHaveLength(1)
+    expect(appels(demarrage, 'os.resumableOrchestration')).toEqual([])
   })
 
   it('terminalise les PID morts avant de décider quels tours restent streaming', () => {
-    const reconciliation = source.indexOf('os.terminalizeAbandonedOrchestrations(')
-    const hydration = source.indexOf('const resumableTurnIds = new Set([')
-    expect(reconciliation).toBeGreaterThanOrEqual(0)
-    expect(hydration).toBeGreaterThan(reconciliation)
-  })
-
-  it('la reprise au démarrage passe par resumeActionFor', () => {
-    expect(source).toContain('const reprise = resumeActionFor(')
-    expect(source).toContain('persistedJournalLastWriteMs')
-  })
-
-  it('elle ne relance QUE si le verdict est « relancer »', () => {
-    expect(source).toContain("if (reprise === 'relancer') {")
-    expect(source).toContain(
-      'void mettreEnFile(() => relaunchResumableRun(resumableRun), resumableRun)'
+    const [nettoyage] = appels(demarrage, 'os.terminalizeAbandonedOrchestrations')
+    const tours = chercher(demarrage, ts.isVariableDeclaration).find(
+      (v) => v.name.getText() === toursReprenables()
     )
+    expect(auChargement(nettoyage!) && auChargement(tours!)).toBe(true)
+    expect(tours!.pos).toBeGreaterThan(nettoyage!.pos)
+  })
+
+  it('chaque run passe par UN verdict, qui lit la date de son journal', () => {
+    expect(verdictDirect).toHaveLength(1)
+    expect(verdictDirect[0]!.arguments!.length).toBeGreaterThanOrEqual(4)
+  })
+
+  it('un run n’est relancé QUE si son verdict, ou la fin de l’attente, le permet', () => {
+    const relances = appels(boucle!, relancer)
+    expect(relances.flatMap(situations).sort()).toEqual(['rattacher puis relancer', 'relancer'])
   })
 
   it('toutes les reprises passent par la même file, bornée et rangée par conversation', () => {
-    expect(source).toContain(
-      'const startupResumeQueue = new StartupResumeQueue(FILS_EN_PARALLELE_MAX)'
-    )
-    expect(source).toMatch(
-      /startupResumeQueue\.enqueue\(async \(\) => \{[\s\S]{0,200}await tache\(\)\s*\}, run\.conversationId\)/
-    )
-    expect(source.match(/startupResumeQueue\.enqueue\(/g)).toHaveLength(1)
-    expect(source).toContain('await mettreEnFile(() => relaunchResumableRun(latest), latest)')
-    // `await resumedRuntime` vivait ici : la relance est sortie dans son propre module et le fait
-    // qu'elle ATTENDE la fin de son run — la condition qui permet a cette file de compter ses places — est
-    // desormais exerce : relaunch-resumable-run.test.ts > « ne rend la main qu une fois le run
-    // termine ». Une chaine presente ne prouvait pas que la promesse etait reellement attendue.
+    const creation = appelUnique(demarrage, 'StartupResumeQueue')
+    expect(creation.arguments!.map((a) => a.getText())).toEqual(['FILS_EN_PARALLELE_MAX'])
+    const enfilees = appels(boucle!, miseEnFile)
+    for (const relance of appels(boucle!, relancer))
+      expect(enfilees.some((mise) => dans(relance, mise))).toBe(true)
+
+    const mise = appelUnique(demarrage, `${file}.enqueue`)
+    let fonction: ts.Node = mise
+    while (!ts.isArrowFunction(fonction)) fonction = fonction.parent
+    const [tache, run] = fonction.parameters.map((p) => p.name.getText())
+    // La file ATTEND la tâche : c'est ce qui lui permet de compter ses places.
+    const attendues = chercher(mise.arguments![0]!, ts.isAwaitExpression)
+    expect(attendues.filter((a) => appels(a, tache!).length === 1)).toHaveLength(1)
+    expect(evaluer(mise.arguments![1]!, { [run!]: { conversationId: 'conv-7' } })).toBe('conv-7')
   })
 
   /*
@@ -2815,31 +2889,47 @@ describe('câblage — le démarrage consulte la garde avant de relancer', () =>
    * redémarrage, un juge et un chantier encore en cours).
    */
   it('les plans de lots repartent sans attendre la fin des runs repris', () => {
-    const lignes = source.split('\n')
-    const i = lignes.findIndex((l) => l.includes('lancerApresDemarrage'))
-    expect(i).toBeGreaterThan(-1)
-    expect(lignes.slice(Math.max(0, i - 4), i + 1).join('\n')).not.toContain('startupResumeQueue')
+    const departs = appels(demarrage, 'bus.plansDeLots.lancerApresDemarrage')
+    expect(departs.length).toBeGreaterThan(0)
+    const quiAttendent = [
+      boucle!,
+      ...appels(demarrage, miseEnFile),
+      ...appels(demarrage, `${file}.enqueue`)
+    ]
+    expect(departs.filter((depart) => quiAttendent.some((zone) => dans(depart, zone)))).toEqual([])
   })
-
-  /**
-   * La reconciliation des appels morts est APPELEE dans le test du module extrait, et son REFUS y
-   * arrete la relance (« n engage rien quand la reconciliation refuse le checkpoint ») — plus fort
-   * qu'un `toContain` qui survivait a un resultat ignore.
-   */
 
   it('un agent encore au travail est SIGNALÉ, pas passé sous silence', () => {
-    expect(source).toContain('un agent travaille ENCORE')
+    const ouverture = appelUnique(boucle!, `${tourRattache}.begin`)
+    expect(situations(ouverture)).toEqual(['rattacher', 'bloquer'])
+    const annonces = appels(ouverture.parent.parent, 'console.log')
+    expect(annonces.map((a) => a.getText()).join()).toMatch(/travaille encore/iu)
   })
 
-  it("publie un échec durable à l'expiration sans relancer le provider incertain", () => {
-    expect(source).toContain("if ((action === 'ignorer' || action === 'bloquer') && latest)")
-    expect(source).toContain('Rattachement expiré sans preuve de fin')
-    expect(source).toContain('durableLiveReattachment?.fail(reason, false)')
+  it('publie un échec durable, sans relance, quand la fin de l’agent reste sans preuve', () => {
+    const echecs = appels(boucle!, `${tourRattache}.fail`)
+    expect(echecs.flatMap(situations).sort()).toEqual([
+      'bloquer',
+      'rattacher puis bloquer',
+      'rattacher puis ignorer'
+    ])
+    for (const echec of echecs) expect(evaluer(echec.arguments![1]!)).toBe(false)
   })
 
-  it('publie immédiatement un échec durable pour une terminaison non prouvée', () => {
-    expect(source).toContain("if (reprise === 'bloquer') {")
-    expect(source).toContain('relance bloquée pour éviter un double coût')
+  it('l’échec dit pourquoi : attente expirée, ou relance bloquée pour ne pas payer deux fois', () => {
+    const issue = attentes.map((a) => suiteDe(a).parameters[0]!.name.getText())[0]!
+    const raisons = appels(boucle!, `${tourRattache}.fail`).map((echec) => {
+      const nom = echec.arguments![0]!.getText()
+      let bloc: ts.Node = echec
+      while (!ts.isBlock(bloc)) bloc = bloc.parent
+      return chercher(bloc, ts.isVariableDeclaration).find((v) => v.name.getText() === nom)!
+        .initializer!
+    })
+    const [bloque, attente] = raisons
+    expect(evaluer(bloque!)).toMatch(/double coût/u)
+    const [choix] = chercher(attente!, ts.isConditionalExpression)
+    expect(evaluer(choix!, { [issue]: 'bloquer' })).toMatch(/double coût/u)
+    expect(evaluer(choix!, { [issue]: 'ignorer' })).toMatch(/expiré/u)
   })
 })
 
@@ -2848,27 +2938,40 @@ describe('câblage — le démarrage consulte la garde avant de relancer', () =>
  * travail produit pendant l'absence reste invisible — donc réputé perdu, donc relancé à la main.
  */
 describe('câblage — le démarrage rejoue le journal et mémorise où il s’est arrêté', () => {
-  const source = sourceProcessPrincipal()
-  const bloc = source.slice(
-    source.indexOf("if ((reprise === 'rattacher' || reprise === 'bloquer')")
-  )
+  const lecture = appelUnique(boucle!, 'tailJournalOnce')
+  const memoire = appelUnique(boucle!, 'os.rememberAgentOffsets')
 
-  it('il relit chaque journal DEPUIS l’offset déjà lu', () => {
-    expect(bloc).toContain('tailJournalOnce(agent.journalPath, agent.offset ?? 0')
+  it('il relit chaque journal DEPUIS l’offset déjà lu, y compris avant un verdict « bloquer »', () => {
+    let parAgent: ts.Node = lecture
+    while (!ts.isForOfStatement(parAgent)) parAgent = parAgent.parent
+    const agent = chercher(parAgent.initializer, ts.isVariableDeclaration)[0]!.name.getText()
+    const depuis = lecture.arguments![1]!
+    expect(evaluer(depuis, { [agent]: { offset: 42 } })).toBe(42)
+    expect(evaluer(depuis, { [agent]: {} })).toBe(0)
+    expect(situations(lecture)).toEqual(['rattacher', 'bloquer'])
   })
 
   // Dans LE message de reprise du chantier, mis à jour d'un redémarrage à l'autre, et non plus une
   // bulle ajoutée à chaque fois (2026-10-13 ; voir index.reprise-du-fil-unique.test.ts).
   it('il remet le récapitulatif dans la conversation', () => {
-    expect(bloc).toContain('os.conversations.noterRepriseDuChantier(conversationId')
+    expect(appels(boucle!, 'os.conversations.noterRepriseDuChantier')).toHaveLength(1)
   })
 
   it('il repersiste l’offset atteint — sinon le même texte serait remontré', () => {
-    expect(bloc).toContain('os.rememberAgentOffsets(resumableRun.runId, agentsApres)')
+    expect(memoire.pos).toBeGreaterThan(lecture.pos)
+    expect(evaluer(memoire.arguments![0]!, { [runRepris]: { runId: 'run-7' } })).toBe('run-7')
+    const atteint = nomDonneA(lecture)
+    const ajouts = appels(boucle!, `${memoire.arguments![1]!.getText()}.push`)
+    const offsets = ajouts.map((ajout) => option(ajout, 'offset')?.getText())
+    expect(offsets.filter((nom) => nom && atteint.includes(nom))).toHaveLength(1)
   })
 
-  it('un échec de rattachement ne casse pas le démarrage', () => {
-    expect(bloc).toContain('rattachement impossible')
+  it('un échec de rattachement ne casse pas le démarrage, et se voit', () => {
+    const filet = filetAutourDe(lecture)
+    expect(filet).toBeDefined()
+    expect(filetAutourDe(memoire)).toBe(filet)
+    expect(chercher(filet!, ts.isThrowStatement)).toEqual([])
+    expect(appels(filet!, 'console.warn')).toHaveLength(1)
   })
 })
 
@@ -3038,29 +3141,22 @@ describe('runJournalProgressMark — le témoin de production suivi pendant le r
 
 describe('câblage : les deux attentes de rattachement suivent le journal', () => {
   it('un agent rattaché occupe son fil pendant toute l’attente et la suite, puis le rend', () => {
-    const source = readFileSync(join(__dirname, '../index.ts'), 'utf8')
-    const rattacher = source.slice(
-      source.lastIndexOf("if (reprise === 'rattacher')"),
-      source.lastIndexOf("if (reprise === 'relancer')")
+    const occupation = appelUnique(boucle!, 'bus.suivreTravailRepris')
+    expect(situations(occupation)).toEqual(['rattacher'])
+    const attente = attentes.find(
+      (a) => situations(a).includes('rattacher') && a.pos > occupation.pos
     )
-    const ordre = [
-      'bus.suivreTravailRepris(filDuRun)',
-      'const suiteDuRun = waitUntilRunCanResume(',
-      'suiteDuRun.finally(() => libererLeFil?.())'
-    ].map((geste) => rattacher.indexOf(geste))
-    expect(ordre.every((position) => position >= 0)).toBe(true)
-    expect(ordre).toEqual([...ordre].sort((x, y) => x - y))
+    const suite = nomDonneA(attente!)
+    const fin = appelUnique(boucle!, `${suite}.finally`)
+    expect(situations(fin)).toEqual(['rattacher'])
+    expect(appels(fin.arguments![0]!, nomDonneA(occupation))).toHaveLength(1)
   })
 
-  it('chaque appel de waitUntilRunCanResume dans index.ts passe runJournalProgressMark', () => {
-    const source = sourceProcessPrincipal()
-    const appels = source.split('waitUntilRunCanResume(').slice(1)
+  it('chaque attente passe la date du journal : son plafond compte un silence', () => {
     // Le run élu ET son doublon : les deux étaient lâchés au bout de 10 min le 2026-10-09.
-    expect(appels.length).toBeGreaterThanOrEqual(2)
-    for (const appel of appels) {
-      const corps = appel.slice(0, appel.indexOf('.then('))
-      expect(corps).toContain('runJournalProgressMark(')
-    }
+    expect(attentes.length).toBeGreaterThanOrEqual(2)
+    for (const attente of attentes)
+      expect(appels(attente.arguments![3]!, 'runJournalProgressMark')).toHaveLength(1)
   })
 })
 
@@ -3078,10 +3174,12 @@ describe('câblage : les deux attentes de rattachement suivent le journal', () =
  * quatre fois « l'agent … travaille encore ». Le run ne pouvait JAMAIS être déclaré terminé.
  */
 describe('câblage — l’empreinte du processus est réellement capturée au lancement', () => {
-  const source = readFileSync(join(__dirname, '../app/os.ts'), 'utf8')
-
   it('os.ts fournit la sonde d’empreinte à l’orchestrateur', () => {
-    expect(source).toContain('processIdentity: defaultProcessIdentity')
+    const noyau = lireLeCode('src/main/app/os.ts')
+    const sondes = chercher(noyau, ts.isPropertyAssignment).filter(
+      (p) => p.name.getText() === 'processIdentity'
+    )
+    expect(sondes.map((p) => p.initializer.getText())).toEqual(['defaultProcessIdentity'])
   })
 
   it('sans empreinte capturée, un pid vivant reste présumé vivant — le défaut à ne pas subir', () => {
@@ -3100,18 +3198,23 @@ describe('câblage — l’empreinte du processus est réellement capturée au l
  * annoncé interrompu, ou — le défaut mesuré — aucun tour ne serait annoncé du tout.
  */
 describe('câblage — le chargement des conversations connaît les runs reprenables', () => {
-  const source = sourceProcessPrincipal()
-
-  it('persistConversations reçoit les tours des checkpoints encore sur disque', () => {
-    expect(source).toContain('resumableTurnIds')
-    expect(source).toMatch(/persistConversations\(\s*os\.conversations/)
+  it('chaque chargement reçoit les tours des checkpoints et les appels de chat reprenables', () => {
+    const chargements = appels(demarrage, 'persistConversations')
+    expect(chargements.length).toBeGreaterThan(0)
+    for (const chargement of chargements)
+      expect(chargement.arguments![2]!.getText()).toContain(nomDonneA(reglagesDuChargement()))
+    expect(cle('appelChatReprenable')).toBeDefined()
+    const tours = chercher(demarrage, ts.isVariableDeclaration).find(
+      (v) => v.name.getText() === toursReprenables()
+    )
+    expect(appels(tours!, 'os.resumableOrchestrations')).toHaveLength(1)
   })
 
   it('les appels de chat ne sont plus inventoriés en synchrone au chargement', () => {
     // gels.jsonl 2026-09-26T09:30 : 8951 ms, dont openSync 3438 ms dans l'inventaire complet.
-    expect(source).not.toContain('listRecoverableChatProviderCalls(')
-    expect(source).toContain('appelChatReprenable,')
-    expect(source).toContain('listRecoverableChatProviderCallsAsync(turnJournalRoot)')
+    const code = analyser(sourceProcessPrincipal())
+    expect(appels(code, 'listRecoverableChatProviderCalls')).toEqual([])
+    expect(appels(code, 'listRecoverableChatProviderCallsAsync')).toHaveLength(1)
   })
 })
 

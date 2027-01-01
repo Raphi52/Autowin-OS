@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Glyphe } from '../apparence/icones'
 import { formaterNombre } from '../langue'
 import { useTextesArtefactsEtBandeaux } from '../textes-ecrans/artefacts-et-bandeaux'
 import './SandboxedHtmlPreview.css'
@@ -122,7 +123,9 @@ export function SandboxedHtmlPreview({
     >
       <header className="html-render-preview__toolbar">
         <span className="html-render-preview__identity">
-          <span aria-hidden="true">◇</span>
+          <span aria-hidden="true">
+            <Glyphe>◇</Glyphe>
+          </span>
           {title}
         </span>
         <div className="html-render-preview__modes" aria-label={t('html.modes')}>
@@ -156,7 +159,7 @@ export function SandboxedHtmlPreview({
               setReloadVersion((version) => version + 1)
             }}
           >
-            ↻
+            <Glyphe>↻</Glyphe>
           </button>
         )}
         <button

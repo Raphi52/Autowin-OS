@@ -6,11 +6,11 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { racineDesCopiesDeTaches } from '../copies/chemins-de-copies'
 import { decisionPourLaCopie } from '../conversations/menage-des-copies-de-fil'
 import { WorktreeManager } from './worktree-manager'
@@ -231,7 +231,7 @@ describe('racine unique des copies d’agent', () => {
     // La coquille est une vraie copie de ce dépôt, dont on a retiré les fichiers : son lien `.git` la désigne.
     const coquille = wm.acquire('run-coquille-1')
     for (const entree of readdirSync(coquille)) {
-      if (entree !== '.git') rmSync(join(coquille, entree), { recursive: true, force: true })
+      if (entree !== '.git') supprimerArbre(join(coquille, entree))
     }
     mkdirSync(join(racine, 'conv-coquille-1'), { recursive: true })
 
@@ -291,7 +291,7 @@ describe('racine unique des copies d’agent', () => {
     const coquille = join(racine, 'run-autre-1')
     git(autre, 'worktree', 'add', '--detach', coquille, 'HEAD')
     for (const entree of readdirSync(coquille)) {
-      if (entree !== '.git') rmSync(join(coquille, entree), { recursive: true, force: true })
+      if (entree !== '.git') supprimerArbre(join(coquille, entree))
     }
     const wm = new WorktreeManager({
       baseRepo: tempRepo(),

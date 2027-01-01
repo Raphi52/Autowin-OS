@@ -24,28 +24,31 @@
  */
 
 import { createPortal } from 'react-dom'
+import { IconeGeste } from '../apparence/icones'
 import { useTextesChatFil } from '../textes-ecrans/chat-fil'
 import { resumerSuppression, type FilASupprimer } from './suppression-conversations'
 
 function CorbeilleIcone(): React.JSX.Element {
   // Trait en dégradé : ses deux arrêts sont peints par le thème (`.delete-confirm-tuile stop`).
   return (
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id="suppr-fils-trait" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" className="delete-confirm-tuile-arret-a" />
-          <stop offset="1" className="delete-confirm-tuile-arret-b" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5"
-        fill="none"
-        stroke="url(#suppr-fils-trait)"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <IconeGeste nom="corbeille" taille={24}>
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="suppr-fils-trait" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" className="delete-confirm-tuile-arret-a" />
+            <stop offset="1" className="delete-confirm-tuile-arret-b" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5"
+          fill="none"
+          stroke="url(#suppr-fils-trait)"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </IconeGeste>
   )
 }
 

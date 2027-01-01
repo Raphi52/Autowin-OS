@@ -29,7 +29,6 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
-  rmSync,
   unlinkSync,
   writeFileSync
 } from 'node:fs'
@@ -540,7 +539,7 @@ async function departSansLeTravailDuTour(
     ).trim()
     return { base, repris: repris.map((changement) => changement.chemin), sansAuteur }
   } finally {
-    rmSync(temporaire, { recursive: true, force: true })
+    await supprimerArbreAsync(temporaire)
   }
 }
 

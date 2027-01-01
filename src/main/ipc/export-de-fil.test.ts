@@ -157,7 +157,6 @@ async function exporter(): Promise<{ octets: Buffer; chef: string; store: Conver
     {
       fil: (f) => store.get(f),
       plans: () => [plan],
-      depenseDuFil: (f) => (f === chef ? 4 : 30),
       dossierDuFil: (c) => c.projectPath,
       git: gitDeRaphael,
       poste: 'raphael',
@@ -201,7 +200,6 @@ describe('export puis import d’un fil et de son plan de lots', () => {
     const plan = vue!.plan
     expect(plan.id).toBe('plan-neuf0001')
     expect(plan.statut).toBe('interrompu')
-    expect(plan.depenseAvantImport).toEqual({ lotsUsd: 60, chefUsd: 4 })
     const chef = collegue.store.get(plan.chef)!
     expect(chef.projectPath).toBe('C:\\Arthur\\Depot')
     // Le chef cite ses lots par leurs ids D'ICI.

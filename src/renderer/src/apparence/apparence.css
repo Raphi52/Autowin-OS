@@ -40,12 +40,35 @@
 .icone-jeu[data-jeu='vitrail'][data-planche='barre'] {
   background-image: url('../assets/apparence/icones/vitrail-barre.webp');
 }
+/* Les gestes et les états : 6 colonnes et 5 rangées par planche. */
+.icone-jeu:is([data-planche='gestes'], [data-planche='etats']) {
+  background-size: 600% 500%;
+}
+.icone-jeu[data-jeu='vives'][data-planche='gestes'] {
+  background-image: url('../assets/apparence/icones/vives-gestes.webp');
+}
+.icone-jeu[data-jeu='vitrail'][data-planche='gestes'] {
+  background-image: url('../assets/apparence/icones/vitrail-gestes.webp');
+}
+.icone-jeu[data-jeu='vives'][data-planche='etats'] {
+  background-image: url('../assets/apparence/icones/vives-etats.webp');
+}
+.icone-jeu[data-jeu='vitrail'][data-planche='etats'] {
+  background-image: url('../assets/apparence/icones/vitrail-etats.webp');
+}
 svg.icone-jeu {
   overflow: visible;
 }
 svg.icone-jeu path {
+  stroke: none;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+/* `g`, le trait qui fait l'icône à lui seul : la couleur du bouton, et assez gras pour 12 px. */
+svg.icone-jeu .icone-jeu__g {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
 }
 .icone-jeu[data-jeu='trait'] path {
   fill: none;
@@ -103,6 +126,94 @@ svg.icone-jeu path {
   fill: none;
   stroke: var(--e);
   stroke-width: 1.9;
+}
+
+.icone-jeu[data-jeu='affiche'] .icone-jeu__g {
+  stroke: var(--b);
+  stroke-width: 3;
+}
+
+/* L'icône d'un bouton, d'un menu ou d'une ligne (IconeGeste) : à la taille du texte autour, ou à celle
+   qu'elle reçoit. Les règles qu'un bouton posait sur son ancien dessin ne doivent pas la déformer. */
+.icone-geste {
+  display: inline-block;
+  flex: none;
+  width: 1.25em;
+  height: 1.25em;
+  vertical-align: -0.25em;
+  line-height: 0;
+}
+.icone-geste > .icone-jeu {
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  transform: none !important;
+}
+/* Le chevron et la flèche sont dessinés vers le bas. */
+.icone-geste[data-tours='1'] {
+  rotate: 90deg;
+}
+.icone-geste[data-tours='2'] {
+  rotate: 180deg;
+}
+.icone-geste[data-tours='3'] {
+  rotate: 270deg;
+}
+details[open] > summary > .icone-geste[data-objet='deplier'] {
+  rotate: none;
+}
+/* Ces symboles-là étaient écrits par une feuille de style : l'icône posée à côté les remplace. */
+:root[data-icones]
+  :is(
+    .md-code__copie,
+    .activity-step-target.is-clickable,
+    .home-chat__piece,
+    .thinking-frise-icone,
+    .thinking-frise-chevron,
+    .brain-nav-candidates > li > details > summary,
+    .sc-brain-ecartees > summary,
+    .ctx-liste summary > span:first-child
+  )::before,
+:root[data-icones] .askd.est-repondu .askd-choix[data-choisi='oui'] .askd-libelle::after {
+  content: none;
+}
+.md-code__copie[data-copie='oui'] > .icone-geste[data-objet='copier'],
+.md-code__copie:not([data-copie='oui']) > .icone-geste[data-objet='valider'] {
+  display: none;
+}
+
+/* Ces chevrons-là étaient deux bordures d'un carré tourné : l'icône posée dedans les remplace, et
+   c'est elle qui tourne. Fermé, ouvert : les mêmes sens qu'avec les icônes d'Autowin. */
+:root[data-icones]
+  :is(.anneau-chevron, .cadrage-hyp-chevron, .scm-reduire-fleche, .model-select-chevron) {
+  display: inline-grid;
+  width: 12px !important;
+  height: 12px !important;
+  margin: 0 2px !important;
+  border: 0 !important;
+  transform: none !important;
+}
+.anneau-chevron > .icone-geste,
+.ctx-liste:not([open]) > summary .icone-geste {
+  rotate: -90deg;
+}
+.anneau-chevron.is-open > .icone-geste,
+.thinking-block.cadre-anneau[open] > summary .anneau-chevron > .icone-geste,
+.cadrage-hyp.is-replie .cadrage-hyp-chevron > .icone-geste,
+.scm-bandeau--chef.is-reduit .scm-reduire-fleche > .icone-geste,
+.model-select[open] .model-select-chevron > .icone-geste {
+  rotate: 180deg;
+}
+/* Le plomb sombre de Vitrail se perdait sur un bouton plein : un liseré clair l'en détache. */
+:is(.conv-new-row, .composer-send) .icone-jeu[data-jeu='vitrail'] {
+  /* couleur-fixe: liseré blanc autour d'un dessin peint, le même sur tous les fonds */
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); /* couleur-fixe: même liseré */
+}
+/* Au pied de la liste, seuls ces deux thèmes montrent l'entonnoir et la grille. */
+:root:not([data-theme='nebuleuse-verre'], [data-theme='holographique-clair'])
+  :is(.conv-status-filter, .conv-view-toggle)
+  > .icone-geste {
+  display: none;
 }
 
 /* Dans le menu : un dessin a besoin de plus de place qu'un émoji, et d'aucun des filtres que les

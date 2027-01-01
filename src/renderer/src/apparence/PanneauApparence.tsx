@@ -16,7 +16,7 @@ import {
 } from './apparence'
 import { FONDS, type FamilleDeFond } from './fonds'
 import type { ObjetIcone } from './dessins-icones'
-import { Icone, IconeDuJeu } from './icones'
+import { Glyphe, Icone, IconeDuJeu } from './icones'
 import './apparence.css'
 
 /**
@@ -276,7 +276,7 @@ export function PanneauApparence(): React.JSX.Element | null {
           title={t('apparence.fermer')}
           onClick={() => montrerPanneauApparence(false)}
         >
-          ×
+          <Glyphe>×</Glyphe>
         </button>
       </div>
     </>

@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { spawn } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   ALLOWED_COMMANDS,
   decideRelatedVerify,
@@ -9,7 +14,14 @@ import {
   TYPES_DE_VERIFICATION,
   VERIFY_OUTPUT_CAP
 } from './verify-command'
-import { sourceDuBus } from './source-du-bus.test-helpers'
+import { AppCommandBus } from './commands'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
+
+// Seul le lancement est remplacé : ce qui serait exécuté est noté, rien ne tourne.
+vi.mock('node:child_process', async (importer) => ({
+  ...(await importer<typeof import('node:child_process')>()),
+  spawn: vi.fn()
+}))
 
 /**
  * TESTS DE REFUS D'ABORD — ecrits AVANT le cablage, volontairement.
@@ -117,73 +129,73 @@ describe('capVerifyOutput — la sortie n’inonde pas le tour', () => {
  * rien (teste sur le vrai binaire : `echo BONJOUR` passait, avec et sans bypassPermissions).
  */
 describe('cablage de la commande verify', () => {
-  const commands = (): string => {
-    return sourceDuBus()
+  let sortie = '1 passed'
+  beforeEach(() => {
+    sortie = '1 passed'
+    // Le relais qui bride le processeur s'intercale devant la commande quand l'app est lancée.
+    vi.stubEnv('AUTOWIN_RUN_JOURNAL_ROOT', '')
+    onTestFinished(() => void vi.unstubAllEnvs())
+    vi.mocked(spawn)
+      .mockReset()
+      .mockImplementation((() => {
+        const flux = { stdout: new EventEmitter(), stderr: new EventEmitter() }
+        const enfant = Object.assign(new EventEmitter(), flux)
+        setImmediate(() => {
+          flux.stdout.emit('data', Buffer.from(sortie))
+          enfant.emit('exit', 0)
+          enfant.emit('close', 0)
+        })
+        return enfant
+      }) as never)
+  })
+  function projet(scripts: Record<string, string> = { test: 'vitest run' }) {
+    const dossier = mkdtempSync(join(tmpdir(), 'autowin-verify-'))
+    onTestFinished(() => supprimerArbre(dossier))
+    writeFileSync(join(dossier, 'package.json'), JSON.stringify({ scripts }))
+    writeFileSync(join(dossier, 'a.test.ts'), '')
+    const bus = new AppCommandBus({ executionWorkspace: dossier } as never, () => {})
+    return { dossier, verifier: (cible?: string) => bus.runVerifyAt(dossier, undefined, cible) }
   }
 
-  it('le modele ne choisit JAMAIS la commande — son seul argument est une CIBLE, validee', () => {
-    /*
-     * CE TEST A CHANGE D'ASSERTION LE 2026-08-25, PAS D'INVARIANT.
-     *
-     * Il exigeait `args: {}`. C'etait un PROXY, ecrit quand « aucun argument » et « ne choisit pas
-     * la commande » etaient la meme chose. Ils ne le sont plus : un agent de chat devait prouver UN
-     * fichier de test et ne pouvait pas -- `verify` rejouait la suite entiere, plafonnee a 600 s,
-     * qu'elle depasse. Quatre tentatives, quatre refus ; faute de pouvoir executer, il a diagnostique
-     * par lecture statique et affirme un defaut que l'execution a ensuite refute.
-     *
-     * L'INVARIANT PROTEGE reste entier et c'est lui qu'on asserte desormais : la commande vient de
-     * `ALLOWED_COMMANDS` via `decideVerifyCommand`, jamais du modele. Le seul argument accepte est
-     * une CIBLE, et elle traverse `cibleDeVerification` (relative, dans le depot, hors `.git`,
-     * fichier de test, existante, sans joker — 9 tests de refus dediees).
-     *
-     * L'assertion est plus PRECISE que la precedente : elle nomme la surface exacte autorisee, au
-     * lieu de compter les arguments. Elle est plus permissive d'un argument, et refuse tous les
-     * autres.
-     */
-    const source = commands()
-    const spec = source.slice(
-      source.indexOf("name: 'verify'"),
-      source.indexOf("name: 'verify'") + 2000
-    )
-    const args = spec.slice(spec.indexOf('args: {'), spec.indexOf('annotations:'))
-    expect(args).toContain('cible')
-    // AUCUNE autre entree : ni commande, ni script, ni argument libre.
-    for (const interdit of ['command', 'commande', 'script', 'args:  {', 'shell']) {
-      expect(args.includes(`${interdit}:`)).toBe(false)
-    }
-    expect(source).toContain('cibleDeVerification(cible, workspaceRoot ?? decision.cwd)')
+  /*
+   * La commande vient de `ALLOWED_COMMANDS`, jamais du modele. `cible` lui permet de prouver UN fichier
+   * au lieu de rejouer une suite que le plafond coupe : elle est validee, elle ne choisit rien d'autre.
+   */
+  it('le modele ne choisit JAMAIS la commande — seulement le type de preuve et une CIBLE', () => {
+    const catalogue = new AppCommandBus({} as never, () => {}).catalog()
+    const spec = catalogue.find((commande) => commande.name === 'verify')
+    expect(Object.keys(spec?.args ?? {}).sort()).toEqual(['cible', 'type'])
   })
 
-  it('la decision passe par le module teste, jamais par une commande recue', () => {
-    expect(commands()).toContain('decideVerifyCommand(')
+  it('lance le script du projet SANS shell, en arguments séparés, fenêtre cachée', async () => {
+    const { dossier, verifier } = projet()
+    const rendu = await verifier('a.test.ts')
+    expect(rendu).toMatchObject({ allowed: true, ok: true, exitCode: 0 })
+    expect(rendu.output).toContain('1 passed')
+    const [programme, args, options] = vi.mocked(spawn).mock.calls[0]
+    const commande = ['npm', 'test', '--', 'a.test.ts']
+    // Windows : Node refuse de lancer un `.cmd` sans shell (« spawn EINVAL »), d'où `cmd.exe /c`.
+    const windows = process.platform === 'win32'
+    expect([programme, ...args]).toEqual(windows ? ['cmd.exe', '/c', ...commande] : commande)
+    expect(options).toMatchObject({ shell: false, cwd: dossier })
+    if (windows) expect(options.windowsHide).toBe(true)
   })
 
-  it('sous Windows, passe par cmd.exe /c avec des ARGV SEPARES (spawn EINVAL sinon)', () => {
-    // Constate en essai reel : Node refuse de spawner un `.cmd` sans shell depuis CVE-2024-27980.
-    // L'agent recevait « spawn EINVAL » alors que sa correction etait bonne.
-    const impl = commands().slice(commands().indexOf('export async function runVerifyAt('))
-    expect(impl).toContain("'cmd.exe'")
-    expect(impl).toContain("'/c'")
-    // Toujours pas de shell : les arguments restent separes, aucune chaine interpolee.
-    expect(impl).not.toContain('shell: true')
+  it('une sortie énorme est bornée : une suite entière n’inonde pas le tour', async () => {
+    sortie = 'ligne de test\n'.repeat(VERIFY_OUTPUT_CAP)
+    const { output } = await projet().verifier('a.test.ts')
+    expect(output.length).toBeLessThanOrEqual(VERIFY_OUTPUT_CAP)
   })
 
-  it('execute SANS shell (aucune interpolation, donc aucune injection)', () => {
-    const source = commands()
-    const impl = source.slice(source.indexOf('export async function runVerifyAt('))
-    expect(impl).toContain('shell: false')
-    expect(impl).toContain('windowsHide: true')
-    // La sortie est bornee : une suite de tests entiere n'inonde pas le tour.
-    expect(impl).toContain('capVerifyOutput(')
-  })
-
-  it('un refus ne lance RIEN et remonte sa raison', () => {
-    const source = commands()
-    const impl = source.slice(source.indexOf('export async function runVerifyAt('))
-    const refusal = impl.slice(0, impl.indexOf('const [file'))
-    expect(refusal).toContain('if (!decision.allowed)')
-    expect(refusal).toContain('reason')
-    expect(refusal).not.toContain('spawn(')
+  it.each([
+    ['aucun script de test', {}, undefined, /aucun script/],
+    ['cible hors du dépôt', undefined, '../dehors.test.ts', /cible refusée/],
+    ['cible qui enchaîne une commande', undefined, 'a.test.ts && calc', /cible refusée/]
+  ])('un refus ne lance RIEN et remonte sa raison : %s', async (_cas, scripts, cible, raison) => {
+    const rendu = await projet(scripts).verifier(cible)
+    expect(rendu.allowed).toBe(false)
+    expect(rendu.reason).toMatch(raison)
+    expect(spawn).not.toHaveBeenCalled()
   })
 })
 

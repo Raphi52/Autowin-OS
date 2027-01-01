@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { spawn } from 'node:child_process'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resoudreBash } from '../chat/relance-taches-de-fond'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { avecAvertissementDesTests, findClaudeExecutable, reglagesCliAutowin } from './claude'
 import { scriptHookTestsNonComptes } from './tests-du-terminal'
 
@@ -18,6 +19,7 @@ import { scriptHookTestsNonComptes } from './tests-du-terminal'
  * que le modèle recevrait. Entrée qui ferait échouer un branchement faux : hook absent des réglages,
  * mauvais nom d'événement, `additionalContext` mal placé → l'avertissement n'arrive pas.
  * Aucun appel modèle réel, aucun réseau.
+ * Le branchement dans un vrai lancement : `src/main/providers/claude.controles-du-lancement.test.ts`.
  */
 
 const CLI = process.env.CLAUDE_BIN ?? findClaudeExecutable()
@@ -180,7 +182,7 @@ async function requeteApresLaCommande(commande: string, avecHook: boolean): Prom
     expect(readFileSync(hookTests, 'utf8')).toContain('lecteur.avertissement')
     return apres
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    supprimerArbre(dir)
   }
 }
 
@@ -204,16 +206,6 @@ describe('avecAvertissementDesTests — branchement dans les réglages du lancem
       expect(r.hooks[evenement][0].hooks[0]).not.toHaveProperty('onFailure')
     }
     expect(avecAvertissementDesTests(base, undefined)).toBe(base)
-  })
-
-  it('`send` ne pose le hook que pour un tour de chat (fil connu par `opts.conversationId`)', () => {
-    const source = readFileSync(join(__dirname, 'claude.ts'), 'utf8')
-    expect(source).toMatch(
-      /if \(opts\.conversationId\?\.trim\(\)\) \{\s*hookTests = join\(settingsDir, SCRIPT_TESTS_NON_COMPTES\)/
-    )
-    expect(source).toMatch(
-      /const reglages = reglagesCliAutowin\(\s*hookGarde,\s*await gardeNpmDuLancement\(settingsDir, modAutowin\)\s*\)[\s\S]*?avecAvertissementDesTests\(reglages, hookTests\)/
-    )
   })
 })
 

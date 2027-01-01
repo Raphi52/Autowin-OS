@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { argumentsDuPilote, bancDuTour } from './banc-du-tour-de-chat.test-helpers'
+import { jouerLePilote, type Etape } from './banc-du-pilote.test-helpers'
 import { CAP_ITERATIONS_TOUR } from '../agent-pilot/agent-pilot'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
-import { sourceDuPilote } from '../agent-pilot/source-du-pilote.test-helpers'
+
+const lecture = (numero: number): Etape[] => [
+  { texte: `<cmd>{"name":"read_file","args":{"path":"src/f${numero}.ts"}}</cmd>` }
+]
+const DEMANDE = 'corrige la fonction de tri'
+
+/** Un tour dont le modèle lit un fichier de plus à chaque appel, sans jamais conclure. */
+const tourSansConclusion = (cap: number, appels: Etape[][] = []) =>
+  jouerLePilote({ demande: DEMANDE, appels, ensuite: lecture, cap })
 
 /**
  * LE CAP D'ITÉRATIONS RELEVÉ N'ATTEIGNAIT JAMAIS L'APPLICATION.
@@ -20,8 +27,6 @@ import { sourceDuPilote } from '../agent-pilot/source-du-pilote.test-helpers'
  * 12, la production faisait 6, et le commentaire qui justifiait 12 décrivait un monde inexistant.
  */
 describe('cap d’itérations — une seule valeur par défaut, celle qui est documentée', () => {
-  const source = (relatif: string): string => readFileSync(join(__dirname, '..', relatif), 'utf8')
-
   /*
    * L'ASSERTION VERROUILLAIT UN CHIFFRE, PLUS UN COMPORTEMENT. Demande utilisateur du 2026-09-04 :
    * « ENLEVE CE PUTAIN DE BLOQUAGE DE BUDGET » — le compteur d'appels coupait des tours engagés
@@ -33,20 +38,23 @@ describe('cap d’itérations — une seule valeur par défaut, celle qui est do
     expect(CAP_ITERATIONS_TOUR).toBeGreaterThanOrEqual(12)
   })
 
-  /*
-   * ZONE, PAS FICHIER : le tour pilote a quitte `index.ts` pour `src/main/chat/` le 2026-09-02, et
-   * ce controle rougissait alors que le repli etait INTACT. Le cap appartient au process principal.
-   */
-  it('le chat interactif n’a plus de repli codé en dur', () => {
-    expect(sourceProcessPrincipal()).not.toContain('policy?.maxIterations ?? 6')
+  it('le chat interactif reçoit ce cap, une tâche garde le sien', async () => {
+    const { lancer, chat, fil } = bancDuTour()
+    const demande = [{ role: 'user' as const, content: 'Relis' }]
+    await lancer(undefined, demande, fil)
+    const tache = { background: true, readOnly: false, maxIterations: 3 }
+    await lancer(undefined, demande, fil, undefined, undefined, tache)
+    expect(chat.mock.calls.map((appel) => argumentsDuPilote(appel).maxIterations)).toEqual([
+      CAP_ITERATIONS_TOUR,
+      3
+    ])
   })
 
-  it('il se replie sur la constante partagée', () => {
-    expect(sourceProcessPrincipal()).toContain('policy?.maxIterations ?? CAP_ITERATIONS_TOUR')
-  })
-
-  it('la signature de `chat` utilise la même constante, pas un littéral concurrent', () => {
-    expect(source('agent-pilot/agent-pilot.ts')).toContain('maxIter = CAP_ITERATIONS_TOUR')
+  it('un tour lancé sans cap lit bien au-delà de douze fois, puis conclut', async () => {
+    const appels = Array.from({ length: 20 }, (_, i) => lecture(i))
+    const { envois, erreur } = await jouerLePilote({ demande: DEMANDE, appels, cap: undefined })
+    expect(envois.length).toBeGreaterThan(20)
+    expect(erreur).toBe('')
   })
 })
 
@@ -60,11 +68,12 @@ describe('cap d’itérations — une seule valeur par défaut, celle qui est do
  * ce qui s'est passé était faux.
  */
 describe('message de cap — il rapporte le cap EFFECTIF', () => {
-  it('l’erreur cite `iterationLimit`, pas le cap initial', () => {
-    // La fin sur le cap vit dans agent-pilot/texte-de-cloture.ts : on lit la famille.
-    const source = sourceDuPilote()
-    expect(source).toContain("Cap d'itérations (${etat.iterationLimit})")
-    expect(source).not.toContain("Cap d'itérations (${maxIter})")
+  it('un tour prolongé annonce le nombre d’appels réellement joués, pas son cap de départ', async () => {
+    // Agir puis se taire est relancé : le tour y gagne un appel, et aucun texte ne peut servir de fin.
+    // fix-ok: une phrase visible remplaçait l'erreur de cap ; le motif de relance est donc un tour muet
+    const { envois, erreur } = await tourSansConclusion(3, [lecture(0), []])
+    expect(envois.length).toBeGreaterThan(3)
+    expect(erreur).toContain(`Cap d'itérations (${envois.length})`)
   })
 })
 
@@ -78,20 +87,23 @@ describe('message de cap — il rapporte le cap EFFECTIF', () => {
  * donne le reste ET le levier qui change quelque chose.
  */
 describe('budget du tour — annoncé à mi-parcours, pas seulement au dernier appel', () => {
-  // Le budget vit dans agent-pilot/relances-du-tour.ts (lot 4) : on lit la famille.
-  const pilote = (): string => sourceDuPilote()
+  it.each([6, 7])(
+    'sur %i appels, elle tombe une fois, à mi-parcours, avec le levier',
+    async (cap) => {
+      const { envois } = await tourSansConclusion(cap)
+      // Chaque envoi porte aussi les consignes d'avant : un total qui monte est une annonce de plus.
+      const annonces = envois.map((envoi) => envoi.split('SYSTÈME — BUDGET DU TOUR').length - 1)
+      expect(annonces).toEqual(envois.map((_, appel) => (appel < 3 ? 0 : 1)))
+      // Le levier concret, plutôt qu'un appel à la prudence.
+      expect(envois[3]).toContain('UN SEUL message')
+      expect(envois.at(-1)).toContain('DERNIÈRE ITÉRATION')
+    }
+  )
 
-  it('une annonce de budget existe, distincte de la consigne de clôture', () => {
-    expect(pilote()).toContain('SYSTÈME — BUDGET DU TOUR')
-  })
-
-  it('elle tombe à mi-parcours et jamais sur la dernière itération', () => {
-    expect(pilote()).toContain(
-      'i < etat.iterationLimit - 1 && i === Math.floor(etat.iterationLimit / 2)'
-    )
-  })
-
-  it('elle nomme le levier concret plutôt que de réclamer de la prudence', () => {
-    expect(pilote()).toContain('UN SEUL message')
+  it('un tour de deux appels ne reçoit que la consigne de clôture', async () => {
+    const { envois } = await tourSansConclusion(2)
+    expect(envois).toHaveLength(2)
+    expect(envois[1]).toContain('DERNIÈRE ITÉRATION')
+    expect(envois.join('\n')).not.toContain('SYSTÈME — BUDGET DU TOUR')
   })
 })

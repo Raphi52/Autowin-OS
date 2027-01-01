@@ -77,12 +77,19 @@ export function ordreDeLivrer(lot: LotDuPlan, maintenant: number): string {
   const minutes = Math.floor(travailDuLot(lot, maintenant) / 60_000)
   return [
     `Message automatique de l’app : cette correction travaille depuis ${minutes} min, sa limite est de ${CORRECTION_A_LIVRER_MS / 60_000} min. Livre maintenant.`,
-    '- Arrête tes simulations et tes mesures en cours (les tiennes seulement, par leur PID) et n’en lance aucune autre.',
+    '- Arrête tes simulations et tes mesures en cours (les tiennes seulement, par leur PID) et n’en lance aucune autre, sauf la preuve qu’un défaut réclame : laisse-la finir.',
     '- Garde ce qui est corrigé et le meilleur réglage déjà mesuré ; remets l’ancien réglage si aucun essai n’est meilleur.',
     '- Joue seulement les tests qui visent tes fichiers, puis termine.',
     '- Rends le reste en écart, une ligne chacun : visé, obtenu, commande de mesure. L’utilisateur tranchera.'
   ].join('\n')
 }
+
+/**
+ * Le 31/12/2026 (plan-502d009e), le contrôle final réclamait un essai complet de 23 min, que la limite de
+ * 10 min interdisait : la correction ne pouvait que désobéir, ou être refusée pour la même raison.
+ */
+const PREUVE_LONGUE_PERMISE =
+  'Seule exception : la preuve qu’un défaut réclame nommément (essai complet, parcours rejoué) se joue une fois, en arrière-plan, après les corrections, même si elle est plus longue.'
 
 /** La part des défauts dans la demande du lot : la consigne tient dans le reste de `DEMANDE_MAX`. */
 const DEFAUTS_MAX = 2_800
@@ -124,7 +131,7 @@ export function correctionDuJuge(plan: PlanDeLots): CorrectionDuJuge | undefined
       demande: [
         '/build Corrige les défauts que le contrôle final a relevés sur le travail réuni de ce plan. Ils sont listés plus bas.',
         'Vérifie d’abord chacun sur les fichiers réels, puis corrige sa cause partout où elle se retrouve, y compris ailleurs qu’aux endroits cités, et complète le test qui l’aurait vu. Le reste du plan est déjà accepté : reste sur ces défauts. Un défaut qui n’existe plus se réfute par sa preuve. Le contrôle final repasse tout seul après ce lot.',
-        `Tu as ${CORRECTION_A_LIVRER_MS / 60_000} min : corrige d’abord ce qui se corrige vite, et n’attends jamais une commande de plus de 10 min (réduis la mesure : moins de tirages, durée plus courte). Un défaut qui dépend de l’utilisateur (règle nouvelle, programme ouvert chez lui) se rend tel quel, sans travail.`,
+        `Tu as ${CORRECTION_A_LIVRER_MS / 60_000} min : corrige d’abord ce qui se corrige vite, et n’attends jamais une commande de plus de 10 min (réduis la mesure : moins de tirages, durée plus courte). ${PREUVE_LONGUE_PERMISE} Un défaut qui dépend de l’utilisateur (règle nouvelle, programme ouvert chez lui) se rend tel quel, sans travail.`,
         ...(essai > 1
           ? [
               'La correction précédente n’a pas suffi : cherche pourquoi dans les lots « Correction du contrôle final », et change d’approche.'

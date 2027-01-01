@@ -21,9 +21,8 @@ import {
 } from './plan-de-lots-preuves'
 import { consigneDesVoisins } from './plan-de-lots-enchainement'
 import { lotsSurLesMemesFichiers, travailDuLot } from './plan-de-lots-transitions'
-import { texteCoutDuPlan, type CoutDuPlan } from './plan-de-lots-couts'
 import {
-  consigneDuRougeALaFusion,
+  consigneDeLEssaiPrecedent,
   consigneDuTravailGarde,
   type TravailGarde
 } from './plan-de-lots-travail-garde'
@@ -134,7 +133,7 @@ export function promptDuLot(
   const voisins = plan.copiesSeparees ? consigneDesVoisins(lot, plan.lots) : undefined
   if (voisins) lignes.push(voisins)
   if (travailGarde) lignes.push('', consigneDuTravailGarde(travailGarde), '')
-  if (lot.reparation) lignes.push(consigneDuRougeALaFusion(lot.reparation.raison), '')
+  if (lot.reparation) lignes.push(consigneDeLEssaiPrecedent(lot.reparation.raison), '')
   // Le critère reste utile à la vérification manuelle et à la relecture de l’ensemble.
   if (lot.critere)
     lignes.push(
@@ -317,12 +316,7 @@ function lotsARecevoir(plan: PlanDeLots): string[] {
     )
 }
 
-function enteteDuReveil(
-  plan: PlanDeLots,
-  rangs: readonly number[],
-  bilan: BilanDuPlan,
-  cout?: CoutDuPlan
-): string[] {
+function enteteDuReveil(plan: PlanDeLots, rangs: readonly number[], bilan: BilanDuPlan): string[] {
   const nouveaux = rangs
     .map((r) => plan.lots.find((l) => l.rang === r))
     .filter((l): l is LotDuPlan => Boolean(l))
@@ -343,11 +337,10 @@ function enteteDuReveil(
     `RÉVEIL DU PLAN DE LOTS « ${plan.titre} » (${plan.id}) — message de l’app, pas de l’utilisateur.`,
     ...(nouveaux.length ? [`Lots qui viennent de finir : ${nouveaux.join(' ; ')}.`] : []),
     `Avancement : ${bilan.texte}. Statut du plan : ${libelleDuStatut(plan)}${plan.raison ? ` — ${plan.raison}` : ''}.`,
-    ...(cout ? [texteCoutDuPlan(cout)] : []),
     `But du plan : ${(reexamen && plan.contexte?.trim()) || butDuPlan(plan)}`,
     ...(ecarts.length
       ? [
-          `Sous le but, d’après tes propres réceptions (à redire à l’utilisateur dans tout bilan, tant qu’aucun lot ne les reprend) : ${ecarts.join(' ; ')}.`
+          `Sous le but, d’après tes propres réceptions (à redire à l’utilisateur au bilan de fin, ou quand il demande où en est le plan, tant qu’aucun lot ne les reprend ; pas à chaque réveil) : ${ecarts.join(' ; ')}.`
         ]
       : []),
     ...(desLots.length
@@ -361,6 +354,13 @@ function enteteDuReveil(
 /** Huit fichiers suffisent à reconnaître le sujet ; deux plans entiers en partagent parfois des dizaines. */
 const listeCourte = (chemins: readonly string[]): string =>
   chemins.slice(0, 8).join(', ') + (chemins.length > 8 ? ` et ${chemins.length - 8} autres` : '')
+
+/**
+ * L'utilisateur n'a pas demandé ce réveil. Le 30/12/2026 (plan-30d57fd7), la même question est revenue
+ * à chaque réveil : « 👉 Recommandé » doit toujours être rempli, et elle seule attendait une réponse.
+ */
+const NE_PAS_REDEMANDER =
+  '- une question ou un conseil déjà écrit dans ce fil et resté sans réponse ne se réécrit pas, même reformulé : il y est encore. « 👉 Recommandé » dit alors « rien de ta part, le plan continue ». Une décision neuve qui retient un lot se demande une fois, avec `ask`.'
 
 /** Le tour lancé par l'app dans le fil chef quand un lot travaille depuis longtemps sans finir. */
 export function promptDeLenteur(
@@ -383,6 +383,10 @@ export function promptDeLenteur(
   return [
     `RÉVEIL DU PLAN DE LOTS « ${plan.titre} » (${plan.id}) — message de l’app, pas de l’utilisateur.`,
     `Un lot traîne et bloque la suite : ${trainent.join(' ; ')}. Rien n’a été coupé.`,
+    // Sans lui, le chef jugeait « critère atteint » de mémoire et dispensait le lot de ses preuves.
+    ...lots.map(
+      (l) => `Critère du lot ${l.rang} : ${l.critere ?? 'aucun écrit, juge-le sur le but du plan'}`
+    ),
     'Ce que tu fais maintenant :',
     '- regarde à quoi son temps est passé (conversation_read sur son fil, commandes et processus en cours) : travail utile, mesure rejouée, attente d’une commande, blocage ;',
     ...(doublons.length
@@ -391,20 +395,20 @@ export function promptDeLenteur(
         ]
       : []),
     '- il attend son tour sur une ressource partagée (base, serveur, port, verrou, file d’un script) : cherche dans le code ce qui impose « un seul à la fois ». Si rien ne l’exige (bases ou ports déjà séparés), lève la limite maintenant et fais repartir les fils qui attendent ; raccourcir ou réordonner la file ne suffit pas ;',
-    '- son critère est déjà atteint, il recommence une mesure déjà faite, ou il règle encore un chiffre après deux essais mesurés : ordonne-lui de livrer (ecrire_a_un_fil, nature « ordre »), en disant ce qui passe à un lot suivant ;',
+    '- son critère est déjà atteint sur le code d’aujourd’hui, il recommence une mesure déjà faite sur ce même code, ou il règle encore un chiffre après deux essais mesurés : ordonne-lui de livrer (ecrire_a_un_fil, nature « ordre ») ;',
+    // Un lot seulement promis n'existe pas : dès le dernier lot fini, le contrôle final part et refuse.
+    '- faire livrer ne le dispense jamais d’une preuve que son critère exige (parcours rejoué, essai complet) : laisse-la finir, ou refaire si le code a changé depuis. Un défaut vu ou un travail à reporter devient un lot, créé avec plan_de_lots « ajouter » AVANT l’ordre de livrer : le contrôle final part dès le dernier lot fini, sans attendre un lot seulement annoncé ;',
     '- il est bloqué : arreter_un_fil puis plan_de_lots « relancer », avec la cause ; il avance vraiment : laisse-le ;',
-    '- dis à l’utilisateur, en deux phrases simples, ce qui prend du temps et ce que tu as décidé.'
+    // La clôture est obligatoire dès qu'un message part : « deux phrases » sans elle en donnait 18 lignes.
+    '- dis à l’utilisateur, en deux phrases simples, ce qui prend du temps et ce que tu as décidé, puis une seule ligne par rubrique de clôture : ni l’état des autres lots, ni les étapes déjà dites ;',
+    NE_PAS_REDEMANDER
   ].join('\n')
 }
 
 /** Le tour lancé par l'app dans le fil chef quand des lots ont fini. */
-export function promptDeReveil(
-  plan: PlanDeLots,
-  rangs: readonly number[],
-  cout?: CoutDuPlan
-): string {
+export function promptDeReveil(plan: PlanDeLots, rangs: readonly number[]): string {
   const bilan = bilanDuPlan(plan)
-  const entete = enteteDuReveil(plan, rangs, bilan, cout)
+  const entete = enteteDuReveil(plan, rangs, bilan)
   const avis = plan.jugementFinal
   if ((avis?.etat === 'refuse' || avis?.etat === 'indisponible') && avis.avantLeJuge)
     return [
@@ -422,7 +426,7 @@ export function promptDeReveil(
   if (avis?.etat === 'indisponible')
     return [
       ...entete,
-      'Les lots sont faits, mais le plan reste bloqué. Explique à l’utilisateur ce qui empêche la clôture. Vérifie le problème signalé. Ajoute un lot ciblé seulement si la correction est réalisable dans les limites du plan. Si le délai est passé ou si les essais sont épuisés, rends le résultat vérifié avec ses limites. Aucun second jugement ne part automatiquement sur le même travail : dans le tableau des lots, l’utilisateur peut « Refaire la relecture » ou « Terminer sans relecture ».'
+      'Les lots sont faits, mais le plan reste bloqué. Explique à l’utilisateur ce qui empêche la clôture. Vérifie le problème signalé. Ajoute un lot ciblé seulement si la correction est réalisable dans les limites du plan. Si le délai est passé ou si les essais sont épuisés, rends le résultat vérifié avec ses limites. L’app a déjà refait ce contrôle, ou le refait seule si elle le peut encore ; dans le tableau des lots, l’utilisateur peut « Refaire la relecture » ou « Terminer sans relecture ».'
     ].join('\n')
   const aRecevoir = lotsARecevoir(plan)
   return [
@@ -459,8 +463,8 @@ function consignesDeReprise(plan: PlanDeLots, bilan: BilanDuPlan, aRecevoir: num
   const connexion = plan.suspension === 'connexion'
   if (plan.statut === 'suspendu-quota')
     return [
-      `- ${planSuspendu(plan)} : seul l’utilisateur le reprend (bouton « Reprendre » du tableau) ; « relancer », « refuser » et « ajouter » sont refusés jusque-là (« valider » reste permis), et n’attends pas ${connexion ? 'qu’il se reconnecte' : 'la fin de la limite'} : aucune action de ta part ne lève la suspension ;`,
-      `- rends-lui le bilan tout de suite : ce qui est fait, avec quelle preuve, ce qui reste, ${connexion ? 'le compte à reconnecter si le compte rendu le nomme' : 'l’heure de fin de la limite si le compte rendu la donne'}, et le geste « Reprendre ».`
+      `- ${planSuspendu(plan)} : ${connexion ? 'seul l’utilisateur le reprend (bouton « Reprendre » du tableau)' : 'l’app le reprend seule dès qu’un compte répond (« Reprendre » du tableau le fait tout de suite)'} ; « relancer », « refuser » et « ajouter » sont refusés jusque-là (« valider » reste permis), et n’attends pas ${connexion ? 'qu’il se reconnecte' : 'la fin de la limite'} : aucune action de ta part ne lève la suspension ;`,
+      `- rends-lui le bilan tout de suite : ce qui est fait, avec quelle preuve, ce qui reste, ${connexion ? 'le compte à reconnecter si le compte rendu le nomme' : 'l’heure de fin de la limite si le compte rendu la donne'}, et ${connexion ? 'le geste « Reprendre »' : 'la reprise automatique'}.`
     ]
   return [
     '- un lot qui attend ta réponse (état « attend le chef ») reste en pause. Uniquement si la réponse permet de reprendre, réponds-lui avec ecrire_a_un_fil, nature « ordre ». Cet envoi lance un tour, ne le relance pas en plus. Si une information manque encore, signale le blocage sans réveiller le lot.',
@@ -484,7 +488,9 @@ function consignesDeReprise(plan: PlanDeLots, bilan: BilanDuPlan, aRecevoir: num
     '- un lot en échec dont le travail est pourtant bon (bloqué par un rouge qui n’est pas le sien, par exemple) : vérifie-le, puis passe-le « fait » avec plan_de_lots (action « valider », lot N, preuve : ce que tu as vérifié, ecart : ce qui reste sous le but, ou « aucun ») — aucun tour compté ;',
     '- une décision qui vaut pour les lots à venir : note-la (action « noter ») ; du travail qui manque au chantier : ajoute des lots (action « ajouter ») plutôt qu’un second plan ;',
     '- les lots suivants partent seuls dès que leurs prérequis sont prouvés ou validés. Un seul juge relit l’ensemble après le dernier lot. N’en lance aucun à la main.',
-    '- quand le plan est terminé ou arrêté, rends à l’utilisateur le bilan assemblé : ce qui est fait, avec quelle preuve, ce qui reste.',
+    '- tant que le plan continue, réponds en dix lignes au plus, rubriques de clôture comprises : ce qui a changé depuis ta dernière réponse, sans redire l’état des autres lots ;',
+    NE_PAS_REDEMANDER,
+    '- quand le plan est terminé ou arrêté, rends à l’utilisateur le bilan assemblé : ce qui est fait, avec quelle preuve, ce qui reste, et les questions restées sans réponse.',
     ...(aRecevoir ? [] : ['Si rien n’est à faire, réponds en une ligne.'])
   ]
 }

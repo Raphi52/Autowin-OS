@@ -1,7 +1,9 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { WorktreeManager } from './worktree-manager'
-import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
+import { menageDemarre } from '../ipc/banc-menage-du-chat.test-helpers'
 import { racineDe } from './worktree-manager.test-helpers'
+
+vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd() } }))
 
 /**
  * LE GEL DE 11,7 s AU DEMARRAGE (mesure du 2026-09-08, `gels.jsonl` a 10:23:55).
@@ -66,11 +68,18 @@ describe('recensement de retention', () => {
     expect(appelsSynchrones).toEqual([])
   })
 
-  it('le passage de demarrage emprunte la voie asynchrone', () => {
-    const source = sourceProcessPrincipal()
-
-    // L'attente vit dans `jouerPasseDeRetention` (`await deps.recenser()`), qui gere aussi le rejet.
-    expect(source).toContain('return worktrees.recenserRetentionAsync(')
-    expect(source).not.toMatch(/worktrees\.recenserRetention\(/)
+  it('le passage de demarrage, puis chaque heure, emprunte la voie asynchrone', async () => {
+    const recenserRetention = vi.fn(() => [])
+    const recenserRetentionAsync = vi.fn(async (_estConsigne: (sha: string) => boolean) => [])
+    const rapports: unknown[] = []
+    menageDemarre({
+      worktreeManager: { recenserRetention, recenserRetentionAsync },
+      poserRapportRetention: (rapport: unknown) => rapports.push(rapport)
+    })
+    await vi.waitUntil(() => rapports.length === 1)
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1_000)
+    await vi.waitUntil(() => rapports.length === 2)
+    expect(recenserRetentionAsync).toHaveBeenCalledTimes(2)
+    expect(recenserRetention).not.toHaveBeenCalled()
   })
 })

@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { WorktreeManager } from './worktree-manager'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { depotModele, initSansExemples } from '../git/depot-modele.test-helpers'
 
 /** Les dossiers temporaires à supprimer après chaque test. Certains tests en enregistrent eux-mêmes. */
 export const roots: string[] = []
@@ -57,10 +58,8 @@ export type CompensationIndexLockProbe = {
   }): void
 }
 
-export function tempRepo(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'autowin-wm-'))
-  roots.push(dir)
-  git(dir, 'init', '-q', '-b', 'main')
+const copierLeDepotDeDepart = depotModele((dir) => {
+  initSansExemples(dir)
   // Une écriture au lieu de trois `git config` : ce dépôt neuf n'a encore aucun autre lecteur.
   appendFileSync(
     join(dir, '.git', 'config'),
@@ -69,6 +68,13 @@ export function tempRepo(): string {
   writeFileSync(join(dir, 'a.txt'), 'ligne1\nligne2\nligne3\n')
   git(dir, 'add', '-A')
   git(dir, 'commit', '-q', '-m', 'init')
+})
+
+/** Un dépôt neuf avec un commit. Tous ceux d'un même fichier de test partent du même commit. */
+export function tempRepo(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'autowin-wm-'))
+  roots.push(dir)
+  copierLeDepotDeDepart(dir)
   return dir
 }
 

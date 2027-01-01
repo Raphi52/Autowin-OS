@@ -5,13 +5,13 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
-  rmSync,
   statSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import {
   nomsDesProfils,
   nomTrouve,
@@ -152,7 +152,7 @@ describe('separation entreprise / produit', () => {
 describe('termes interdits : lecture des profils', () => {
   const racines: string[] = []
   afterAll(() => {
-    for (const racine of racines) rmSync(racine, { recursive: true, force: true })
+    for (const racine of racines) supprimerArbre(racine)
   })
   const depot = (profils: Record<string, unknown>): string => {
     const racine = mkdtempSync(join(tmpdir(), 'autowin-termes-'))

@@ -35,17 +35,15 @@ function dossiersDesChemins(dossier: string): string[] {
 
 /** Les deux lignes de fin de ce tour ; une skill éteinte (Réglages › Skills) retire la sienne. */
 async function lignesDeFin(tour: ContexteDuTour): Promise<{ grow?: string; rendement?: string }> {
-  const { usage, debutDuTourMs, orchestrationLanceeCeTour } = tour.etat
+  const { usage, debutDuTourMs } = tour.etat
   return {
     grow: growActivee() ? ligneDeGrow(retenuParGrow(tour.conversationId)) : undefined,
     rendement:
       nativeSkills().find((s) => s.id === 'rendement')?.enabled !== false
         ? ligneDeRendement(
             {
-              usd: usage.costUsd,
               minutes: (Date.now() - debutDuTourMs) / 60_000,
-              contexte: usage.derniereEntree ?? 0,
-              executionLancee: orchestrationLanceeCeTour
+              contexte: usage.derniereEntree ?? 0
             },
             // Un tour de fond n'est lu par personne sur le moment : l'annonce attend une vraie réponse.
             tour.sendLimits?.tourDeFond

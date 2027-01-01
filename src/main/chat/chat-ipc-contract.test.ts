@@ -1,194 +1,90 @@
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import ts from 'typescript'
+import { describe, expect, it, vi } from 'vitest'
+import { fenetre, intrus, pontDeLaFenetre } from './electron-simule.test-helpers'
+import { canauxDuTourEnCours, donneesJetables } from './banc-des-canaux.test-helpers'
+import { bancDuTour } from './banc-du-tour-de-chat.test-helpers'
+import { AgentPilot, type PilotEvent } from '../agent-pilot/agent-pilot'
+import { sourceProcessPrincipal } from '../app/source-process-principal.test-helpers'
 import {
-  sourceProcessPrincipal,
-  zoneDuTourDeChat
-} from '../app/source-process-principal.test-helpers'
-import { describe, expect, it } from 'vitest'
+  affectations,
+  appelUnique,
+  auChargement,
+  chercher,
+  evaluer,
+  lireLeCode,
+  nomDe,
+  nomDonneA,
+  option
+} from '../app/structure-du-code.test-helpers'
+import type { ContexteIpcChat } from '../index'
+import { registerModelesEtTopologieIpc } from '../ipc/chat-modeles-et-topologie'
+import { registerOrchestrateIpc } from '../ipc/chat-orchestrate'
+import { registerConversationsIpc } from '../ipc/conversations'
+import { registerModelsIpc } from '../ipc/models'
+import type { ExecutionUsageSnapshot } from '../orchestration/execution-supervisor'
+import type { Attachment } from '../providers/types'
+import { ConversationStore } from '../store/conversations'
+import type { WorkflowProfilesFile } from '../workflow/workflow-profiles'
 
-const LEGACY_CHAT_MARKERS = [
-  "ipcMain.handle('chat:send'",
-  "ipcRenderer.invoke('chat:send'",
-  "ipcRenderer.on('chat:delta'",
-  'guardMessages',
-  'listProviders',
-  'chat:providers',
-  'router:delete-credential'
-] as const
+const demarrage = vi.hoisted(() => ({ workflows: undefined as unknown }))
+vi.mock('../workflow/workflow-profiles', async (importer) => {
+  const vrai = await importer<typeof import('../workflow/workflow-profiles')>()
+  return { ...vrai, seedDefaultWorkflows: () => demarrage.workflows ?? vrai.seedDefaultWorkflows() }
+})
 
-function findLegacyChatMarkers(sources: Record<string, string>): string[] {
-  return LEGACY_CHAT_MARKERS.filter((marker) =>
-    Object.values(sources).some((source) => source.includes(marker))
-  )
+const ecran = fenetre()
+const rafraichis = (broadcast: ReturnType<typeof vi.fn>): string[] =>
+  broadcast.mock.calls.filter(([e]) => e.type === 'refresh').map(([e]) => e.scope)
+const depense = (usage: Partial<ExecutionUsageSnapshot>): ExecutionUsageSnapshot => ({
+  quoteId: 'devis',
+  startedCalls: 1,
+  completedCalls: 1,
+  failedCalls: 0,
+  activeCalls: 0,
+  inputTokens: 100,
+  outputTokens: 20,
+  cacheReadTokens: 0,
+  totalTokens: 120,
+  freshTokens: 120,
+  knownCostUsd: 1,
+  unpricedCalls: 0,
+  unmeteredCalls: 0,
+  tokenCoverage: 'complete',
+  ...usage
+})
+
+/** `index.ts` démarre l'app dès l'import : ses fonctions se jouent une par une, avec les voisins donnés. */
+const index = lireLeCode('src/main/index.ts')
+function jouable<F>(noeud: ts.Node | undefined, voisins: Record<string, unknown>): F {
+  if (!noeud) throw new Error('fonction absente de index.ts')
+  return evaluer(noeud as ts.Expression, voisins) as F
 }
 
-function readChatContractSources(): Record<string, string> {
-  return {
-    /*
-     * « main » = LE PROCESS PRINCIPAL, pas `index.ts` seul. Le tour pilote a ete extrait vers
-     * `src/main/chat/` le 2026-09-02 : 5 controles de ce fichier sont devenus rouges alors que le
-     * cablage IPC etait INTACT. Les canaux restent dans `index.ts`, lu en premier, donc les
-     * tranches bornees par deux `ipcMain.handle` ci-dessous ne changent pas de sens.
-     */
-    main: sourceProcessPrincipal(),
-    preload: readFileSync(new URL('../../preload/index.ts', import.meta.url), 'utf8'),
-    preloadTypes: readFileSync(new URL('../../preload/index.d.ts', import.meta.url), 'utf8')
-  }
-}
+/*
+ * CE QUI NE DOIT PAS REVENIR : ces assertions lisent le code, parce qu'elles l'interdisent. Une surface
+ * retirée ne s'exécute pas ; seul son nom, s'il reparaît, dit qu'elle est de retour.
+ */
+describe('surfaces retirées', () => {
+  const LEGACY_CHAT_MARKERS = [
+    "ipcMain.handle('chat:send'",
+    "ipcRenderer.invoke('chat:send'",
+    "ipcRenderer.on('chat:delta'",
+    'guardMessages',
+    'listProviders',
+    'chat:providers',
+    'router:delete-credential'
+  ]
+  const lire = (chemin: string): string => readFileSync(join(process.cwd(), chemin), 'utf8')
+  const pont = lire('src/preload/index.ts') + lire('src/preload/index.d.ts')
+  const main = sourceProcessPrincipal()
+  const presents = (source: string): string[] =>
+    LEGACY_CHAT_MARKERS.filter((marque) => source.includes(marque))
 
-function extractIpcHandler(source: string, channel: string): string {
-  const channelIndex = source.indexOf(`'${channel}'`)
-  if (channelIndex < 0) throw new Error(`IPC handler absent: ${channel}`)
-  const handlerStart = source.lastIndexOf('ipcMain.handle', channelIndex)
-  const nextHandler = source.indexOf('ipcMain.handle', channelIndex + channel.length + 2)
-  return source.slice(handlerStart, nextHandler < 0 ? undefined : nextHandler)
-}
-
-describe('renderer chat IPC contract', () => {
-  it('keeps conversation lists lightweight and loads one history on demand', () => {
-    const sources = readChatContractSources()
-    expect(sources.main).toMatch(/'os:conversations'[\s\S]*?listSummaries\(\)/)
-    expect(sources.main).toMatch(/'os:conversation'[\s\S]*?conversations\.get/)
-    expect(sources.preload).toMatch(/conversation:\s*\(id: string\)[\s\S]*?'os:conversation'/)
-  })
-
-  it('detects the legacy direct-chat discriminant', () => {
-    expect(
-      findLegacyChatMarkers({ fixture: "ipcMain.handle('chat:send', () => undefined)" })
-    ).toEqual(["ipcMain.handle('chat:send'"])
-  })
-
-  it('keeps AgentPilot as the renderer chat path without legacy IPC surfaces', () => {
-    const sources = readChatContractSources()
-
-    expect(sources.preload).toContain('pilotChat: (')
-    expect(sources.preload).toContain("ipcRenderer.invoke('os:pilotChat'")
-    expect(sources.preloadTypes).toContain('pilotChat: (')
-    expect(sources.main).toMatch(/ipcMain\.handle\(\s*'os:pilotChat'/)
-    expect(findLegacyChatMarkers(sources)).toEqual([])
-  })
-
-  it('persiste les reglements tardifs du superviseur sur le chemin de chat renderer', () => {
-    const { main } = readChatContractSources()
-    const pilotChat = zoneDuTourDeChat()
-
-    // Le MODULE importe, pas son chemin relatif : depuis `src/main/chat/` le meme import s'ecrit
-    // `../activity/...`. Un prefixe fige ne dit rien du cablage, il dit d'ou on regarde.
-    expect(main).toMatch(/from '[./]*activity\/chat-usage-settlement'/)
-    expect(pilotChat).toContain('persistChatUsageSettlement({')
-    expect(pilotChat).toMatch(/os\.runChatTurn\([\s\S]*?onSupervisedUsageSettlement/)
-    // Chaque appel au modèle relit le compteur du superviseur et l'enregistre aussitôt.
-    expect(pilotChat).toMatch(
-      /event\.kind === 'prompt-call'\) \{[^}]*\}?[^}]*depenses\.surAppel\(event\)/
-    )
-    expect(pilotChat).toMatch(
-      /surAppel\(pilotEvent: PilotEvent\): void \{[\s\S]{0,1200}executionSupervisor\.currentSnapshot\(\)[\s\S]{0,120}this\.persister\(usage\)/
-    )
-    expect(pilotChat).toContain('os.executionSupervisor.currentSignal()')
-    expect(pilotChat).toContain(
-      'const watchdogReadOnlyProfile = policy?.readOnly && policy.background'
-    )
-    expect(pilotChat).toContain("systemProfile: 'watchdog-read-only' as const")
-    expect(pilotChat).toContain("broadcast({ type: 'refresh', scope: 'workflows' })")
-  })
-
-  it('journalise les pieces jointes de commande sans les exposer au renderer', () => {
-    const pilotChat = zoneDuTourDeChat()
-
-    expect(pilotChat).toContain('guardAttachments(event.attachments)')
-    expect(pilotChat.match(/delete\s+\w+\.attachments/g)).toHaveLength(2)
-  })
-
-  it('conserve le checkpoint et persiste le règlement tardif sur os:orchestrate', () => {
-    const { main } = readChatContractSources()
-    const directRun = extractIpcHandler(main, 'os:orchestrate')
-    const runTaskAt = directRun.indexOf('os.runTask(')
-    const lifecycleAt = directRun.indexOf('(lifecycle) =>')
-    const forgetAt = directRun.indexOf('os.forgetResumableOrchestration')
-
-    expect(runTaskAt).toBeGreaterThanOrEqual(0)
-    expect(lifecycleAt).toBeGreaterThan(runTaskAt)
-    expect(forgetAt).toBeGreaterThan(lifecycleAt)
-    expect(directRun).toContain('reconcileLateRunLifecycle(')
-    expect(directRun).toContain("broadcast({ type: 'orchestrate-usage', convId: conversationId })")
-  })
-
-  it('la lignee directe passe le dossier du fil au run : sa copie vit dans le dépôt de ce dossier', () => {
-    const { main } = readChatContractSources()
-    const directRun = extractIpcHandler(main, 'os:orchestrate')
-    // `runTask` reçoit ce dossier en 18ᵉ position, après deux emplacements réservés à la suite de `runtimeSnapshot`.
-    expect(directRun).toMatch(
-      /runtimeSnapshot,\s*undefined,\s*undefined,\s*(\/\/[^\n]*\n\s*)*\{ workspace: dossierDuTour\(conversationId\) \}/
-    )
-  })
-
-  it('la lignée directe refuse un fil dont le dossier rangé a disparu, avant de lancer le run', () => {
-    const { main } = readChatContractSources()
-    const directRun = extractIpcHandler(main, 'os:orchestrate')
-    expect(directRun.indexOf('refuserTourSiDossierDisparu(')).toBeGreaterThanOrEqual(0)
-    expect(directRun.indexOf('refuserTourSiDossierDisparu(')).toBeLessThan(
-      directRun.indexOf('os.runTask(')
-    )
-  })
-
-  /**
-   * Le handler direct est un monolithe qu'aucun harnais ne pilote : le COMPORTEMENT de la projection
-   * est teste sur `executionCostCoverageFields` (`shared/orchestration-outcome.test.ts`), et cette
-   * assertion-ci ne verifie qu'une chose, assumee comme telle — que la lignee directe l'appelle.
-   * Sans elle, ce chemin retombe sur `costUsd` et un run non tarife affiche « 0.00 $ ».
-   */
-  it('la lignee directe PROJETTE la couverture de cout, comme la lignee commands', () => {
-    const { main } = readChatContractSources()
-    const directRun = extractIpcHandler(main, 'os:orchestrate')
-    const deliveredAt = directRun.indexOf('const delivered = {')
-    const coverageAt = directRun.indexOf('executionCostCoverageFields(')
-
-    expect(deliveredAt).toBeGreaterThanOrEqual(0)
-    expect(coverageAt).toBeGreaterThan(deliveredAt)
-    // La projection est posee AVANT `learning`, donc dans l'objet livre, pas apres son usage.
-    expect(directRun.indexOf('...(learning ? { learning } : {})')).toBeGreaterThan(coverageAt)
-  })
-
-  it('serves the cached model catalog immediately, then notifies the renderer after boot refresh', () => {
-    const sources = readChatContractSources()
-    // Le canal a quitte `index.ts` pour `ipc/models.ts` le 2026-09-02 : on borne la tranche par le
-    // canal SUIVANT quel qu'il soit, plutot que par un commentaire voisin qui demenage aussi.
-    const debutModele = sources.main.indexOf("ipcMain.handle('os:models:list'")
-    const suivantModele = sources.main.indexOf('ipcMain.handle(', debutModele + 1)
-    const modelHandler = sources.main.slice(
-      debutModele,
-      suivantModele < 0 ? sources.main.length : suivantModele
-    )
-    const catalogSetup = sources.main.slice(
-      sources.main.indexOf('const modelCatalog ='),
-      sources.main.indexOf('const agentModelsReady =')
-    )
-
-    expect(debutModele).toBeGreaterThanOrEqual(0)
-    // Le catalogue en cache est servi TOUT DE SUITE quand rien n'est force : la lecture est un
-    // lecteur depuis l'extraction (`lireModeles()`), l'invariant est l'absence d'attente.
-    expect(modelHandler).toMatch(/if \(!force\) return (agentModels|lireModeles\(\))/)
-    expect(catalogSetup).toContain('applyFabricSummaries(')
-    expect(modelHandler).toContain('const refresh = modelCatalog.refresh(true)')
-    expect(modelHandler).toContain('os.setTaskReadiness(')
-    expect(sources.preload).toContain("ipcRenderer.invoke('os:models:list', force)")
-    expect(catalogSetup).toContain("broadcast({ type: 'refresh', scope: 'roles' })")
-  })
-
-  it('transporte le refus du workflow actif jusqu’au chat au lieu de le laisser dans la console', () => {
-    const { main, preload, preloadTypes } = readChatContractSources()
-    const applyActive = main.slice(
-      main.indexOf('const appliquerWorkflowActif'),
-      main.indexOf("ipcMain.handle('os:workflowProfiles:get'")
-    )
-
-    expect(applyActive).toMatch(
-      /broadcast\(\{[\s\S]*?type: 'toast',[\s\S]*?text: refus\.message,[\s\S]*?noticeId:/
-    )
-    expect(main).toContain("ipcMain.handle('os:workflowProfiles:notice'")
-    expect(main).toContain("ipcMain.handle('os:workflowProfiles:acknowledgeNotice'")
-    expect(preload).toContain("ipcRenderer.invoke('os:workflowProfiles:notice')")
-    expect(preloadTypes).toContain('workflowProfileNotice')
-    expect(preloadTypes).toContain('workflowProfileAcknowledgeNotice')
+  it('l’ancien chat direct ne revient ni dans l’app ni dans le pont', () => {
+    expect(presents("ipcMain.handle('chat:send', () => undefined)")).toHaveLength(1)
+    expect(presents(main + pont)).toEqual([])
   })
 
   /*
@@ -197,159 +93,477 @@ describe('renderer chat IPC contract', () => {
    * Un modele decidait a chaque envoi si le message ouvrait un autre sujet, creait un fil neuf et y
    * emmenait l'utilisateur. Ce temoin garde le canal ferme : le message reste dans le fil ecrit.
    */
-  it('n expose plus de tri de sujet qui deplacerait un message vers un fil neuf', () => {
-    const sources = readChatContractSources()
+  it('aucun tri de sujet, aucun mode d’autorité', () => {
+    expect(pont).not.toContain('routeConversationMessage')
+    expect(main).not.toContain("'os:conversations:routeMessage'")
+    expect(pont).not.toContain('authorityMode')
+  })
+})
 
-    expect(sources.preload).not.toContain('routeConversationMessage')
-    expect(sources.preloadTypes).not.toContain('routeConversationMessage')
-    expect(sources.main).not.toContain("'os:conversations:routeMessage'")
+it('le pont envoie chaque geste du chat sur son canal', async () => {
+  const { api, envois } = await pontDeLaFenetre()
+  const messages = [{ role: 'user', content: 'Corrige' }]
+  await api.conversation('fil')
+  await api.pilotChat(messages, 'fil')
+  await api.models(true)
+  await api.workflowProfileNotice()
+  await api.workflowProfileAcknowledgeNotice(3)
+  expect(envois).toEqual([
+    ['os:conversation', 'fil'],
+    ['os:pilotChat', messages, 'fil'],
+    ['os:models:list', true],
+    ['os:workflowProfiles:notice'],
+    ['os:workflowProfiles:acknowledgeNotice', 3]
+  ])
+})
+
+describe('la liste des fils', () => {
+  function monter() {
+    const conversations = new ConversationStore(() => 1)
+    const broadcast = vi.fn()
+    registerConversationsIpc({
+      os: { conversations },
+      broadcast,
+      corbeille: { jeter: async () => true },
+      etatDeReprise: () => undefined
+    } as never)
+    return { conversations, broadcast }
+  }
+
+  it('la liste part sans les messages, un fil s’ouvre entier', async () => {
+    const { conversations } = monter()
+    const { id } = conversations.create({ title: 'Fil', provider: 'claude' })
+    conversations.append(id, { role: 'user', content: 'un long message' })
+    const liste = await ecran('os:conversations')
+    expect(liste).toMatchObject([{ id, title: 'Fil' }])
+    expect(liste).not.toHaveProperty('0.messages')
+    expect(await ecran('os:conversation', id)).toMatchObject({
+      messages: [{ content: 'un long message' }]
+    })
   })
 
-  it('does not let a live directive outlive the chat turn that accepted it', () => {
-    const { main } = readChatContractSources()
-    /*
-     * La zone est bornee par la FIN de la fonction, plus par la declaration voisine.
-     * Mesure du 2026-09-02 : la borne etait `const questionWindows`, qui a demenage dans
-     * `src/main/app/window.ts` avec le fenetrage. `indexOf` rendait -1, la tranche avalait tout le
-     * fichier, et le controle rougissait alors que `drainPendingDirectives` n'avait pas bouge.
-     */
-    const debutDrain = main.indexOf('function drainPendingDirectives')
-    const drain = main.slice(debutDrain, main.indexOf('\n}', debutDrain) + 2)
-    const handler = extractIpcHandler(main, 'os:pilotChat:inject')
-    const activeTurnGuard = handler.indexOf(
-      'if (!(await activeChatTurns.waitForActive(conversationId, 500)))'
-    )
-    const pendingDirectiveWrite = handler.indexOf('pendingDirectives.set(conversationId, queued)')
-    const turnCleanup = main.indexOf('activeChatTurns.delete(conversationId, controller)')
-    const staleDirectiveCleanup = main.indexOf(
-      'rendreOrientations(deps, conversationId)',
-      turnCleanup
-    )
-    const debutRendu = main.indexOf('function rendreOrientations')
-    const rendu = main.slice(debutRendu, main.indexOf('\n}', debutRendu))
-
-    expect(drain).toMatch(/pendingDirectives\.delete\(conversationId\)[\s\S]*?return queued/)
-    expect(activeTurnGuard).toBeGreaterThanOrEqual(0)
-    expect(pendingDirectiveWrite).toBeGreaterThan(activeTurnGuard)
-    expect(turnCleanup).toBeGreaterThanOrEqual(0)
-    expect(staleDirectiveCleanup).toBeGreaterThan(turnCleanup)
-    expect(rendu).toContain('pendingDirectives.delete(conversationId)')
+  /*
+   * VÉCU le 2026-08-24 : un appel mal forme a persiste une conversation sans `title` ni `provider`, que le
+   * chargeur refuse ensuite : l'app est devenue inbootable, 1175 conversations inaccessibles.
+   */
+  it('un fil mal formé est refusé avant toute écriture', async () => {
+    const { conversations, broadcast } = monter()
+    for (const demande of ['Fil', { title: 'Fil' }, { title: 3, provider: 'claude' }, undefined])
+      await expect(ecran('os:conversations:create', demande)).rejects.toThrow('string attendue')
+    expect(conversations.list()).toEqual([])
+    expect(broadcast).not.toHaveBeenCalled()
+    await ecran('os:conversations:create', { title: 'Fil', provider: 'claude' })
+    expect(conversations.list()).toMatchObject([{ title: 'Fil', provider: 'claude' }])
+    expect(rafraichis(broadcast)).toEqual(['conversations'])
   })
 
-  it('carries attachments of a live directive into the running turn (2026-09-23)', () => {
-    const { main } = readChatContractSources()
-    const handler = extractIpcHandler(main, 'os:pilotChat:inject')
-    const garde = handler.indexOf('guardAttachments(rawAttachments)')
-    const ecriture = handler.indexOf('materializeClaudeAttachments(jointes).promptSuffix')
-    const empile = handler.indexOf('queued.push(')
-
-    expect(garde).toBeGreaterThanOrEqual(0)
-    expect(ecriture).toBeGreaterThan(garde)
-    expect(empile).toBeGreaterThan(ecriture)
-    expect(handler.slice(empile)).toContain('+ suffixe)')
-    // Une image SANS texte est un message : elle ne doit pas etre refusee comme vide.
-    // Le refus porte un motif depuis b6d2a3fc. L'instruction ENTIÈRE est figée, comme
-    // avant b6d2a3fc : une version qui ne gardait que la condition laissait passer un mauvais motif.
-    expect(handler).toContain(
-      "if (!directive && jointes.length === 0) return { ok: false, motif: 'vide' as const }"
-    )
-  })
-
-  it('refuse d injecter une commande de skill en texte (conv-843, turn 6d0e352f)', () => {
-    const { main } = readChatContractSources()
-    const handler = extractIpcHandler(main, 'os:pilotChat:inject')
-    // Depuis b6d2a3fc, le test `routeSkillRequest(...)?.reason === 'explicit-skill'` vit
-    // dans `commandeNonInjectable` (skill-routing.ts, couvert par son propre test). Ce contrat garde
-    // ce que ce test-la ne peut pas voir : le refus est RENDU, et avant la mise en file.
-    // fix-ok: 2 rouges sur main 26c58dcd (texte d'avant b6d2a3fc), puis une version trop lâche qui
-    // restait verte (16/16) avec un mauvais motif et sans la garde des pièces jointes réinjectés.
-    // Instructions ENTIÈRES : la lecture de la commande ne vaut que sans pièce jointe, et le refus
-    // rend son motif et la commande lue.
-    const refus = handler.indexOf(
-      'const commande = jointes.length === 0 ? commandeNonInjectable(directive) : undefined'
-    )
-    const rendu = handler.indexOf(
-      "if (commande) return { ok: false, motif: 'commande' as const, commande }",
-      refus
-    )
-    expect(refus).toBeGreaterThanOrEqual(0)
-    expect(rendu).toBeGreaterThan(refus)
-    expect(rendu).toBeLessThan(handler.indexOf('queued.push('))
-  })
-
-  it('acknowledges a live directive immediately after the bounded active-turn guard', () => {
-    const { main } = readChatContractSources()
-    // Borne = la FIN de la fonction, plus la declaration voisine : `const questionWindows` a
-    // demenage dans `src/main/app/window.ts` le 2026-09-02, `indexOf` rendait -1 et la tranche avalait
-    // tout le fichier — rouge alors que `drainPendingDirectives` n'avait pas bouge.
-    const debutDrain = main.indexOf('function drainPendingDirectives')
-    const drain = main.slice(debutDrain, main.indexOf('\n}', debutDrain) + 2)
-    const turnCleanup = main.slice(
-      main.indexOf('activeChatTurns.delete(conversationId, controller)'),
-      main.indexOf('resolveCompletion()')
-    )
-    const handler = extractIpcHandler(main, 'os:pilotChat:inject')
-
-    expect(drain).not.toContain('.resolve(')
-    expect(turnCleanup).not.toContain('.resolve(')
-    expect(handler).toMatch(
-      /pendingDirectives\.set\(conversationId, queued\)[\s\S]*?return \{ ok: true \}/
-    )
-    expect(handler).not.toContain('return new Promise')
-  })
-
-  it('crée sans mode d’autorité et rafraîchit la liste des conversations', () => {
-    const sources = readChatContractSources()
-
-    expect(sources.preload).not.toContain('authorityMode')
-    expect(sources.preloadTypes).not.toContain('authorityMode')
-    expect(sources.main).toMatch(
-      // `create(p)` est devenu `create({ title, provider })` : le champ persiste `category`,
-      // doublon en ecriture seule de `provider`, n'est plus transmis au store (il reste accepte
-      // dans la charge utile IPC — contrat renderer inchange).
-      //
-      // ASSERTION RESSERREE le 2026-08-24, pas desserree. Avant, elle figeait
-      // `create({ title: p.title, provider: p.provider })` — la charge utile passait telle quelle,
-      // NON VALIDEE. Un appel mal forme a ainsi persiste une conversation sans `title` ni
-      // `provider`, que le chargeur refuse ensuite : l'app est devenue inbootable, 1175
-      // conversations inaccessibles. On exige donc desormais que les deux champs traversent
-      // `guardString` AVANT d'atteindre le store.
-      //
-      // Depuis a77507ed (2026-10-21) l'appel passe aussi un `projectPath` optionnel,
-      // lui-meme gardé (`guardString` + chemin absolu) : l'objet s'ecrit sur plusieurs lignes. On
-      // exige toujours `title` et `provider` gardés, en tete de l'objet transmis.
-      /'os:conversations:create'[\s\S]*?guardString\([\s\S]*?'title'\)[\s\S]*?guardString\([\s\S]*?'provider'\)[\s\S]*?os\.conversations\.create\(\{\s*title,\s*provider\b[\s\S]*?scope: 'conversations'/
-    )
-    expect(sources.main).toMatch(
-      /'os:conversations:remove'[\s\S]*?corbeille\.jeter\(id\)[\s\S]*?scope: 'conversations'/
-    )
-    // Un seul effaceur, pour l'écran et pour l'agent : rien d'un fil ne doit survivre aux 30 jours.
-    const effaceur = /new CorbeilleDesConversations\(\{[\s\S]*?\n\}\)/.exec(sources.main)?.[0] ?? ''
-    for (const geste of [
-      'removeConversationArtifacts(id)',
-      'causalTrace.deleteConversation(id)',
-      'deletePromptCalls(id)',
-      'removeConversationTurnJournals(turnJournalRoot, id)',
-      'removeConvActivity(id)',
-      'oublierGenes(id)',
-      'fichesDeDemande.retirerLeFil(id)'
+  it('un seul effaceur, pour l’écran et pour l’agent : rien d’un fil ne survit aux 30 jours', async () => {
+    const pose = appelUnique(index, 'CorbeilleDesConversations')
+    const corbeille = nomDonneA(pose)
+    const partis: unknown[][] = []
+    const note =
+      (quoi: string) =>
+      (...args: unknown[]): void =>
+        void partis.push([quoi, ...args])
+    const effacer = jouable<(id: string) => Promise<void>>(option(pose, 'effacerFichiers'), {
+      turnJournalRoot: 'journaux',
+      removeConversationArtifacts: note('artefacts'),
+      causalTrace: { deleteConversation: note('trace') },
+      deletePromptCalls: note('appels'),
+      removeConversationTurnJournals: note('journaux'),
+      removeConvActivity: note('activité'),
+      oublierGenes: note('gênes'),
+      fichesDeDemande: { retirerLeFil: note('fiches') }
+    })
+    await effacer('fil')
+    expect(partis.sort()).toEqual([
+      ['activité', 'fil'],
+      ['appels', 'fil'],
+      ['artefacts', 'fil'],
+      ['fiches', 'fil'],
+      ['gênes', 'fil'],
+      ['journaux', 'journaux', 'fil'],
+      ['trace', 'fil']
     ])
-      expect(effaceur).toContain(geste)
-    expect(sources.main).toContain('bus.corbeille = corbeilleDesConversations')
-    expect(sources.main).toMatch(/corbeille: corbeilleDesConversations/)
-    expect(sources.main).toMatch(/corbeilleDesConversations\.programmerPurge\(/)
-    expect(sources.main).toMatch(
-      /activeChatTurns\.delete\(conversationId, controller\)[\s\S]*?scope: 'conversations'/
+    const [pourLAgent, ...autres] = affectations(index, 'bus.corbeille')
+    expect(autres).toEqual([])
+    expect([nomDe(pourLAgent!.right), auChargement(pourLAgent!)]).toEqual([corbeille, true])
+    const canaux = appelUnique(
+      lireLeCode('src/main/ipc/chat-conversations-et-board.ts'),
+      'registerConversationsIpc'
     )
+    expect(nomDe(option(canaux, 'corbeille') as ts.Expression)).toBe(corbeille)
+    expect(auChargement(appelUnique(index, `${corbeille}.programmerPurge`))).toBe(true)
+  })
+})
+
+describe('le tour de chat', () => {
+  it('enregistre une dépense réglée après la réponse, et prévient l’écran des travaux', async () => {
+    const { jouer, reglerApresCoup, broadcast, cost, traces } = bancDuTour()
+    await jouer('Relis')
+    broadcast.mockClear()
+    const avant = traces.length
+    reglerApresCoup(depense({ knownCostUsd: 2.5 }))
+    expect(cost.budgetStatus()).toMatchObject({ turns: 1, pricedSpendUsd: 2.5 })
+    expect(traces.length).toBeGreaterThan(avant)
+    expect(rafraichis(broadcast)).toEqual(['workflows'])
+    // Le même règlement répété n'est pas une dépense de plus.
+    reglerApresCoup(depense({ knownCostUsd: 2.5 }))
+    expect(cost.budgetStatus()).toMatchObject({ pricedSpendUsd: 2.5 })
   })
 
-  it("l'envoi d'un message rafraichit la LISTE, pas seulement le fil", () => {
-    // Defaut constate le 2026-08-30 : « j'ecris dans cette conversation, ca ne la met pas tout en
-    // haut ». Seul `scope: 'chat'` etait diffuse au debut du tour ; la barre laterale gardait donc
-    // un `lastUserMessageAt` perime jusqu'a la FIN du tour. Le tri etait juste, la donnee arrivait
-    // tard. On exige que les DEUX portees partent au meme endroit, dans cet ordre.
-    expect(readChatContractSources().main).toMatch(
-      /scope: 'chat', convId: conversationId \}\)[\s\S]{0,700}?broadcast\(\{ type: 'refresh', scope: 'conversations' \}\)/
+  it('une veille en lecture seule part avec son profil et sans commande', async () => {
+    const { lancer, fil, exec } = bancDuTour()
+    const chat = vi.spyOn(AgentPilot.prototype, 'chat').mockResolvedValue(undefined)
+    try {
+      const demande = [{ role: 'user' as const, content: 'Trie' }]
+      const veille = { background: true, readOnly: true, maxIterations: 1 }
+      await lancer(undefined, demande, fil, undefined, undefined, veille)
+      expect(chat.mock.calls[0]![12]).toMatchObject({ systemProfile: 'watchdog-read-only' })
+      const pilote = chat.mock.contexts[0] as unknown as { bus: { catalog(): unknown[] } }
+      expect(pilote.bus.catalog()).toEqual([])
+      expect(exec).not.toHaveBeenCalled()
+    } finally {
+      chat.mockRestore()
+    }
+  })
+
+  it('les pièces d’une commande restent hors de l’écran et du fil', async () => {
+    const { jouer, diffuses, conversations, fil } = bancDuTour()
+    const piece: Attachment = {
+      name: 'capture.png',
+      mimeType: 'image/png',
+      size: 6,
+      kind: 'image',
+      content: 'U0VDUkVU'
+    }
+    const resultat = {
+      kind: 'result',
+      name: 'capture',
+      ok: true,
+      iteration: 0,
+      callId: 'c1',
+      attachments: [piece]
+    } as unknown as PilotEvent
+    await jouer('Regarde', [resultat, { kind: 'done', text: 'Vu.' }])
+    expect(diffuses().map((e) => e.kind)).toContain('result')
+    expect(JSON.stringify(diffuses())).not.toContain(piece.content)
+    expect(JSON.stringify(conversations.get(fil))).not.toContain(piece.content)
+  })
+
+  /*
+   * Defaut constate le 2026-08-30 : « j'ecris dans cette conversation, ca ne la met pas tout en
+   * haut ». Seul le fil etait rafraichi au debut du tour ; la barre laterale gardait donc un
+   * `lastUserMessageAt` perime jusqu'a la FIN du tour.
+   */
+  it('l’envoi d’un message rafraîchit le fil puis la LISTE, et la fin rafraîchit la liste', async () => {
+    const { lancer, chat, fil, broadcast } = bancDuTour()
+    let auDepart: string[] = []
+    chat.mockImplementationOnce(async (...appel) => {
+      auDepart = rafraichis(broadcast)
+      broadcast.mockClear()
+      ;(appel[1] as (e: PilotEvent) => void)({ kind: 'done', text: 'Fini.' })
+    })
+    await lancer(undefined, [{ role: 'user', content: 'Corrige' }], fil)
+    expect(auDepart).toEqual(['chat', 'conversations'])
+    expect(rafraichis(broadcast)).toContain('conversations')
+  })
+})
+
+describe('une directive envoyée pendant un tour', () => {
+  const image: Attachment = {
+    name: 'capture.png',
+    mimeType: 'image/png',
+    size: 4,
+    kind: 'image',
+    content: 'iVBORw0KGgo='
+  }
+
+  it('hors tour, elle est refusée et n’attend nulle part', async () => {
+    const { injecter, pendingDirectives } = canauxDuTourEnCours()
+    expect(await injecter('Plus vite')).toEqual({ ok: false, motif: 'hors-tour' })
+    expect(pendingDirectives.size).toBe(0)
+  })
+
+  it('un tour qui s’enregistre juste après le clic la reçoit quand même', async () => {
+    const { injecter, ouvrirUnTour, pendingDirectives, fil } = canauxDuTourEnCours()
+    const envoi = injecter('Plus vite')
+    ouvrirUnTour()
+    expect(await envoi).toMatchObject({ ok: true })
+    expect(pendingDirectives.get(fil)).toEqual(['Plus vite'])
+  })
+
+  it('l’accusé part sans attendre que le tour la lise', async () => {
+    const { injecter, ouvrirUnTour, pendingDirectives, fil } = canauxDuTourEnCours()
+    ouvrirUnTour()
+    expect(await injecter('Plus vite')).toMatchObject({ ok: true })
+    // Toujours en file : personne ne l'a lue, et l'écran a déjà sa réponse.
+    expect(pendingDirectives.get(fil)).toEqual(['Plus vite'])
+  })
+
+  it('ses pièces partent sur le disque et leur chemin suit le texte ; une image seule est un message', async () => {
+    const { injecter, ouvrirUnTour, pendingDirectives, fil } = canauxDuTourEnCours()
+    ouvrirUnTour()
+    expect(await injecter('Comme ça', [image])).toMatchObject({ ok: true })
+    expect(await injecter('', [image])).toMatchObject({ ok: true })
+    const [avecTexte, sansTexte] = pendingDirectives.get(fil)!
+    expect(avecTexte).toMatch(/^Comme ça[\s\S]*capture\.png/)
+    expect(sansTexte).toMatch(/^\(image envoyée sans texte\)[\s\S]*capture\.png/)
+    // Le pendant : ni texte ni image, il n'y a pas de message.
+    expect(await injecter('  ', [])).toEqual({ ok: false, motif: 'vide' })
+    await expect(injecter('Comme ça', ['pas une pièce'] as never)).rejects.toThrow()
+    expect(pendingDirectives.get(fil)).toHaveLength(2)
+  })
+
+  /*
+   * Turn 6d0e352f : « /judge mon watchdog » envoyé pendant un tour a été collé dans le fil comme simple
+   * phrase, la skill n'a jamais été chargée. Refusée ici, elle repart en message normal.
+   */
+  it('une commande de skill est rendue à l’écran, sauf jointe à une image', async () => {
+    const { injecter, ouvrirUnTour, pendingDirectives, textes } = canauxDuTourEnCours()
+    ouvrirUnTour()
+    expect(await injecter('/judge mon watchdog')).toEqual({
+      ok: false,
+      motif: 'commande',
+      commande: 'judge'
+    })
+    expect([pendingDirectives.size, textes().includes('/judge mon watchdog')]).toEqual([0, false])
+    expect(await injecter('/judge mon watchdog', [image])).toMatchObject({ ok: true })
+  })
+
+  it('le tour la lit une seule fois', () => {
+    const pendingDirectives = new Map([['fil', ['Plus vite', 'Et le titre']]])
+    const broadcast = vi.fn()
+    const vider = jouable<(fil: string) => string[]>(
+      chercher(index, ts.isFunctionDeclaration).find(
+        (f) => f.name?.text === 'drainPendingDirectives'
+      ),
+      {
+        pendingDirectives,
+        broadcast,
+        // La file sur disque a ses propres tests ; ici, elle ne retient rien.
+        solderOrientationsDuFil: (_fil: string, textes: string[]) => textes
+      }
     )
+    expect(vider('fil')).toEqual(['Plus vite', 'Et le titre'])
+    expect(vider('fil')).toEqual([])
+    expect(rafraichis(broadcast)).toEqual(['directives'])
+  })
+
+  it('arrivée trop tard, elle ne survit pas au tour : elle revient à l’écran', async () => {
+    donneesJetables()
+    const { lancer, chat, fil, broadcast, pendingDirectives } = bancDuTour()
+    chat.mockImplementationOnce(async (...appel) => {
+      ;(appel[1] as (e: PilotEvent) => void)({ kind: 'done', text: 'Fini.' })
+      pendingDirectives.set(fil, ['Plus vite'])
+    })
+    await lancer(undefined, [{ role: 'user', content: 'Corrige' }], fil)
+    expect(pendingDirectives.size).toBe(0)
+    expect(broadcast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'directives-orphelines', convId: fil, textes: ['Plus vite'] })
+    )
+  })
+})
+
+describe('le run direct (os:orchestrate)', () => {
+  type Cycle = (evenement: { stage: string; runId: string }) => void
+  type Regler = (usage: ExecutionUsageSnapshot) => void
+  const cloture = (runId: string) => ({
+    stage: 'closure',
+    runId,
+    timestampMs: 1,
+    closure: { status: 'green', totalDurationMs: 1, totalCostUsd: 1 }
+  })
+
+  /** Le vrai canal ; `run` joue ce que ferait le moteur, avec ses rappels nommés. */
+  async function lancer({
+    projectPath,
+    reprise,
+    run = () => undefined
+  }: {
+    projectPath?: string
+    reprise?: { runId: string }
+    run?: (rappels: { cycle: Cycle; regler: Regler; oublier: ReturnType<typeof vi.fn> }) => void
+  } = {}) {
+    const racine = donneesJetables()
+    const conversations = new ConversationStore(() => 1)
+    const { id } = conversations.create({ title: 'Ticket', provider: 'claude', projectPath })
+    const broadcast = vi.fn()
+    const oublier = vi.fn()
+    const runTask = vi.fn(async (...args: unknown[]) => {
+      run({ cycle: args[11] as Cycle, regler: args[13] as Regler, oublier })
+      return {
+        result: 'Fini.',
+        valid: true,
+        gateBlocked: false,
+        gateReasons: [],
+        phaseOutputs: [],
+        costUsd: 0,
+        usage: depense({ knownCostUsd: null, unpricedCalls: 1 })
+      }
+    })
+    const choix = { provider: 'claude', model: 'fable' }
+    const os = {
+      conversations,
+      roles: { getCatalog: () => [], getBinding: () => choix },
+      waitUntilReady: async () => undefined,
+      captureOrchestrationRuntime: () => ({ roles: { orchestrator: choix, subagent: choix } }),
+      resumableOrchestrationForTask: () =>
+        reprise ? { ...reprise, phaseOutputs: [], updatedAt: 1 } : null,
+      forgetResumableOrchestration: oublier,
+      runTask
+    }
+    registerOrchestrateIpc({
+      broadcast,
+      bus: {
+        os,
+        broadcast,
+        registerOrchestration: () => new AbortController(),
+        clearOrchestration: vi.fn(),
+        observeOutcomeLearning: async () => undefined
+      },
+      causalTrace: { readConversation: () => [], nextSequence: () => 0, append: (e: unknown) => e },
+      os,
+      dossierDuTour: () => 'le-dossier-du-fil',
+      ledger: { append: vi.fn() },
+      parisDePhase: new Map(),
+      turnJournalRoot: racine
+    } as unknown as ContexteIpcChat)
+    const rendu = ecran('os:orchestrate', 'Traite le ticket', id)
+    return { id, rendu, runTask, oublier, broadcast }
+  }
+
+  it('n’oublie le travail interrompu qu’une fois le nouveau run né sous un autre nom', async () => {
+    const avant = vi.fn()
+    const { rendu, oublier } = await lancer({
+      reprise: { runId: 'ancien' },
+      run: ({ cycle, oublier }) => {
+        avant(oublier.mock.calls.length)
+        cycle(cloture('nouveau'))
+        cycle(cloture('nouveau'))
+      }
+    })
+    expect(await rendu).toMatchObject({ ok: true })
+    expect(avant).toHaveBeenCalledWith(0)
+    expect(oublier.mock.calls).toEqual([['ancien']])
+
+    // Le même run qui continue garde son acquis.
+    const suite = await lancer({
+      reprise: { runId: 'ancien' },
+      run: ({ cycle }) => cycle(cloture('ancien'))
+    })
+    await suite.rendu
+    expect(suite.oublier).not.toHaveBeenCalled()
+  })
+
+  it('une dépense réglée après la clôture prévient l’écran ; avant, il n’y a rien à corriger', async () => {
+    let regler!: Regler
+    const { id, rendu, broadcast } = await lancer({
+      run: (rappels) => {
+        regler = rappels.regler
+        regler(depense({}))
+        rappels.cycle(cloture('run'))
+      }
+    })
+    await rendu
+    const annonces = () => broadcast.mock.calls.filter(([e]) => e.type === 'orchestrate-usage')
+    expect(annonces()).toEqual([])
+    regler(depense({ knownCostUsd: 3 }))
+    expect(annonces()).toEqual([[{ type: 'orchestrate-usage', convId: id }]])
+  })
+
+  it('le run reçoit le dossier du fil : sa copie vit dans ce dépôt', async () => {
+    const { rendu, runTask } = await lancer()
+    await rendu
+    expect(runTask.mock.calls[0]![17]).toEqual({ workspace: 'le-dossier-du-fil' })
+  })
+
+  it('un fil dont le dossier a disparu est refusé avant de lancer le run', async () => {
+    const { rendu, runTask } = await lancer({ projectPath: 'C:\\dossier-disparu-du-banc' })
+    await expect(rendu).rejects.toThrow('dossier-disparu-du-banc')
+    expect(runTask).not.toHaveBeenCalled()
+  })
+
+  it('une issue sans prix dit « inconnu », pas zéro', async () => {
+    const { rendu } = await lancer()
+    expect(await rendu).toMatchObject({ result: { knownCostUsd: null, unpricedCalls: 1 } })
+  })
+})
+
+describe('le catalogue des modèles', () => {
+  it('sert le cache tout de suite, et forcé, retient les tours jusqu’au catalogue frais', async () => {
+    let modeles = ['ancien']
+    let finir!: () => void
+    const refresh = vi.fn(
+      () => new Promise<void>((suite) => (finir = () => ((modeles = ['frais']), suite())))
+    )
+    const setTaskReadiness = vi.fn((pret: Promise<unknown>) => void pret.catch(() => undefined))
+    const synchroniserFabric = vi.fn()
+    registerModelsIpc({
+      os: { setTaskReadiness },
+      modelCatalog: { refresh, current: () => modeles },
+      lireModeles: () => modeles,
+      lireTopologie: () => ({ subagents: [], panels: {} }),
+      synchroniserFabric
+    } as never)
+    expect(await ecran('os:models:list')).toEqual(['ancien'])
+    expect(refresh).not.toHaveBeenCalled()
+
+    const force = ecran('os:models:list', true)
+    expect(refresh).toHaveBeenCalledWith(true)
+    // La barrière est posée pendant que la découverte est encore en vol.
+    expect(setTaskReadiness).toHaveBeenCalledOnce()
+    finir()
+    expect(await force).toEqual(['frais'])
+    expect(synchroniserFabric).toHaveBeenCalledOnce()
+    await expect(intrus('os:models:list')).rejects.toThrow('expéditeur refusé')
+  })
+
+  it('un catalogue découvert remet les modèles locaux et prévient l’écran', () => {
+    const applyFabricSummaries = vi.fn()
+    const broadcast = vi.fn()
+    const setCatalog = vi.fn()
+    const appliquer = jouable<(modeles: unknown[]) => void>(
+      option(appelUnique(index, 'ModelCatalogRefresher'), 'onApply'),
+      {
+        agentModels: [],
+        agentTopology: undefined,
+        applyFabricSummaries,
+        fabricControlPlane: { list: () => ['machine'] },
+        broadcast,
+        os: { roles: { setCatalog, all: () => ({}) }, setTaskReadiness: vi.fn() }
+      }
+    )
+    appliquer(['frais'])
+    expect(applyFabricSummaries).toHaveBeenCalledWith(['machine'])
+    expect(setCatalog).toHaveBeenCalledWith(['frais'])
+    expect(rafraichis(broadcast)).toEqual(['roles'])
+  })
+})
+
+describe('un workflow imposé puis cassé', () => {
+  it('le refus est dit dans le chat, et attend un écran encore fermé', async () => {
+    const casse = {
+      id: 'casse',
+      name: 'Cassé',
+      graph: { entry: 'absent', nodes: [{ id: 'build-1', phase: 'build' }], edges: [] }
+    }
+    // Remis tel quel au démarrage : la relecture du disque écarte d'elle-même un schéma cassé.
+    demarrage.workflows = { profiles: [casse], activeId: casse.id } as WorkflowProfilesFile
+    const broadcast = vi.fn()
+    const setActiveWorkflow = vi.fn()
+    registerModelesEtTopologieIpc({
+      agentModels: [],
+      agentModelsReady: Promise.resolve(),
+      broadcast,
+      bus: {},
+      os: { setActiveWorkflow }
+    } as unknown as ContexteIpcChat)
+    const avis = (await ecran('os:workflowProfiles:notice')) as { id: number; text: string }
+    expect(avis.text).toContain(casse.name)
+    expect(broadcast).toHaveBeenCalledWith({ type: 'toast', text: avis.text, noticeId: avis.id })
+    expect(setActiveWorkflow).toHaveBeenCalledWith(undefined)
+    expect(await ecran('os:workflowProfiles:acknowledgeNotice', avis.id)).toBe(true)
+    expect(await ecran('os:workflowProfiles:notice')).toBeNull()
   })
 })

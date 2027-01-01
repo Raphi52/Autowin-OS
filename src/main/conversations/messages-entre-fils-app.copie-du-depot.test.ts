@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { ecrireAUnFil, type ContexteFils } from './messages-entre-fils-app'
 
 // Un fil peut travailler dans une COPIE SÉPARÉE du dépôt (copie liée git, rangée sous
@@ -35,7 +36,7 @@ beforeAll(() => {
   git(depot, 'worktree', 'add', '-q', '--detach', copie)
   journal = join(racine, 'messages-entre-fils.jsonl')
 })
-afterAll(() => rmSync(racine, { recursive: true, force: true }))
+afterAll(() => supprimerArbre(racine))
 
 const contexte = (): ContexteFils => {
   const fils: Record<string, string> = { 'conv-P': depot, 'conv-C': copie, 'conv-X': autre }

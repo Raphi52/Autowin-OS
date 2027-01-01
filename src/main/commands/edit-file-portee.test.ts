@@ -3,7 +3,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -12,6 +11,7 @@ import {
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { AppCommandBus } from './commands'
 import { WorktreeManager } from '../store/worktree-manager'
 import { RunWorktreeCoordinator } from '../store/run-worktree-coordinator'
@@ -110,11 +110,7 @@ beforeAll(() => {
 const temporaires: string[] = []
 afterEach(() => {
   for (const chemin of temporaires.splice(0)) {
-    try {
-      rmSync(chemin, { recursive: true, force: true })
-    } catch {
-      /* Windows relache ses verrous en differe — le menage est un confort, pas le verdict */
-    }
+    supprimerArbre(chemin)
   }
 })
 
@@ -221,19 +217,29 @@ function depotAvecStyle(): { repo: string; git: (...a: string[]) => string } {
 }
 
 /**
- * COMPTE LES RAPPORTS DE VERDICT LAISSES DANS LE DOSSIER TEMPORAIRE.
+ * SUIT LES DOSSIERS DE RAPPORT ECRITS PAR CE BUS.
  *
  * MECANISME QUE LE PANEL A SABOTE SANS FAIRE ROUGIR UN SEUL TEST : neutraliser la suppression du
  * rapport laissait les 7 tests verts, et le juge a MESURE 2 fichiers accumules apres un seul appel.
  * Chaque rapport porte le detail complet des echecs du depot, dans un dossier partage : c'est une
  * accumulation illimitee doublee d'une fuite d'information.
+ *
+ * Le chemin est lu dans la commande lancee : compter les `autowin-verdict-*` du dossier temporaire
+ * comptait aussi ceux de toute autre suite du poste, et le test rougissait des qu'elle posait le sien.
  */
-function rapportsResiduels(): number {
-  try {
-    return readdirSync(tmpdir()).filter((nom) => nom.startsWith('autowin-verdict-')).length
-  } catch {
-    return 0
+function dossiersDeRapport(bus: AppCommandBus): string[] {
+  const interne = bus as unknown as {
+    spawnVerify: (argv: string[], ...reste: unknown[]) => Promise<unknown>
   }
+  const vraie = interne.spawnVerify.bind(interne)
+  const OPTION = '--outputFile='
+  const dossiers: string[] = []
+  interne.spawnVerify = async (argv, ...reste) => {
+    const vers = argv.find((argument) => argument.startsWith(OPTION))
+    if (vers) dossiers.push(dirname(vers.slice(OPTION.length)))
+    return await vraie(argv, ...reste)
+  }
+  return dossiers
 }
 
 function busSur(repo: string): AppCommandBus {
@@ -479,7 +485,6 @@ describe('edit_file — le verdict juge l’ÉDITION, pas l’état général du
    * jeter une edition saine. C'est ce blocage que le pilote contournait via `orchestrate`.
    */
   it('publie une édition saine malgré un rouge préexistant DANS sa portée', async () => {
-    const residusAvant = rapportsResiduels()
     const { repo, git } = depotDejaRouge()
     writeFileSync(
       join(repo, 'sujet-deja-rouge.test.ts'),
@@ -496,6 +501,7 @@ describe('edit_file — le verdict juge l’ÉDITION, pas l’état général du
 
     const bus = busSur(repo)
     const baselines = compteurDeBaselines(bus)
+    const rapports = dossiersDeRapport(bus)
     const result = await bus.exec(
       'edit_file',
       {
@@ -518,10 +524,11 @@ describe('edit_file — le verdict juge l’ÉDITION, pas l’état général du
     expect(git('status', '--porcelain')).toBe('')
     /*
      * DEUX MESURES ONT EU LIEU (une pour l'edition, une pour la baseline), donc DEUX rapports ont
-     * ete ecrits — et il ne doit en rester AUCUN. Sabotage qui doit rougir : neutraliser le `rmSync`
-     * du `finally` de `mesurerAvecRapport`.
+     * ete ecrits — et il ne doit en rester AUCUN. Sabotage qui doit rougir : neutraliser la
+     * suppression du `finally` de `mesurerAvecRapport`.
      */
-    expect(rapportsResiduels()).toBe(residusAvant)
+    expect(new Set(rapports).size).toBeGreaterThanOrEqual(2)
+    expect(rapports.filter((dossier) => existsSync(dossier))).toEqual([])
     // Le chemin ROUGE mesure exactement UNE baseline — ni zero (sinon rien n'est ecarte), ni deux.
     expect(baselines()).toBe(1)
   }, 300_000)

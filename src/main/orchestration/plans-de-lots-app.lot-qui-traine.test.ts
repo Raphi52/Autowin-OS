@@ -111,7 +111,11 @@ describe('lot qui travaille longtemps et retient la suite', () => {
   it('une relance ne remet pas le compteur à zéro ; l’attente entre deux passages ne compte pas', async () => {
     const b = await banc()
     b.attendre(0.5)
-    await b.coord.surFinDeTour('conv-100', { ok: false, error: 'tests rouges' } as never)
+    await b.coord.surFinDeTour('conv-100', {
+      ok: false,
+      annule: true,
+      error: 'tests rouges'
+    } as never)
     await b.finDuTourDuChef()
     const avant = b.reveils().length
     b.attendre(3)

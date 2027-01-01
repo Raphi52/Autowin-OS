@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import { CONFIG_AUTOWIN, type EtatLancement } from '../../../shared/scripts-copie'
 import { useTextesChatDecisions } from '../textes-ecrans/chat-decisions'
 
@@ -131,7 +132,7 @@ export function LancementBarre({
           }
           onClick={() => void agir()}
         >
-          {enCours ? t('lancement.arreter') : t('lancement.lancer')}
+          <Glyphe>{enCours ? t('lancement.arreter') : t('lancement.lancer')}</Glyphe>
         </button>
         {etat?.commande ? (
           <code className="sc-lancement-commande" data-testid="sc-lancement-commande">

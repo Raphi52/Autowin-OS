@@ -892,3 +892,32 @@ describe('codeDeSortieDuResultatClaude — le code d’un résultat Bash du CLI'
     expect(codeDeSortieDuResultatClaude(true, 'Command timed out after 2m 0.0s')).toBeNull()
   })
 })
+
+describe('testsDuTerminal — vitest lancé par son fichier, sous Node ou sous l’Electron de l’app', () => {
+  const ELECTRON =
+    'ELECTRON_RUN_AS_NODE=1 ./node_modules/electron/dist/electron.exe node_modules/vitest/vitest.mjs run a.test.ts'
+  const codes = (ligne: string, code: number, sortie: string): number[] =>
+    testsDuTerminal(ligne, { codeDeSortie: code, sortie }).map((test) => test.codeDeSortie)
+
+  it('un rouge caché derrière un tube reste rouge, un vert reste vert', () => {
+    const ligne = `${ELECTRON} 2>&1 | tail -12; echo code \${PIPESTATUS[0]}`
+    expect(codes(ligne, 0, 'code 1')).toEqual([1])
+    expect(codes(ligne, 0, 'code 0')).toEqual([0])
+  })
+
+  it('le code direct et le bilan resté visible sont lus', () => {
+    expect(codes(ELECTRON, 1, '')).toEqual([1])
+    expect(codes('node node_modules/vitest/vitest.mjs run a.test.ts', 0, '')).toEqual([0])
+    expect(
+      codes(`${ELECTRON} | tail -5`, 0, ' Test Files  1 failed (1)\n      Tests  1 failed (1)')
+    ).toEqual([1])
+  })
+
+  it('un autre script lancé par ces moteurs ne compte pas', () => {
+    expect(codes('./node_modules/electron/dist/electron.exe scripts/relais.mjs', 0, '')).toEqual([])
+    expect(codes('node scripts/relais.mjs node_modules/vitest/vitest.mjs', 0, '')).toEqual([])
+    for (const option of ['-r', '--require', '--import', '--loader', '--experimental-loader'])
+      expect(codes(`node ${option} ./vitest.mjs scripts/relais.mjs`, 0, ''), option).toEqual([])
+    expect(codes('node --no-warnings node_modules/vitest/vitest.mjs run', 0, '')).toEqual([0])
+  })
+})

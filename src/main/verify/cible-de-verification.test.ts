@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { cibleDeVerification, libelleDuVerifySur } from '../commands/verify-command'
-import { sourceDuBus } from '../commands/source-du-bus.test-helpers'
+import { AppCommandBus } from '../commands/commands'
 
 /**
  * LE DÉFAUT, vécu le 2026-08-25. Un agent de chat devait prouver UN fichier de test. Il ne pouvait
@@ -41,6 +41,24 @@ const bac = (): string => {
   mkdirSync(join(parent, 'voisin'), { recursive: true })
   writeFileSync(join(parent, 'voisin', 'secret.test.ts'), '// hors depot', 'utf8')
   return racine
+}
+
+const projet = (scripts: Record<string, string>): string => {
+  const racine = bac()
+  writeFileSync(join(racine, 'package.json'), JSON.stringify({ scripts }), 'utf8')
+  return racine
+}
+
+/** La vraie commande `verify` sur ce dossier ; `lancees` = ce qu'elle aurait lancé, sans le lancer. */
+function verifySur(racine: string) {
+  const bus = new AppCommandBus({ executionWorkspace: racine } as never, () => undefined)
+  const lancees: Array<{ argv: string[]; libelle: string }> = []
+  const lancer = vi.fn(async (argv: string[], _cwd: string, libelle: string) => {
+    lancees.push({ argv, libelle })
+    return { allowed: true, ok: true, exitCode: 0, command: libelle, output: 'joué' }
+  })
+  ;(bus as unknown as { spawnVerify: unknown }).spawnVerify = lancer
+  return { bus, lancees, jouer: (cible: string) => bus.exec('verify', { cible }) }
 }
 
 describe('la cible d’une vérification ciblée', () => {
@@ -126,7 +144,11 @@ describe('la cible d’une vérification ciblée', () => {
     // diagnostic statique erroné.
     const racine = bac()
 
-    for (const mauvais of ['../voisin/secret.test.ts', 'C:/Windows/x.ts', 'src/main/absent.test.ts']) {
+    for (const mauvais of [
+      '../voisin/secret.test.ts',
+      'C:/Windows/x.ts',
+      'src/main/absent.test.ts'
+    ]) {
       const verdict = cibleDeVerification(mauvais, racine)
       expect(verdict.ok).toBe(false)
       if (!verdict.ok) expect(verdict.raison.length).toBeGreaterThan(10)
@@ -141,27 +163,33 @@ describe('la cible d’une vérification ciblée', () => {
  * exit 0 en **258 ms**, contre une suite entière qui dépassait le plafond de 600 s.
  */
 describe('le chat peut réellement nommer une cible', () => {
-  const source = sourceDuBus()
-
   it('la commande `verify` DÉCLARE l’argument, sinon le modèle ne peut pas le passer', () => {
     // Un argument non déclaré n'atteint jamais le gestionnaire : la capacité serait invisible.
-    expect(source).toMatch(/name: 'verify'[\s\S]{0,1600}?cible:/)
+    const { bus } = verifySur(bac())
+    expect(bus.catalog().find(({ name }) => name === 'verify')?.args).toHaveProperty('cible')
   })
 
-  it('la cible traverse le dispatch jusqu’à l’exécution', () => {
-    expect(source).toMatch(/case 'verify':[\s\S]{0,200}?a\.cible/)
-    // Validée depuis la racine du dépôt, jouée dans son projet (`web/`) : `projet-de-tests.publication.test.ts`.
-    expect(source).toContain('cibleDeVerification(cible, workspaceRoot ?? decision.cwd)')
+  it('la cible traverse le dispatch jusqu’à l’exécution, argument par argument', async () => {
+    // Un nom à espace et métacaractère : une chaîne interpolée le couperait ou l'interpréterait.
+    const racine = projet({ 'test:unit': 'vitest run' })
+    writeFileSync(join(racine, 'src', 'main', 'a & b.test.ts'), '// test', 'utf8')
+    const { lancees, jouer } = verifySur(racine)
+    await jouer('src/main/a & b.test.ts')
+    expect(lancees.map(({ argv }) => argv)).toEqual([
+      ['npm', 'run', 'test:unit', '--', 'src/main/a & b.test.ts']
+    ])
   })
 
-  it('une cible REFUSÉE n’exécute rien, et rend son motif', () => {
+  it('une cible REFUSÉE n’exécute rien, et rend son motif', async () => {
     // Le bord qui compte : sur refus, on ne doit surtout pas retomber sur la suite complète — ce
     // serait transformer une erreur d'argument en 600 s de calcul.
-    expect(source).toMatch(/cible refusée : \$\{verdict\.raison\}/)
-  })
-
-  it('l’argv est construit ICI, argument par argument — jamais une chaîne interpolée', () => {
-    expect(source).toContain("argv = [...argv, '--', dansLeProjet(verdict.chemin)]")
+    const racine = projet({ test: 'vitest run' })
+    const { lancees, jouer } = verifySur(racine)
+    const verdict = cibleDeVerification('src/main/absent.test.ts', racine)
+    const resultat = JSON.stringify(await jouer('src/main/absent.test.ts'))
+    expect(lancees).toEqual([])
+    expect(resultat).toContain('cible refusée')
+    expect(verdict.ok || resultat.includes(JSON.stringify(verdict.raison).slice(1, -1))).toBe(true)
   })
 })
 
@@ -171,12 +199,6 @@ describe('le chat peut réellement nommer une cible', () => {
  * fix-ok: une copie de ces refus, côté relance, avait divergé : 3 écarts sur 28 formes.
  */
 describe('libelleDuVerifySur — le libellé d’un `verify` sur ce fichier', () => {
-  const projet = (scripts: Record<string, string>): string => {
-    const racine = bac()
-    writeFileSync(join(racine, 'package.json'), JSON.stringify({ scripts }), 'utf8')
-    return racine
-  }
-
   it('rend le libellé que `verify` écrira, avec le script choisi pour ce projet', () => {
     const fichier = 'src/main/chose.test.ts'
     expect(libelleDuVerifySur(fichier, projet({ 'test:unit': 'vitest run' }))).toBe(
@@ -213,9 +235,13 @@ describe('libelleDuVerifySur — le libellé d’un `verify` sur ce fichier', ()
     expect(libelleDuVerifySur('src/main/chose.test.ts', '')).toBeNull()
   })
 
-  it('`verify` écrit son libellé par cette même fonction', () => {
-    const source = sourceDuBus()
-    expect(source).toContain('etiquette = libelleDuVerifyCible(decision.command, verdict.chemin)')
+  it('`verify` écrit bien ce libellé quand il joue le fichier', async () => {
+    const racine = projet({ test: 'vitest run' })
+    const { lancees, jouer } = verifySur(racine)
+    await jouer('src//main\\chose.test.ts')
+    expect(lancees.map(({ libelle }) => libelle)).toEqual([
+      libelleDuVerifySur('src/main/chose.test.ts', racine)
+    ])
   })
 })
 
@@ -266,22 +292,26 @@ describe('une cible source est routée, pas refusée', () => {
 })
 
 describe('le routage est réellement branché', () => {
-  const source = sourceDuBus()
-
-  it('une cible marquée `parPortee` passe par la vérification de portée', () => {
-    // L'appel porte desormais le `signal` d'arret (bouton Stop) en dernier argument : on exige la
-    // meme cible, quel que soit ce qui suit (aligne le 2026-10-22).
-    expect(source).toMatch(
-      /verdict\.parPortee[\s\S]{0,400}?runRelatedVerifyAt\(\s*decision\.cwd,\s*\[dansLeProjet\(verdict\.chemin\)\][,)]/
-    )
+  it('une cible source passe par la vérification de portée', async () => {
+    const { lancees, jouer } = verifySur(projet({ test: 'vitest run' }))
+    await jouer('src/main/chose.ts')
+    expect(lancees.map(({ argv }) => argv.slice(-4))).toEqual([
+      ['vitest', 'related', 'src/main/chose.ts', '--run']
+    ])
   })
 
-  it('une portée indéterminable retombe sur la suite, elle ne rend pas un refus', () => {
+  it('une portée indéterminable retombe sur la suite, elle ne rend pas un refus', async () => {
     // Un refus ici recréerait le faux refus par une autre porte.
-    expect(source).toMatch(/if \(parPortee\.allowed\) return parPortee/)
+    const { lancees, jouer } = verifySur(projet({ test: 'node --test' }))
+    await jouer('src/main/chose.ts')
+    expect(lancees.map(({ argv }) => argv)).toEqual([['npm', 'test']])
   })
 
-  it('un fichier de test continue de se jouer directement', () => {
-    expect(source).toContain("argv = [...argv, '--', dansLeProjet(verdict.chemin)]")
+  it('un fichier de test continue de se jouer directement', async () => {
+    const { lancees, jouer } = verifySur(projet({ test: 'vitest run' }))
+    await jouer('src/main/chose.test.ts')
+    expect(lancees.map(({ argv }) => argv)).toEqual([
+      ['npm', 'test', '--', 'src/main/chose.test.ts']
+    ])
   })
 })

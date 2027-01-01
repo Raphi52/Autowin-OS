@@ -1,3 +1,4 @@
+import { Glyphe } from '../apparence/icones'
 import type { MargeDuCompte } from '../../../shared/model-quotas'
 import { formaterDate } from '../langue'
 import { useTextesChatPanneaux, texteChatPanneaux as tx } from '../textes-ecrans/chat-panneaux'
@@ -232,7 +233,7 @@ export function MargesDesComptes({
                     title={groupe.ajout.enCours ? t('comptesGemini.rouvrir') : undefined}
                     onClick={groupe.ajout.ouvrir}
                   >
-                    {groupe.ajout.libelle}
+                    <Glyphe>{groupe.ajout.libelle}</Glyphe>
                   </button>
                 )}
               </div>

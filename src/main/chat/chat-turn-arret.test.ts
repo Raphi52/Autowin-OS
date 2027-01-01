@@ -1,13 +1,13 @@
-import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { argumentsDuPilote, bancDuTour } from './banc-du-tour-de-chat.test-helpers'
+import { REGLAGES_ATTENTES } from '../attentes/reglages-attentes'
+import { AppCommandBus } from '../commands/commands'
 import {
   CHAT_INACTIVITE_ABORT_PREFIX,
   estCoupureVeilleur,
   motifInactivite,
   terminalDuTour
 } from './chat-turn-arret'
-import { sourceDuBus } from '../commands/source-du-bus.test-helpers'
 
 /**
  * MESURE, 2026-09-02 — le défaut que ces tests interdisent.
@@ -19,7 +19,7 @@ import { sourceDuBus } from '../commands/source-du-bus.test-helpers'
  * « [a exécuté orchestrate] » — ni réponse, ni erreur. Le run, lui, a fini VERT 5 min plus tard.
  *
  * Deux causes, deux séries de tests : la requalification de l'arrêt (ici) et le battement de vie
- * de l'orchestration (plus bas, sur la source de `commands.ts`).
+ * de l'orchestration (plus bas).
  */
 describe('arrêt d’un tour de chat — un motif machine n’est jamais une annulation', () => {
   it('la coupure du veilleur finit `failed` AVEC son motif, pas `cancelled`', () => {
@@ -65,49 +65,68 @@ describe('arrêt d’un tour de chat — un motif machine n’est jamais une ann
   })
 })
 
-/**
- * CÂBLAGE — pis-aller assumé sur la SOURCE.
- *
- * `run-pilot-chat.ts` construit tout le tour (providers, store, journal, superviseur) : l'invoquer
- * demanderait de booter l'application. Ces deux tests vérifient donc que la décision pure ci-dessus
- * est bien celle qu'utilise le tour, et que le motif remonte à l'appelant. La mesure sur l'app
- * reste l'autorité.
- */
+/** CÂBLAGE — le vrai tour, sous une horloge simulée : le motif du veilleur va jusqu'au fil. */
 describe('câblage du tour de chat', () => {
-  const source = (): string => readFileSync(join(__dirname, 'run-pilot-chat.ts'), 'utf8')
+  it('un tour muet finit en échec avec le motif du veilleur, rendu à l’appelant et gardé dans le fil', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    onTestFinished(() => void vi.useRealTimers())
+    const { chat, lancer, conversations, fil } = bancDuTour()
+    const parti = new Promise<void>((pret) => {
+      chat.mockImplementationOnce((...appel) => {
+        const { signal } = argumentsDuPilote(appel)
+        return new Promise((_, refuser) => {
+          signal.addEventListener('abort', () => refuser(new Error('appel coupé')))
+          pret()
+        })
+      })
+    })
+    const tour = lancer(undefined, [{ role: 'user', content: 'Relis' }], fil)
+    await parti
+    vi.advanceTimersByTime(REGLAGES_ATTENTES.filetDuTourMs + 60_000)
 
-  it('le veilleur coupe avec le motif PRÉFIXÉ, pas une chaîne libre', () => {
-    // Une chaîne écrite à la main ici ne serait plus reconnue par `estCoupureVeilleur` : le
-    // défaut d'origine reviendrait sans qu'aucun test ne bouge.
-    expect(source()).toContain('controller.abort(motifInactivite(REGLAGES_ATTENTES.filetDuTourMs))')
-  })
-
-  it('l’état terminal vient de `terminalDuTour`, et le motif est RENDU à l’appelant', () => {
-    const src = source()
-    expect(src).toContain('const terminal = terminalDuTour({')
-    // Le `return` d'échec doit couvrir le veilleur AUSSI, pas seulement le budget.
-    expect(src).toContain('if (coupureMotivee)')
+    const motif = motifInactivite(REGLAGES_ATTENTES.filetDuTourMs)
+    expect(await tour).toMatchObject({ ok: false, cancelled: false, error: motif })
+    expect(conversations.get(fil)?.messages.at(-1)).toMatchObject({
+      status: 'failed',
+      error: motif
+    })
   })
 })
 
 /**
  * SIGNE DE VIE — l'autre cause, celle qui déclenchait la coupure.
  *
- * `onProgress` n'était branché que sur `run` et `verify` : compté le 2026-09-02, 13 occurrences
- * dans `commands.ts`, aucune dans le bloc `case 'orchestrate'`. Une orchestration n'émettait donc
- * RIEN vers le tour pendant tout son travail, et le veilleur la prenait pour morte.
+ * Une orchestration n'émettait RIEN vers le tour pendant tout son travail, et le veilleur la prenait
+ * pour morte. Le vrai `orchestrate` est joué, avec un run simulé qui rend ses étapes.
  */
 describe('l’orchestration bat un signe de vie vers le tour', () => {
-  it('chaque phase appelle `onProgress` depuis le rappel de `runTask`', () => {
-    const src = sourceDuBus()
-    const debutCas = src.indexOf("case 'orchestrate': {")
-    expect(debutCas).toBeGreaterThan(0)
-    const rappel = src.indexOf('const r = await bus.os.runTask(', debutCas)
-    expect(rappel).toBeGreaterThan(debutCas)
-    // La fenêtre couvre le rappel de phase, pas tout le fichier : un `onProgress` d'un autre
-    // `case` (run, verify) ne doit pas suffire à faire passer ce test.
-    const corpsDuRappel = src.slice(rappel, rappel + 2000)
-    expect(corpsDuRappel).toContain('onProgress?.(')
-    expect(corpsDuRappel).toContain('phase ${step.step}')
+  it('chaque étape finie arrive au tour, nommée', async () => {
+    const conversation = { id: 'conv-1', title: 'Fil', provider: 'claude', messages: [] }
+    const os = {
+      executionWorkspace: process.cwd(),
+      conversations: {
+        get: () => conversation,
+        attachRun: () => conversation,
+        list: () => [conversation],
+        listAvecTexte: () => [conversation]
+      },
+      registry: { ids: () => ['claude'] },
+      roles: { all: () => ({}), getBinding: () => ({ provider: 'claude' }) },
+      runsWithGate: () => [],
+      budget: () => ({ spent: 0 }),
+      runTask: async (tache: string, surEtape: (etape: { step: string }) => void) => {
+        surEtape({ step: 'exec' })
+        surEtape({ step: 'judge' })
+        const issue = { gateBlocked: false, gateReasons: [], valid: true, costUsd: 0 }
+        return { task: tache, result: '', phaseOutputs: [], ...issue }
+      }
+    }
+    const vus: string[] = []
+    const bus = new AppCommandBus(os as never, () => {})
+    const noter = (texte: string): void => void vus.push(texte)
+    const tache = { task: '/build corrige la typo' }
+    const rendu = await bus.exec('orchestrate', tache, 'conv-1', undefined, undefined, noter)
+    expect(rendu.ok, rendu.error).toBe(true)
+    expect(vus).toEqual(['phase exec', 'phase judge'])
   })
 })

@@ -1,8 +1,10 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { depotModele, initSansExemples } from './depot-modele.test-helpers'
 import { DOSSIER_ENTREPRISE } from '../profil/identite-entreprise'
 
 /**
@@ -25,7 +27,7 @@ const ADRESSE_PUBLIQUE = 'https://github.com/exemple/public.git'
 
 const dossiers: string[] = []
 afterEach(() => {
-  for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true })
+  for (const d of dossiers.splice(0)) supprimerArbre(d)
 })
 
 /** Environnement neutre : ni signal d'agent, ni exception, ni dépôt git hérité du lanceur. */
@@ -59,6 +61,15 @@ function gitOk(cwd: string, args: string[]): string {
   return r.stdout
 }
 
+const copierLesDepotsDeDepart = depotModele((racine) => {
+  for (const nu of ['public.git', 'interne.git']) {
+    mkdirSync(join(racine, nu))
+    initSansExemples(join(racine, nu), '--bare')
+  }
+  mkdirSync(join(racine, 'local'))
+  initSansExemples(join(racine, 'local'))
+})
+
 /** Un dépôt local, un distant public (GitHub redirigé sur le disque) et un distant interne. */
 function depots(): { local: string; publicNu: string; interneNu: string } {
   const racine = mkdtempSync(join(tmpdir(), 'autowin-prepush-'))
@@ -66,20 +77,32 @@ function depots(): { local: string; publicNu: string; interneNu: string } {
   const publicNu = join(racine, 'public.git')
   const interneNu = join(racine, 'interne.git')
   const local = join(racine, 'local')
-  gitOk(racine, ['init', '-q', '--bare', publicNu])
-  gitOk(racine, ['init', '-q', '--bare', interneNu])
-  gitOk(racine, ['init', '-q', '-b', 'main', local])
-  gitOk(local, ['config', 'user.email', 'test@example.com'])
-  gitOk(local, ['config', 'user.name', 'Test'])
-  gitOk(local, ['config', 'core.autocrlf', 'false'])
-  gitOk(local, ['config', 'core.hooksPath', HOOKS])
-  gitOk(local, ['remote', 'add', 'github', ADRESSE_PUBLIQUE])
-  gitOk(local, ['config', `url.${publicNu.replace(/\\/g, '/')}.insteadOf`, ADRESSE_PUBLIQUE])
-  gitOk(local, ['remote', 'add', 'origin', interneNu])
+  copierLesDepotsDeDepart(racine)
+  const chemin = (p: string): string => p.replaceAll('\\', '/')
+  // Une écriture au lieu de sept commandes git : ces dépôts neufs n'ont encore aucun autre lecteur.
+  appendFileSync(
+    join(local, '.git', 'config'),
+    `[user]
+\temail = test@example.com
+\tname = Test
+[core]
+\tautocrlf = false
+\thooksPath = ${chemin(HOOKS)}
+[remote "github"]
+\turl = ${ADRESSE_PUBLIQUE}
+\tfetch = +refs/heads/*:refs/remotes/github/*
+[url "${chemin(publicNu)}"]
+\tinsteadOf = ${ADRESSE_PUBLIQUE}
+[remote "origin"]
+\turl = ${chemin(interneNu)}
+\tfetch = +refs/heads/*:refs/remotes/origin/*
+`
+  )
   return { local, publicNu, interneNu }
 }
 
 function commit(local: string, fichiers: Record<string, string | null>, message: string): string {
+  const ecrits: string[] = []
   for (const [chemin, contenu] of Object.entries(fichiers)) {
     const absolu = join(local, chemin)
     if (contenu === null) {
@@ -88,8 +111,9 @@ function commit(local: string, fichiers: Record<string, string | null>, message:
     }
     mkdirSync(resolve(absolu, '..'), { recursive: true })
     writeFileSync(absolu, contenu)
-    gitOk(local, ['add', chemin])
+    ecrits.push(chemin)
   }
+  if (ecrits.length > 0) gitOk(local, ['add', ...ecrits])
   gitOk(local, ['commit', '-q', '-m', message])
   return gitOk(local, ['rev-parse', 'HEAD'])
 }

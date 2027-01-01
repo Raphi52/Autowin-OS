@@ -5,8 +5,9 @@ import type { IntegrationEnCours } from '../../shared/integration-en-cours'
  * LE CANAL `update:apply`, joué pour de vrai : seuls git, Electron et la relance sont remplacés.
  * Il fermait l'app pendant qu'un travail fini entrait dans son projet, sans la question de « Quitter ».
  */
-const { canaux, appliquerGit, redemarrer, recharger } = vi.hoisted(() => ({
+const { canaux, verifierGit, appliquerGit, redemarrer, recharger } = vi.hoisted(() => ({
   canaux: new Map<string, (...args: unknown[]) => unknown>(),
+  verifierGit: vi.fn(async (_dossier: string) => ({ available: false, behind: 0 })),
   appliquerGit: vi.fn(),
   redemarrer: vi.fn(),
   recharger: vi.fn()
@@ -28,7 +29,7 @@ vi.mock('../app/journal-arrets', () => ({ annoncerFermeture: vi.fn() }))
 vi.mock('../git/git-update', () => ({
   applyUpdate: appliquerGit,
   abortUpdateConflict: vi.fn(),
-  checkForUpdate: vi.fn(async () => ({ available: false, behind: 0 })),
+  checkForUpdate: verifierGit,
   lireSignatureMaj: vi.fn(async () => 'tete')
 }))
 
@@ -73,6 +74,16 @@ describe('mise à jour pendant qu’un travail entre dans son projet', () => {
     expect(mettreEnFile).toHaveBeenCalledTimes(1)
     expect(redemarrer).not.toHaveBeenCalled()
     expect(await appeler('update:check')).toMatchObject({ attenteRedemarrage: 'file' })
+  })
+
+  it('vérifie et applique dans le dépôt ouvert, jamais dans le dossier de lancement', async () => {
+    // Installée, l'app se lance depuis son propre dossier : `git fetch` y échoue, et la bannière restait muette.
+    brancher({})
+    await appeler('update:check')
+    await appeler('update:apply')
+    expect(verifierGit.mock.calls.map(([dossier]) => dossier)).toContain('/depot')
+    expect(appliquerGit.mock.calls.map(([dossier]) => dossier)).toEqual(['/depot'])
+    expect(verifierGit.mock.calls.every(([dossier]) => dossier === '/depot')).toBe(true)
   })
 
   it('« Quitter quand même » : l’app redémarre tout de suite', async () => {

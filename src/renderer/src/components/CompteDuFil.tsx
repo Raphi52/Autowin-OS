@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Glyphe } from '../apparence/icones'
 import type { CompteEnService } from '../../../shared/compte-en-service'
 import { texteFil } from './chat-view-outils'
 import { libelleFournisseur } from './provider-labels'
@@ -93,7 +94,11 @@ export function CompteDuFil({
         remplace: remplace ?? ''
       })}
     >
-      {remplace && <span aria-hidden="true">⇄ </span>}
+      {remplace && (
+        <span aria-hidden="true">
+          <Glyphe>⇄</Glyphe>{' '}
+        </span>
+      )}
       {/* Une adresse perd son domaine quand la place manque : il reste dans l'infobulle. */}
       <TexteAmple ample={nom} serre={nom.replace(/@.*/, '')} />
     </b>

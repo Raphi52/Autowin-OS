@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { compileExecutionQuote } from '../orchestration/execution-quote'
 import {
   ExecutionSupervisor,
@@ -6,8 +6,17 @@ import {
 } from '../orchestration/execution-supervisor'
 import type { Message, ProviderAdapter, SendOptions, SendResult, StreamChunk } from './types'
 
+/**
+ * Les délais sont joués sur une horloge simulée. À l'heure réelle, un poste ralenti étirait les 40 ms entre deux
+ * signes au-delà des 150 ms permises : la coupure tombait, à raison, sur un registre sans défaut.
+ */
 describe('ProviderRegistry — expiration de coordination', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllEnvs()
     vi.resetModules()
   })
@@ -28,15 +37,16 @@ describe('ProviderRegistry — expiration de coordination', () => {
     }
     const registry = new ProviderRegistry().register(provider)
 
-    await expect(
-      registry.send('progressing', [{ role: 'user', content: 'travail long' }], {
-        execution: {
-          cwd: process.cwd(),
-          sandbox: 'read-only',
-          providerTimeoutMs: 100
-        }
-      })
-    ).resolves.toMatchObject({ text: 'terminé' })
+    const appel = registry.send('progressing', [{ role: 'user', content: 'travail long' }], {
+      execution: {
+        cwd: process.cwd(),
+        sandbox: 'read-only',
+        providerTimeoutMs: 100
+      }
+    })
+    const issue = expect(appel).resolves.toMatchObject({ text: 'terminé' })
+    await vi.advanceTimersByTimeAsync(50)
+    await issue
   })
 
   it("annule le signal du provider et ne déclare pas l'appel arrêté avant sa vraie fin", async () => {
@@ -98,7 +108,7 @@ describe('ProviderRegistry — expiration de coordination', () => {
     const onChunk = vi.fn()
     const lateSnapshots: ExecutionUsageSnapshot[] = []
 
-    await expect(
+    const coupure = expect(
       supervisor.run(
         quote,
         undefined,
@@ -115,6 +125,8 @@ describe('ProviderRegistry — expiration de coordination', () => {
         (snapshot) => lateSnapshots.push(snapshot)
       )
     ).rejects.toThrow(/watchdog coordination/i)
+    await vi.advanceTimersByTimeAsync(20)
+    await coupure
 
     expect(providerSignal?.aborted).toBe(true)
     expect(onChunk).toHaveBeenCalledTimes(1)
@@ -216,7 +228,7 @@ describe('ProviderRegistry — expiration de coordination', () => {
     const quote = compileExecutionQuote('corrige la typo')
     const onChunk = vi.fn()
 
-    await expect(
+    const coupure = expect(
       supervisor.run(quote, undefined, () =>
         registry.send(
           'abort-ignorant',
@@ -226,9 +238,14 @@ describe('ProviderRegistry — expiration de coordination', () => {
         )
       )
     ).rejects.toThrow(/watchdog coordination/i)
+    await vi.advanceTimersByTimeAsync(20)
+    await coupure
 
     expect(supervisor.lastSnapshot()).toMatchObject({ activeCalls: 1, failedCalls: 0 })
-    await vi.waitFor(() => expect(terminate).toHaveBeenCalledTimes(1), { timeout: 1_000 })
+    await vi.advanceTimersByTimeAsync(19)
+    expect(terminate).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(terminate).toHaveBeenCalledTimes(1)
     // Le terminateur est best-effort : tant que ce provider récalcitrant vit vraiment, son appel
     // reste actif et continue de verrouiller toute reprise au lieu de fabriquer une terminaison.
     expect(supervisor.lastSnapshot()).toMatchObject({
@@ -239,7 +256,7 @@ describe('ProviderRegistry — expiration de coordination', () => {
     })
     releaseProvider()
     try {
-      await vi.waitFor(() => expect(finalizerEntered).toHaveBeenCalledTimes(1), { timeout: 1_000 })
+      await vi.waitFor(() => expect(finalizerEntered).toHaveBeenCalledTimes(1))
       expect(supervisor.lastSnapshot()).toMatchObject({
         completedCalls: 0,
         failedCalls: 0,
@@ -336,7 +353,10 @@ describe('ProviderRegistry — expiration de coordination', () => {
     const appel = new ProviderRegistry()
       .register(provider)
       .send('bavard', [{ role: 'user', content: 'x' }], {})
-    if (coupe) await expect(appel).rejects.toThrow(/watchdog coordination/i)
-    else expect((await appel).text).toBe('fini')
+    const issue = coupe
+      ? expect(appel).rejects.toThrow(/watchdog coordination/i)
+      : expect(appel).resolves.toMatchObject({ text: 'fini' })
+    await vi.advanceTimersByTimeAsync(400)
+    await issue
   })
 })

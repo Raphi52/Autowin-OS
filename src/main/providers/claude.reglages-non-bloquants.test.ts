@@ -1,71 +1,72 @@
-import { readFileSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { lancerClaude } from './claude-lance.test-helpers'
 
-/*
- * LES REGLAGES D'UN APPEL CLAUDE S'ECRIVENT SANS FIGER LA FENETRE.
- *
- * A chaque appel, `send` cree un dossier temporaire `autowin-os-settings-*` et y ecrit le script de
- * garde `garde-git-destructeur.mjs` puis `settings.json`. Ecrits en synchrone, ils tenaient la
- * boucle d'evenements du processus principal pendant toute l'attente du disque :
- *  - `gels.jsonl` 2026-10-02 09:01 : 1 831 ms en `writeFileSync …/garde-git-destructeur.mjs` ;
- *  - `gels.jsonl` 2026-10-11 14:12 : 99 121 ms, meme ligne, pendant qu'un `pip install torch`
- *    saturait les disques — la fenetre est restee figee plus d'une minute et demie.
- *
- * CE QUE CETTE GARDE EST : elle lit le TEXTE du bloc de reglages, comme
- * `claude.nettoyage-sur-echec-de-lancement.test.ts`. Executer `send` demanderait un CLI, un spawn et
- * une horloge ; le contrat qui compte tient en une question — « ce bloc fait-il une E/S synchrone ? ».
- */
-describe('claude — les reglages de l’appel ne figent pas la boucle', () => {
-  const source = readFileSync(join(__dirname, 'claude.ts'), 'utf8')
-  const debut = source.indexOf('let settingsDir: string | undefined')
-  const fin = source.indexOf('let systemPromptDir', debut)
-  const bloc = source.slice(debut, fin)
+vi.mock('node:child_process', async (original) =>
+  (await import('./claude-lance.test-helpers')).doublerLeLancement(await original())
+)
 
-  it('le bloc de reglages est bien trouve', () => {
-    expect(debut).toBeGreaterThan(-1)
-    expect(fin).toBeGreaterThan(debut)
-    expect(bloc).toContain('garde-git-destructeur.mjs')
-  })
-
-  it('aucun appel disque synchrone dans le bloc', () => {
-    // Commentaires retires : le texte explicatif cite l'ancien `writeFileSync`.
-    const code = bloc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
-    expect(code).not.toMatch(/\b\w+Sync\(/)
-  })
-
-  it('le dossier, le script de garde et settings.json sont ATTENDUS en asynchrone', () => {
-    expect(bloc).toContain('await mkdtempAsync(')
-    expect(bloc).toContain('await writeFileAsync(hookGarde')
-    expect(bloc).toMatch(/await writeFileAsync\(\s*settingsFile/)
-  })
+/** Chaque appel synchrone du code de production au disque : son nom et le chemin visé. */
+const synchrones = vi.hoisted(() => [] as { nom: string; chemin: string }[])
+vi.mock('node:fs', async (original) => {
+  const reel = await original<typeof import('node:fs')>()
+  const espionnes = Object.fromEntries(
+    Object.entries(reel)
+      .filter(([nom, valeur]) => nom.endsWith('Sync') && typeof valeur === 'function')
+      .map(([nom, valeur]) => [
+        nom,
+        (...args: unknown[]) => {
+          synchrones.push({ nom, chemin: String(args[0]) })
+          return (valeur as (...a: unknown[]) => unknown)(...args)
+        }
+      ])
+  )
+  return { ...reel, ...espionnes }
 })
 
 /*
- * LE JOURNAL D'UN APPEL S'OUVRE SANS FIGER LA FENETRE.
+ * LES REGLAGES ET LE JOURNAL D'UN APPEL CLAUDE S'ECRIVENT SANS FIGER LA FENETRE.
  *
- * `gels.jsonl` 2026-10-11 14:15 : 9 930 ms sur UN `openSync …stdout.jsonl`, l'ouverture du journal
- * survivable dans `send`. Le comportement de `openStdoutJournalAsync` est prouve par
- * `runs/stdout-journal.ouverture-sans-es-bloquante.test.ts` ; ici, que `send` s'en sert bien.
+ * A chaque appel, `send` cree un dossier temporaire `autowin-os-settings-*`, y ecrit le script de
+ * garde puis `settings.json`, ouvre le journal qui survit a l'app et ecrit le message du relais. En
+ * synchrone, la boucle du processus principal attendait le disque :
+ *  - `gels.jsonl` 2026-10-11 14:12 : 99 121 ms en `writeFileSync …/garde-git-destructeur.mjs`,
+ *    pendant qu'un `pip install torch` saturait les disques ;
+ *  - 14:15 : 9 930 ms sur UN `openSync …stdout.jsonl` ; 14:13 : 1 726 ms sur UN `writeFileSync …stdin`.
  */
-describe('claude — le journal de l’appel ne fige pas la boucle', () => {
-  const code = readFileSync(join(__dirname, 'claude.ts'), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\/\/.*$/gm, '')
+let journaux = ''
+beforeEach(() => {
+  journaux = mkdtempSync(join(tmpdir(), 'autowin-journaux-'))
+  synchrones.length = 0
+})
+afterEach(() => supprimerArbre(journaux))
 
-  it('le journal est ouvert en ATTENDANT la version asynchrone', () => {
-    expect(code).toContain('journal = await openStdoutJournalAsync(journalRoot, spawnToken)')
+/** Jusqu'au lancement seulement : c'est la preparation qui figeait. */
+async function appelsJusquAuLancement(): Promise<{ nom: string; chemin: string }[]> {
+  let vus: { nom: string; chemin: string }[] = []
+  await lancerClaude(
+    { conversationId: 'conv-7', workspaceCwd: __dirname, system: 'x'.repeat(4_001) },
+    { journaux, auLancement: () => (vus = [...synchrones]) }
+  )
+  return vus
+}
+
+describe('claude — la preparation de l’appel ne fige pas la boucle', () => {
+  it('l’espion voit bien le code de production', async () => {
+    // Sans cette verification, un double inoperant rendrait les deux cas suivants toujours verts.
+    expect(await appelsJusquAuLancement()).not.toEqual([])
   })
 
-  it('plus aucun appel a l’ouverture synchrone', () => {
-    expect(code).not.toMatch(/\bopenStdoutJournal\(/)
+  it('aucune E/S synchrone sur le dossier des reglages ni celui du prompt systeme', async () => {
+    const vus = await appelsJusquAuLancement()
+    expect(vus.filter(({ chemin }) => /autowin-os-(settings|system)-/.test(chemin))).toEqual([])
   })
 
-  // `gels.jsonl` 2026-10-11 14:13 : 1 726 ms sur UN `writeFileSync …stdin` (le message de l'appel),
-  // ecrit par `backgroundSurvivalInvocation` juste avant le lancement. Comportement prouve par
-  // `runs/survivable-spawn.entree-sans-es-bloquante.test.ts`.
-  it('le message de l’appel est ecrit en ATTENDANT la version asynchrone', () => {
-    expect(code).toMatch(/await backgroundSurvivalInvocationAsync\(/)
-    expect(code).not.toMatch(/\bbackgroundSurvivalInvocation\(/)
+  it('aucune ouverture ni ecriture synchrone du journal et du message de l’appel', async () => {
+    const vus = await appelsJusquAuLancement()
+    expect(vus.filter(({ chemin }) => /\.stdout\.jsonl|\.stdin$/.test(chemin))).toEqual([])
   })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { statusEstUneAction, statusEstUneLecture, statutComplet } from './chat-turn-messages'
-import { sourceDuPilote } from '../agent-pilot/source-du-pilote.test-helpers'
+import { jouerLePilote, type Etape } from './banc-du-pilote.test-helpers'
 
 /**
  * FAUSSE ALERTE « tu as ANNONCÉ ce que tu allais faire, sans rien faire ».
@@ -84,13 +84,28 @@ describe('statusEstUneAction — un outil natif qui agit compte comme une action
     expect(statusEstUneAction('Bash')).toBe(true)
   })
 
-  it('le garde « annonce sans action » voit les actions natives', () => {
-    // Envoi et relances vivent dans agent-pilot/*.ts (lot 4) : on lit la famille.
-    const source = sourceDuPilote()
-    expect(source).toMatch(/statusEstUneAction\(statutEntier\)\)\s*etat\.actionNativeCeTour = true/)
-    expect(source).toMatch(
-      /exigeAgirPasAnnoncer\(\s*latestUserMessage,\s*etat\.visibleTextThisTurn,\s*etat\.anyActionExecuted \|\| etat\.actionNativeCeTour\s*\)/
-    )
+  const ANNONCE = { texte: 'J’ai trouvé la fonction. Je vais corriger le classement maintenant.' }
+  const relancePourAnnonce = async (geste: Etape): Promise<boolean> => {
+    const demande = 'corrige statusEstUneAction'
+    const { envois } = await jouerLePilote({ demande, appels: [[geste, ANNONCE]] })
+    return envois.some((envoi) => envoi.includes('tu as ANNONCÉ ce que tu allais faire'))
+  }
+  // Le libellé est coupé : seule la commande entière dit qu'elle écrit.
+  const longue = `R=/d/x; for d in a b; do cat ${'long/'.repeat(30)}f; done; rm -r "$R"`
+
+  it.each<[string, Etape]>([
+    ['un fichier modifié', { status: 'Edit · src/a.ts' }],
+    ['un test joué', { status: 'Bash · npx vitest run src/a.test.ts' }],
+    [
+      'une écriture après la coupure du libellé',
+      { status: `Bash · ${longue.slice(0, 120)}`, statusTarget: longue }
+    ]
+  ])('le garde « annonce sans action » se tait après %s', async (_cas, geste) => {
+    expect(await relancePourAnnonce(geste)).toBe(false)
+  })
+
+  it('le garde « annonce sans action » relance après une simple lecture', async () => {
+    expect(await relancePourAnnonce({ status: 'Read · src/a.ts' })).toBe(true)
   })
 })
 

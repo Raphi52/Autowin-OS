@@ -1,3 +1,4 @@
+import { Glyphe } from '../apparence/icones'
 import { BrainMarkdown } from './BrainMarkdown'
 import { HumanJson } from './HumanJson'
 import { champsDeConnaissance } from './node-detail-fields'
@@ -146,14 +147,15 @@ export function NodePanel({
   // sans ce filtre, retrouver « qui me cite » revenait a lire la liste entiere a l'oeil.
   const [relation, setRelation] = useState('')
   const relationsPresentes = [
-    ...new Set(linkedNodes.map((lien) => lien.relation).filter((nom): nom is string => Boolean(nom)))
+    ...new Set(
+      linkedNodes.map((lien) => lien.relation).filter((nom): nom is string => Boolean(nom))
+    )
   ]
   const liensVisibles = relation
     ? linkedNodes.filter((lien) => lien.relation === relation)
     : linkedNodes
   return (
     <div className="node-panel">
-
       <nav className="node-links" aria-label={t('panneau.liens.aria')}>
         <div className="node-links__heading">
           <strong>{t('commun.liens')}</strong>
@@ -164,7 +166,9 @@ export function NodePanel({
           </span>
           {degre && (
             <small className="node-links__degre">
-              ↓{degre.entrants} ↑{degre.sortants}
+              <Glyphe>↓</Glyphe>
+              {degre.entrants} <Glyphe>↑</Glyphe>
+              {degre.sortants}
             </small>
           )}
         </div>
@@ -191,7 +195,9 @@ export function NodePanel({
             type="button"
             onClick={() => onNavigate(linked.node)}
           >
-            <span aria-hidden="true">{linked.direction === 'outgoing' ? '→' : '←'}</span>
+            <span aria-hidden="true">
+              <Glyphe>{linked.direction === 'outgoing' ? '→' : '←'}</Glyphe>
+            </span>
             <strong>{linked.node.label}</strong>
             {linked.relation && <small>{linked.relation}</small>}
           </button>
@@ -201,7 +207,9 @@ export function NodePanel({
             <summary>{t('panneau.deuxSauts', { n: deuxiemeSaut.length })}</summary>
             {deuxiemeSaut.map((saut) => (
               <button key={saut.node.id} type="button" onClick={() => onNavigate(saut.node)}>
-                <span aria-hidden="true">⇢</span>
+                <span aria-hidden="true">
+                  <Glyphe>⇢</Glyphe>
+                </span>
                 <strong>{saut.node.label}</strong>
                 <small>via {saut.via.label}</small>
               </button>
@@ -218,7 +226,7 @@ export function NodePanel({
             title={t('panneau.fermer')}
             onClick={onClose}
           >
-            ×
+            <Glyphe>×</Glyphe>
           </button>
         )}
 
@@ -326,7 +334,9 @@ export function ThemeNodesPanel({
         {nodes.length === 0 && <p>{t('panneau.theme.vide')}</p>}
         {nodes.map((themeNode) => (
           <button key={themeNode.id} type="button" onClick={() => onNavigate(themeNode)}>
-            <span aria-hidden="true">✦</span>
+            <span aria-hidden="true">
+              <Glyphe>✦</Glyphe>
+            </span>
             <strong>{themeNode.label}</strong>
             {perso && <MarquePerso />}
           </button>

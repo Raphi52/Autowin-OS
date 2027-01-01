@@ -470,7 +470,7 @@ describe('plans de lots — le plan suit l’agent qui a survécu au redémarrag
     expect(b.coord.plans()[0].statut).toBe('en-cours')
   })
 
-  it('l’agent adopté meurt sans résultat : lot en échec, suite bloquée, chef prévenu', async () => {
+  it('l’agent adopté meurt sans résultat : son lot repart dans son fil, sans le chef', async () => {
     const b = bancReel({
       contenu: await disqueDuPlanEnChaine(),
       fils: ['conv-100'],
@@ -483,10 +483,8 @@ describe('plans de lots — le plan suit l’agent qui a survécu au redémarrag
       perdu: true,
       erreur: 'agent resté sans signe de vie'
     })
-    expect(etats(b)).toEqual(['echec', 'a-faire', 'a-faire'])
-    expect(b.coord.plans()[0].statut).toBe('bloque')
-    expect(reveilsDuChef(b)).toHaveLength(1)
-    expect(b.lancements.map((l) => l.fil)).toEqual(['conv-1'])
+    expect(etats(b)).toEqual(['en-cours', 'a-faire', 'a-faire'])
+    expect(b.lancements.map((l) => l.fil)).toEqual(['conv-100'])
   })
 })
 

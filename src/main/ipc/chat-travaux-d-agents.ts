@@ -197,6 +197,8 @@ export function demarrerLaPublicationDesTravaux(
     },
     contenusDuFil: (fil) =>
       (os.conversations.get(fil)?.messages ?? []).map((message) => String(message.content ?? '')),
+    travauxEncoreDehors: async () =>
+      new Set((await os.travauxNonPubliesAsync()).map((travail) => travail.agentId)),
     noterTravauxTentes: (agentIds) => travauxTentes.noter(agentIds),
     journal: (message, detail) => console.warn('[git apres fil]', message, detail ?? '')
   })

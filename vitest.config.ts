@@ -1,6 +1,5 @@
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { defineConfig } from 'vitest/config'
+import { PROGRAMMES_DU_RELAIS, racineDonneesDuLancement } from './tests/racine-donnees'
 import SuitesLonguesDAbord from './tests/suites-longues-d-abord'
 
 /**
@@ -20,13 +19,30 @@ uns\conv-1` contenait 6 396 dossiers de run et
  * l'énumère.
  *
  * `app-data.ts` résout sa racine via `process.env.APPDATA`, donc la fixer ici couvre TOUS les stores de
- * TOUS les tests d'un coup : conversations, tâches planifiées, coûts, runs, traces. Chemin stable et non
- * aléatoire, pour qu'un test qui écrit puis relit fonctionne, et pour qu'on puisse le vider d'un geste.
+ * TOUS les tests d'un coup : conversations, tâches planifiées, coûts, runs, traces. Chemin fixe pendant tout le
+ * lancement, pour qu'un test qui écrit puis relit fonctionne, et propre à lui (`tests/racine-donnees.ts`).
  *
  * Si un test échoue à cause de ça, c'est un FINDING et non une régression : il dépendait des données
  * réelles du poste, donc il n'était pas reproductible ailleurs.
  */
-const RACINE_DONNEES_TESTS = join(tmpdir(), 'autowin-tests-appdata')
+const RACINE_DONNEES_TESTS = racineDonneesDuLancement()
+
+/**
+ * Sur ce poste, un fichier remplacé par renommage peut attendre 10 à 21 s (Windows, mesuré le 2026-12-31 dans les
+ * traces de git) : une seule commande suffisait à dépasser le délai d'un cas. Les git des tests n'en font donc pas
+ * d'inutiles : ni entretien automatique après un commit, ni index réécrit par un simple `status`.
+ * `core.fsync` n'y change rien : 113 ms par `add` + `commit` avec ou sans, et les mêmes blocages.
+ *
+ * Par l'environnement, donc seulement ici : l'app garde les réglages de git. Ceux déjà passés par le lanceur (un
+ * agent interdit ainsi les fenêtres de connexion) sont gardés, le nôtre s'ajoute à la suite.
+ */
+const REGLAGES_GIT_RECUS = Number(process.env.GIT_CONFIG_COUNT) || 0
+const ENV_GIT_DES_TESTS = {
+  GIT_OPTIONAL_LOCKS: '0',
+  GIT_CONFIG_COUNT: String(REGLAGES_GIT_RECUS + 1),
+  [`GIT_CONFIG_KEY_${REGLAGES_GIT_RECUS}`]: 'maintenance.auto',
+  [`GIT_CONFIG_VALUE_${REGLAGES_GIT_RECUS}`]: 'false'
+}
 
 /**
  * Réglages de stabilité de la suite, sans modifier sa résolution ni son isolation.
@@ -153,6 +169,9 @@ const GIT_LOURDS = [
   'src/main/store/bureau-publie-ne-revient-pas.test.ts',
   'src/main/store/travail-detache-*.test.ts',
   'src/main/store/balayage-*.test.ts',
+  // De vrais dépôts et leurs copies, comme les suites `worktree-*`. Celle de l'avertissement a rougi parmi les
+  // tests unitaires sans laisser son message : la cause n'est pas prouvée, la règle du dépôt, elle, les range ici.
+  'src/main/store/run-worktree-coordinator.@(avertissement-demarrage|base-de-la-copie|point-de-reprise-disque|point-de-reprise|preparation|travail-commite|travail-des-autres).test.ts',
   'src/main/commands/edit-file-portee.test.ts',
   'src/main/commands/commands.edit-file-git.test.ts',
   'src/main/runs/run-autoclose.test.ts',
@@ -168,9 +187,20 @@ const GIT_LOURDS = [
   // seul, le premier tombe a 20 s (2026-12-28). Les treize autres suites longues mesurees gardaient de la marge.
   'src/main/git/photo-du-code.test.ts',
   'src/main/chat/fin-de-tour.travail-separe.test.ts',
+  // 1 436 commandes git pour ses six cas (2026-12-31), près de 240 chacun : un seul passage a pris de 194 à 537 s.
+  'src/main/chat/fin-de-tour.demande-finie.test.ts',
+  // Git y nomme les changements de trois cas, avec 20 s chacun ; ses autres cas sont en mémoire.
+  'src/main/verify/verify-bureau-isole.test.ts',
+  // De vrais dépôts et leurs envois dans chacun de ses 53 cas : un git passait de 0,1 s à 12 s parmi les tests
+  // unitaires, et un cas a dépassé ses 60 s.
+  'src/main/chat/chat-turn-publication.test.ts',
   // Copie propre de 4 000 fichiers ET une mesure de boucle en ms : seule, pour ne pas mesurer la
   // charge des autres workers (/gel conv-1118).
-  'src/main/git/comparaison-a-la-base.sans-gel.test.ts'
+  'src/main/git/comparaison-a-la-base.sans-gel.test.ts',
+  // Pas de git lourd ici, mais des processus figés exprès pendant deux minutes. Windows leur donne les tuyaux qu'un
+  // autre worker ouvre au même instant : son `execFileSync('git')` attend alors leur mort. Mesuré le 2026-12-31 :
+  // un cas de 1,6 s en a pris 47, la durée exacte de ce fichier joué à côté.
+  'src/main/attentes/sonde-processus.test.ts'
 ]
 
 export default defineConfig({
@@ -201,6 +231,7 @@ export default defineConfig({
      * tests decrivent. Rien n'est modifie cote production ni cote assertions.
      */
     env: {
+      ...ENV_GIT_DES_TESTS,
       AUTOWIN_RUN_JOURNAL_ROOT: '',
       // Identite d'entreprise publiee par l'app (`identite-entreprise.ts`) : `{}` force l'identite
       // NEUTRE, pour que la suite rende le meme resultat avec ou sans dossier `entreprise/`.
@@ -209,7 +240,7 @@ export default defineConfig({
       APPDATA: RACINE_DONNEES_TESTS,
       // Le programme qui lance les agents (survivable-spawn.ts) se compile une fois par racine de
       // journaux. Chaque test ouvre la sienne : sans dossier commun, chacun referait la compilation.
-      AUTOWIN_RELAIS_PROGRAMMES: join(RACINE_DONNEES_TESTS, 'programmes-du-relais'),
+      AUTOWIN_RELAIS_PROGRAMMES: PROGRAMMES_DU_RELAIS,
       // Un groupe à part, sans plafond : Windows refuse d'entrer dans celui des agents de l'app à une suite
       // lancée hors de lui, et ce refus remplissait un diagnostic que les tests attendent vide.
       AUTOWIN_PLAFOND_PROCESSEUR: `100:tests-${process.pid}`
@@ -224,11 +255,15 @@ export default defineConfig({
      * Gardes et cas limites : `tests/temp-cleanup.test.ts`.
      */
     // La place du poste d'abord : le nettoyage date alors ses dossiers du vrai départ, et elle est rendue après lui.
-    globalSetup: ['./tests/place-de-tests.ts', './tests/global-nettoyage-temp.ts'],
+    globalSetup: [
+      './tests/place-de-tests.ts',
+      './tests/global-nettoyage-temp.ts',
+      './tests/racine-donnees.ts'
+    ],
     /**
      * Voir `tests/reinit-couts-session.ts` : le magasin de cumuls de session CLI est persistant par
-     * conception, la racine de donnees des tests est stable — il doit donc etre vide avant chaque
-     * test, sinon le meme scenario rend un cout au premier passage et 0 au suivant.
+     * conception, et tous les fichiers d'un lancement ont la meme racine de donnees — il doit donc etre
+     * vide avant chaque test, sinon le meme scenario rend un cout dans un fichier et 0 au suivant.
      */
     setupFiles: ['./tests/reinit-couts-session.ts'],
     /*

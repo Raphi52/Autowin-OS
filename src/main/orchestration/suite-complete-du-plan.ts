@@ -8,7 +8,9 @@ import type { PlafondParSilence } from '../commands/verification'
 import {
   decideVerifyCommand,
   echecsDuRapport,
+  ECRIT_AVANT_LA_COUPURE,
   lectureBruteDuRapport,
+  raisonsDesSuitesEnEchec,
   verdictDifferentiel
 } from '../commands/verify-command'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
@@ -354,6 +356,12 @@ async function jouerUnProjet(
   const rouges = suitesRouges(mesure)
   if (!rouges.length) return rate('rouge', `${nom} : code ${mesure.exitCode} sans test nommé`)
 
+  // La copie et son rapport partent avec elle : sans ce message, la cause d'un instable est perdue.
+  const raisons = new Map(
+    [...raisonsDesSuitesEnEchec(mesure.rapport)].map(([f, raison]) => [versRelatif(f), raison])
+  )
+  const avecRaison = (f: string): string => (raisons.has(f) ? `${f} (${raisons.get(f)})` : f)
+
   // Même règle qu'à l'envoi (`verifierLaPortee`) : rouge sous charge, vert seul, donc nommé sans bloquer.
   const seules = await mesurer(rouges)
   if (!seules.allowed || seules.exitCode === null)
@@ -365,7 +373,7 @@ async function jouerUnProjet(
     const lu = echecsDuRapport(seules.rapport)
     return lu.concluant && lu.testsJoues > 0
       ? vert(
-          `${nom} : ${joues} tests. Rouges sous charge, verts rejoués seuls : ${rouges.join(', ')}.`
+          `${nom} : ${joues} tests. Rouges sous charge, verts rejoués seuls : ${rouges.map(avecRaison).join(', ')}.`
         )
       : rate('rouge', `${nom} : ${rouges.join(', ')} (rejeu isolé sans test joué)`)
   }
@@ -378,7 +386,7 @@ async function jouerUnProjet(
   if (nouveaux.length) return rate('rouge', `${nom} : ${nouveaux.join(', ')}`)
   return vert(
     `${nom} : ${joues} tests. Déjà rouges avant le plan : ${anciens.join(', ')}.` +
-      (instables.length ? ` Verts rejoués seuls : ${instables.join(', ')}.` : '')
+      (instables.length ? ` Verts rejoués seuls : ${instables.map(avecRaison).join(', ')}.` : '')
   )
 }
 
@@ -596,16 +604,20 @@ async function dejaRougesAvant(
     if (communes.length !== suites.length) return []
     const mesure = await mesurer(communes)
     if (!mesure.allowed || mesure.exitCode === null || mesure.ok) return []
-    const verdict = verdictDifferentiel(
-      false,
-      echecsDuRapport(apres.rapport),
-      echecsDuRapport(mesure.rapport)
-    )
-    if (!verdict.concluant) return []
     const fichierDe = (identite: string): string => {
       const f = identite.split(' > ')[0]
       return (isAbsolute(f) ? relative(dossier, f) : f).split(sep).join('/')
     }
+    // Le rejeu portait aussi les instables, verts depuis : la base ne les rejoue pas, et un périmètre
+    // différent rendait la comparaison impossible, donc un rouge ancien imputé au plan.
+    const rejeu = echecsDuRapport(apres.rapport)
+    const fichiers = new Set([...rejeu.fichiers].filter((f) => suites.includes(fichierDe(f))))
+    const verdict = verdictDifferentiel(
+      false,
+      { ...rejeu, fichiers },
+      echecsDuRapport(mesure.rapport)
+    )
+    if (!verdict.concluant) return []
     const nouvelles = new Set(verdict.nouvelles.map(fichierDe))
     const connus = new Set(verdict.preexistants.map(fichierDe))
     return suites.filter((s) => connus.has(s) && !nouvelles.has(s))
@@ -614,10 +626,18 @@ async function dejaRougesAvant(
   }
 }
 
-/** Pourquoi une mesure n'a pas de code de sortie : la borne qui l'a coupée, sinon ce qui l'a empêchée. */
+/** Pourquoi une mesure n'a pas de code de sortie, et où la suite en était. Jamais relu comme un résultat. */
 function sansVerdict(m: MesureVerifiee): string {
+  if (!m.coupure)
+    return m.reason ?? `aucun code de sortie, ${finDeSortie(m.output) || 'aucune sortie'}`
+  const enCours = m.enCoursALaCoupure ?? []
+  // Sans le préambule du plafond, qui parle de la coupure et non de la suite. Absent : rien n'était écrit.
+  const debut = m.output.indexOf(ECRIT_AVANT_LA_COUPURE)
+  const ecrit = debut < 0 ? '' : finDeSortie(m.output.slice(debut + ECRIT_AVANT_LA_COUPURE.length))
   return (
-    m.coupure ?? m.reason ?? `aucun code de sortie, ${finDeSortie(m.output) || 'aucune sortie'}`
+    m.coupure +
+    (enCours.length ? `. Commencés et jamais finis : ${nommer(enCours)}` : '') +
+    (ecrit ? `. Dernières lignes avant la coupure : ${ecrit}` : '')
   )
 }
 

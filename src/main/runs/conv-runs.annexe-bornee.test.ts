@@ -1,3 +1,4 @@
+import '../fichiers/disque-en-memoire.test-helpers'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,7 +9,7 @@ const root = mkdtempSync(join(tmpdir(), 'aos-annexe-'))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 // RUN.md à 497 Mo → OOM au démarrage, l'app se fermait seule.
-describe("annexe « Livrable des phases » — taille bornée", () => {
+describe('annexe « Livrable des phases » — taille bornée', () => {
   it('une phase qui recopie un `## Reprise` ne fait pas enfler le RUN.md', async () => {
     const p = createConvRun('conv-1', 'Tâche', root, () => 1000)
     const recopie = `voici le RUN.md\n## Reprise\nx\n## Checks\n${'y'.repeat(500)}`

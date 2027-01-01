@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type * as ChildProcess from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { supprimerArbre } from '../fichiers/fs-supprimer'
 
 /*
  * LA BRANCHE DU BADGE SE LIT SANS CREER DE PROCESSUS (2026-10-16).
@@ -92,7 +93,7 @@ beforeAll(() => {
   cas['dossier absent'] = join(racine, 'absent')
 })
 afterAll(() => {
-  rmSync(racine, { recursive: true, force: true })
+  supprimerArbre(racine)
 })
 
 describe('readGitBranch — la branche du badge, sans processus', () => {

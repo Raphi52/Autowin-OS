@@ -198,6 +198,11 @@ describe('à la fin d’un run', () => {
     expect(d.ajouterTravaux).toHaveBeenCalledTimes(passes)
   })
 
+  it('au départ de la passe, la file relit les travaux encore hors de la branche', async () => {
+    const { file } = monter()
+    expect([...(await file.travauxEncoreDehors!())]).toEqual(['run-1'])
+  })
+
   it('un travail déjà tenté ne revient pas', async () => {
     d.tentes = new Set(['run-1'])
     monter().finirLeRun('run-1')

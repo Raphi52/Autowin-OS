@@ -1,4 +1,5 @@
 import '../fichiers/disque-en-memoire.test-helpers'
+import { createRequire, syncBuiltinESMExports } from 'node:module'
 import {
   copyFileSync,
   existsSync,
@@ -139,6 +140,36 @@ describe('archive des conversations inactives', () => {
     expect(apres.store.list().filter((c) => c.id === vieux)).toHaveLength(1)
     // Une fois tout relu, un id inconnu reste inconnu (aucune lecture de fichier).
     expect(apres.store.get('conv-inexistante')).toBeUndefined()
+  })
+
+  it('un fil supprimé ne revient pas, même quand son archive refuse de partir', async () => {
+    const p = nouveauChemin()
+    const { store, persistance, vieux, recent } = monterCorpus(p)
+    await persistance.archiver(MAINTENANT)
+    await attendreEcrituresConversations()
+    expect(store.get(vieux)).toBeDefined()
+
+    const archive = join(conversationArchiveDir(p), `${vieux}.json`)
+    const fs = createRequire(import.meta.url)('node:fs') as { rmSync: typeof rmSync }
+    const vrai = fs.rmSync
+    fs.rmSync = (chemin, options) => {
+      if (chemin === archive) throw new Error('EBUSY : fichier tenu')
+      vrai(chemin, options)
+    }
+    syncBuiltinESMExports()
+    const alerte = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      expect(store.remove(vieux)).toBe(true)
+      expect(existsSync(archive)).toBe(true)
+      expect(store.get(vieux)).toBeUndefined()
+      expect(store.connait(vieux)).toBe(false)
+      expect(store.get(recent)).toBeDefined()
+      expect(alerte).toHaveBeenCalledTimes(1)
+    } finally {
+      fs.rmSync = vrai
+      syncBuiltinESMExports()
+      alerte.mockRestore()
+    }
   })
 
   it('une archive dont le retrait a échoué est ignorée grâce à sa pierre tombale', async () => {
