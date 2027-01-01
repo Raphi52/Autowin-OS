@@ -19,6 +19,7 @@ async function banc(lots = [lot('difficulte'), lot('version', [1])]) {
   let plans = 0
   const lancements: Array<{ fil: string; prompt: string }> = []
   const occupes = new Set<string>()
+  const enEntree = new Set<string>()
   const refus = { actif: false }
   let prochain = 100
   let horloge = 1_000
@@ -32,6 +33,7 @@ async function banc(lots = [lot('difficulte'), lot('version', [1])]) {
     },
     tourActif: (fil) => occupes.has(fil),
     existe: () => true,
+    filsEnEntree: () => enEntree,
     ecrire: () => undefined,
     stockage: { lire: () => stocke, ecrire: (c) => void (stocke = c) },
     maintenant: () => horloge,
@@ -43,6 +45,7 @@ async function banc(lots = [lot('difficulte'), lot('version', [1])]) {
     coord,
     lancements,
     occupes,
+    enEntree,
     refus,
     reveils: () => lancements.filter((l) => l.fil === 'conv-1').map((l) => l.prompt),
     attendre: (heures: number) => void (horloge += heures * HEURE),
@@ -72,6 +75,39 @@ describe('lot qui travaille longtemps et retient la suite', () => {
     expect(b.reveils()).toHaveLength(1)
     await b.apres(0.5)
     expect(b.reveils()).toHaveLength(2)
+  })
+
+  /*
+   * plan-8f1671bd, lot 2 (01/01/2027) : fini à 4 h 31, il attendait d'entrer dans le projet derrière d'autres
+   * contrôles. Le chef a été réveillé trois fois pour la même attente, une à deux heures d'enquête chaque fois.
+   */
+  it('un lot fini qui attend son entrée réveille une seule fois, puis de nouveau s’il en est sorti', async () => {
+    const b = await banc()
+    b.enEntree.add('conv-100')
+    await b.apres(1.1)
+    await b.finDuTourDuChef()
+    await b.apres(1)
+    await b.apres(1)
+    expect(b.reveils()).toHaveLength(1)
+    b.enEntree.clear()
+    await b.apres(0.1)
+    expect(b.reveils()).toHaveLength(2)
+    await b.finDuTourDuChef()
+    // Une nouvelle attente, après un refus corrigé, se signale à son tour.
+    b.enEntree.add('conv-100')
+    await b.apres(1)
+    expect(b.reveils()).toHaveLength(3)
+  })
+
+  it('l’attente d’un lot ne fait pas taire un autre lot qui travaille', async () => {
+    const b = await banc([lot('difficulte'), lot('decor')])
+    b.enEntree.add('conv-100')
+    await b.apres(1.1)
+    await b.finDuTourDuChef()
+    await b.apres(1)
+    expect(b.reveils()).toHaveLength(2)
+    expect(b.reveils()[1]).toContain('conv-101')
+    expect(b.reveils()[1]).not.toContain('conv-100')
   })
 
   it('un chef occupé, ou un tour refusé, est réveillé à la passe suivante', async () => {

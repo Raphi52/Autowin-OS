@@ -186,6 +186,25 @@ describe('le coordinateur des plans', () => {
     expect(plans.fermetureEngagee!()).toBe(true)
   })
 
+  it('sait quels fils attendent leur entrée dans un projet', async () => {
+    const { plans } = monter()
+    const controle = promesseOuverte<void>()
+    const entree = entreesParProjet.entrer('projet', {
+      entrerSeul: () => controle.promise,
+      groupe: {
+        repo: 'projet',
+        fil: 'conv-9',
+        poser: async () => undefined,
+        entrer: async () => undefined,
+        avertir: (resultat: void) => resultat
+      }
+    })
+    expect(plans.filsEnEntree!().has('conv-9')).toBe(true)
+    controle.resolve()
+    await entree
+    expect(plans.filsEnEntree!().has('conv-9')).toBe(false)
+  })
+
   it('la sonde « ce fil travaille-t-il ? » voit aussi un tour qui se prépare encore', async () => {
     const { bus, activeChatTurns } = monter()
     const preparation = promesseOuverte<void>()

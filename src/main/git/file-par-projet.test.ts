@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
-import { cleDuProjet, FileParCle } from './file-par-projet'
+import { cleDuProjet, EntreesDuProjet, FileParCle } from './file-par-projet'
 
 const dossiers: string[] = []
 afterEach(() => {
@@ -68,6 +68,42 @@ describe('FileParCle', () => {
     const suivant = file.passer(['a'], async () => 'passé')
     await expect(rate).rejects.toThrow('raté')
     await expect(suivant).resolves.toBe('passé')
+  })
+})
+
+describe('EntreesDuProjet : les fils dont un travail attend son entrée', () => {
+  const travail = (fil: string, entrerSeul: () => Promise<void>) => ({
+    entrerSeul,
+    groupe: {
+      repo: 'depot',
+      fil,
+      poser: async () => undefined,
+      entrer: async () => undefined,
+      avertir: (resultat: void) => resultat
+    }
+  })
+
+  it('un fil y est de son arrivée à sa dernière issue, contrôle et échec compris', async () => {
+    const file = new EntreesDuProjet()
+    const [a, b, b2] = [tenu(), tenu(), tenu()]
+    const premier = file.entrer('p', travail('conv-1', a.geste))
+    const second = file.entrer(
+      'p',
+      travail('conv-2', () => b.geste().then(() => Promise.reject(new Error('rouge'))))
+    )
+    const troisieme = file.entrer('p', travail('conv-2', b2.geste))
+    await unTour()
+    expect(a.commence()).toBe(true)
+    expect([...file.filsEnEntree()]).toEqual(['conv-1', 'conv-2'])
+    a.finir()
+    await premier
+    expect([...file.filsEnEntree()]).toEqual(['conv-2'])
+    b.finir()
+    await expect(second).rejects.toThrow('rouge')
+    expect([...file.filsEnEntree()]).toEqual(['conv-2'])
+    b2.finir()
+    await troisieme
+    expect([...file.filsEnEntree()]).toEqual([])
   })
 })
 

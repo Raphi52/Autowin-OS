@@ -358,6 +358,7 @@ export function demarrerLesPlansEtLesTaches(
     fermetureEngagee: () => (bus.fermetureEngagee?.() ?? false) || activeChatTurns.departs.active,
     appSeFerme: () => bus.fermetureEngagee?.() ?? false,
     travailRepris: (fil) => bus.travailReprisSurLeFil(fil),
+    filsEnEntree: () => entreesParProjet.filsEnEntree(),
     // Même voie qu'un agent qui envoie un ordre : un fil inactif reçoit un tour.
     ordonner: async (de, a, texte) => {
       const r = await bus.exec('ecrire_a_un_fil', { destinataire: a, texte, nature: 'ordre' }, de)

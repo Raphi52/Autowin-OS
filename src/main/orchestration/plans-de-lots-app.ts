@@ -206,6 +206,11 @@ export interface DepsPlans {
   /** Un run repris après un redémarrage travaille dans ce fil, sans tour de chat (`travailReprisSurLeFil`). */
   travailRepris?: (fil: string) => boolean
   /**
+   * Les fils dont le travail fini attend d'entrer dans son projet (`EntreesDuProjet.filsEnEntree`). Le chef
+   * n'y peut rien : il l'apprend une fois, puis n'est plus réveillé pour la même attente.
+   */
+  filsEnEntree?: () => ReadonlySet<string>
+  /**
    * Combien de comptes répondraient maintenant (`ProviderRegistry.comptesLibres`). Absent : un lot coupé
    * par le quota suspend le plan.
    */
@@ -331,6 +336,8 @@ export class CoordinateurDesPlans {
   readonly #enAttente = new Map<string, { planId: string; rangs: Set<number> }>()
   /** Chefs dont un tour de réveil est lancé et pas encore fini. */
   readonly #reveilEnCours = new Set<string>()
+  /** Fils dont l'attente d'entrée a déjà été dite au chef ; oubliés dès qu'ils sortent de la file. */
+  readonly #entreesSignalees = new Set<string>()
   /** Les lots annoncés par le réveil en cours de chaque chef (`#rappelerLaReception`). */
   readonly #rangsDuReveil = new Map<string, { planId: string; rangs: number[] }>()
   /** Réceptions déjà rappelées une fois : « plan:rang:fin ». */
@@ -1277,12 +1284,18 @@ export class CoordinateurDesPlans {
    * occupé, ou tour refusé : rien n'est noté, la passe suivante réessaie. Ne lève jamais.
    */
   async signalerLesLotsQuiTrainent(): Promise<void> {
+    const enEntree = this.#deps.filsEnEntree?.() ?? new Set<string>()
+    for (const fil of this.#entreesSignalees) {
+      if (!enEntree.has(fil)) this.#entreesSignalees.delete(fil)
+    }
     for (const { id } of [...this.#plans]) {
       await this.#faireLivrerLesCorrections(id)
       try {
         const plan = this.#plan(id)
         const maintenant = this.#maintenant()
-        const lots = plan ? lotsQuiTrainent(plan, maintenant) : []
+        const lots = (plan ? lotsQuiTrainent(plan, maintenant) : []).filter(
+          ({ fil }) => !fil || !this.#entreesSignalees.has(fil)
+        )
         if (!plan || !lots.length || !this.#deps.existe(plan.chef)) continue
         if (this.#deps.fermetureEngagee?.()) return
         if (this.#reveilEnCours.has(plan.chef) || this.#tourActif(plan.chef)) continue
@@ -1298,6 +1311,7 @@ export class CoordinateurDesPlans {
           this.#journal(`lot qui traîne non signalé au chef ${plan.chef}`, r.error)
           continue
         }
+        for (const { fil } of lots) if (fil && enEntree.has(fil)) this.#entreesSignalees.add(fil)
         // Le plan a pu bouger pendant le lancement : la note se pose sur sa version actuelle.
         const actuel = this.#plan(id)
         if (actuel)

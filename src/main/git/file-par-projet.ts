@@ -52,6 +52,8 @@ interface EnAttente {
  */
 export class EntreesDuProjet extends FileParCle {
   private readonly enAttente = new Map<string, EnAttente[]>()
+  /** Les travaux arrivés et pas encore rendus, contrôle compris (`enAttente` se vide dès qu'il commence). */
+  private readonly vivants = new Set<EnAttente>()
   private controle: ControleDesGroupes | undefined
 
   /** Le contrôle commun des runs et des fils de chat. Sans lui, aucun groupe : chacun passe seul. */
@@ -81,15 +83,24 @@ export class EntreesDuProjet extends FileParCle {
     }
   }
 
+  /** Les fils dont au moins un travail attend encore d'entrer dans son projet. */
+  filsEnEntree(): ReadonlySet<string> {
+    return new Set([...this.vivants].flatMap(({ groupe }) => groupe?.fil ?? []))
+  }
+
   entrer<T>(cle: string, travail: TravailAEntrer<T>): Promise<T> {
     return new Promise<T>((resoudre, rejeter) => {
       const arrive: EnAttente = {
         entrerSeul: travail.entrerSeul,
         // `T` est effacé dans la file : l'issue d'un travail ne revient qu'à sa propre promesse.
         groupe: travail.groupe as EntreeAnonyme | undefined,
-        rendre: (issue) =>
-          'erreur' in issue ? rejeter(issue.erreur) : resoudre(issue.resultat as T)
+        rendre: (issue) => {
+          this.vivants.delete(arrive)
+          if ('erreur' in issue) rejeter(issue.erreur)
+          else resoudre(issue.resultat as T)
+        }
       }
+      this.vivants.add(arrive)
       this.enAttente.set(cle, [...(this.enAttente.get(cle) ?? []), arrive])
       void this.passer([cle], () => this.tour(cle, arrive))
     })
