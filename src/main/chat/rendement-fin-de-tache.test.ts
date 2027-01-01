@@ -73,7 +73,12 @@ describe('le relevé d’un tour', () => {
       [
         ligne('a', 0, { costUsd: 1, durationMs: 0, derniereEntree: 350_000 }),
         ligne('vide', 5, { costUsd: 0 }),
-        ligne('b', 120, { costUsd: 9, durationMs: 40 * 60_000, derniereEntree: 90_000 })
+        ligne('b', 120, {
+          costUsd: 9,
+          durationMs: 40 * 60_000,
+          derniereEntree: 90_000,
+          cacheCreationTokens: 350_000
+        })
       ],
       new Map([['b', '/kaizen tu as oublié la capture']]),
       new Set(['b'])
@@ -82,6 +87,18 @@ describe('le relevé d’un tour', () => {
       ['a', ['fil-trop-long']],
       ['b', ['reprise-a-froid', 'tour-sans-fin', 'repris-par-kaizen', 'tour-echoue']]
     ])
+  })
+
+  it('une longue pause sans réécriture n’est pas une reprise à froid', () => {
+    // Une reprise automatique repart d'une session neuve : 18 000 jetons écrits, 0,20 $.
+    const causesApresUnePause = (reste: object): CauseDeCout[] | undefined =>
+      relevesDuFil('conv-1', [
+        ligne('a', 0, { costUsd: 1, derniereEntree: 250_000 }),
+        ligne('b', 120, { costUsd: 0.2, ...reste })
+      ])[1]?.causes
+    expect(causesApresUnePause({ cacheCreationTokens: 18_000 })).toEqual([])
+    expect(causesApresUnePause({})).toEqual([])
+    expect(causesApresUnePause({ cacheCreationTokens: 250_000 })).toEqual(['reprise-a-froid'])
   })
 })
 
