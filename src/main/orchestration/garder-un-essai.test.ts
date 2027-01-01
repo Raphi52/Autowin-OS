@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -11,6 +11,7 @@ import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { avancerLaBaseDuFil, lireLaBaseDuFil } from '../git/photo-du-code'
 import {
   arbreDeLaCopie,
+  avecUneCopieDeLIndex,
   estUnPassageDePorte,
   garderLeTravailDuFil,
   type PublicationDUneCopie
@@ -425,6 +426,36 @@ describe('garderLeTravailDuFil — la porte d’un fil en copie vers main', () =
     // Les autres publications d'une copie gardent leur envoi vers le distant.
     expect(estUnPassageDePorte('essai-1000-1-abc')).toBe(false)
     expect(estUnPassageDePorte('run-ea7117339b80-1')).toBe(false)
+  })
+})
+
+describe('avecUneCopieDeLIndex — un git coupé tient encore le dossier de passage', () => {
+  it('rend la cause de l’échec, pas l’échec du ménage', async () => {
+    const copie = mkdtempSync(join(tmpdir(), 'autowin-index-tenu-'))
+    let tenant: ReturnType<typeof spawn> | undefined
+    let passage = ''
+    try {
+      const essai = avecUneCopieDeLIndex(
+        copie,
+        async () => 'index-absent',
+        async ({ env }) => {
+          passage = dirname(env.GIT_INDEX_FILE)
+          // Un processus vivant dont c'est le dossier courant : Windows refuse alors de le retirer.
+          tenant = spawn(process.execPath, ['-e', 'console.log(1);setInterval(()=>{},1e3)'], {
+            cwd: passage,
+            windowsHide: true
+          })
+          await new Promise((pret) => tenant?.stdout?.once('data', pret))
+          throw new Error('git add coupé après 120 s')
+        }
+      )
+      await expect(essai).rejects.toThrow('git add coupé après 120 s')
+    } finally {
+      const fini = new Promise((sorti) => tenant?.once('exit', sorti))
+      tenant?.kill()
+      await fini
+      dossiers.push(copie, passage)
+    }
   })
 })
 

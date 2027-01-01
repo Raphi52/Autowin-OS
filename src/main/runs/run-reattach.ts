@@ -150,6 +150,30 @@ function hasCertifiedSuccessfulRelayExit(agent: { journalPath?: string } | undef
   return Boolean(agent?.journalPath && survivableExitCode(agent.journalPath) === 0)
 }
 
+/**
+ * Le dernier agent du run a fini, preuve à l'appui : il ne lui reste que les contrôles et l'envoi,
+ * qui ont leur propre file par projet. Un tel run n'a pas à attendre une place de reprise, que
+ * d'autres gardent jusqu'à leur fin (des lots finis sont restés retenus plus de deux heures).
+ * Au moindre doute (sortie non prouvée, refus de quota, étape restante, panel), il garde sa place.
+ */
+export function resteSeulementALivrer(
+  state: Pick<OrchestrationRunState, 'agents' | 'executionQuote'>
+): boolean {
+  const derniereEtape = state.executionQuote?.phases.at(-1)
+  const actifs = (state.agents ?? []).filter((agent) => agent.active === true)
+  return (
+    derniereEtape !== undefined &&
+    actifs.length > 0 &&
+    actifs.every(
+      (agent) =>
+        agent.phase === derniereEtape &&
+        agent.fanOut !== true &&
+        hasCertifiedSuccessfulRelayExit(agent) &&
+        !hasCertifiedFailedRelayExit(agent)
+    )
+  )
+}
+
 function hasUncertainActiveAgent(
   state: Pick<OrchestrationRunState, 'agents'>,
   liveness: RunLiveness,

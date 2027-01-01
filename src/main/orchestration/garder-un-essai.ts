@@ -76,7 +76,9 @@ export async function avecUneCopieDeLIndex<T>(
     if (existsSync(indexReel)) copyFileSync(indexReel, env.GIT_INDEX_FILE)
     return await faire({ env, indexReel })
   } finally {
-    await supprimerArbreAsync(temporaire)
+    // Un git coupé par son délai peut tenir encore ce dossier : l'échec du ménage ne doit pas remplacer
+    // l'erreur de `faire`, seule à dire la cause. Le dossier, unique, ne gêne pas l'essai suivant.
+    await supprimerArbreAsync(temporaire).catch(() => undefined)
   }
 }
 

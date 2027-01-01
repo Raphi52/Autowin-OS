@@ -378,6 +378,7 @@ import { BrainSearchCoordinator } from './viz/brain-search-coordinator'
 import { appendBrainTrace, flushBrainTraces, readBrainTraces } from './activity/brain-trace-spool'
 import {
   releverDatesDesJournaux,
+  resteSeulementALivrer,
   resumeActionFor,
   runIsProducing,
   runJournalProgressMark,
@@ -2795,11 +2796,15 @@ app.whenReady().then(async () => {
     )
   const startupResumeQueue = new StartupResumeQueue(FILS_EN_PARALLELE_MAX)
   const mettreEnFile = (tache: () => Promise<void>, run: OrchestrationRunState): Promise<void> =>
-    startupResumeQueue.enqueue(async () => {
-      // Le run reste reprenable sur le disque : un redémarrage le retrouve.
-      await activeChatTurns.departs.passer()
-      await tache()
-    }, run.conversationId)
+    startupResumeQueue.enqueue(
+      async () => {
+        // Le run reste reprenable sur le disque : un redémarrage le retrouve.
+        await activeChatTurns.departs.passer()
+        await tache()
+      },
+      run.conversationId,
+      resteSeulementALivrer(run)
+    )
 
   // « REPRENDRE TOUT » A LA DEMANDE. Le demarrage ne relance que ce qu'il trouve AU BOOT ; un run
   // interrompu plus tard restait a reprendre conversation par conversation. Ce bouton refait le

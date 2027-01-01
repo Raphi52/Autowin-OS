@@ -30,7 +30,8 @@ export class StartupResumeQueue {
   /**
    * `fil` : deux reprises du même fil ne tournent jamais ensemble, sans retenir les autres fils.
    * `horsPlaces` : un message tapé par une personne n'attend pas la fin des tours des autres fils,
-   * comme hors redémarrage ; seul l'écart entre deux départs vaut pour lui.
+   * comme hors redémarrage ; seul l'écart entre deux départs vaut pour lui. Un run dont le dernier
+   * agent a fini en profite aussi (`resteSeulementALivrer`).
    */
   async enqueue(task: () => Promise<void>, fil?: string, horsPlaces = false): Promise<void> {
     await new Promise<void>((partir) => {

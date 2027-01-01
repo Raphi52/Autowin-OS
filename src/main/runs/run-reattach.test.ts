@@ -2881,6 +2881,9 @@ describe('câblage — le démarrage consulte la garde avant de relancer', () =>
     const attendues = chercher(mise.arguments![0]!, ts.isAwaitExpression)
     expect(attendues.filter((a) => appels(a, tache!).length === 1)).toHaveLength(1)
     expect(evaluer(mise.arguments![1]!, { [run!]: { conversationId: 'conv-7' } })).toBe('conv-7')
+    // Un run qui n'a plus qu'à être livré n'attend pas de place : la file le sait par son troisième argument.
+    const [livraison] = appels(mise.arguments![2]!, 'resteSeulementALivrer')
+    expect(livraison!.arguments!.map((a) => a.getText())).toEqual([run])
   })
 
   /*
