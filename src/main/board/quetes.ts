@@ -28,7 +28,10 @@ import type { ConversationPourLaCarte, MessageStockePourLaCarte } from './carte-
 const JOUR_MS = 24 * 60 * 60 * 1000
 /** Au-delà, une quête sans signe de vie n'aide plus à savoir où on en est. */
 export const FENETRE_DES_QUETES_MS = 30 * JOUR_MS
-const TITRE_MAX = 64
+/** Un titre de cette longueur tient sur deux lignes du panneau. */
+const TITRE_VISE = 64
+/** Jusqu'où aller pour finir l'idée : au-delà, mieux vaut une coupe annoncée par « … ». */
+const TITRE_MAX = 90
 const TRANCHE_MS = 12
 
 export type ConversationPourLesQuetes = ConversationPourLaCarte & {
@@ -40,7 +43,7 @@ export type ConversationPourLesQuetes = ConversationPourLaCarte & {
 export const MESSAGE_DE_MACHINE =
   /^\s*(?:\[Reprise automatique\]|RÉVEIL DU PLAN DE LOTS\b|Ordre de conv-\d+ \(message )/u
 /** Le message qui lance un lot est une consigne d'agent : le nom du lot dit mieux ce qu'il fait. */
-const TITRE_DE_LOT = /^Lot \d+\/\d+ — (.+)$/u
+const TITRE_DE_LOT = /^Lot \d+(?:\/\d+)? — (.+)$/u
 
 const ETATS: Record<DemandeDeLaCarte['statut'], EtatDEtape> = {
   prouve: 'faite',
@@ -58,43 +61,113 @@ export interface LectureDeLaDemande {
   idees: string[]
 }
 
+/** « conv-474 », « package-lock.json » : un nom propre à l'app ou à un fichier s'écrit tel quel. */
 const majuscule = (texte: string): string =>
-  texte.charAt(0).toLocaleUpperCase('fr') + texte.slice(1)
+  /^[^\s'’]*(?:\d|\.\p{L})/u.test(texte)
+    ? texte
+    : texte.charAt(0).toLocaleUpperCase('fr') + texte.slice(1)
 
-/** Une coupe laisse parfois un mot de liaison, ou une parenthèse jamais refermée. */
+/** Une coupe laisse parfois un mot de liaison, une parenthèse ou un guillemet jamais refermé. */
 function finPropre(titre: string): string {
   return titre
     .replace(/\s*\([^)]*$/u, '')
+    .replace(/\s*«[^»]*$/u, '')
     .replace(
-      /(?:\s+(?:et|ou|de|du|des|d['’]|la|le|les|l['’]|à|au|aux|pour|sur|dans|par|un|une|puis))+$/iu,
+      /(?:\s+(?:et|ou|de|du|des|la|le|les|à|au|aux|pour|sur|dans|par|un|une|en|avec|sans|que|qui|ce|cet|cette|ces|ne|puis|\p{L}{1,2}['’]))+$/iu,
       ''
     )
-    .replace(/[\s.,;:·«]+$/u, '')
+    .replace(/[\s.,;:·«…]+$/u, '')
+}
+
+/** « C:\…\js\page.js » : le nom du fichier suffit à le reconnaître. Un dossier peut porter une espace. */
+const CHEMIN_WINDOWS = /\b\p{Lu}:\\(?:[^\\:*?"<>|\n]+\\)*([^\\:*?"<>|\s,;()]+)/gu
+const CHEMIN_DU_DEPOT = /(?<![\w./:-])(?:[\w.-]+\/){2,}([\w.-]*\w)/gu
+/** Les commandes en tête, seules ou liées : « /frame et /scout pour … », « /git : … ». */
+const COMMANDES_EN_TETE =
+  /^(?:\/\p{L}[\p{L}\d-]*(?:\s+(?:et|puis)(?=\s+\/))?\s+)+(?:(?:pour(?=\s+\p{L}+(?:er|ir|re)\b)|:)\s*)?/u
+/** Ajoutés par le panneau des candidats au nom du lot : sa voie, son geste, le compte des autres pistes. */
+const VOIE_DU_LOT = /^(?:À cadrer|Direct) — (?:\p{Lu}{4,} · )?/u
+const AUTRES_PISTES = /\s*\(\+\d+\)$/u
+
+/** Le texte débarrassé de ce qui ne dit rien du sujet : commande, balise, puce, dossiers d'un chemin. */
+function texteDuTitre(texte: string): string {
+  return sansMiseEnForme(texte)
+    .replace(/\[([^\]]+)\]\([^)]*\)/gu, '$1')
+    .replace(/<\/?\p{L}[^<>]*>/gu, ' ')
+    .trim()
+    .replace(/^(?:[\p{Extended_Pictographic}\uFE0F\s]|\d+[.)]\s)+/u, '')
+    .replace(COMMANDES_EN_TETE, '')
+    .replace(VOIE_DU_LOT, '')
+    .replace(AUTRES_PISTES, '')
+    .replace(CHEMIN_WINDOWS, '$1')
+    .replace(CHEMIN_DU_DEPOT, '$1')
+    .replace(/([.:;!?])?\s*\n\s*\n\s*/gu, (_, signe?: string) => `${signe ?? '.'} `)
+    .replace(/\s+/gu, ' ')
+    .trim()
 }
 
 /**
- * Un titre court : entier s'il tient, sinon coupé à la première articulation de la phrase assez loin du
- * début pour dire quelque chose, jamais au milieu d'un mot.
+ * Le nom d'un lot, lu sur le titre de son fil. Des fils déjà ouverts l'ont coupé au milieu d'un mot : le
+ * message qui a lancé le lot le porte en entier, la fin de sa ligne le complète.
  */
-export function titreCourt(texte: string, max = TITRE_MAX): string {
-  const net = sansMiseEnForme(texte)
-    .replace(/\[([^\]]+)\]\([^)]*\)/gu, '$1')
-    .replace(/\s+/gu, ' ')
-    .replace(/^\/\p{L}[\p{L}\d-]*\s+/u, '')
-    .trim()
-  let titre = net
-  if (net.length > max) {
-    const articulations = [...net.matchAll(/\s*[:;]\s|\.(?=\s)|(?<=[!?])\s|,\s|\s\(/gu)]
-    const fort = articulations.find(
-      (a) => a.index >= 18 && /[:;.\s]/u.test(a[0][0]) && a[0] !== ' ('
-    )
-    const faible = articulations.filter((a) => a.index >= 20 && a.index <= max).at(-1)
-    const fin = fort && fort.index <= max ? fort.index : faible?.index
-    titre = finPropre(net.slice(0, fin ?? max).replace(fin ? /$/u : /\s+\S*$/u, ''))
-    if (!fin) titre += '…'
-  }
-  return majuscule(titre.replace(/(?<!…)[\s.,;:]+$/u, ''))
+function nomDuLot(demande: DemandeDeLaCarte): string | undefined {
+  const nom = TITRE_DE_LOT.exec(demande.conversationTitre)?.[1]
+    ?.replace(AUTRES_PISTES, '')
+    .replace(/^(?:À cadrer|Direct) — /u, '')
+  if (!nom) return undefined
+  const debut = nom.replace(/…$/u, '')
+  const ligne = sansMiseEnForme(demande.texte ?? '')
+    .split('\n')
+    .find((l) => l.includes(debut))
+  return ligne ? ligne.slice(ligne.indexOf(debut)) : nom
 }
+
+/** « Quand je fais un lot, … » : coupée à cette première virgule, la phrase perd ce qu'elle demande. */
+const DEBUT_EN_SUSPENS =
+  /^(?:quand|lorsque|si|après|avant|pour|une fois|dans|au|aux|avec|sans|depuis|comme|ici|d['’]abord)(?![\p{L}-])/iu
+/** Devant ces mots, la phrase qui précède se tient seule. */
+const LIAISON =
+  /\s(?=(?:pour|afin|avant|avec|sans|dont|parce|car|puis|et(?!\s\d)|mais|plutôt|(?<!\b(?:ce|ceux|celui|celle|celles)\s)qui|au lieu|en\s\p{L}+ant)(?!\p{L}))/giu
+
+/**
+ * Un titre court : entier s'il tient, sinon coupé là où la phrase s'articule. Une fin de phrase d'abord,
+ * puis une virgule, puis une liaison ; « … » seulement quand aucune ne se présente. Une annonce trop
+ * brève avant deux-points (« Corriger Rendements : … ») garde ce qu'elle annonce.
+ */
+export function titreCourt(texte: string): string {
+  const net = texteDuTitre(texte)
+  return majuscule(raccourcir(net).replace(/(?<!…)[\s.,;:]+$/u, ''))
+}
+
+function raccourcir(net: string): string {
+  if (net.length <= TITRE_VISE) return net
+  // Ni dans une citation ni dans une parenthèse : ce qui précède y resterait ouvert.
+  const plan = net.replace(
+    /«[^»]*»|\([^)]*\)|"[^"]*"|“[^”]*”/gu,
+    (groupe) => groupe[0] + '_'.repeat(groupe.length - 1)
+  )
+  const places = (motif: RegExp): number[] => [...plan.matchAll(motif)].map((m) => m.index)
+  const finDePhrase = [
+    ...places(/\s*;\s|\.(?=\s)|(?<=[!?])\s/gu).filter((i) => i >= 18),
+    ...places(/\s*:\s/gu).filter((i) => i >= 40)
+  ].sort((a, b) => a - b)
+  const enSuspens = DEBUT_EN_SUSPENS.test(net)
+  const virgules = places(/(?<!\d),\s|,\s(?!\d)/gu).slice(enSuspens ? 1 : 0)
+  const parentheses = enSuspens ? [] : places(/\s\(/gu)
+  const pauses = [...virgules, ...parentheses].filter((i) => i >= 28).sort((a, b) => a - b)
+  const liaisons = places(LIAISON).filter((i) => i >= 30)
+  const fin =
+    finDePhrase.find((i) => i <= TITRE_VISE) ??
+    pauses.findLast((i) => i <= TITRE_VISE) ??
+    [...finDePhrase, ...pauses].sort((a, b) => a - b).find((i) => i <= TITRE_MAX) ??
+    (net.length <= TITRE_MAX ? net.length : liaisons.findLast((i) => i <= TITRE_MAX))
+  if (fin === net.length) return net
+  if (fin !== undefined) return finPropre(net.slice(0, fin))
+  return `${finPropre(net.slice(0, TITRE_MAX).replace(/\s+\S*$/u, ''))}…`
+}
+
+/** « /git », « Finis tout », « Affiner le 4 » : hors de son fil, ce titre ne dit pas de quoi il s'agit. */
+const tropVague = (titre: string): boolean => (titre.match(/\p{L}{2,}/gu) ?? []).length < 3
 
 /** La phrase comprise, sans ses guillemets ; ceux qu'elle contient sont gardés. */
 function phraseComprise(annonce: string): string {
@@ -109,7 +182,7 @@ function phraseComprise(annonce: string): string {
 }
 
 const DIT_RIEN =
-  /^(?:(?:plus\s+)?rien\b|aucune?\b(?!.*\bsauf\b)|tout\s+(?:ce\s+que|est)\b|néant\b|—\s*$)/iu
+  /^(?:(?:plus\s+)?rien\b|[^:]*:\s*rien\.?$|aucune?\b(?!.*\bsauf\b)|tout\s+(?:ce\s+que|est)\b|néant\b|—\s*$)/iu
 /**
  * Ce que le constat de la carte prouve, en une nature que l'écran sait dire : une ligne de commande ou un
  * coût n'apprennent rien à qui relit son travail. Le constat entier reste joint.
@@ -241,17 +314,12 @@ function assembler(
   const humaines = vecues.filter((v) => !v.machine)
   if (!humaines.length) return null
   const derniere = vecues[vecues.length - 1]
-  const premiere = humaines[0]
   // Un échec que la demande suivante a repris n'est plus à reprendre : il bloquerait la quête à jamais.
   const derniereHumaine = humaines[humaines.length - 1]
   const texteDe = ({ demande, lecture }: Vecue): string =>
-    redigerTexte(
-      lecture.compris ??
-        TITRE_DE_LOT.exec(demande.conversationTitre)?.[1] ??
-        demande.texte ??
-        demande.titre
-    )
+    redigerTexte(lecture.compris ?? nomDuLot(demande) ?? demande.texte ?? demande.titre)
   const titreDe = (v: Vecue): string => titreCourt(texteDe(v))
+  const titres = humaines.map(titreDe)
   // Un tour qui travaille encore n'a rien conclu : les idées sont celles de la dernière conclusion.
   const conclue = vecues.findLast((v) => v.lecture.suites)
   const enCours = vecues.filter((v) => v.demande.statut === 'en-cours').map(texteDe)
@@ -265,7 +333,7 @@ function assembler(
     titre:
       conversation.origineTitre === 'utilisateur'
         ? redigerTexte(conversation.title)
-        : titreDe(premiere),
+        : (titres.find((titre) => !tropVague(titre)) ?? titres[0]),
     projet,
     conversationId: derniere.demande.conversationId,
     etapes: [

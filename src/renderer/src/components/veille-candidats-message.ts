@@ -446,7 +446,8 @@ const sansMiseEnForme = (texte: string): string => texte.replace(/\*\*|`/gu, '')
 
 /** Le titre du fil du lot : sa voie, et ce qu'il traite. */
 function titreDuLot(lot: LotDeLancement): string {
-  const premier = sansMiseEnForme(lot.candidats[0]!.titre).slice(0, 56)
+  const entier = sansMiseEnForme(lot.candidats[0]!.titre)
+  const premier = entier.length <= 56 ? entier : `${entier.slice(0, 56).replace(/\s+\S*$/u, '')}…`
   const autres = lot.candidats.length - 1
   return `${lot.voie === 'directe' ? 'Direct' : 'À cadrer'} — ${premier}${autres > 0 ? ` (+${autres})` : ''}`
 }

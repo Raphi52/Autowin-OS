@@ -91,9 +91,12 @@ class Demarrage(unittest.TestCase):
             patch = mock.patch.object(lanceur, nom, valeur)
             patch.start()
             self.addCleanup(patch.stop)
-        chemin = mock.patch.dict(os.environ, {"PATH": f"{outils}{os.pathsep}{os.environ['PATH']}"})
-        chemin.start()
-        self.addCleanup(chemin.stop)
+        environnement = mock.patch.dict(os.environ, {"PATH": f"{outils}{os.pathsep}{os.environ['PATH']}"})
+        environnement.start()
+        self.addCleanup(environnement.stop)
+        # Pose par le lanceur de l'app d'ou part le test : il ferait attendre 60 s puis forcer le verrou.
+        os.environ.pop("AUTOWIN_DEV_RESTART", None)
+        self.addCleanup(self.finir_le_processus)
         self.npm_lance = self.depot / ".autowin-data/npm.txt"
 
     def git(self, dossier: Path, *args: str) -> str:
@@ -117,6 +120,12 @@ class Demarrage(unittest.TestCase):
     def sources(self) -> float:
         EVENEMENTS.append("sources")
         return lanceur.mtime_max([self.depot / "src"])
+
+    def finir_le_processus(self) -> None:
+        """Windows rend le verrou a la fin du lanceur ; ici, les lancements partagent un seul processus."""
+        if lanceur._verrou:
+            lanceur._fermer_handle(lanceur._verrou)
+        lanceur._verrou = None
 
     def journal(self) -> str:
         return lanceur.JOURNAL.read_text(encoding="utf-8")
@@ -144,7 +153,9 @@ class Demarrage(unittest.TestCase):
         self.attendre_le_telechargement()
         self.assertEqual(self.tete("origin/main"), recent, "le plus recent se telecharge pendant que l'app tourne")
         self.npm_lance.unlink()
-        self.assertEqual(lanceur.main(), 0)
+        self.assertEqual(lanceur.main(), 2, "un lanceur encore vivant refuse le second")
+        self.finir_le_processus()
+        self.assertEqual(lanceur.main(), 0, self.journal())
         self.assertEqual(self.tete(), recent, "et s'applique au lancement suivant")
 
     def test_un_github_muet_ne_retarde_rien(self) -> None:

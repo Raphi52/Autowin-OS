@@ -86,6 +86,14 @@ describe('selectionAPlanifier — la sélection devient un plan lisible', () => 
     expect(plan.lots[1]!.fichiers).toContain('src/main/bureau/navigateur-integre.ts')
   })
 
+  it('un titre de piste trop long se coupe entre deux mots, et le dit', () => {
+    const titre = 'Une file d’attente commune pour les tests de tous les fils ouverts'
+    const plan = selectionAPlanifier(
+      planDeLancement([{ titre, type: 'fix', url: 'src/main/a.ts:1', how: 'Borner.' }])
+    )
+    expect(plan.lots[0]!.titre).toMatch(/les tests de tous les…$/u)
+  })
+
   it('les pistes aux fichiers communs sont annoncées : le plan les fera passer l’une après l’autre', () => {
     const lot = (titre: string): CandidatAffiche => ({
       titre,
