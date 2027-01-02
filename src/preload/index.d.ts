@@ -681,6 +681,23 @@ interface ChatApi {
   }) => Promise<CarteDesBesoins>
   /** L'onglet « Quêtes » : le travail de tous les fils en checklists, sans modèle. */
   quetes: () => Promise<import('../shared/quetes').Quete[]>
+  /** Les quêtes qu'un modèle propose après avoir étudié un projet ; l'ouvrir peut lancer une étude. */
+  quetesProposees: () => Promise<import('../shared/quetes-proposees').ProjetAQuetes[]>
+  quetesProposeesEtudier: (
+    cle: string
+  ) => Promise<import('../shared/quetes-proposees').ProjetAQuetes[]>
+  quetesProposeesEcarter: (
+    cle: string,
+    id: string
+  ) => Promise<import('../shared/quetes-proposees').ProjetAQuetes[]>
+  quetesProposeesLancer: (
+    cle: string,
+    id: string
+  ) => Promise<import('../shared/quetes-proposees').ProjetAQuetes[]>
+  quetesProposeesEnchainer: (
+    cle: string,
+    oui: boolean
+  ) => Promise<import('../shared/quetes-proposees').ProjetAQuetes[]>
   /** La ville de l'Accueil : par projet, les demandes et les fichiers qu'elles ont écrits. */
   ville: () => Promise<import('../shared/ville').VilleDuPoste>
   /** La dernière ville mesurée sur ce poste, rendue sans calcul ; `null` si aucune n'est gardée. */

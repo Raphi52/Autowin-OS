@@ -1,0 +1,138 @@
+/* Le chemin d'un projet, dans l'onglet « Quêtes » : la quête du moment, puis les suivantes repliées. */
+.proposees {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.proposees h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.quetes .proposees-actualiser {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+.quetes .proposees button:disabled {
+  color: var(--text-dim);
+  text-decoration: none;
+  cursor: default;
+}
+.proposees select {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-1);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.proposees p {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.proposees-ideal {
+  color: var(--text-dim);
+  font-size: 13px;
+  text-wrap: pretty;
+}
+.proposees-etat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+/* Les six moments d'un projet : ce qui est derrière, où l'on est, ce qui vient. */
+.chemin-moment {
+  margin-top: 10px;
+}
+.chemin-pas {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.chemin-pas i {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.chemin-pas i[data-pas='fait'] {
+  background: color-mix(in srgb, var(--gold) 45%, transparent);
+}
+.chemin-pas i[data-pas='ici'] {
+  background: var(--gold);
+}
+.chemin-moment b[data-etat='a-toi'] {
+  color: var(--warn);
+}
+.chemin-moment b[data-etat='bloquee'] {
+  color: var(--err);
+}
+.chemin-titre {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.chemin-moment p,
+.chemin-moment ol,
+.proposees details {
+  font-size: 13px;
+}
+.chemin-moment p {
+  white-space: pre-line;
+}
+.quetes .proposees .chemin-lancer {
+  color: var(--text);
+  font-weight: 600;
+}
+.chemin-enchainer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+.chemin-enchainer input {
+  accent-color: var(--gold);
+}
+.proposees > details > summary,
+.chemin-moment > details > summary {
+  padding: 4px 0;
+  color: var(--text-dim);
+}
+.chemin-ensuite li li {
+  padding: 2px 0;
+}
+.chemin-ensuite > ul > li {
+  padding: 5px 0 5px 12px;
+}
+.chemin-ensuite li summary > span {
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.chemin-ensuite li summary small {
+  display: block;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.chemin-ensuite li summary b {
+  color: var(--gold);
+  font-weight: 600;
+}
+.proposees summary {
+  cursor: pointer;
+}
+.quetes .proposees ol {
+  margin: 6px 0;
+  padding-left: 20px;
+  list-style: decimal;
+}
+.proposees ol li {
+  padding: 2px 0;
+}

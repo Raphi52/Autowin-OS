@@ -13,6 +13,7 @@ import * as chatExecution from './chat-execution'
 import * as chatFil from './chat-fil'
 import * as chatFilsEtLots from './chat-fils-et-lots'
 import * as quetes from './quetes'
+import * as quetesProposees from './quetes-proposees'
 import * as chatPanneaux from './chat-panneaux'
 import * as equipe from './equipe'
 import * as barriereErreur from './barriere-erreur'
@@ -62,6 +63,7 @@ const TABLES: Readonly<Record<string, TableDEcran>> = {
   settings,
   'chat-fils-et-lots': chatFilsEtLots,
   quetes,
+  'quetes-proposees': quetesProposees,
   'reglages-et-decor': reglagesEtDecor,
   'hors-electron': horsElectron,
   'barriere-erreur': barriereErreur

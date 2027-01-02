@@ -34,6 +34,10 @@ export type AppelCourt =
   | 'condenseBrain'
   /** Titre du commit d'un fil fini, publié sans tour de modèle (git-apres-fil-sans-tour.ts). */
   | 'messageDeCommit'
+  /** Les quêtes proposées à un projet (`board/quetes-proposees.ts`) : en lecture seule, compté au scout. */
+  | 'etudeDeProjet'
+  /** Ce qu'un message de l'utilisateur change à ces quêtes (`board/recalage-des-quetes.ts`). */
+  | 'recalageDesQuetes'
 
 /** Longueur gardée de l'issue : de quoi lire un format inattendu, pas de quoi recopier un texte. */
 const ISSUE_MAX = 160
