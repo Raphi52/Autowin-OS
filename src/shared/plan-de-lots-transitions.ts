@@ -597,6 +597,9 @@ export function noterFinDeTour(
   if (rattrapage && resultat.etat !== 'fait') return { plan, effet: 'deja-note', lot }
   let suivant = avecLot(plan, lot.rang, {
     ...resultat,
+    // Le lancement rend la main avant de connaître le tour : sans lui, un essai précédent refusé
+    // décidait à la place de celui-ci (`suivreLesPublications`).
+    tour: issue.tour ?? lot.tour,
     fin: maintenant,
     repriseEnFile: undefined,
     agentAdopte: undefined,

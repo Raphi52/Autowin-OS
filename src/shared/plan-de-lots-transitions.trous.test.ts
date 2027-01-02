@@ -326,6 +326,34 @@ describe('suivreLesPublications : le travail gardé de côté qui finit par entr
     ).toEqual([])
   })
 
+  it('l’essai précédent refusé ne met pas en échec le lot dont le nouvel essai vient d’entrer', () => {
+    // Le lancement rend la main sans identifiant de tour : seule la fin du tour le donne.
+    const enCours = lots([{ etat: 'en-cours', fil: 'conv-10', tour: undefined }])
+    const fini = noterFinDeTour(
+      enCours,
+      'conv-10',
+      {
+        ok: true,
+        tour: 'tour-2',
+        echecOrchestration: 'blocage d’intégration: base-dirty — fichiers en cause: a.ts'
+      },
+      60
+    ).plan
+    expect(fini.lots[0].etat).toBe('attend-publication')
+    const ancien = run('a', {
+      publication: 'blocked',
+      plusDeReprise: true,
+      detail: 'tests rouges',
+      startedAtMs: 1
+    })
+    const nouveau = (publication: string): never =>
+      run('b', { turnId: 'tour-2', publication, verdict: 'green', startedAtMs: 2 })
+    const attente = suivreLesPublications(fini, [ancien, nouveau('pending')], 70)
+    expect(attente).toMatchObject({ publies: [], arretes: [] })
+    const entre = suivreLesPublications(attente.plan, [ancien, nouveau('complete')], 80)
+    expect(entre).toMatchObject({ publies: [1], arretes: [] })
+  })
+
   it('un envoi à reprendre n’écoute que l’activité de son envoi', () => {
     const p = attend({ raison: RAISON_ENVOI_A_REPRENDRE })
     const publie = { publication: 'published', verdict: 'green' }
