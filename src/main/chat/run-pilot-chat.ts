@@ -64,7 +64,7 @@ import {
   rendreUltrathinkTape,
   suivreLeTour
 } from './ultrathink-du-tour'
-import type { IssueDuTour } from '../../shared/plan-de-lots'
+import type { IssueDuTour, RougeALEntree } from '../../shared/plan-de-lots-contrats'
 import { solderOrientationsDuFil } from '../conversations/orientations-en-cours-app'
 import { originesDesOrientations } from '../../shared/orientations-en-cours'
 import { DepensesDuPilote, TraceDuPilote } from './pilot-activite'
@@ -162,6 +162,8 @@ export type RunPilotChat = (
   verification?: { complete: boolean; evidence: string }
   /** Erreur de l'`orchestrate` du tour quand il a échoué (le tour, lui, reste `ok`). */
   echecOrchestration?: string
+  /** Cet échec est un contrôle d'entrée rouge (`controle-lot-direct.ts`). */
+  rougeALEntree?: RougeALEntree
   /** Un `orchestrate` du tour a été validé par le contrôle final (`outcome.status === 'succeeded'`). */
   orchestrationReussie?: boolean
   resolvedModel?: string
@@ -1283,6 +1285,7 @@ export function issueDuResultat(resultat: Awaited<ReturnType<RunPilotChat>>): Is
     ...(resultat.error ? { erreur: resultat.error } : {}),
     ...(resultat.text ? { texte: resultat.text } : {}),
     ...(resultat.echecOrchestration ? { echecOrchestration: resultat.echecOrchestration } : {}),
+    ...(resultat.rougeALEntree ? { rougeALEntree: resultat.rougeALEntree } : {}),
     ...(resultat.orchestrationReussie ? { orchestrationReussie: true } : {})
   }
 }

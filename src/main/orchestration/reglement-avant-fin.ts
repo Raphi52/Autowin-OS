@@ -4,6 +4,7 @@ import {
   phraseDuConflitRegle,
   type RepriseDuBuild
 } from '../store/reglement-de-conflit'
+import type { DemandeDeCorrection } from '../store/rouge-a-la-fusion'
 import type { ExecutionQuote } from './execution-quote'
 import {
   costOfTrace,
@@ -28,12 +29,8 @@ export function accorderUnAppelDePlus({ limits }: Pick<ExecutionQuote, 'limits'>
   limits.maxAgents += 1
 }
 
-/**
- * Avant la fin d'un travail validé : si la branche principale a changé les mêmes lignes, l'agent qui
- * l'a écrit règle ces zones. Rend la raison quand le conflit n'a pas pu être réglé : le refus habituel
- * suit alors, avec elle. Rejette si l'utilisateur arrête le travail.
- */
-export async function reglerAvantLaFin(e: {
+/** De quoi rappeler l'agent qui a écrit un travail validé, et compter son appel. */
+interface RappelDeLAgent {
   worktrees?: RunWorktrees
   runId: string
   task: string
@@ -42,21 +39,20 @@ export async function reglerAvantLaFin(e: {
   signal?: AbortSignal
   quote?: ExecutionQuote
   onStep?: (step: OrchestrationStep) => void
-}): Promise<string | undefined> {
-  const { result, reprendre, quote } = e
+}
+
+/**
+ * Avant la fin d'un travail validé : si la branche principale a changé les mêmes lignes, l'agent qui
+ * l'a écrit règle ces zones. Rend la raison quand le conflit n'a pas pu être réglé : le refus habituel
+ * suit alors, avec elle. Rejette si l'utilisateur arrête le travail.
+ */
+export async function reglerAvantLaFin(e: RappelDeLAgent): Promise<string | undefined> {
+  const { result } = e
   if (!e.worktrees?.reglerLeConflit) return undefined
   const issue = await e.worktrees.reglerLeConflit(e.runId, {
     task: e.task,
     preuves: commandesDePreuve(result.phaseOutputs.flatMap((p) => p.executionEvidence ?? [])),
-    ...(reprendre
-      ? {
-          reprendre: (consigne, signal) => {
-            if (quote) accorderUnAppelDePlus(quote)
-            return reprendre(consigne, signal)
-          }
-        }
-      : {}),
-    ...(e.signal ? { signal: e.signal } : {})
+    ...repriseAccordee(e)
   })
   // Un règlement refusé a été payé lui aussi.
   result.costUsd = costOfTrace(result.trace)
@@ -65,14 +61,64 @@ export async function reglerAvantLaFin(e: {
     issue.etat === 'regle'
       ? detailDuConflitRegle(issue.conflit)
       : `Conflit non réglé avant l’entrée : ${issue.motif}.`
-  const etape: OrchestrationStep = { step: 'gate', role: 'gate', detail, auJournal: true }
-  result.trace.push(etape)
-  e.onStep?.(etape)
+  noterLEtape(e, detail)
   if (issue.etat === 'refuse') return detail
   // Un second règlement, après l'attente dans la file, s'ajoute au premier.
   const phrase = phraseDuConflitRegle(issue.conflit)
   result.conflitRegle = result.conflitRegle ? `${result.conflitRegle}\n${phrase}` : phrase
   return undefined
+}
+
+/**
+ * Le contrôle d'entrée est rouge : l'agent qui a écrit le travail le corrige dans sa copie. `motif` :
+ * pourquoi il n'a pas pu, à joindre au refus. Rejette si l'utilisateur arrête le travail.
+ */
+export async function corrigerAvantLaFin(
+  e: RappelDeLAgent,
+  rouge: string | undefined
+): Promise<{ issue: 'corrige' | 'conflit' } | { motif?: string }> {
+  if (!e.worktrees?.corrigerLeRouge) return {}
+  const issue = await e.worktrees.corrigerLeRouge(e.runId, {
+    task: e.task,
+    ...(rouge ? { detail: rouge } : {}),
+    ...repriseAccordee(e)
+  })
+  e.result.costUsd = costOfTrace(e.result.trace)
+  if (issue.etat === 'conflit') return { issue: 'conflit' }
+  if (issue.etat === 'corrige') {
+    noterLEtape(
+      e,
+      'Rouge à l’entrée rendu à l’agent, qui a fini sa correction : le contrôle est rejoué.'
+    )
+    return { issue: 'corrige' }
+  }
+  const motif = `Rouge non corrigé avant l’entrée : ${issue.motif}.`
+  noterLEtape(e, motif)
+  return { motif }
+}
+
+function repriseAccordee({
+  reprendre,
+  quote,
+  signal
+}: RappelDeLAgent): Pick<DemandeDeCorrection, 'reprendre' | 'signal'> {
+  return {
+    ...(reprendre
+      ? {
+          reprendre: (...args) => {
+            if (quote) accorderUnAppelDePlus(quote)
+            return reprendre(...args)
+          }
+        }
+      : {}),
+    ...(signal ? { signal } : {})
+  }
+}
+
+function noterLEtape(e: RappelDeLAgent, detail: string): void {
+  const etape: OrchestrationStep = { step: 'gate', role: 'gate', detail, auJournal: true }
+  e.result.trace.push(etape)
+  e.onStep?.(etape)
 }
 
 /** Un conflit réglé n'est annoncé que si le travail est vraiment entré. */

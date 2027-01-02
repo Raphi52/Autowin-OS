@@ -29,7 +29,9 @@ const MARQUE_LIGNE_RETIREE = 'AUTOWIN_LIGNE_RETIREE:'
 /** Reprend la session qui a écrit le travail. Rejette si l'appel échoue ou si le signal tombe. */
 export type RepriseDuBuild = (
   consigne: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  /** Ce que la fiche du travail dit de cet appel ; un règlement de conflit, par défaut. */
+  geste?: string
 ) => Promise<{ texte: string; preuves: readonly ExecutionEvidence[] }>
 
 interface ZonesDUnFichier {
@@ -65,9 +67,9 @@ export interface DemandeDeReglement {
 }
 
 /** Un refus attendu, distinct d'une panne : son message est écrit pour l'utilisateur. */
-class ReglementRefuse extends Error {}
+export class ReglementRefuse extends Error {}
 
-async function git(
+export async function git(
   args: readonly string[],
   cwd: string,
   encoding: BufferEncoding = 'utf8',
@@ -84,7 +86,7 @@ async function git(
   return stdout
 }
 
-const gitLigne = async (args: readonly string[], cwd: string): Promise<string> =>
+export const gitLigne = async (args: readonly string[], cwd: string): Promise<string> =>
   (await git(args, cwd)).trim()
 
 const listeZ = (sortie: string): string[] => sortie.split('\0').filter(Boolean)
@@ -309,7 +311,7 @@ function consigneDeReglement(conflit: Conflit, preuves: readonly string[]): stri
 }
 
 /** Rend la copie à son état d'avant et le VÉRIFIE : le prochain commit de l'app partirait sinon d'un mélange. */
-async function rendreLaCopie(copie: string, avant: string): Promise<void> {
+export async function rendreLaCopie(copie: string, avant: string): Promise<void> {
   await git(['reset', '--hard', avant], copie)
   await git(['clean', '-fd'], copie)
   const tete = await gitLigne(['rev-parse', 'HEAD'], copie)
@@ -333,7 +335,11 @@ export async function rendreUnReglementInterrompu(
 }
 
 /** Le travail de la copie devient un commit, par les crochets du dépôt, comme en fin de travail. */
-async function enregistrerLeTravail(copie: string, runId: string, task?: string): Promise<string> {
+export async function enregistrerLeTravail(
+  copie: string,
+  runId: string,
+  task?: string
+): Promise<string> {
   if (await gitLigne(['status', '--porcelain'], copie)) {
     await git(['add', '-A'], copie)
     const message = messageCommitAgent(runId, task, texteReserve(copie))
@@ -342,7 +348,7 @@ async function enregistrerLeTravail(copie: string, runId: string, task?: string)
   return gitLigne(['rev-parse', 'HEAD'], copie)
 }
 
-async function commettre(copie: string, message: string): Promise<void> {
+export async function commettre(copie: string, message: string): Promise<void> {
   try {
     await git(['-c', 'commit.gpgsign=false', 'commit', '-q', '-m', message], copie)
   } catch (erreur) {
@@ -355,7 +361,7 @@ async function commettre(copie: string, message: string): Promise<void> {
 }
 
 /** Rend dès que le signal tombe, même si l'appel l'ignore : l'arrêt ne dépend pas du modèle. */
-async function jusquAuSignal<T>(appel: Promise<T>, signal: AbortSignal): Promise<T> {
+export async function jusquAuSignal<T>(appel: Promise<T>, signal: AbortSignal): Promise<T> {
   let rompre: (() => void) | undefined
   try {
     return await Promise.race([
@@ -462,7 +468,7 @@ export async function reglerLeConflit(
   }
 }
 
-function motifDe(erreur: unknown): string {
+export function motifDe(erreur: unknown): string {
   return (erreur instanceof Error ? erreur.message : String(erreur)).trim().slice(0, 600)
 }
 

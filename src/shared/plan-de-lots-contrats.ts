@@ -144,7 +144,7 @@ export interface LotDuPlan {
    * Ce qui a arrêté l'essai précédent, remis au lot qui repart. `essai` compte les relances faites
    * seules par l'app (`reparerLot`) ; un geste du chef ou du tableau les rend.
    */
-  reparation?: { essai: number; raison: string }
+  reparation?: { essai: number; raison: string; rouge?: RougeALEntree }
   /** Rappels envoyés au chef pour ce lot qui l'attend (`lotsARappeler`), depuis son dernier départ. */
   rappelsAuChef?: number
   /**
@@ -393,6 +393,13 @@ export function normaliserChemin(chemin: string): string {
 // Les anciens plans ne conservent que le dernier motif, preuve d’au moins un renvoi.
 export const nombreRenvois = (lot: LotDuPlan): number => lot.renvois ?? (lot.refus ? 1 : 0)
 
+/** Un contrôle d'entrée rouge : ce qu'il a nommé, rien s'il n'a rendu que son code de sortie. */
+export interface RougeALEntree {
+  controle: 'tests-rouges' | 'typage-rouge'
+  noms: readonly string[]
+  detail: string
+}
+
 export interface IssueDuTour {
   ok: boolean
   tour?: string
@@ -409,6 +416,8 @@ export interface IssueDuTour {
    * de chat, lui, finit `ok` : il a bien répondu « Échec du workflow : … » (2026-10-28).
    */
   echecOrchestration?: string
+  /** Cet échec est un contrôle d'entrée rouge : le même fil le corrige, sans refaire le lot. */
+  rougeALEntree?: RougeALEntree
   /**
    * Les contrôles du travail lancé ont réussi (`outcome.status === 'succeeded'`).
    * Cette preuve vaut pour le lot. Seul le juge du plan donne un avis sur l’ensemble.

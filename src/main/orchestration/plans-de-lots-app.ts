@@ -16,6 +16,7 @@ import {
   libelleDuStatut,
   paralleleRelu,
   planSansPlafond,
+  REPARATIONS_DE_LOT_MAX,
   type ActiviteDeRun,
   type IssueDuTour,
   type JugementFinal,
@@ -80,6 +81,7 @@ import {
   REPRISE_EN_FILE_MAX_MS,
   reveillerLesLots
 } from '../../shared/plan-de-lots-veille'
+import { composerPromptDeControle } from '../chat/reparation-du-refus'
 import type { LotFini } from '../fichiers/reservation-fichiers-app'
 import type { TravailGarde } from '../../shared/plan-de-lots-travail-garde'
 import type { ControleDUnLot } from './controle-d-un-lot'
@@ -131,6 +133,9 @@ export const NOM_FICHIER_PLANS = 'plans-de-lots.json'
 const PLANS_GARDES = 50
 /** Un juge qui répond aussitôt a son verdict dans la réponse de l'outil ; au-delà, elle part sans lui. */
 const PATIENCE_JUGE_MS = 2_000
+/** Les noms d'abord : un rouge très bavard ne doit pas noyer la consigne. */
+const ROUGES_NOMMES_MAX = 40
+const DETAIL_DU_ROUGE_MAX = 4_000
 
 export interface DepsPlans {
   /** Seul cet avis peut terminer le plan. Sans juge, le chef est prévenu. */
@@ -988,12 +993,14 @@ export class CoordinateurDesPlans {
       // Consigner AVANT l’ordre. Une publication ou la fin d’un autre lot peut arriver pendant l’envoi.
       this.#poser(note.plan)
       if (await this.#relancerSurUnAutreCompte(note.plan, note.lot)) return
-      const repare = reparerLot(note.plan, note.lot.rang)
+      const repare = reparerLot(note.plan, note.lot.rang, issue.rougeALEntree)
       if (repare) {
         this.#journal(
           `lot ${note.lot.rang} du plan ${plan.id} relancé seul : ${note.lot.raison ?? ''}`
         )
-        await this.#appliquer(repare)
+        if (issue.rougeALEntree && repare.statut === 'en-cours')
+          await this.#rappelerPourLeRouge(repare, note.lot.rang, fil)
+        else await this.#appliquer(repare)
         return
       }
       if (note.lot.etat === 'attend-publication') {
@@ -1735,6 +1742,39 @@ export class CoordinateurDesPlans {
     }
   }
 
+  /**
+   * Le lot garde sa place : il ne repasse pas derrière ceux qui attendent. Un tour déjà parti dans son fil
+   * tient lieu de correction, sa fin conclura le lot.
+   */
+  async #rappelerPourLeRouge(plan: PlanDeLots, rang: number, fil: string): Promise<void> {
+    const lot = plan.lots.find((l) => l.rang === rang)
+    // À la fermeture, le lot reste à lancer et garde son rouge : il repart à la réouverture.
+    if (!lot || this.#deps.fermetureEngagee?.()) return
+    if (this.#tourActif(fil)) this.#poser(marquerLance(plan, rang, fil, this.#maintenant()))
+    else await this.#reserverEtLancer(plan, lot)
+    await this.#lancerLesSuivants(plan.id)
+  }
+
+  /** Un rouge à l'entrée se corrige là où le lot a été écrit : la demande entière ferait tout refaire. */
+  #promptDuDepart(
+    plan: PlanDeLots,
+    lot: LotDuPlan,
+    fil: string,
+    dossierDeBranche?: string
+  ): string {
+    const { rouge, essai } = lot.reparation ?? {}
+    return rouge
+      ? composerPromptDeControle(
+          rouge.controle,
+          rouge.noms.slice(0, ROUGES_NOMMES_MAX),
+          rouge.detail.slice(0, DETAIL_DU_ROUGE_MAX),
+          undefined,
+          essai,
+          REPARATIONS_DE_LOT_MAX
+        )
+      : promptDuLot(plan, lot, dossierDeBranche, this.#travailGarde(fil), this.#tousLesPlans())
+  }
+
   #reserverEtLancer(plan: PlanDeLots, lot: LotDuPlan): Promise<void> {
     const { rang } = lot
     let fil = lot.fil && this.#deps.existe(lot.fil) ? lot.fil : undefined
@@ -1767,7 +1807,15 @@ export class CoordinateurDesPlans {
       plan.id,
       rang,
       fil,
-      promptDuLot(lance, lotLance, dossierDeBranche, this.#travailGarde(fil), this.#tousLesPlans()),
+      fil === lot.fil
+        ? this.#promptDuDepart(lance, lotLance, fil, dossierDeBranche)
+        : promptDuLot(
+            lance,
+            lotLance,
+            dossierDeBranche,
+            this.#travailGarde(fil),
+            this.#tousLesPlans()
+          ),
       lotLance.modele,
       dossierDeBranche
     )

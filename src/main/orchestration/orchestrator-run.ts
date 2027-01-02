@@ -32,7 +32,7 @@ import type { WorktreeAgentActivity } from '../../shared/worktree-activity-model
 import { allocateExecutionTopology } from './execution-quote'
 import { protegerRappel } from '../gel/observabilite-non-bloquante'
 import { raisonDeLErreur } from '../../shared/raison-de-l-erreur'
-import { annoncerLeReglement, reglerAvantLaFin } from './reglement-avant-fin'
+import { annoncerLeReglement, corrigerAvantLaFin, reglerAvantLaFin } from './reglement-avant-fin'
 import type { RepriseDuBuild } from '../store/reglement-de-conflit'
 import { attendSaPublication, causeDInterruption } from './classe-terminale-echec'
 import {
@@ -367,17 +367,20 @@ export async function run(
   // Pourquoi un conflit vu avant la fin n'a pas pu être réglé : dit seulement si l'entrée est refusée.
   let motifDuConflitNonRegle: string | undefined
   let reprendreLeBuild: RepriseDuBuild | undefined
+  // Séparé du motif d'un conflit : l'un refusé n'empêche pas de tenter l'autre.
+  let motifDuRougeNonCorrige: string | undefined
+  const rappelDeLAgent = (result: OrchestrationResult): Parameters<typeof reglerAvantLaFin>[0] => ({
+    worktrees: this.deps.worktrees,
+    runId,
+    task,
+    result,
+    reprendre: reprendreLeBuild,
+    signal,
+    quote: executionQuote,
+    onStep
+  })
   const reglerLeConflit = (result: OrchestrationResult): Promise<string | undefined> =>
-    reglerAvantLaFin({
-      worktrees: this.deps.worktrees,
-      runId,
-      task,
-      result,
-      reprendre: reprendreLeBuild,
-      signal,
-      quote: executionQuote,
-      onStep
-    })
+    reglerAvantLaFin(rappelDeLAgent(result))
   // Photo de l'arbre AVANT le run → la clôture ne publiera que le delta produit par ce run.
   this.deps.closeGreenRun?.begin(runId)
   // SURVIE : l'acquis n'était persisté qu'à la FIN d'une phase. Un run tué avant la première (le cas
@@ -775,6 +778,17 @@ export async function run(
         }
         return motifDuConflitNonRegle === undefined
       },
+      corrigerLeRouge: async (detail?: string): Promise<'corrige' | 'conflit' | undefined> => {
+        if (!produced) return undefined
+        try {
+          const rendu = await corrigerAvantLaFin(rappelDeLAgent(produced), detail)
+          if ('issue' in rendu) return rendu.issue
+          motifDuRougeNonCorrige = rendu.motif
+        } catch (erreur) {
+          motifDuRougeNonCorrige = `Rouge non corrigé avant l’entrée : ${raisonDeLErreur(erreur)}.`
+        }
+        return undefined
+      },
       onPublished
     }
     // L'activite est lue AVANT `end` : la finalisation supprime la copie, donc apres l'appel on ne
@@ -919,6 +933,7 @@ export async function run(
         produced.gateReasons.push(finalizeDiagnosis)
       }
       if (motifDuConflitNonRegle) produced.gateReasons.push(motifDuConflitNonRegle)
+      if (motifDuRougeNonCorrige) produced.gateReasons.push(motifDuRougeNonCorrige)
       if (produced.conflitRegle && finalizeOutcome === 'conflict') {
         produced.gateReasons.push(
           'Un premier conflit avait été réglé, mais la branche principale a encore changé les mêmes lignes pendant l’attente : ce nouveau conflit reste à régler.'

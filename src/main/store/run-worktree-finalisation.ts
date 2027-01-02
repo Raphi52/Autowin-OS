@@ -59,6 +59,8 @@ interface RappelsDePublication {
  * tout ce qui est entré entre-temps ; au-delà, la branche bouge plus vite que le travail.
  */
 const REGLEMENTS_DANS_LA_FILE_MAX = 3
+/** Rappels de l'agent pour un contrôle d'entrée rouge. Au-delà, le refus est rendu et le travail gardé. */
+const CORRECTIONS_DU_ROUGE_MAX = 2
 
 export interface OptionsDeFin extends RappelsDePublication {
   /**
@@ -75,6 +77,11 @@ export interface OptionsDeFin extends RappelsDePublication {
    * la copie est réunie à la branche, l'entrée est retentée. Sinon le refus habituel suit.
    */
   reglerLeConflit?: () => Promise<boolean>
+  /**
+   * Fait corriger un contrôle d'entrée rouge par l'agent qui a écrit le travail. « corrige » : le contrôle
+   * est rejoué ; « conflit » : la branche a changé les mêmes lignes, l'entrée retentée le dira. Sinon, refus.
+   */
+  corrigerLeRouge?: (detail?: string) => Promise<'corrige' | 'conflit' | undefined>
 }
 
 export interface RefusDIntegration {
@@ -222,22 +229,40 @@ export class FinalisationDesRuns {
       await this.reposer(tracked)
       const entrer = (): Promise<FinalizeResult> =>
         this.fusionner(runId, { ...optionsDeFusion(tracked), ...publication.rappels })
-      let res = await entrer()
-      // AVANT `conclure`, qui range la copie : l'agent y règle les zones, puis le travail reprend la file.
-      // Sans cela, un lot fini repartait en entier pour quelques lignes (conv-660 : deux heures de plus).
-      for (
-        let fois = 0;
-        res.outcome === 'conflict' &&
-        fois < REGLEMENTS_DANS_LA_FILE_MAX &&
-        (await options.reglerLeConflit?.());
-        fois += 1
-      )
-        res = await entrer()
+      const res = await this.entrerEnCorrigeant(entrer, options)
       await this.conclure(tracked, res, publication.preparee())
       this.suivi.emit()
       return res
     } catch (error) {
       return this.enregistrer(tracked, this.issueApresErreur(tracked, error))
+    }
+  }
+
+  /**
+   * AVANT `conclure`, qui range la copie : l'agent y règle un conflit ou un rouge, puis le travail reprend la
+   * file. Sans cela, un lot fini repartait en entier pour quelques lignes : deux heures de plus. Chaque cause
+   * a son compte : un conflit réglé n'use pas une correction.
+   */
+  private async entrerEnCorrigeant(
+    entrer: () => Promise<FinalizeResult>,
+    options: OptionsDeFin
+  ): Promise<FinalizeResult> {
+    let conflits = 0
+    let rouges = 0
+    for (;;) {
+      const res = await entrer()
+      if (res.outcome === 'conflict') {
+        if (conflits >= REGLEMENTS_DANS_LA_FILE_MAX || !(await options.reglerLeConflit?.()))
+          return res
+        conflits += 1
+      } else if (res.outcome === 'blocked' && res.reason === 'fusion-rouge') {
+        if (rouges >= CORRECTIONS_DU_ROUGE_MAX) return res
+        const issue = await options.corrigerLeRouge?.(res.detail)
+        if (issue === 'corrige') rouges += 1
+        // Compté avec les conflits : une branche qui bouge sans cesse ne doit pas tourner sans fin.
+        else if (issue === 'conflit' && conflits < REGLEMENTS_DANS_LA_FILE_MAX) conflits += 1
+        else return res
+      } else return res
     }
   }
 

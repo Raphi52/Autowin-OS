@@ -1,5 +1,6 @@
 import {
   type PlanDeLots,
+  type RougeALEntree,
   type LotDuPlan,
   type IssueDuTour,
   type ActiviteDeRun,
@@ -1069,14 +1070,20 @@ export function relancerLot(
  * un redémarrage, travail gardé par ailleurs. Rend `undefined` quand il faut attendre
  * (`plan-de-lots-veille.ts`) ou que le chef doit agir : relances épuisées, arrêt voulu, plan à l'arrêt.
  */
-export function reparerLot(plan: PlanDeLots, rang: number): PlanDeLots | undefined {
+export function reparerLot(
+  plan: PlanDeLots,
+  rang: number,
+  rouge?: RougeALEntree
+): PlanDeLots | undefined {
   const lot = plan.lots.find((l) => l.rang === rang)
   const faits = lot?.reparation?.essai ?? 0
   if (!lot || !echecQueLAppReprend(lot) || estUnePanneDeLancement(lot.raison)) return undefined
   if (faits >= REPARATIONS_DE_LOT_MAX) return undefined
   const relance = relancerLot(plan, rang)
   if (!relance.ok) return undefined
-  return avecLot(relance.plan, rang, { reparation: { essai: faits + 1, raison: lot.raison ?? '' } })
+  return avecLot(relance.plan, rang, {
+    reparation: { essai: faits + 1, raison: lot.raison ?? '', ...(rouge ? { rouge } : {}) }
+  })
 }
 
 /**
