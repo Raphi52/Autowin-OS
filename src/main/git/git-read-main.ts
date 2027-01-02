@@ -1,4 +1,5 @@
-import { readFile, stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { lstat, readFile, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
 import {
@@ -46,6 +47,8 @@ export async function readGitDiff(cwd: string, path: string): Promise<GitDiffRes
  * octet le texte rendu (c'est exactement la branche que `readGitDiff` prendrait).
  */
 export async function readNoIndexGitDiff(cwd: string, path: string): Promise<string> {
+  const direct = await diffDUnFichierNeuf(cwd, path)
+  if (direct !== undefined) return direct
   const run = execFileHorsFil
   try {
     const u = await run('git', ['diff', '--no-color', '--no-index', '--', '/dev/null', path], {
@@ -55,6 +58,51 @@ export async function readNoIndexGitDiff(cwd: string, path: string): Promise<str
     return u.stdout
   } catch (e) {
     return stdoutOf(e) // --no-index sort exit 1 QUAND il y a des différences → stdout valide
+  }
+}
+
+/** Un nom que git écrit tel quel : ni guillemets, ni espace, ni accent. */
+const NOM_SANS_CITATION = /^[\w.@+][\w./@+-]*$/
+/** Au-delà, git garde la main : sa sortie est elle-même bornée (`maxBuffer`). */
+const FICHIER_NEUF_OCTETS_MAX = 512 * 1024
+/** Là où git cherche un octet nul pour dire qu'un fichier est binaire. */
+const DEBUT_JUGE_PAR_GIT = 8000
+
+/**
+ * Le texte de `git diff --no-index /dev/null <chemin>`, écrit sans lancer git : un dossier de jeu portait
+ * 1 370 fichiers non suivis, donc autant de processus au premier relevé. `undefined` : cas que git seul
+ * tranche (dossier, lien, nom à citer, fins de ligne Windows que ses réglages convertissent, gros fichier).
+ */
+async function diffDUnFichierNeuf(cwd: string, path: string): Promise<string | undefined> {
+  if (!NOM_SANS_CITATION.test(path) || path.endsWith('/')) return undefined
+  try {
+    const absolu = join(cwd, path)
+    const info = await lstat(absolu)
+    const executable = process.platform !== 'win32' && (info.mode & 0o111) !== 0
+    if (!info.isFile() || executable || info.size > FICHIER_NEUF_OCTETS_MAX) return undefined
+    const octets = await readFile(absolu)
+    const binaire = octets.subarray(0, DEBUT_JUGE_PAR_GIT).includes(0)
+    if (!binaire && octets.includes(13)) return undefined
+    const empreinte = createHash('sha1')
+      .update(`blob ${octets.length}\0`)
+      .update(octets)
+      .digest('hex')
+    const entete =
+      `diff --git a/${path} b/${path}\nnew file mode 100644\n` +
+      `index 0000000..${empreinte.slice(0, 7)}\n`
+    if (octets.length === 0) return entete
+    if (binaire) return `${entete}Binary files /dev/null and b/${path} differ\n`
+    const texte = octets.toString('utf8')
+    const finie = texte.endsWith('\n')
+    const lignes = (finie ? texte.slice(0, -1) : texte).split('\n')
+    const etendue = lignes.length === 1 ? '+1' : `+1,${lignes.length}`
+    return (
+      `${entete}--- /dev/null\n+++ b/${path}\n@@ -0,0 ${etendue} @@\n` +
+      `${lignes.map((ligne) => `+${ligne}\n`).join('')}` +
+      (finie ? '' : '\\ No newline at end of file\n')
+    )
+  } catch {
+    return undefined
   }
 }
 
