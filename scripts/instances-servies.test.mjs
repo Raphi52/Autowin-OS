@@ -230,6 +230,7 @@ describe('lectures élémentaires', () => {
     expect(genreDeServeur('node next start --port 3001')).toBe('compilée')
     expect(genreDeServeur('node scripts\\next-prod.mjs start')).toBe('compilée')
     expect(genreDeServeur('node ...\\next\\dist\\bin\\next dev')).toBe('à chaud')
+    expect(genreDeServeur('node.exe scripts/dev-rapide.mjs')).toBe('à chaud')
     expect(genreDeServeur('python -m uvicorn app.main:app --reload')).toBe('à chaud')
     expect(genreDeServeur('python -m uvicorn app.main:app')).toBe('inconnu')
   })

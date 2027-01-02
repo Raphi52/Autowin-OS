@@ -32,6 +32,18 @@ export interface EtapeDeQuete {
   /** Fin d'une étape vécue, apparition d'une étape à venir (ms epoch). */
   quand?: number
   conversationId: string
+  detail?: DetailDEtape
+}
+
+/** De quoi dire le pourquoi et le comment d'une étape, avec ce que le fil a vraiment écrit. */
+export interface DetailDEtape {
+  /** Étape vécue : les mots de l'utilisateur. */
+  demande?: string
+  /** Étape vécue : ce que la réponse dit avoir fait. */
+  fait?: string[]
+  /** Étape à venir : la demande qui l'a laissée, et où elle en était. */
+  origine?: string
+  situation?: string
 }
 
 export interface IdeeDeQuete {
@@ -69,3 +81,14 @@ export const cleDuTexte = (texte: string): string =>
     .trim()
     .toLowerCase()
     .slice(0, 160)
+
+/** Le message qui fait vérifier UNE demande de son fil (`skills/check/SKILL.md`) ; `/check` seul vise la dernière. */
+export const messageDeVerification = (demande: string): string => `/check « ${demande} »`
+
+const VERIFICATION = /^\s*\/check(?:\s+«\s*([\s\S]+?)\s*»)?\s*$/u
+
+/** La demande qu'un message fait vérifier, `''` pour la dernière du fil, `null` si ce n'est pas un `/check`. */
+export function demandeAVerifier(message: string): string | null {
+  const lu = VERIFICATION.exec(message)
+  return lu && (lu[1] ?? '')
+}

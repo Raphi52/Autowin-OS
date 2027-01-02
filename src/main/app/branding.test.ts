@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 // `main` = LE PROCESS PRINCIPAL, pas `index.ts` seul : le fenetrage et les gardes IPC en ont ete
@@ -57,19 +57,83 @@ const forbidden = new RegExp(
  * 2026-11-06, toutes dans des copies de `src/shared/app-identity.ts`. Un dossier ignore par git ne
  * part jamais avec le projet ; `EXCLUDED` reste applique en plus pour `.claude/settings.json`, suivi.
  */
-function projectTextFiles(): string[] {
-  const sortie = execFileSync(
-    'git',
-    ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
-    { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 }
-  ).toString('utf8')
-  return [...new Set(sortie.split('\0').filter(Boolean))]
-    .filter((rel) => !rel.split('/').some((segment) => EXCLUDED.has(segment)))
-    .filter((rel) => {
-      const nom = rel.slice(rel.lastIndexOf('/') + 1)
-      const dot = nom.lastIndexOf('.')
-      return TEXT_EXTENSIONS.has(dot >= 0 ? nom.slice(dot) : '')
-    })
+function estTexteDuProjet(rel: string): boolean {
+  if (rel.split('/').some((segment) => EXCLUDED.has(segment))) return false
+  const nom = rel.slice(rel.lastIndexOf('/') + 1)
+  const dot = nom.lastIndexOf('.')
+  return TEXT_EXTENSIONS.has(dot >= 0 ? nom.slice(dot) : '')
+}
+
+const TAILLE_MAX = 1_000_000
+
+function git(args: string[], entree = ''): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const enfant = execFile(
+      'git',
+      args,
+      { cwd: ROOT, encoding: 'buffer', maxBuffer: 1024 * 1024 * 1024 },
+      (erreur, sortie) => (erreur ? reject(erreur) : resolve(sortie))
+    )
+    enfant.stdin?.on('error', () => undefined) // git mort avant la fin : l'echec arrive par `erreur`
+    enfant.stdin?.end(entree)
+  })
+}
+
+/** Le contenu de chaque empreinte demandee, lu par un seul `git cat-file --batch`. */
+async function lireDansGit(empreintes: string[]): Promise<Map<string, Buffer>> {
+  const contenus = new Map<string, Buffer>()
+  if (!empreintes.length) return contenus
+  const sortie = await git(['cat-file', '--batch'], empreintes.join('\n') + '\n')
+  for (let debut = 0; debut < sortie.length;) {
+    const fin = sortie.indexOf(10, debut)
+    const entete = sortie.toString('latin1', debut, fin)
+    const [empreinte, type, taille] = entete.split(' ')
+    if (type !== 'blob') throw new Error(`git cat-file : ${entete}`)
+    contenus.set(empreinte, sortie.subarray(fin + 1, fin + 1 + Number(taille)))
+    debut = fin + 1 + Number(taille) + 1
+  }
+  return contenus
+}
+
+const lignes = (sortie: Buffer): string[] => sortie.toString('utf8').split('\0').filter(Boolean)
+
+interface ContenuDuProjet {
+  /** Identiques a l'index : chemin -> contenu que git detient deja. */
+  dansGit: Map<string, Buffer>
+  /** Modifies, nouveaux, ou que git ne sait pas garantir identiques a l'index. */
+  surDisque: Set<string>
+}
+
+async function contenuDuProjet(): Promise<ContenuDuProjet> {
+  // Menes ensemble, quitte a lire pour rien l'ancien contenu des fichiers modifies. `diff-files` et
+  // non `ls-files -m`, qui controle les fichiers un a un : 30 s sur une copie pas encore en memoire.
+  const modifies = git(['diff-files', '-z', '--name-only'])
+  const nouveaux = git(['ls-files', '-z', '-o', '--exclude-standard'])
+  const suivis = new Map<string, string>()
+  const douteux: string[] = []
+  const lecture = git(['ls-files', '-z', '-s', '-v']).then((index) => {
+    for (const ligne of lignes(index)) {
+      const tab = ligne.indexOf('\t')
+      const rel = ligne.slice(tab + 1)
+      if (!estTexteDuProjet(rel)) continue
+      const [etat, mode, empreinte, etape] = ligne.slice(0, tab).split(' ')
+      // « H » = suivi ordinaire. `assume-unchanged`, `skip-worktree`, un conflit ou un lien : git
+      // n'y signale pas forcement un changement, donc le disque seul fait foi.
+      if (etat === 'H' && etape === '0' && mode.startsWith('100')) suivis.set(rel, empreinte)
+      else douteux.push(rel)
+    }
+    return lireDansGit([...new Set(suivis.values())])
+  })
+  const [contenus, ...changes] = await Promise.all([lecture, modifies, nouveaux])
+  const surDisque = new Set([...changes.flatMap(lignes).filter(estTexteDuProjet), ...douteux])
+  const dansGit = new Map<string, Buffer>()
+  for (const [rel, empreinte] of suivis) {
+    if (surDisque.has(rel)) continue
+    const octets = contenus.get(empreinte)
+    if (!octets) throw new Error(`contenu non rendu par git : ${rel}`)
+    dansGit.set(rel, octets)
+  }
+  return { dansGit, surDisque }
 }
 
 interface Releve {
@@ -82,25 +146,28 @@ interface Releve {
 async function lireSiActif(rel: string): Promise<Buffer | null> {
   const path = join(ROOT, rel)
   const info = await stat(path).catch(() => null) // supprime du disque mais encore indexe
-  return info?.isFile() && info.size <= 1_000_000 ? readFile(path) : null
+  return info?.isFile() && info.size <= TAILLE_MAX ? readFile(path) : null
 }
 
 async function releverLeProjet(): Promise<Releve> {
   const releve: Releve = { lus: 0, octetsNuls: [], anciennesMarques: [] }
-  const restants = projectTextFiles()
+  const examiner = (rel: string, octets: Buffer): void => {
+    releve.lus++
+    if (octets.includes(0)) releve.octetsNuls.push(rel)
+    const texte = octets.toString('utf8')
+    // Le motif ne franchit pas une fin de ligne : absent du texte entier, il l'est de ses lignes.
+    if (rel === ALLOWED_LEGACY_FILE || !forbidden.test(texte)) return
+    texte.split(/\r?\n/).forEach((line, index) => {
+      if (forbidden.test(line)) releve.anciennesMarques.push(`${rel}:${index + 1}: ${line.trim()}`)
+    })
+  }
+  const { dansGit, surDisque } = await contenuDuProjet()
+  for (const [rel, octets] of dansGit) if (octets.length <= TAILLE_MAX) examiner(rel, octets)
+  const restants = [...surDisque]
   const lecteur = async (): Promise<void> => {
     for (let rel = restants.pop(); rel !== undefined; rel = restants.pop()) {
       const octets = await lireSiActif(rel)
-      if (!octets) continue
-      releve.lus++
-      if (octets.includes(0)) releve.octetsNuls.push(rel)
-      const texte = octets.toString('utf8')
-      // Le motif ne franchit pas une fin de ligne : absent du texte entier, il l'est de ses lignes.
-      if (rel === ALLOWED_LEGACY_FILE || !forbidden.test(texte)) continue
-      texte.split(/\r?\n/).forEach((line, index) => {
-        if (forbidden.test(line))
-          releve.anciennesMarques.push(`${rel}:${index + 1}: ${line.trim()}`)
-      })
+      if (octets) examiner(rel, octets)
     }
   }
   await Promise.all(Array.from({ length: 16 }, lecteur))
@@ -109,7 +176,8 @@ async function releverLeProjet(): Promise<Releve> {
 
 /*
  * Une seule lecture du projet pour les deux controles : chacun relisait tous les fichiers, l'un
- * apres l'autre, et approchait le delai du test des que le poste etait charge.
+ * apres l'autre, et approchait le delai du test des que le poste etait charge. Et le contenu vient
+ * de git en un seul processus : ouvrir 5 400 fichiers un a un prenait a lui seul 8 a 15 s, et 30 s a froid.
  */
 let releve: Promise<Releve> | undefined
 const releveDuProjet = (): Promise<Releve> => (releve ??= releverLeProjet())

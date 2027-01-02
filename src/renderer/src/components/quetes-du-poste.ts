@@ -99,8 +99,6 @@ export interface QueteAffichee extends Omit<Quete, 'etapes'> {
   finie: boolean
   /** Mise de côté par l'utilisateur, sans rien dire de ce qui est fait : elle peut se rouvrir. */
   rangee: boolean
-  /** La dernière demande de son fil : la seule que `/check`, envoyé dans ce fil, sait vérifier. */
-  derniereDuFil: boolean
 }
 
 export interface TableauDesQuetes {
@@ -150,9 +148,6 @@ export function tableauDesQuetes(entree: {
   const { choix, estUnLot, questionEnAttente, maintenant } = entree
   const envoyes = new Set(entree.quetes.flatMap((q) => q.etapes.map((e) => e.message)))
   const filsVus = new Set<string>()
-  const finDuFil = new Map<string, number>()
-  for (const e of entree.quetes.flatMap((q) => q.etapes.filter(estVecue)))
-    finDuFil.set(e.conversationId, Math.max(finDuFil.get(e.conversationId) ?? 0, e.quand ?? 0))
   const queteDuFil = (fil: string, sauf: string): Quete | undefined =>
     entree.quetes.find((q) => q.cle !== sauf && q.etapes.some((e) => e.conversationId === fil))
   const affichees = entree.quetes
@@ -205,10 +200,8 @@ export function tableauDesQuetes(entree: {
         !!derniereDemande &&
         estProuvee(derniereDemande) &&
         etapes.every((e) => vecues.has(e.cle) || estProuvee(e))
-      const fin = q.etapes.findLast(estVecue)
-      const derniereDuFil = !!fin && (fin.quand ?? 0) >= (finDuFil.get(fin.conversationId) ?? 0)
       const faites = etapes.filter(estProuvee).length
-      return { ...q, etapes, faites, rangee, finie, derniereDuFil }
+      return { ...q, etapes, faites, rangee, finie }
     })
   const ouvertes = affichees.filter((q) => !q.finie && !q.rangee)
   const principale = ouvertes.find((q) => q.cle === choix.principale) ?? ouvertes[0] ?? null
@@ -265,6 +258,10 @@ export function etapesALancer({ etapes }: Pick<QueteAffichee, 'etapes'>): EtapeA
   const derniere = etapes.findLast(estVecue)
   return derniere?.etat === 'refusee' && !derniere.lancee ? [derniere] : []
 }
+
+/** Ce qu'un clic fait vérifier : l'étape finie sans preuve, sur laquelle la quête s'est arrêtée. */
+export const etapeAVerifier = (quete: Pick<QueteAffichee, 'etapes'>): EtapeAffichee | undefined =>
+  etatDeLaQuete(quete) === 'a-verifier' ? quete.etapes.findLast(estVecue) : undefined
 
 export interface GroupeDeQuetes {
   cle: string

@@ -94,7 +94,7 @@ with tempfile.TemporaryDirectory() as racine:
 # famille « expose mais jamais appele » qu'aucun test de comportement n'attrape.
 SOURCE = (Path(__file__).resolve().parent / "launch_dev.py").read_text(encoding="utf-8")
 _bloc = SOURCE[SOURCE.index("def travailler()") :]
-verifie("demarrer_dev([commande" in _bloc, "le lanceur doit passer par `demarrer_dev`")
+verifie("processus = demarrer_dev(" in _bloc, "le lanceur doit passer par `demarrer_dev`")
 verifie("suivre_sortie(SORTIE_APP" in _bloc, "l'ecran d'attente doit SUIVRE le fichier de l'app")
 verifie(
     "subprocess.PIPE" not in _bloc,

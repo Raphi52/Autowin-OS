@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { IconeGeste } from '../apparence/icones'
 import type { ChatArtifact } from '../../../shared/artifacts'
 import { chatMediaUrl } from '../../../shared/chat-media'
@@ -11,12 +11,16 @@ import { BrainMarkdown } from './BrainMarkdown'
 import { ArtifactArchivePreview } from './ArtifactArchivePreview'
 import { ArtifactDiagramPreview } from './ArtifactDiagramPreview'
 import { ArtifactFontPreview } from './ArtifactFontPreview'
-import { ArtifactModel3dPreview } from './ArtifactModel3dPreview'
 import { SandboxedHtmlPreview } from './SandboxedHtmlPreview'
 import { ArtifactVideoPlayer } from './ArtifactVideoPlayer'
 import { RondDIcone, RefletDuCadre } from './anneau-activite'
 import './ArtifactPreview.css'
 import { Spinner } from './Spinner'
+
+// Le moteur 3D ne se charge qu'avec le premier modèle affiché.
+const ArtifactModel3dPreview = lazy(() =>
+  import('./ArtifactModel3dPreview').then((module) => ({ default: module.ArtifactModel3dPreview }))
+)
 
 /** Cadre photo (soleil + montagnes) : l'icône du rond de la capsule d'image, au trait de l'icône
  *  Raisonnement de ThinkingBlock.tsx (16 × 16, `currentColor`). */
@@ -225,7 +229,12 @@ function ArtifactBody({
   if (artifact.kind === 'diagram' && text !== undefined)
     return <ArtifactDiagramPreview source={text} />
   if (artifact.kind === 'font') return <ArtifactFontPreview artifact={artifact} />
-  if (artifact.kind === 'model3d') return <ArtifactModel3dPreview artifact={artifact} />
+  if (artifact.kind === 'model3d')
+    return (
+      <Suspense fallback={<Spinner />}>
+        <ArtifactModel3dPreview artifact={artifact} />
+      </Suspense>
+    )
   if (artifact.kind === 'archive') return <ArtifactArchivePreview artifact={artifact} />
   if (artifact.kind === 'executable')
     return <div className="artifact-preview__blocked">{t('apercu.executionInterdite')}</div>

@@ -1,18 +1,10 @@
 /* Le chemin d'un projet, dans l'onglet « Quêtes » : la quête du moment, puis les suivantes repliées. */
-.proposees {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
-}
-.proposees h3 {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
 .quetes .proposees-actualiser {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 5px;
-  margin-left: auto;
+  font-size: 12px;
 }
 .quetes .proposees button:disabled {
   color: var(--text-dim);

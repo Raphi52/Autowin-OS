@@ -38,7 +38,7 @@ export interface MessageRecu {
   aEssayer?: readonly string[]
 }
 
-type Contenu = Pick<QueteProposee, 'titre' | 'pourquoi' | 'etapes'>
+type Contenu = Pick<QueteProposee, 'titre' | 'pourquoi' | 'etapes' | 'details'>
 export interface RecalageLu {
   quetes: { id: string; effet: string; extrait: string; contenu: Partial<Contenu> }[]
   neuves: (Contenu & {

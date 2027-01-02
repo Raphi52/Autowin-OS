@@ -4,7 +4,9 @@ import { MOMENTS, type ProjetAQuetes, type QueteProposee } from '../../../shared
 import { Glyphe } from '../apparence/icones'
 import { langueCourante } from '../langue'
 import { useTextesQuetesProposees } from '../textes-ecrans/quetes-proposees'
+import { EtapeDetaillee } from './EtapeDetaillee'
 import { masquerLeGuide, useGuideMasque } from './guide-masque'
+import { RubriqueDeQuetes } from './RubriqueDeQuetes'
 import './QuetesProposees.css'
 
 /** Une étude ou une quête dure des minutes : leur avancée se guette à ce rythme, et seulement pendant elles. */
@@ -26,8 +28,14 @@ function Detail({ quete, t }: { quete: QueteProposee; t: T }): React.JSX.Element
   return (
     <>
       <ol>
-        {quete.etapes.map((etape) => (
-          <li key={etape}>{etape}</li>
+        {quete.etapes.map((etape, i) => (
+          <li key={etape}>
+            <EtapeDetaillee
+              titre={etape}
+              pourquoi={quete.details?.[i]?.pourquoi || quete.pourquoi}
+              comment={quete.details?.[i]?.comment || t('proposees.sansComment')}
+            />
+          </li>
         ))}
       </ol>
       {quete.preuve && (
@@ -213,9 +221,15 @@ export function QuetesProposees({ visible }: { visible: boolean }): React.JSX.El
       }).format(projet.etudieLe)
     : ''
   return (
-    <section className="proposees" data-testid="quetes-proposees">
-      <h3>
-        <span>{t('proposees')}</span>
+    <RubriqueDeQuetes
+      id="chemin"
+      className="proposees"
+      testId="quetes-proposees"
+      icone="boussole"
+      ton="ok"
+      nom={t('proposees')}
+      resume={projet.libelle}
+      cote={
         <button
           type="button"
           className="proposees-actualiser"
@@ -226,7 +240,8 @@ export function QuetesProposees({ visible }: { visible: boolean }): React.JSX.El
           <Glyphe>↻</Glyphe>
           <span>{t('proposees.actualiser')}</span>
         </button>
-      </h3>
+      }
+    >
       {projets.length > 1 ? (
         <select
           aria-label={t('proposees.projet')}
@@ -294,6 +309,6 @@ export function QuetesProposees({ visible }: { visible: boolean }): React.JSX.El
           </ul>
         </details>
       )}
-    </section>
+    </RubriqueDeQuetes>
   )
 }

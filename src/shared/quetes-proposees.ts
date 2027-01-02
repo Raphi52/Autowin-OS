@@ -32,6 +32,8 @@ export interface QueteProposee {
   /** Ce que l'étude a vu, et ce que la quête change pour ceux qui se servent du projet. */
   pourquoi: string
   etapes: string[]
+  /** Le pourquoi et le comment de chaque étape, au même rang ; absent des études qui ne les donnaient pas. */
+  details?: { pourquoi: string; comment: string }[]
   effort: EffortDeQuete
   /** Les quêtes dont le résultat lui est nécessaire ; les autres peuvent se mener en même temps. */
   apres?: string[]

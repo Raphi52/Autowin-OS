@@ -14,7 +14,7 @@ import type {
   NatureDePreuve,
   Quete
 } from '../../shared/quetes'
-import { cleDuTexte } from '../../shared/quetes'
+import { cleDuTexte, demandeAVerifier } from '../../shared/quetes'
 import {
   lireRecommandation,
   recommandationDitRien,
@@ -58,6 +58,9 @@ export interface LectureDeLaDemande {
   compris?: string
   /** `null` : aucune clôture dans ce tour, donc rien de neuf sur ce qui reste. */
   suites: { reste: string[]; aToi: string[] } | null
+  /** Ce que la clôture dit fait, et où elle en est. */
+  fait: string[]
+  situation: string
   idees: string[]
 }
 
@@ -196,6 +199,25 @@ function natureDeLaPreuve(statut: DemandeDeLaCarte['statut'], constat: string): 
   return /\b(?:vitest|--test|npm (?:run )?test|pytest)\b/u.test(constat) ? 'tests' : 'controle'
 }
 
+/** Ajoutées par l'app à « ✅ Fait » : elles parlent de son entretien, pas du travail. */
+const LIGNE_DE_L_APP = /^(?:Grow|Rendement)\s*(?:—|:)/u
+/** Le panneau relit toutes les quêtes souvent : le détail entier d'un mois de fils y pèserait trop. */
+const DETAIL_MAX = 280
+const POINTS_FAITS_MAX = 5
+const extrait = (texte: string): string => {
+  const net = redigerTexte(sansMiseEnForme(texte).replace(/\s+/gu, ' ').trim())
+  return net.length <= DETAIL_MAX ? net : `${net.slice(0, DETAIL_MAX).replace(/\s+\S*$/u, '')}…`
+}
+
+/** La demande telle que l'écran la cite, et telle que « Vérifier » la renvoie dans son fil. */
+const demandeCitee = (d: DemandeDeLaCarte): string => extrait(d.texte ?? d.titre)
+
+/** Un `/check` qui n'a rien rejoué, ou coupé avant la fin, n'apprend rien sur la demande qu'il vise. */
+function conclut({ statut, constat }: DemandeDeLaCarte): boolean {
+  const nature = natureDeLaPreuve(statut, constat)
+  return nature !== 'aucune' && nature !== 'reponse' && nature !== 'interrompue'
+}
+
 const S_ADRESSE_A_TOI = /(?<![\p{L}-])(?:tu|toi|ton|ta|tes|t['’]\p{L}+)(?![\p{L}])/iu
 
 /** Les points d'une rubrique : une puce en retrait, un titre ou un extrait de code n'en sont pas. */
@@ -243,7 +265,13 @@ export function lireLaDemande(
     if (message.role === 'assistant') reponses.push(message)
   }
   const compris = phraseDuTour(reponses)
-  const lecture: LectureDeLaDemande = { ...(compris ? { compris } : {}), suites: null, idees: [] }
+  const lecture: LectureDeLaDemande = {
+    ...(compris ? { compris } : {}),
+    suites: null,
+    fait: [],
+    situation: '',
+    idees: []
+  }
   for (const reponse of [...reponses].reverse()) {
     const texte = texteDuMessage(reponse)
     const suites = texte ? suitesDeLaCloture(texte) : null
@@ -252,6 +280,8 @@ export function lireLaDemande(
       reste: pointsDeLaRubrique(suites.reste),
       aToi: pointsDeLaRubrique(suites.aEclaircir)
     }
+    lecture.fait = pointsDeLaRubrique(suites.fait).filter((point) => !LIGNE_DE_L_APP.test(point))
+    lecture.situation = pointsDeLaRubrique(suites.maintenant).join(' ')
     lecture.idees = lireRecommandation(texte).lignesPrompt.map(texteDeLIdee).filter(Boolean)
     break
   }
@@ -277,10 +307,17 @@ function dejaEnCours(aVenir: string, enCours: string): boolean {
   return mots.length > 1 && mots.filter((mot) => dits.has(mot)).length / mots.length >= 0.7
 }
 
+const texteDe = ({ demande, lecture }: Vecue): string =>
+  redigerTexte(lecture.compris ?? nomDuLot(demande) ?? demande.texte ?? demande.titre)
+const titreDe = (v: Vecue): string => titreCourt(texteDe(v))
+
 /** Ce qui reste d'après la dernière clôture, daté de la réponse où chaque point est apparu. */
 function etapesAVenir(vecues: readonly Vecue[]): EtapeDeQuete[] {
   let avenir = new Map<string, EtapeDeQuete>()
-  for (const { lecture, quand, demande } of vecues) {
+  let humaine: Vecue | undefined
+  for (const vecue of vecues) {
+    const { lecture, quand, demande } = vecue
+    if (!vecue.machine) humaine = vecue
     if (!lecture.suites) continue
     const { reste, aToi } = lecture.suites
     const neuves = new Map<string, EtapeDeQuete>()
@@ -294,7 +331,12 @@ function etapesAVenir(vecues: readonly Vecue[]): EtapeDeQuete[] {
         ...(titre === texte ? {} : { texte }),
         etat,
         quand: avenir.get(cle)?.quand ?? quand,
-        conversationId: demande.conversationId
+        conversationId: demande.conversationId,
+        detail: avenir.get(cle)?.detail ?? {
+          // Un message de l'app n'est pas une demande : la suite vient de celle qu'il poursuit.
+          origine: titreDe(humaine ?? vecue),
+          ...(lecture.situation ? { situation: extrait(lecture.situation) } : {})
+        }
       })
     }
     for (const point of reste) poser(point, S_ADRESSE_A_TOI.test(point) ? 'a-toi' : 'a-faire')
@@ -316,9 +358,6 @@ function assembler(
   const derniere = vecues[vecues.length - 1]
   // Un échec que la demande suivante a repris n'est plus à reprendre : il bloquerait la quête à jamais.
   const derniereHumaine = humaines[humaines.length - 1]
-  const texteDe = ({ demande, lecture }: Vecue): string =>
-    redigerTexte(lecture.compris ?? nomDuLot(demande) ?? demande.texte ?? demande.titre)
-  const titreDe = (v: Vecue): string => titreCourt(texteDe(v))
   const titres = humaines.map(titreDe)
   // Un tour qui travaille encore n'a rien conclu : les idées sont celles de la dernière conclusion.
   const conclue = vecues.findLast((v) => v.lecture.suites)
@@ -353,7 +392,13 @@ function assembler(
           constat: v.demande.constat,
           message: cleDuTexte(v.demande.texte ?? v.demande.titre),
           quand: v.quand,
-          conversationId: v.demande.conversationId
+          conversationId: v.demande.conversationId,
+          detail: {
+            demande: demandeCitee(v.demande),
+            ...(v.lecture.fait.length
+              ? { fait: v.lecture.fait.slice(0, POINTS_FAITS_MAX).map(extrait) }
+              : {})
+          }
         }
       }),
       ...etapesAVenir(vecues).filter(
@@ -379,12 +424,25 @@ export async function quetesDeLaCarte(entree: {
   for (const projet of carte.projets) {
     if (projet.nature === 'kaizen') continue
     const ficheDuFil = new Map<string, string>()
+    const posees = new Map<string, DemandeDeLaCarte[]>()
     const parHeure = [...projet.demandes].sort(
       (a, b) => (a.debut ?? 0) - (b.debut ?? 0) || a.rang - b.rang
     )
-    for (const demande of parHeure) {
+    for (const lue of parHeure) {
+      // Copie : un `/check` posé plus loin y écrira son verdict, sans toucher à la carte.
+      const demande = { ...lue }
       const conversation = fils.get(demande.conversationId)
       if (!conversation || conversation.enCoulisses || conversation.autoKaizen) continue
+      const visee = demandeAVerifier(conversation.messages[demande.rang]?.content ?? '')
+      const duFil = posees.get(conversation.id) ?? []
+      if (visee !== null) {
+        const cible = duFil.findLast(
+          (d) => !visee || cleDuTexte(demandeCitee(d)) === cleDuTexte(visee)
+        )
+        if (cible && conclut(demande))
+          Object.assign(cible, { statut: demande.statut, constat: demande.constat })
+        continue
+      }
       // La fiche s'écrit en fin de tour : d'ici là, la demande en cours poursuit la quête de son fil.
       const cle =
         demande.fiche ??
@@ -393,6 +451,7 @@ export async function quetesDeLaCarte(entree: {
           : undefined)
       if (!cle) continue
       if (demande.fiche) ficheDuFil.set(conversation.id, demande.fiche)
+      posees.set(conversation.id, [...duFil, demande])
       const groupe = groupes.get(cle)
       if (groupe) groupe.demandes.push(demande)
       else groupes.set(cle, { projet: projet.libelle, fil: conversation.id, demandes: [demande] })

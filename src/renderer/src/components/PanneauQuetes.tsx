@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { localeDeLangue } from '../../../shared/langue'
-import { estVecue, type Quete } from '../../../shared/quetes'
+import { estProuvee, estVecue, messageDeVerification, type Quete } from '../../../shared/quetes'
 import type { ObjetIcone } from '../apparence/dessins-icones'
 import { Glyphe } from '../apparence/icones'
 import { langueCourante, useLangue } from '../langue'
@@ -10,13 +10,14 @@ import type { LienDeLot } from './chat-view-outils'
 import type { Conv } from './chat-view-types'
 import { messageDErreur } from './equipe-demandes'
 import { lancerDansUnFilNeuf } from './lancer-une-quete'
+import { EtapeDetaillee } from './EtapeDetaillee'
 import { QuetesProposees } from './QuetesProposees'
-import { lancerLesVerifications } from './verification-du-board'
+import { COMMANDE_DE_VERIFICATION } from './verification-du-board'
 import {
   appliquerLeGeste,
   CLE_CHOIX_DES_QUETES,
+  etapeAVerifier,
   etapesALancer,
-  etatDeLaQuete,
   grouperLesQuetes,
   lireChoixDesQuetes,
   tableauDesQuetes,
@@ -27,6 +28,7 @@ import {
   type QueteAffichee
 } from './quetes-du-poste'
 import { IconeDeRubrique, type TonDeRubrique } from './IconeDeRubrique'
+import { RubriqueDeQuetes } from './RubriqueDeQuetes'
 import { debutDuJour, type VueDesFils } from './vue-des-fils'
 import './PanneauQuetes.css'
 
@@ -47,8 +49,8 @@ type Gestes = {
   agir: Agir
   /** Ouvre un fil neuf qui fait ces étapes. */
   lancer: (quete: QueteAffichee, etapes: readonly EtapeAffichee[]) => void
-  /** Envoie `/check` dans le fil de la quête, comme le Board. */
-  verifier: (quete: QueteAffichee) => void
+  /** Envoie `/check` dans le fil de l'étape, en nommant la demande : ce fil a pu passer à une autre. */
+  verifier: (etape: EtapeAffichee) => void
   /** Un fil s'ouvre : un second clic en ouvrirait un autre pour le même travail. */
   occupe: boolean
 }
@@ -85,6 +87,40 @@ function Marque({ etat }: { etat: EtapeAffichee['etat'] | 'idee' }): React.JSX.E
   )
 }
 
+/** Les mots de l'utilisateur pour ce qui est vécu ; pour la suite, la demande qui l'a laissée. */
+function pourquoiDeLEtape({ detail, parToi }: EtapeAffichee, t: Textes): string {
+  if (detail?.demande) return t('detail.demande', { demande: detail.demande })
+  if (detail?.origine) {
+    const laissee = t('detail.origine', { origine: detail.origine })
+    return detail.situation ? `${laissee} ${detail.situation}` : laissee
+  }
+  return t(parToi === 'question' ? 'detail.question' : 'detail.gardee')
+}
+
+/** Ce qui a été fait, et le motif d'un échec ; pour la suite, le geste qui la fera avancer. */
+function commentDeLEtape(etape: EtapeAffichee, t: Textes): React.ReactNode {
+  if (etape.etat === 'a-toi') return t('detail.aToi')
+  if (etape.etat === 'a-faire') return t(etape.lancee ? 'detail.lancee' : 'detail.aFaire')
+  if (etape.etat === 'en-cours') return t('detail.enCours')
+  const fait = etape.detail?.fait
+  return (
+    <>
+      {fait ? (
+        <ul>
+          {fait.map((point, i) => (
+            <li key={i}>{point}</li>
+          ))}
+        </ul>
+      ) : (
+        t('detail.sansRecit')
+      )}
+      {etape.etat === 'refusee' && etape.constat && (
+        <div className="quete-dit">{t('detail.constat', { constat: etape.constat })}</div>
+      )}
+    </>
+  )
+}
+
 function Etape({
   etape,
   quete,
@@ -108,10 +144,24 @@ function Etape({
     etape.etat !== 'en-cours' &&
     etape.etat !== 'refusee'
   const dits: React.ReactNode[] = []
-  if (recente) dits.push(<b key="neuf">{t(vecue ? 'cocheeALInstant' : 'ajouteeALInstant')}</b>)
+  if (recente && (!vecue || estProuvee(etape)))
+    dits.push(<b key="neuf">{t(vecue ? 'cocheeALInstant' : 'ajouteeALInstant')}</b>)
   if (etape.preuve) dits.push(t(`preuve.${etape.preuve}`))
   else if (etape.etat === 'a-toi') dits.push(t('aToi'))
   else if (ensuite && !recente) dits.push(t('ensuite'))
+  if (etape.preuve === 'aucune')
+    dits.push(
+      <button
+        key="verifier"
+        type="button"
+        disabled={gestes.occupe}
+        aria-label={t('verifierLEtape', { titre: etape.titre })}
+        title={t('verifierAide', { titre: etape.titre })}
+        onClick={() => gestes.verifier(etape)}
+      >
+        {t('verifier')}
+      </button>
+    )
   if (etape.etat === 'a-faire' && !etape.lancee)
     dits.push(
       <button
@@ -146,9 +196,12 @@ function Etape({
       <time>{vecue || recente ? heureOuJour(etape.quand, maintenant) : ''}</time>
       <Marque etat={etape.etat} />
       <div>
-        <div className="quete-nom" title={etape.texte}>
-          {etape.titre}
-        </div>
+        <EtapeDetaillee
+          titre={etape.titre}
+          quoi={etape.texte}
+          pourquoi={pourquoiDeLEtape(etape, t)}
+          comment={commentDeLEtape(etape, t)}
+        />
         {dits.length > 0 && (
           <div className="quete-dit" title={etape.constat}>
             {dits.map((dit, i) => (
@@ -220,7 +273,7 @@ function BoutonDeLaQuete({
   t: Textes
 }): React.JSX.Element | null {
   const etapes = etapesALancer(quete)
-  const aVerifier = quete.derniereDuFil && etatDeLaQuete(quete) === 'a-verifier'
+  const aVerifier = etapeAVerifier(quete)
   if (!etapes.length && !aVerifier) return null
   return (
     <button
@@ -231,7 +284,7 @@ function BoutonDeLaQuete({
       onClick={(e) => {
         // Posé sur la ligne repliable d'une quête secondaire : le clic ne doit pas aussi la déplier.
         e.preventDefault()
-        if (aVerifier) gestes.verifier(quete)
+        if (aVerifier) gestes.verifier(aVerifier)
         else gestes.lancer(quete, etapes)
       }}
     >
@@ -291,12 +344,15 @@ function Groupe({
     return n < DORT_APRES_JOURS ? '' : ` · ${t('dort', { n })}`
   }
   return (
-    <div className="quete-groupe">
-      <h4>
-        <IconeDeRubrique nom={icone} ton={ton} />
-        <span>{groupe.nom}</span>
-        <em>{quetes.length}</em>
-      </h4>
+    <RubriqueDeQuetes
+      id={`${vue}-${groupe.cle}`}
+      niveau="h4"
+      className="quete-groupe"
+      icone={icone}
+      ton={ton}
+      nom={groupe.nom}
+      compte={quetes.length}
+    >
       {(toutes ? quetes : quetes.slice(0, SECONDAIRES_MONTREES)).map((q) => (
         <details key={q.cle} className="quete-secondaire">
           <summary>
@@ -329,7 +385,7 @@ function Groupe({
           {enPlus === 1 ? t('autres.un') : t('autres.plusieurs', { n: enPlus })}
         </button>
       )}
-    </div>
+    </RubriqueDeQuetes>
   )
 }
 
@@ -467,14 +523,14 @@ export function PanneauQuetes({
         const fil = await lancerDansUnFilNeuf(quete, etapes, fils)
         agir({ geste: 'lancer', quete: quete.cle, etapes: etapes.map((e) => e.cle), fil })
       }),
-    verifier: (quete) =>
+    verifier: ({ conversationId, lancee, detail, texte, titre }) =>
       void unSeul(async () => {
-        const { echecs } = await lancerLesVerifications(
-          [quete.conversationId],
-          (conversationId, message) =>
-            window.api.appCommand('chat_send', { conversationId, message })
-        )
-        if (echecs.length) throw new Error(echecs[0].raison)
+        // Une étape lancée d'ici porte les mots de son fil d'origine : le fil neuf ne les connaît pas.
+        const message = lancee
+          ? COMMANDE_DE_VERIFICATION
+          : messageDeVerification(detail?.demande ?? texte ?? titre)
+        const envoi = await window.api.appCommand('chat_send', { conversationId, message })
+        if (!envoi.ok) throw new Error(envoi.error ?? t('envoiRefuse'))
       })
   }
   const tableau = useMemo(() => {
@@ -548,11 +604,14 @@ export function PanneauQuetes({
       ) : !principale ? (
         <p className="quete-vide">{t('vide')}</p>
       ) : (
-        <section className="quete-principale" data-testid="quete-principale">
-          <h3>
-            <IconeDeRubrique nom="favori" ton="gold" />
-            {t('principale')}
-          </h3>
+        <RubriqueDeQuetes
+          id="principale"
+          testId="quete-principale"
+          icone="favori"
+          ton="gold"
+          nom={t('principale')}
+          resume={principale.titre}
+        >
           <div className="quete-titre">{principale.titre}</div>
           <Barre quete={principale} t={t} />
           <div className="quete-dit">{sousTitre(principale)}</div>
@@ -563,15 +622,19 @@ export function PanneauQuetes({
               {t('ranger')}
             </button>
           </div>
-        </section>
+        </RubriqueDeQuetes>
       )}
       <QuetesProposees visible={visible} />
       {secondaires.length > 0 && (
-        <section ref={classees} data-testid="quetes-secondaires">
-          <h3>
-            <IconeDeRubrique nom="carte" ton="violet" />
-            {t('secondaires')}
-          </h3>
+        <RubriqueDeQuetes
+          id="secondaires"
+          testId="quetes-secondaires"
+          cadre={classees}
+          icone="carte"
+          ton="violet"
+          nom={t('secondaires')}
+          compte={secondaires.length}
+        >
           {grouperLesQuetes(secondaires, vue, maintenant, langue).map((groupe) => (
             <Groupe
               key={`${vue}-${groupe.cle}`}
@@ -582,14 +645,17 @@ export function PanneauQuetes({
               t={t}
             />
           ))}
-        </section>
+        </RubriqueDeQuetes>
       )}
       {idees.length > 0 && (
-        <section data-testid="quetes-idees">
-          <h3>
-            <IconeDeRubrique nom="modele" ton="rose" />
-            {t('idees')}
-          </h3>
+        <RubriqueDeQuetes
+          id="idees"
+          testId="quetes-idees"
+          icone="modele"
+          ton="rose"
+          nom={t('idees')}
+          compte={idees.length}
+        >
           <ul>
             {(toutesIdees ? idees : idees.slice(0, IDEES_MONTREES)).map((idee) => (
               <li key={idee.cle} className="quete-idee">
@@ -634,11 +700,11 @@ export function PanneauQuetes({
                 : t('autresIdees.plusieurs', { n: ideesEnPlus })}
             </button>
           )}
-        </section>
+        </RubriqueDeQuetes>
       )}
       {finies.length > 0 && (
         <details className="quete-finies" data-testid="quetes-finies">
-          <summary>
+          <summary className="quete-entete" data-ton="ok">
             <IconeDeRubrique nom="valider" ton="ok" />
             {finies.length === 1 ? t('finies.un') : t('finies.plusieurs', { n: finies.length })}
           </summary>
@@ -652,7 +718,7 @@ export function PanneauQuetes({
       )}
       {rangees.length > 0 && (
         <details className="quete-finies" data-testid="quetes-rangees">
-          <summary>
+          <summary className="quete-entete">
             {rangees.length === 1 ? t('rangees.un') : t('rangees.plusieurs', { n: rangees.length })}
           </summary>
           <ListeRepliee

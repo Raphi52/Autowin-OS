@@ -62,6 +62,15 @@ class Demarrage(unittest.TestCase):
         self.git(self.base, "clone", "-q", str(self.origine), str(self.auteur))
         self.publier("package.json", "{}")
         self.publier("src/main/index.ts", "v1")
+        # La fausse ouverture rapide : meme trace, memes lignes que le faux npm ci-dessous.
+        self.publier(
+            "scripts/dev-rapide.mjs",
+            "import { appendFileSync } from 'node:fs'\n"
+            "appendFileSync('.autowin-data/npm.txt', `rapide [${process.env.AUTOWIN_MOTEUR}]\\n`)\n"
+            "console.log('starting electron app...')\n"
+            "let i = 0\n"
+            "const t = setInterval(() => (++i > 6 ? clearInterval(t) : console.log(`[essai] ${i}`)), 1000)\n",
+        )
         self.git(self.base, "clone", "-q", str(self.origine), str(self.depot))
         outils = self.base / "outils"
         outils.mkdir()
@@ -181,8 +190,12 @@ class Demarrage(unittest.TestCase):
             lanceur.BUNDLE.write_bytes(b"ancien mais prouve")
             os.utime(lanceur.BUNDLE, (1, 1))
             self.assertEqual(lanceur.main(), 0, self.journal())
-        self.assertIn("--rendererOnly", self.npm_lance.read_text())
+        self.assertIn("rapide [en-place]", self.npm_lance.read_text(), "Electron n'attend ni npm ni Vite")
         self.assertNotIn("sources", EVENEMENTS)
+
+    def test_sans_node_npm_reprend_quand_meme_le_moteur(self) -> None:
+        with mock.patch.object(lanceur.shutil, "which", return_value=None):
+            self.assertEqual(lanceur.commande_dev("npm", True), ["npm", "run", "dev", "--", "--rendererOnly"])
 
     def test_moteur_a_compiler_l_option_disparait(self) -> None:
         self.assertEqual(lanceur.main(), 0, self.journal())
