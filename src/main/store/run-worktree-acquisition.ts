@@ -213,7 +213,6 @@ export class AcquisitionDesCopies {
     this.claimResume(runId)
     try {
       const tracked = this.resumeCandidate(runId, agentName, suivies)
-      this.assertResumePublicationIsOpen(tracked)
       this.assertNoActiveResume(tracked, manager.hasActiveProcesses(runId))
       const context = contexteDeReprise(tracked, manager.describe(runId))
       const aValider = contexteAValider(context, tracked)
@@ -235,7 +234,6 @@ export class AcquisitionDesCopies {
     this.claimResume(runId)
     try {
       const tracked = this.resumeCandidate(runId, agentName, suivies)
-      this.assertResumePublicationIsOpen(tracked)
       this.assertNoActiveResume(tracked, await this.suivi.processusActifs(runId))
       const context = contexteDeReprise(tracked, await this.decrire(runId))
       const aValider = contexteAValider(context, tracked)
@@ -349,6 +347,9 @@ export class AcquisitionDesCopies {
         `Reprise du worktree impossible pour ${runId} : copie durable absente ou incomplète.`
       )
     }
+    // Avant l'inscription : refusé mais inscrit, ce run passait au démarrage pour « né ici » et l'inventaire
+    // ne reprenait jamais son envoi coupé.
+    this.assertResumePublicationIsOpen(tracked)
     tracked.agentName = agentName
     Object.assign(tracked, suivies)
     this.suivi.runs.set(runId, tracked)

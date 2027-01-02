@@ -35,6 +35,7 @@ import {
   fermerTerminauxAvantSortie,
   gestionnaireTerminal
 } from './bureau/terminal-integre'
+import { oublierLeScriptNpm } from './app/lancement-par-npm'
 import { declarerSchemaMediaDuFil } from './chat/chat-media-protocol'
 /**
  * CHRONOLOGIE DU DÉMARRAGE — ces jalons ont trouvé la cause, ils restent pour la surveiller.
@@ -60,6 +61,8 @@ import {
   pendantOperation,
   marquerOperation as marquerOperationDemarrage
 } from './gel/gel-main'
+
+oublierLeScriptNpm()
 
 const T0_DEMARRAGE = Date.now()
 function jalonDemarrage(etape: string): void {

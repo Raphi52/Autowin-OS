@@ -9,6 +9,7 @@ import { loadConvRunTrace, saveConvRunTrace, statutDuRunMd } from './conv-runs'
 import { causeDInterruption } from '../orchestration/classe-terminale-echec'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import { CoordinateurDesPlans, type DepsPlans } from '../orchestration/plans-de-lots-app'
+import { examinerFinDeTour } from '../../shared/plan-de-lots-preuves'
 import type { IssueDuTour } from '../../shared/plan-de-lots'
 
 /**
@@ -866,6 +867,21 @@ describe('relance — le plan de lots du fil suit le run repris', () => {
     expect(b.observe.clotures).toHaveLength(1)
   })
 
+  it('envoi coupé par le redémarrage : le lot attend son entrée, il n’est pas à recevoir', async () => {
+    const s = suivi()
+    const b = banc({
+      sabotage: (d) => ({ ...d, classifierRefusDeReprise, plansDeLots: s.dep }),
+      resultat: async () => {
+        throw new Error(
+          'Reprise du worktree refusée pour run-repris : publication integrating déjà engagée.'
+        )
+      }
+    })
+    await b.relance()
+    expect(s.fins).toHaveLength(1)
+    expect(examinerFinDeTour('conv-chef', s.fins[0][1]).resultat.etat).toBe('attend-publication')
+  })
+
   it('reprend le lot avec ses seuls contrôles locaux et en transmet la réussite', async () => {
     const s = suivi()
     const b = banc({
@@ -879,7 +895,10 @@ describe('relance — le plan de lots du fil suit le run repris', () => {
 
   it('ne redémarre jamais une relecture finale déjà réservée par le plan', async () => {
     const b = banc({
-      etat: { task: '/judge Relis tout', runtimeSnapshot: { ...TOPOLOGIE_PERSISTEE, jugementPlan: 'final' } as never }
+      etat: {
+        task: '/judge Relis tout',
+        runtimeSnapshot: { ...TOPOLOGIE_PERSISTEE, jugementPlan: 'final' } as never
+      }
     })
     await b.relance()
     expect(b.observe.runTaskArgs).toEqual([])

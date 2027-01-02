@@ -671,7 +671,14 @@ export function creerRelanceDeRunReprenable(
             'Travail terminé, mais pas encore dans la branche principale : son envoi a été coupé par un ' +
             'redémarrage. La copie de travail est conservée ; aucun nouvel appel au modèle.'
           durableResumeTurn.succeed({ result: texte })
-          fin.issue = { ok: true, texte }
+          // Le motif compte pour le plan : rendu comme un succès, le lot partait à recevoir, et sa réception
+          // lançait les suivants depuis une branche sans son travail.
+          fin.issue = {
+            ok: true,
+            texte,
+            echecOrchestration:
+              "blocage d'intégration: controle-indisponible — envoi coupé par un redémarrage"
+          }
           broadcast({
             type: 'orchestrate-end',
             convId: conversationId,

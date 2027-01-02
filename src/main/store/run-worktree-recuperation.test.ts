@@ -70,6 +70,31 @@ afterEach(() => {
 })
 
 describe('publications reprises après un incident', () => {
+  it('un envoi coupé, rouvert trop tôt par la reprise de son run, entre quand même', async () => {
+    const entres: string[] = []
+    let lu!: () => void
+    const inventaireLu = new Promise<void>((resoudre) => (lu = resoudre))
+    const co = demarrer([manifeste('coupe', { publication: 'integrating' })], {
+      prepareAsync: async () => ({}),
+      recoveryInventoryAsync: async () => {
+        await inventaireLu
+        return {
+          residues: { cleaned: 0, recovered: [], blocked: [] },
+          agents: [{ agentId: 'coupe', active: false, changedFiles: [] }]
+        }
+      },
+      finalizeAsync: async (runId: string): Promise<FinalizeResult> => {
+        entres.push(runId)
+        return { outcome: 'merged', agentId: runId, committed: true, publishedSha: PUBLIE }
+      }
+    })
+    await expect(co.beginAsync('coupe', 'Builder', true, { resumeExisting: true })).rejects.toThrow(
+      'publication integrating déjà engagée'
+    )
+    lu()
+    await vi.waitFor(() => expect(entres).toEqual(['coupe']))
+  })
+
   it('attendent leur tour, entre elles et avec une fin de run : jamais deux dans la base', async () => {
     let enCours = 0
     let maximum = 0
