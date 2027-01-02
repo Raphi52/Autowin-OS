@@ -21,7 +21,7 @@ import { refDuReglement } from './worktree-manager-outils'
  * ne dit d'avance où est la cause. Seul le contrôle d'entrée, rejoué ensuite, juge le vert.
  */
 
-export const GESTE_DU_ROUGE = 'Correction d’un rouge à l’entrée'
+const GESTE_DU_ROUGE = 'Correction d’un rouge à l’entrée'
 const DELAI_DE_CORRECTION_MS = 40 * 60_000
 /** Le détail nomme les tests d'abord : c'est sa fin qui se coupe. */
 const DETAIL_MAX = 4_000
