@@ -22,6 +22,7 @@ import { ALL_ROLES, type RoleBinding } from '../profil/roles'
 import type { ExecutionQuote } from '../orchestration/execution-quote'
 import type { ExecutionUsageSnapshot } from '../orchestration/execution-supervisor'
 import type { OrchestrationRuntimeSnapshot } from '../orchestration/orchestrator'
+import type { SessionDuBuild } from '../orchestration/orchestrator-contrats'
 import type { ExecutionEvidence } from '../providers/types'
 // La fenetre de peremption des reprises vit dans `shared/` : le renderer l'applique aussi, aux tours
 // de chat inacheves. Deux constantes qui divergent, c'est un mecanisme qui oublie et l'autre qui se
@@ -52,6 +53,8 @@ export interface OrchestrationPhaseOutput {
   text: string
   /** CLI exact ayant produit cette occurrence ; absent sur les checkpoints historiques/fan-out. */
   agentToken?: string
+  /** Session de l'agent qui a écrit le build : elle règle un conflit même après un redémarrage. */
+  session?: SessionDuBuild
   /** Preuves outils acquises avec cette phase, indispensables au gate apres un redemarrage. */
   executionEvidence?: ExecutionEvidence[]
   /**
@@ -161,6 +164,7 @@ function isPhaseOutput(value: unknown): value is OrchestrationPhaseOutput {
     estIdentifiantDeNoeud(output.phase) &&
     typeof output.text === 'string' &&
     (output.agentToken === undefined || isNonEmptyString(output.agentToken)) &&
+    (output.session === undefined || isSessionDuBuild(output.session)) &&
     (output.codeSha === undefined || isNonEmptyString(output.codeSha)) &&
     (output.executionEvidence === undefined ||
       (Array.isArray(output.executionEvidence) &&
@@ -170,6 +174,16 @@ function isPhaseOutput(value: unknown): value is OrchestrationPhaseOutput {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && Boolean(value.trim())
+}
+
+function isSessionDuBuild(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isNonEmptyString(value.provider) &&
+    (value.model === undefined || isNonEmptyString(value.model)) &&
+    (value.reasoningEffort === undefined || isNonEmptyString(value.reasoningEffort))
+  )
 }
 
 function isStringArray(value: unknown): boolean {

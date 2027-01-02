@@ -85,6 +85,7 @@ import {
   OrchestrationRuntimeSnapshot,
   OrchestrationStep,
   PhasePromptBlock,
+  SessionDuBuild,
   attestJudgeApprovedLearning,
   bindingDePhaseValide,
   bindingDeRepliPourPhase,
@@ -234,6 +235,8 @@ interface Reprise {
   phaseOutputs: Sorties
   aggregatedEvidence: ExecutionEvidence[]
   dejaPayee: (phase: NodePhase) => boolean
+  /** La session du dernier build repris du disque, s'il en avait une. */
+  sessionReprise: () => SessionDuBuild | undefined
   verdictReprisDuTexteFinal: () => string | undefined
 }
 
@@ -329,7 +332,8 @@ async function preparerParcours(orch: Orchestrator, demande: Demande): Promise<P
     demande,
     push,
     reprise.phaseOutputs,
-    trajet.transition
+    trajet.transition,
+    etat
   )
   return {
     ...demande,
@@ -587,17 +591,20 @@ export function preparerReprise(
   for (const output of usableResume) {
     aggregatedEvidence.push(...(output.executionEvidence ?? []))
   }
-  const textesRepris = new Map<NodePhase, string[]>()
+  const acquisRepris = new Map<NodePhase, Sorties>()
+  let sessionReprise: SessionDuBuild | undefined
   for (const output of usableResume) {
-    const file = textesRepris.get(output.phase) ?? []
-    file.push(output.text)
-    textesRepris.set(output.phase, file)
+    const file = acquisRepris.get(output.phase) ?? []
+    file.push(output)
+    acquisRepris.set(output.phase, file)
   }
   /** Consomme et rend le texte d'une occurrence déjà payée, dans son ordre réel. */
   const takePaidPhase = (phase: NodePhase): string | undefined => {
-    const texte = textesRepris.get(phase)?.shift()
-    if (texte !== undefined) transition.dernierVerdict = verdictDePhase(phase, texte)
-    return texte
+    const acquis = acquisRepris.get(phase)?.shift()
+    if (!acquis) return undefined
+    if (phase === 'build') sessionReprise = acquis.session
+    transition.dernierVerdict = verdictDePhase(phase, acquis.text)
+    return acquis.text
   }
   /** `true` = occurrence déjà payée, donc aucun appel provider à rejouer. */
   const dejaPayee = (phase: NodePhase): boolean => takePaidPhase(phase) !== undefined
@@ -616,7 +623,13 @@ export function preparerReprise(
     }
     return jugeReprisLitLeTexteFinal ? repris.at(-1) : undefined
   }
-  return { phaseOutputs, aggregatedEvidence, dejaPayee, verdictReprisDuTexteFinal }
+  return {
+    phaseOutputs,
+    aggregatedEvidence,
+    dejaPayee,
+    sessionReprise: () => sessionReprise,
+    verdictReprisDuTexteFinal
+  }
 }
 
 function preparerCommandes(orch: Orchestrator): Commandes {
@@ -633,12 +646,59 @@ function preparerCommandes(orch: Orchestrator): Commandes {
   return { lanceurQuiCompte, notesDeposees: () => notesBrainDeposees }
 }
 
+/** Ce qui se garde sur disque : le reste des options se recalcule à la reprise (`restaurerLaSession`). */
+const aGarder = ({
+  id,
+  provider,
+  model,
+  options: { reasoningEffort }
+}: NonNullable<EtatExecution['sessionDuBuild']>): SessionDuBuild => ({
+  id,
+  provider,
+  ...(model ? { model } : {}),
+  ...(reasoningEffort ? { reasoningEffort } : {})
+})
+
+/** Un build repris du disque rend aussi la session de son agent, prête à régler un conflit. */
+function restaurerLaSession(p: Parcours): void {
+  const { orch, task, workCwd, runId, signal, registry, etat } = p
+  const gardee = p.sessionReprise()
+  if (!gardee || !registry.honoursSessionResume(gardee.provider)) {
+    etat.sessionDuBuild = undefined
+    return
+  }
+  const { id, provider, model, reasoningEffort } = gardee
+  const { parts, systemBlocks } = consignesEtape(p, 'build', false)
+  etat.sessionDuBuild = {
+    id,
+    provider,
+    ...(model ? { model } : {}),
+    options: {
+      system: parts.map((part) => part.text).join(''),
+      systemBlocks,
+      ...(model ? { model } : {}),
+      ...(reasoningEffort ? { reasoningEffort } : {}),
+      execution: orch.executionOptions(
+        workCwd,
+        sandboxForPhase(task, 'build'),
+        runId,
+        'build',
+        provider,
+        false,
+        model
+      ),
+      signal
+    }
+  }
+}
+
 function creerEnregistrement(
   orch: Orchestrator,
   demande: Demande,
   push: Pousser,
   phaseOutputs: Sorties,
-  transition: Transition
+  transition: Transition,
+  etat: EtatExecution
 ): EnregistrerPhase {
   const { task, workCwd, runId, conversationId, turnId, bindingOverride, runtimeSnapshot } = demande
   /** Enregistre une phase terminée ET notifie l'appelant pour qu'il persiste l'acquis. */
@@ -704,10 +764,12 @@ function creerEnregistrement(
     // les fichiers qu'il cite n'ont pas changé depuis (`think-briefing.ts`, `sansThinkPerime`).
     // Une phase reprise ne repasse pas ici (`dejaPayee`) : elle garde le commit de SON briefing.
     const codeSha = phase === 'think' ? shaHeadSurDisque(workCwd) : ''
+    const session = phase === 'build' ? etat.sessionDuBuild : undefined
     phaseOutputs.push({
       phase,
       text: texte,
       ...(agentToken ? { agentToken } : {}),
+      ...(session ? { session: aGarder(session) } : {}),
       ...(codeSha ? { codeSha } : {}),
       ...(executionEvidence.length > 0 ? { executionEvidence: [...executionEvidence] } : {})
     })
@@ -956,7 +1018,10 @@ async function executePipelinePhase(p: Parcours, phase: NodePhase): Promise<void
   signal?.throwIfAborted()
   // SURVIE NIVEAU 3 : phase déjà terminée avant l'interruption → on ne la refait pas. Compté par
   // occurrence : une visite ULTÉRIEURE du même nœud, via une arête de retour, doit bien s'exécuter.
-  if (dejaPayee(phase)) return
+  if (dejaPayee(phase)) {
+    if (phase === 'build') restaurerLaSession(p)
+    return
+  }
   etat.phasesJouees += 1
   // Un build en parallèle ne laisse aucune session à questionner : jamais celle d'un build d'avant.
   if (phase === 'build') etat.sessionDuBuild = undefined
@@ -1335,7 +1400,6 @@ async function executerGroupe(
     throw new Error(explained)
   }
   if (good.length === 1) {
-    etat.lastExecText = enregistrerAcquis(p, phase, evidenceStart, good[0].text)
     etat.prevSessionId = undefined
     /*
      * fix-ok: (run-ec2036c0932d-1) — 7 refus « sans cause » sur 7 partis en
@@ -1358,6 +1422,8 @@ async function executerGroupe(
         ...(good[0].member.model ? { model: good[0].member.model } : {})
       }
     }
+    // Après la session : l'étape enregistrée la garde pour une reprise.
+    etat.lastExecText = enregistrerAcquis(p, phase, evidenceStart, good[0].text)
     return
   }
   const synth = await synthetiserGroupe(p, phase, good)

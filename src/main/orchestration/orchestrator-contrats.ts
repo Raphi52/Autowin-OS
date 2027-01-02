@@ -465,6 +465,17 @@ export function watchdogClaimsFromEvidence(
  * réel + le ledger de confiance des juges. Rien de simulé : ce sont de vrais appels
  * provider, de vrais tokens, un vrai verdict.
  */
+/**
+ * La session de l'agent qui a écrit le build, gardée avec son étape : après un redémarrage, c'est elle
+ * qui règle un conflit ou répond au juge. Sans elle, un travail fini repris du disque était refusé.
+ */
+export interface SessionDuBuild {
+  id: string
+  provider: string
+  model?: string
+  reasoningEffort?: SendOptions['reasoningEffort']
+}
+
 /** Un agent CLI lancé par un run : de quoi le retrouver vivant et relire ce qu'il a écrit. */
 export interface RunAgentRef {
   token: string
@@ -570,6 +581,7 @@ export interface OrchestrationResult {
     phase: NodePhase
     text: string
     agentToken?: string
+    session?: SessionDuBuild
     executionEvidence?: ExecutionEvidence[]
   }[]
   /** Verdict terminal du juge, tel qu'écrit — annexé au RUN.md pour la mémoire inter-runs. */
@@ -888,6 +900,7 @@ export interface OrchestratorLifecycleDeps {
       phase: NodePhase
       text: string
       agentToken?: string
+      session?: SessionDuBuild
       executionEvidence?: ExecutionEvidence[]
       /** Commit du code lu par `think` : sa reprise exige que les fichiers cités n'aient pas changé. */
       codeSha?: string
