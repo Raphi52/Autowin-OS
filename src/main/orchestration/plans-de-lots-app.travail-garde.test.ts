@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { travailGardeDuFil } from '../../shared/plan-de-lots-travail-garde'
+import type { IssueDuTour } from '../../shared/plan-de-lots-contrats'
 import type { WorktreeAgentActivity } from '../../shared/worktree-activity-model'
 import { CoordinateurDesPlans, type DepsPlans } from './plans-de-lots-app'
 
 /** Le vrai coordinateur, un seul lot, et l'activité des runs qu'un premier essai a laissée. */
-async function banc(travailGarde?: DepsPlans['travailGarde']) {
+async function banc(travailGarde?: DepsPlans['travailGarde'], filOccupe = { vaut: false }) {
   const envois: { fil: string; prompt: string }[] = []
   const coord = new CoordinateurDesPlans({
     creerFil: () => 'conv-lot',
@@ -12,7 +13,7 @@ async function banc(travailGarde?: DepsPlans['travailGarde']) {
       envois.push({ fil, prompt })
       return { ok: true, turnId: `tour-${envois.length}` }
     },
-    tourActif: () => false,
+    tourActif: (fil) => fil === 'conv-lot' && filOccupe.vaut,
     existe: () => true,
     ecrire: () => undefined,
     // Sans lui, le plan du test d'avant serait relu sur le disque et jugé « déjà déposé ».
@@ -20,8 +21,17 @@ async function banc(travailGarde?: DepsPlans['travailGarde']) {
     travailGarde
   })
   const lots = [
-    { titre: 'Échanges', demande: '/build termine les échanges', critere: 'le banc des échanges rend le code 0' },
-    { titre: 'Bilan', demande: '/build écris le bilan', critere: 'le fichier du bilan existe et se lit', apres: [1] }
+    {
+      titre: 'Échanges',
+      demande: '/build termine les échanges',
+      critere: 'le banc des échanges rend le code 0'
+    },
+    {
+      titre: 'Bilan',
+      demande: '/build écris le bilan',
+      critere: 'le fichier du bilan existe et se lit',
+      apres: [1]
+    }
   ]
   await coord.outil('conv-chef', { action: 'deposer', plan: { titre: 'Échanges', lots } })
   return { coord, envois }
@@ -81,6 +91,64 @@ describe('un lot refusé sur des tests rouges se corrige seul', () => {
     await coord.surFinDeTour('conv-lot', rouge)
     await coord.surFinDeTour('conv-lot', { ok: true, orchestrationReussie: true })
     expect(coord.plans()[0].lots[0]).toMatchObject({ etat: 'fait', reparation: undefined })
+  })
+})
+
+describe('le travail d’un lot, écrit sans run, refusé sur un contrôle rouge', () => {
+  const refus = (noms: string[], detail = '1 test en échec'): IssueDuTour => ({
+    ok: true,
+    echecOrchestration: detail || 'tests-rouges',
+    rougeALEntree: { controle: 'tests-rouges', noms, detail }
+  })
+
+  it('son fil reçoit le nom du test, sans sa demande entière, et le lot reste en cours', async () => {
+    const { coord, envois } = await banc()
+    await coord.surFinDeTour('conv-lot', refus(['src/vignette.test.ts']))
+    expect(envois.map((e) => e.fil)).toEqual(['conv-lot', 'conv-lot'])
+    expect(envois[1].prompt).toContain('(essai 1/2)')
+    expect(envois[1].prompt).toContain('- src/vignette.test.ts')
+    expect(envois[1].prompt).not.toContain('/build termine les échanges')
+    expect(envois[1].prompt).not.toContain('Panne passagère')
+    expect(coord.plans()[0].lots[0].etat).toBe('en-cours')
+    await coord.surFinDeTour('conv-lot', { ok: true, orchestrationReussie: true })
+    expect(coord.plans()[0].lots[0]).toMatchObject({ etat: 'fait', reparation: undefined })
+  })
+
+  it('deux rappels au plus, puis le chef', async () => {
+    const { coord, envois } = await banc()
+    for (let i = 0; i < 3; i++)
+      await coord.surFinDeTour('conv-lot', refus(['src/vignette.test.ts']))
+    expect(envois.map((e) => e.fil)).toEqual(['conv-lot', 'conv-lot', 'conv-lot', 'conv-chef'])
+    expect(envois[2].prompt).toContain('(essai 2/2)')
+    expect(coord.plans()[0].lots[0].etat).toBe('echec')
+  })
+
+  it('aucun nom rendu : le message le dit ; un détail énorme est coupé, les noms restent', async () => {
+    const muet = await banc()
+    await muet.coord.surFinDeTour('conv-lot', refus([], ''))
+    expect(muet.envois[1].prompt).toContain('l’app n’en a nommé aucun')
+    const bavard = await banc()
+    await bavard.coord.surFinDeTour('conv-lot', refus(['src/vignette.test.ts'], 'x'.repeat(50_000)))
+    expect(bavard.envois[1].prompt).toContain('- src/vignette.test.ts')
+    expect(bavard.envois[1].prompt.length).toBeLessThan(10_000)
+  })
+
+  it('un tour tourne déjà dans son fil : aucun second tour, et sa fin conclut le lot', async () => {
+    const occupe = { vaut: false }
+    const { coord, envois } = await banc(undefined, occupe)
+    occupe.vaut = true
+    await coord.surFinDeTour('conv-lot', refus(['src/vignette.test.ts']))
+    expect(envois).toHaveLength(1)
+    expect(coord.plans()[0].lots[0].etat).toBe('en-cours')
+    occupe.vaut = false
+    await coord.surFinDeTour('conv-lot', { ok: true, tour: 'autre', orchestrationReussie: true })
+    expect(coord.plans()[0].lots[0].etat).toBe('fait')
+  })
+
+  it('contrôle négatif : un refus qui n’est pas un rouge garde sa relance entière', async () => {
+    const { coord, envois } = await banc()
+    await coord.surFinDeTour('conv-lot', { ok: true, echecOrchestration: 'contrôle impossible' })
+    expect(envois[1].prompt).toContain('/build termine les échanges')
   })
 })
 

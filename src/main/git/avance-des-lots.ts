@@ -84,7 +84,7 @@ export class AvancesDesLots {
    * attendre son tour. Jamais rouge ici : son vrai contrôle, à son tour, dira ce qui ne va pas.
    */
   async preparer(
-    { fil, repo, poser }: EntreeAnonyme,
+    { fil, repo, poser, arbreVert }: EntreeAnonyme,
     { controler }: ControleDesGroupes,
     attendEncore: () => boolean
   ): Promise<void> {
@@ -99,8 +99,10 @@ export class AvancesDesLots {
         .split('\0')
         .filter(Boolean)
       if (!fichiers.length || !attendEncore()) return
-      const verdict = await controler({ repo, base, arbre: pose.arbre, fichiers, fils: [fil] })
-      if (verdict.statut !== 'vert' || !attendEncore()) return
+      if (pose.arbre !== arbreVert) {
+        const verdict = await controler({ repo, base, arbre: pose.arbre, fichiers, fils: [fil] })
+        if (verdict.statut !== 'vert' || !attendEncore()) return
+      }
       // Changé pendant le contrôle : le vert ne vaut plus pour ce que le lot suivant recevrait.
       if ((await poser(base))?.empreinte !== pose.empreinte) return
       this.plans.avancePrete(

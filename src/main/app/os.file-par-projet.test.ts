@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { configureAutowinAppDataBase, ensureAutowinAppData } from './app-data'
+import { dossierDeCopieDeTache, racineDesCopiesDeTaches } from '../copies/chemins-de-copies'
 import { attendreQue } from '../fichiers/attendre-que.test-helpers'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 
@@ -173,9 +174,16 @@ describe('la file des intégrations', () => {
     }
   )
 
-  it('le long contrôle d’un fil hors plan ne retient pas un lot ; deux lots se suivent', async () => {
+  it.each([
+    { copies: 'de la racine unique', unique: true, ensemble: ['long', 'lot-1', 'lot-2'] },
+    { copies: 'd’une ancienne racine', unique: false, ensemble: ['long', 'lot-1'] }
+  ])('deux lots dans leur copie $copies : en cours ensemble $ensemble', async (cas) => {
     const depot = join(racine, 'jeu')
-    const copie = (fil: string): string => join(racine, 'copies', fil)
+    configureAutowinAppDataBase(racine)
+    const copies = cas.unique
+      ? racineDesCopiesDeTaches(ensureAutowinAppData())
+      : join(racine, 'copies')
+    const copie = (fil: string): string => dossierDeCopieDeTache(copies, fil)!
     entreesParProjet.brancherLesLots({
       estUnLot: (fil) => fil.startsWith('conv-lot'),
       enCours: () => true
@@ -203,16 +211,17 @@ describe('la file des intégrations', () => {
       void publier('conv-1', 'long')
       await attendreQue(() => commencees.length === 1)
       void publier('conv-lot-1', 'lot-1')
-      await attendreQue(() => commencees.length === 2)
+      await attendreQue(() => commencees.includes('lot-1'))
       void publier('conv-lot-2', 'lot-2')
-      await unTour()
-      await unTour()
-      expect(commencees).toEqual(['long', 'lot-1'])
+      if (cas.unique) await attendreQue(() => commencees.includes('lot-2'))
+      else for (let n = 0; n < 20; n++) await unTour()
+      expect(commencees).toEqual(cas.ensemble)
       enCours.get('lot-1')?.()
       await attendreQue(() => commencees.length === 3)
       expect(commencees).toEqual(['long', 'lot-1', 'lot-2'])
     } finally {
       entreesParProjet.brancherLesLots(undefined)
+      configureAutowinAppDataBase(undefined)
     }
   })
 

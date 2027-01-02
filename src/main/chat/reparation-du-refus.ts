@@ -59,8 +59,8 @@ export function rangDeLaReparation(message: string | undefined): number {
   return Number(RE_ESSAI.exec(suite.trimStart())?.[1] ?? 1)
 }
 
-function entete(rang: number): string {
-  return `${DEBUT_DE_REPARATION} (essai ${rang}/${REPARATIONS_MAX}) : le travail de ton tour précédent n’est pas entré dans main.`
+function entete(rang: number, max = REPARATIONS_MAX): string {
+  return `${DEBUT_DE_REPARATION} (essai ${rang}/${max}) : le travail de ton tour précédent n’est pas entré dans main.`
 }
 
 /** Le script qui rejoue la porte sans rien écrire ; absent d'un Autowin installé sans ses scripts. */
@@ -74,10 +74,14 @@ function scriptDEntreeABlanc(): string | null {
  * Le dernier geste du tour : rejouer ce que l'app jouera. Avec les tests, même après un conflit : chaque refus
  * coûte un tour de plus, et un travail dont seule la fusion passait a été refusé juste après pour un test rouge.
  */
-function consigneDeRejeu(entreeABlanc: string | null, rang: number): string[] {
+function consigneDeRejeu(
+  entreeABlanc: string | null,
+  rang: number,
+  max = REPARATIONS_MAX
+): string[] {
   if (!entreeABlanc) return []
   const suite =
-    rang >= REPARATIONS_MAX
+    rang >= max
       ? 'C’est la dernière réparation qui partira seule : n’annonce jamais « plus de blocage » sans ce code 0.'
       : 'N’annonce jamais « plus de blocage » sans ce code 0 : chaque refus suivant coûte un tour de plus.'
   return [
@@ -132,18 +136,23 @@ export function composerPromptDeControle(
   rouges: readonly string[],
   detail: string,
   entreeABlanc: string | null = scriptDEntreeABlanc(),
-  rang = 1
+  rang = 1,
+  max = REPARATIONS_MAX
 ): string {
   const quoi =
     reason === 'tests-rouges'
       ? 'Tests en échec'
       : 'Erreurs de typage, absentes de main sans ton travail'
   return [
-    entete(rang),
-    `${quoi} :\n${rouges.map((rouge) => `- ${rouge}`).join('\n')}`,
-    ...(reason === 'tests-rouges' && detail ? [`Raison donnée par l’app : ${detail}`] : []),
+    entete(rang, max),
+    rouges.length
+      ? `${quoi} :\n${rouges.map((rouge) => `- ${rouge}`).join('\n')}`
+      : `${quoi} : l’app n’en a nommé aucun, retrouve-les en rejouant le contrôle.`,
+    ...((reason === 'tests-rouges' || !rouges.length) && detail
+      ? [`Raison donnée par l’app : ${detail}`]
+      : []),
     'Rejoue-les d’abord tels quels et lis l’échec. Si ton code est fautif, corrige le code. Si l’attente décrit un comportement que l’utilisateur a fait changer, mets-la à jour sans l’affaiblir : elle doit toujours refuser le défaut qu’elle protégeait. Ne demande rien à l’utilisateur.',
-    ...consigneDeRejeu(entreeABlanc, rang),
+    ...consigneDeRejeu(entreeABlanc, rang, max),
     'Ne commite pas et ne pousse pas : l’app refait l’entrée dans main à la fin de ce tour.',
     'Termine par un compte rendu pour l’utilisateur : la cause, ce que tu as corrigé, et ce qui bloque encore s’il reste un blocage.'
   ].join('\n')

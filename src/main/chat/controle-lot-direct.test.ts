@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { controlerRetourDuLot } from './controle-lot-direct'
+import { issueDuResultat } from './run-pilot-chat'
 import type { AutoCloseReport } from '../runs/run-autoclose'
 import { promesseOuverte } from '../../shared/promesse-ouverte'
 
@@ -66,7 +67,41 @@ describe('fin du lot modifié directement dans le chat', () => {
     }))
     expect(r.echecOrchestration).toContain('échec du test A')
     expect(r.orchestrationReussie).toBeFalsy()
+    expect(r.rougeALEntree).toMatchObject({ controle: 'tests-rouges', noms: ['A'] })
   })
+
+  it.each([
+    ['tests-rouges', { testsEnEchec: ['a.test.ts'] }, ['a.test.ts']],
+    ['typage-rouge', { erreursDeTypage: ['a.ts: TS2322: x'] }, ['a.ts: TS2322: x']],
+    ['tests-rouges', undefined, []]
+  ] as const)('un refus %s dit ce qui est rouge', async (reason, obstacles, noms) => {
+    const r = await controlerRetourDuLot(
+      retour,
+      Promise.resolve({
+        ...rapport,
+        project: { status: 'skipped', reason, detail: '1 en échec', obstacles }
+      }),
+      vi.fn()
+    )
+    expect(r.rougeALEntree).toEqual({ controle: reason, noms, detail: '1 en échec' })
+    expect(issueDuResultat(r).rougeALEntree).toEqual(r.rougeALEntree)
+  })
+
+  it.each(['controle-indisponible', 'porte-refusee'] as const)(
+    'un refus %s n’est pas un rouge',
+    async (reason) => {
+      const r = await controlerRetourDuLot(
+        retour,
+        Promise.resolve({
+          ...rapport,
+          project: { status: 'skipped', reason, detail: '3 tests en échec' }
+        }),
+        vi.fn()
+      )
+      expect(r.echecOrchestration).toBeTruthy()
+      expect(r.rougeALEntree).toBeUndefined()
+    }
+  )
 
   const publies = {
     publies: ['abc'],

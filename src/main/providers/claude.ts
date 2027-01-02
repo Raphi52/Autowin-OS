@@ -2578,8 +2578,7 @@ export class ClaudeCliAdapter implements ProviderAdapter {
      *
      * Un CLI mort avant d'avoir lu son message fait émettre `write EOF` / `EPIPE` à son entrée. Sans
      * écoute, cette erreur sortait du processus principal, dont le gestionnaire de plantage arrête
-     * TOUTES les orchestrations (`index.ts`, `abortAllOrchestrations`) — mesuré : 20 sur 20. Elle
-     * n'est pas avalée : le CLI qui n'a pas lu son message sort en échec (`claude -p` sans entrée
+     * le travail en cours (`arreterLeRunEnErreur`) — mesuré : 20 sur 20. Elle n'est pas avalée : le CLI qui n'a pas lu son message sort en échec (`claude -p` sans entrée
      * rend 1), et ce message d'échec la nomme. Garde : `claude.tuyau-direct.test.ts`.
      */
     let erreurEntree: Error | undefined

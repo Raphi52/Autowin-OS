@@ -182,25 +182,22 @@ export async function runInner(
   signal?.throwIfAborted()
   const session = parcours.etat.sessionDuBuild
   if (session)
-    offrirLaReprise?.((consigne, arret) => reprendreLeBuild(parcours, session, consigne, arret))
+    offrirLaReprise?.((consigne, arret, geste) =>
+      reprendreLeBuild(parcours, session, consigne, arret, geste)
+    )
   return resultatDuParcours(dossier, issue)
 }
 
-/** Le règlement d'un conflit écrit dans la copie : contrairement à un échange, il a le droit de la changer. */
+/** Le règlement d'un conflit ou la correction d'un rouge écrit dans la copie : contrairement à un échange, il a le droit de la changer. */
 async function reprendreLeBuild(
   p: Parcours,
   session: NonNullable<EtatExecution['sessionDuBuild']>,
   consigne: string,
-  arret: AbortSignal
+  arret: AbortSignal,
+  geste = 'Règlement du conflit avec la branche principale'
 ): Promise<{ texte: string; preuves: readonly ExecutionEvidence[] }> {
   const debut = Date.now()
-  const reponse = await envoyerALaSessionDuBuild(
-    p,
-    session,
-    consigne,
-    'Règlement du conflit',
-    arret
-  )
+  const reponse = await envoyerALaSessionDuBuild(p, session, consigne, geste, arret)
   if ('echec' in reponse) throw new Error(reponse.echec)
   const model = reponse.model ?? session.model
   p.push({
@@ -208,7 +205,7 @@ async function reprendreLeBuild(
     role: 'subagent',
     provider: reponse.provider,
     ...(model ? { model } : {}),
-    detail: 'Règlement du conflit avec la branche principale',
+    detail: geste,
     text: reponse.text,
     ...(reponse.usage ? { usage: reponse.usage, costUsd: reponse.usage.costUsd } : {}),
     evidence: reponse.executionEvidence,

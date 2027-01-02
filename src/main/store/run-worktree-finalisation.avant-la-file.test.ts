@@ -85,15 +85,97 @@ describe('le run d’un fil hors plan, quand des lots travaillent dans le même 
     espion.mockRestore()
   })
 
-  it('le run d’un lot garde son contrôle dans la file', async () => {
-    const avant = vi.spyOn(entreesParProjet, 'entrer')
-    let dansLaFile = false
-    const run = unRun('conv-lot', async () => {
-      dansLaFile = avant.mock.calls.length === 1
+})
+
+describe('le run d’un lot', () => {
+  beforeEach(() =>
+    entreesParProjet.brancherLesLots({
+      estUnLot: (fil) => fil.startsWith('conv-lot'),
+      enCours: () => false
+    })
+  )
+  afterEach(() => entreesParProjet.brancherLeControle(undefined))
+
+  it('rouge : refusé sans jamais prendre la file, qu’un autre travail occupe', async () => {
+    const entrer = vi.spyOn(entreesParProjet, 'entrer')
+    const run = unRun('conv-lot', async (_n, repo) => {
+      await unAutreEntre(repo)
+      return { statut: 'rouge', detail: 'tests rouges' }
+    })
+    expect(await run.finir()).toMatchObject({ outcome: 'blocked', reason: 'fusion-rouge' })
+    expect(entrer).not.toHaveBeenCalled()
+    entrer.mockRestore()
+  })
+
+  it('vert et la base n’a pas bougé : un seul contrôle', async () => {
+    const run = unRun('conv-lot', async () => ({ statut: 'vert' }))
+    expect(await run.finir()).toMatchObject({ outcome: 'merged' })
+    expect(run.controles()).toBe(1)
+  })
+
+  it('vert mais un autre est entré pendant son contrôle : la réunion est rejugée', async () => {
+    const run = unRun('conv-lot', async (n, repo) => {
+      if (n === 1) await unAutreEntre(repo)
       return { statut: 'vert' }
     })
     expect(await run.finir()).toMatchObject({ outcome: 'merged' })
-    expect(dansLaFile).toBe(true)
-    avant.mockRestore()
+    expect(run.controles()).toBe(2)
+  })
+
+  it('contrôle indisponible avant la file : il n’est pas pris pour un rouge, il est rejoué à son tour', async () => {
+    const run = unRun('conv-lot', async (n) =>
+      n === 1 ? { statut: 'indisponible', detail: 'disque plein' } : { statut: 'vert' }
+    )
+    expect(await run.finir()).toMatchObject({ outcome: 'merged' })
+    expect(run.controles()).toBe(2)
+  })
+
+  it('deux lots verts en attente entrent ensemble, avec un seul contrôle commun', async () => {
+    const repo = tempRepo()
+    const gestionnaire = manager(repo)
+    const commun = vi.fn(async (): Promise<VerdictDUnArbre> => ({ statut: 'vert' }))
+    entreesParProjet.brancherLeControle({
+      controler: commun,
+      journal: join(repo, '.git', 'groupes')
+    })
+    const seuls: string[] = []
+    const co = new RunWorktreeCoordinator({
+      manager: gestionnaire,
+      nowFn: () => 1,
+      controlerLaFusion: (runId) =>
+        controlerLaFusionDuRun({
+          repo,
+          copie: gestionnaire.pathFor(runId),
+          runId,
+          controler: async () => {
+            seuls.push(runId)
+            return { statut: 'vert' }
+          }
+        })
+    })
+    for (const n of ['1', '2']) {
+      co.begin(`run-${n}`, 'Builder', true, {
+        task: 'banc',
+        role: 'build',
+        conversationId: `conv-lot-${n}`
+      })
+      writeFileSync(join(gestionnaire.pathFor(`run-${n}`), `lot-${n}.txt`), `lot ${n}\n`)
+    }
+    let liberer!: () => void
+    const occupe = entreesParProjet.passer(
+      [cleDuProjet(repo)],
+      () => new Promise<void>((suite) => (liberer = suite))
+    )
+    const entrer = vi.spyOn(entreesParProjet, 'entrer')
+    const fins = [co.endAsync('run-1'), co.endAsync('run-2')]
+    // Chacun a son verdict alors que la file est encore prise.
+    await vi.waitFor(() => expect(entrer).toHaveBeenCalledTimes(2), { timeout: 60_000 })
+    expect([...seuls].sort()).toEqual(['run-1', 'run-2'])
+    liberer()
+    await occupe
+    expect(await Promise.all(fins)).toMatchObject([{ outcome: 'merged' }, { outcome: 'merged' }])
+    expect(commun).toHaveBeenCalledTimes(1)
+    expect(seuls).toHaveLength(2)
+    entrer.mockRestore()
   })
 })

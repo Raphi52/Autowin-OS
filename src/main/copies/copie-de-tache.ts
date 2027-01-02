@@ -625,9 +625,12 @@ export async function entrerLeTravailDeLaCopie(entree: Passage): Promise<Resulta
           entree.travail ? resultat : tenirLaFicheEntreeEnAttente(entree, resultat)
         ),
     // Une reprise compare la copie à sa fiche d'attente, et une entrée sans contrôle n'a rien à partager.
-    // Un vert déjà acquis se perdrait dans un groupe, qui rejoue tout.
-    ...(entree.controler && !entree.reprise && !entree.travail && !acquis
-      ? { groupe: entreeEnGroupe(entree) }
+    // Un fil hors plan perdrait dans un groupe son vert déjà acquis ; des lots y gagnent un seul contrôle.
+    ...(entree.controler &&
+    !entree.reprise &&
+    !entree.travail &&
+    (!acquis || entreesParProjet.estUnLot(entree.tache))
+      ? { groupe: { ...entreeEnGroupe(entree), arbreVert: acquis?.fusion?.arbreFusionne } }
       : {})
   })
 }

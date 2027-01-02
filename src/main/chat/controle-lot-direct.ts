@@ -1,8 +1,21 @@
+import type { RougeALEntree } from '../../shared/plan-de-lots-contrats'
 import type { AutoCloseReport, VerificationAvantPublication } from '../runs/run-autoclose'
 import type { CommitsDuLot } from './commits-du-lot'
 import type { RunPilotChat } from './run-pilot-chat'
 
 type Retour = Awaited<ReturnType<RunPilotChat>>
+
+/** Le rouge se lit dans le motif typé du refus, jamais dans son texte. */
+function rougeDuRefus(
+  refus: Extract<AutoCloseReport['project'], { status: 'skipped' }>
+): RougeALEntree | undefined {
+  const { reason, obstacles, detail = '' } = refus
+  if (reason === 'tests-rouges')
+    return { controle: reason, noms: obstacles?.testsEnEchec ?? [], detail }
+  if (reason === 'typage-rouge')
+    return { controle: reason, noms: obstacles?.erreursDeTypage ?? [], detail }
+  return undefined
+}
 
 /** Un tour peut modifier le dépôt sans lancer de /build. La copie du fil ne suffit pas à
  * débloquer la suite. Il faut retrouver le travail et ses tests dans le dépôt commun.
@@ -17,10 +30,11 @@ export async function controlerRetourDuLot(
   lireCommits?: () => Promise<CommitsDuLot>
 ): Promise<Retour> {
   if (!tour.ok || tour.cancelled || tour.echecOrchestration) return tour
-  const anomalie = (raison: string): Retour => ({
+  const anomalie = (raison: string, rougeALEntree?: RougeALEntree): Retour => ({
     ...tour,
     orchestrationReussie: false,
-    echecOrchestration: raison
+    echecOrchestration: raison,
+    ...(rougeALEntree ? { rougeALEntree } : {})
   })
   try {
     const rapport = await publication
@@ -32,7 +46,7 @@ export async function controlerRetourDuLot(
         ? `Des fichiers du lot sont restés de côté : ${exclus.map((e) => e.path).join(', ')}`
         : undefined
       if (project.status === 'skipped' && project.reason !== 'no-changes')
-        return anomalie(project.detail || deCote || project.reason)
+        return anomalie(project.detail || deCote || project.reason, rougeDuRefus(project))
       if (deCote) return anomalie(deCote)
       if (project.status === 'pushed' && project.mode === 'pr')
         return anomalie('La branche du lot attend encore sa fusion.')
@@ -59,7 +73,12 @@ export async function controlerRetourDuLot(
         (project?.status === 'committed' && project.chemins?.length
           ? await verifier(project.chemins)
           : undefined))
-    if (preuve?.statut === 'echec') return anomalie(preuve.detail)
+    if (preuve?.statut === 'echec')
+      return anomalie(preuve.detail, {
+        controle: 'tests-rouges',
+        noms: preuve.testsEnEchec,
+        detail: preuve.detail
+      })
     // Sans preuve ou en cas de test instable, le chef doit examiner le résultat.
     // Un fichier que la suite de fin de plan jugera est nommé et noté : il ne vaut pas un réveil.
     const reportes = preuve && 'aLaSuiteComplete' in preuve ? preuve.aLaSuiteComplete : undefined

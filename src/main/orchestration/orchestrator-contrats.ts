@@ -52,6 +52,7 @@ import { estMurDeQuota } from '../../shared/reprise-quota'
 import type { AutoCloseResult } from '../runs/run-autoclose'
 import type { ChatArtifact } from '../../shared/artifacts'
 import type { DemandeDeReglement, IssueDuReglement } from '../store/reglement-de-conflit'
+import type { DemandeDeCorrection, IssueDeLaCorrection } from '../store/rouge-a-la-fusion'
 import type { WorktreeAgentActivity } from '../../shared/worktree-activity-model'
 import { type ExecutionQuote } from './execution-quote'
 import type { ExecutionUsageSnapshot } from './execution-supervisor'
@@ -1176,6 +1177,8 @@ export interface RunWorktrees {
       suspendu?: boolean
       /** La branche a changé les mêmes lignes pendant l'attente : `true` = réglé, l'entrée est retentée. */
       reglerLeConflit?: () => Promise<boolean>
+      /** Le contrôle d'entrée est rouge : « corrige » ou « conflit » = l'entrée est retentée. */
+      corrigerLeRouge?: (detail?: string) => Promise<'corrige' | 'conflit' | undefined>
       onPrepared?: (publication: { baseSha: string; agentSha: string }) => void
       onPublished?: (publication: { baseSha: string; agentSha: string }) => void | Promise<void>
     }
@@ -1200,6 +1203,8 @@ export interface RunWorktrees {
    * Optionnel : sans lui, un conflit reste refusé à l'entrée. Rejette seulement si le run est arrêté.
    */
   reglerLeConflit?(runId: string, demande: DemandeDeReglement): Promise<IssueDuReglement>
+  /** Fait corriger, dans la copie du run, un contrôle d'entrée rouge (`rouge-a-la-fusion.ts`). */
+  corrigerLeRouge?(runId: string, demande: DemandeDeCorrection): Promise<IssueDeLaCorrection>
   /** Attache/détache un processus CLI réel au lease durable du run. */
   process?(runId: string, pid: number, active: boolean): void
   /** Barrière durable couvrant l'intervalle avant que spawn fournisse un PID. */

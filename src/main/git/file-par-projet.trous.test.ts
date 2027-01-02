@@ -192,10 +192,11 @@ describe('EntreesDuProjet — les lots de plan et les autres fils', () => {
     expect(seuls).toEqual(['lot-1', 'lot-2', 'chat', 'lot-3'])
   })
 
-  it('seul un fil hors plan se juge avant la file, et seulement si des lots y travaillent', () => {
+  it('un lot se juge toujours avant la file, un fil hors plan seulement si des lots y travaillent', () => {
     const entrees = avecDesLots()
     expect(entrees.seJugeAvantLaFile('p', 'chat')).toBe(true)
-    expect(entrees.seJugeAvantLaFile('p', 'lot-1')).toBe(false)
+    expect(entrees.seJugeAvantLaFile('p', 'lot-1')).toBe(true)
+    expect(entrees.seJugeAvantLaFile('autre', 'lot-1')).toBe(true)
     expect(entrees.seJugeAvantLaFile('autre', 'chat')).toBe(false)
     expect(new EntreesDuProjet().seJugeAvantLaFile('p', 'chat')).toBe(false)
   })

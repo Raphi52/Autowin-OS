@@ -143,9 +143,17 @@ export class AppCommandBus {
    */
   /** @internal */ orchestrationRank = 0
   private readonly orchestrationRankByConv = new Map<string, number>()
+  /** Le lancement que dédoublonne `activeOrchestrationByFingerprint`, par run. */
+  private readonly empreintes = new WeakMap<AbortController, string>()
 
   /** Arme le Stop pour ce run — sauf si un lancement PLUS RÉCENT a déjà pris la place. */
-  /** @internal */ claimOrchestration(convId: string, rank: number, controller: AbortController): void {
+  /** @internal */ claimOrchestration(
+    convId: string,
+    rank: number,
+    controller: AbortController,
+    fingerprint?: string
+  ): void {
+    if (fingerprint) this.empreintes.set(controller, fingerprint)
     if ((this.orchestrationRankByConv.get(convId) ?? 0) > rank) return
     this.orchestrationRankByConv.set(convId, rank)
     this.activeOrchestrations.set(convId, controller)
@@ -248,24 +256,22 @@ export class AppCommandBus {
   }
 
   /**
-   * Abort + vide TOUTES les orchestrations en vol. Appelé par le filet de crash global : sur une
-   * exception non catchée, le `finally` du handler os:orchestrate ne s'exécute pas → sans ça, les
-   * AbortControllers resteraient dans le registre et `abortOrchestration` deviendrait un no-op
-   * permanent jusqu'au redémarrage. (Faithful minor.)
+   * Arrête le seul run dont sort une erreur non rattrapée, désigné par le signal qui l'a lancé
+   * (`ExecutionSupervisor.currentOrigin`). Son `finally` peut ne jamais tourner : sans ce retrait, son
+   * contrôleur resterait au registre, Stop n'agirait plus et la même demande s'y rattacherait sans fin.
+   * Une erreur étrangère à tout run, ou sortie d'un run déjà fini ou remplacé, n'arrête rien.
    */
-  abortAllOrchestrations(
-    reason = 'filet de crash : exception non catchee dans le process principal'
-  ): void {
-    for (const controller of this.activeOrchestrations.values()) {
-      try {
-        controller.abort(reason)
-      } catch {
-        /* best-effort : couper les autres même si l'un jette */
-      }
+  arreterLeRunEnErreur(origine: AbortSignal | undefined): boolean {
+    if (!origine) return false
+    for (const [convId, controller] of this.activeOrchestrations) {
+      if (controller.signal !== origine) continue
+      this.clearOrchestration(convId, controller)
+      const empreinte = this.empreintes.get(controller)
+      if (empreinte) this.activeOrchestrationByFingerprint.delete(empreinte)
+      controller.abort('erreur non rattrapée dans ce travail (détail dans crash.log)')
+      return true
     }
-    this.activeOrchestrations.clear()
-    this.orchestrationRankByConv.clear()
-    this.activeOrchestrationByFingerprint.clear()
+    return false
   }
 
   /**

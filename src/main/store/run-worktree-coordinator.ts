@@ -36,6 +36,11 @@ import {
   type DemandeDeReglement,
   type IssueDuReglement
 } from './reglement-de-conflit'
+import {
+  corrigerLeRouge,
+  type DemandeDeCorrection,
+  type IssueDeLaCorrection
+} from './rouge-a-la-fusion'
 import { ReconciliationDesCopies } from './run-worktree-reconciliation'
 import { RecuperationDesRuns } from './run-worktree-recuperation'
 import {
@@ -246,6 +251,14 @@ export class RunWorktreeCoordinator {
     const copie = this.runs.get(runId)?.worktreePath
     if (!baseRepo || !copie) return { etat: 'sans-conflit' }
     return reglerLeConflit({ ...demande, repo: baseRepo, copie, runId })
+  }
+
+  /** Un contrôle d'entrée rouge : réunit la branche à la copie et rappelle l'agent qui l'a écrite. */
+  async corrigerLeRouge(runId: string, demande: DemandeDeCorrection): Promise<IssueDeLaCorrection> {
+    const { baseRepo } = this.manager
+    const copie = this.runs.get(runId)?.worktreePath
+    if (!baseRepo || !copie) return { etat: 'refuse', motif: 'le travail n’a pas de copie' }
+    return corrigerLeRouge({ ...demande, repo: baseRepo, copie, runId })
   }
 
   /** Termine un run : publie, ou retient son travail (`merge: false`). Sans effet si le run est inconnu. */

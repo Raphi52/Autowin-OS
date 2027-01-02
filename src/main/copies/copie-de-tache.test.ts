@@ -18,7 +18,7 @@ import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cloreLesGestes, noterGesteEnDirect, suivreLesGestes } from '../activity/gestes-en-direct'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
-import { entreesParProjet } from '../git/file-par-projet'
+import { cleDuProjet, entreesParProjet } from '../git/file-par-projet'
 import { lireLaBaseDuFil, refDeBaseDuFil } from '../git/photo-du-code'
 import { defaultGitRunner, type GitRunner } from '../runs/run-autoclose'
 import { dossierDeCopieDeTache, racineDesCopiesDeTaches } from './chemins-de-copies'
@@ -1444,6 +1444,100 @@ describe('ouvrir en plein tour — ce que le fil a écrit dans le dossier partag
       expect((await git(t.depot, 'ls-tree', '--name-only', 'HEAD')).split('\n')).toEqual(
         expect.arrayContaining(['chat.txt', 'conv-lot.txt'])
       )
+    })
+  })
+
+  describe('un lot', { timeout: 180_000 }, () => {
+    beforeEach(() =>
+      entreesParProjet.brancherLesLots({
+        estUnLot: (fil) => fil.startsWith('conv-lot'),
+        enCours: () => false
+      })
+    )
+    afterEach(() => {
+      entreesParProjet.brancherLesLots(undefined)
+      entreesParProjet.brancherLeControle(undefined)
+    })
+
+    type Controler = NonNullable<Parameters<typeof entrerLeTravailDeLaCopie>[0]['controler']>
+    const entrer = async (
+      t: Temoin,
+      tache: string,
+      controler: Controler
+    ): ReturnType<typeof entrerLeTravailDeLaCopie> => {
+      writeFileSync(join(await ouvrir(t, tache), `${tache}.txt`), `${tache}\n`)
+      return entrerLeTravailDeLaCopie({
+        dossierDeDonnees: t.donnees,
+        depot: t.depot,
+        tache,
+        sansDistant: true,
+        controler
+      })
+    }
+
+    it('rouge : refusé sans jamais demander la file', async () => {
+      const t = await temoin()
+      const file = vi.spyOn(entreesParProjet, 'entrer')
+      const avant = await tete(t.depot)
+      expect(await entrer(t, 'conv-lot-1', async () => 'tests rouges')).toMatchObject({
+        ok: false,
+        motif: 'echec'
+      })
+      expect(file).not.toHaveBeenCalled()
+      expect(await tete(t.depot)).toBe(avant)
+      file.mockRestore()
+    })
+
+    it('le contrôle du second commence pendant celui du premier', async () => {
+      const t = await temoin()
+      let second: unknown
+      const premier = await entrer(t, 'conv-lot-1', async (_a, _f, _s, dejaVert) => {
+        // Si le premier tenait la file, le second l'attendrait et ce contrôle ne finirait jamais.
+        if (!dejaVert && !second) second = await entrer(t, 'conv-lot-2', async () => undefined)
+        return undefined
+      })
+      expect([premier, second]).toMatchObject([{ etat: 'entree' }, { etat: 'entree' }])
+    })
+
+    it('vert et la branche n’a pas bougé : aucun test rejoué', async () => {
+      const t = await temoin()
+      const dejaVerts: (boolean | undefined)[] = []
+      const resultat = await entrer(t, 'conv-lot-1', async (_a, _f, _s, dejaVert) => {
+        dejaVerts.push(dejaVert)
+        return undefined
+      })
+      expect(resultat).toMatchObject({ ok: true, etat: 'entree' })
+      expect(dejaVerts).toEqual([false, true])
+    })
+
+    it('deux lots verts en attente entrent ensemble, avec un seul contrôle commun', async () => {
+      const t = await temoin()
+      const commun = vi.fn(async () => ({ statut: 'vert' as const }))
+      entreesParProjet.brancherLeControle({
+        controler: commun,
+        journal: join(t.donnees, 'groupes')
+      })
+      let liberer!: () => void
+      const occupe = entreesParProjet.passer(
+        [cleDuProjet(t.depot)],
+        () => new Promise<void>((suite) => (liberer = suite))
+      )
+      const file = vi.spyOn(entreesParProjet, 'entrer')
+      const tests: string[] = []
+      const controler =
+        (fil: string): Controler =>
+        async (_a, _f, _s, dejaVert) => {
+          if (!dejaVert) tests.push(fil)
+          return undefined
+        }
+      const fins = ['conv-lot-1', 'conv-lot-2'].map((fil) => entrer(t, fil, controler(fil)))
+      await vi.waitFor(() => expect(file).toHaveBeenCalledTimes(2), { timeout: 150_000 })
+      liberer()
+      await occupe
+      expect(await Promise.all(fins)).toMatchObject([{ etat: 'entree' }, { etat: 'entree' }])
+      expect(commun).toHaveBeenCalledTimes(1)
+      expect([...tests].sort()).toEqual(['conv-lot-1', 'conv-lot-2'])
+      file.mockRestore()
     })
   })
 

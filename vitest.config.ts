@@ -179,6 +179,8 @@ const GIT_LOURDS = [
   // 45 vrais dépôts et leurs commits à travers les crochets : des cas dépassaient 20 s parmi les tests unitaires.
   'src/main/git/githooks-pre-commit.test.ts',
   'src/main/orchestration/e2e-chaine*.test.ts',
+  // Un vrai dépôt, sa copie et une fusion par cas.
+  'src/main/orchestration/orchestrator.rouge-a-la-fusion.test.ts',
   // Vrai dépôt, vraie copie propre (`git worktree add`), vrai `tsc` (conv-954).
   'src/main/verify/typage-avant-publication-reel.test.ts',
   // Un vrai dépôt et ses commits par cas : deux ont dépassé 20 s parmi les tests unitaires.

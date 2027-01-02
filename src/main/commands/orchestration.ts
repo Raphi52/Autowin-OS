@@ -179,7 +179,7 @@ export async function executerOrchestration(
         : undefined
       // Un battement ne doit JAMAIS retenir la fermeture du process : le timer suit le run.
       battementOrchestration?.unref?.()
-      bus.claimOrchestration(convId, orchestrationRank, abortController)
+      bus.claimOrchestration(convId, orchestrationRank, abortController, fingerprint)
       let repriseEnCours: string | undefined
       // Rendu à plat, comme l'issue d'un run : le tour lit `result` et `valid` au premier niveau.
       const conclureDejaPublie = async (
