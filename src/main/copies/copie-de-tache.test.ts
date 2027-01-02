@@ -736,6 +736,21 @@ describe('entrer — le travail de la copie entre dans la branche, sans toucher 
     expect(existsSync(copie)).toBe(true)
   })
 
+  // L'envoi attend dans une file : la copie posée sur main pendant l'attente doit être lue avec sa nouvelle base.
+  it('une copie posée sur main pendant l’attente entre sans rejouer le conflit déjà réglé', async () => {
+    const t = await temoin()
+    const copie = await ouvrir(t)
+    writeFileSync(join(copie, 'a.txt'), 'un\nCOPIE\ntrois\n')
+    await commitDansLaBranche(t.depot, 'a.txt', 'un\nBRANCHE\ntrois\n')
+    expect(await entrer(t)).toMatchObject({ ok: false, motif: 'conflit' })
+
+    await git(copie, 'checkout', '-q', '-f', '--detach', await tete(t.depot))
+    writeFileSync(join(copie, 'a.txt'), 'un\nBRANCHE et COPIE\ntrois\n')
+
+    expect(await entrer(t)).toMatchObject({ ok: true, etat: 'entree', fichiers: ['a.txt'] })
+    expect(readFileSync(join(t.depot, 'a.txt'), 'utf8')).toBe('un\nBRANCHE et COPIE\ntrois\n')
+  })
+
   /*
    * Le tour de réparation ne part qu'une fois. Le conflit seul annoncé, il le réglait, puis butait sur le
    * fichier non commité du dossier partagé, que personne ne lui avait dit : second refus, fil bloqué.

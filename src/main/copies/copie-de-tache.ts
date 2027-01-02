@@ -697,13 +697,31 @@ function entreeEnGroupe(entree: Passage): EntreeEnGroupe<ResultatEntree> {
   }
 }
 
-/** Pose à blanc le travail de la copie sur `tete`, sans rien écrire que des objets git hors de la branche. */
+/**
+ * Relu à chaque calcul : un envoi attend parfois des heures dans la file, et la copie a pu être posée sur main
+ * entre-temps. Avec la base d'avant l'attente, la fusion rejouerait les conflits déjà réglés.
+ */
+async function suivreLaCopiePoseeSurMain(
+  entree: Passage,
+  copie: string,
+  git: GitRunner
+): Promise<void> {
+  await recalerLaBaseSurLaCopie({
+    copie,
+    conversationId: entree.tache,
+    depot: entree.depot,
+    runGit: git
+  })
+}
+
+/** Pose à blanc le travail de la copie sur `tete` ; la base du fil suit d'abord une copie posée sur main. */
 async function poserLeTravail(entree: Passage, tete: string): Promise<TravailPose | undefined> {
   const copie = emplacementDeLaCopie(entree.dossierDeDonnees, entree.tache)
   if (!copie || !existsSync(copie)) return undefined
   if (existsSync(ficheDeCreation(entree.dossierDeDonnees, entree.tache))) return undefined
   const git = await gitDeLaPrimitive(entree)
   if (await raisonSiPasLaCopie(copie, git)) return undefined
+  await suivreLaCopiePoseeSurMain(entree, copie, git)
   const base = await lireLaBaseDuFil({ dossier: copie, conversationId: entree.tache, runGit: git })
   if (!base) return undefined
   const ecart = await ecartDeLaCopie(copie, base, git)
@@ -765,6 +783,7 @@ async function preparerLaFusion(
   const pasLaCopie = await raisonSiPasLaCopie(copie, git)
   if (pasLaCopie) return refus('pas-la-copie', pasLaCopie)
 
+  if (!entree.travail) await suivreLaCopiePoseeSurMain(entree, copie, git)
   const base = await lireLaBaseDuFil({ dossier: copie, conversationId: entree.tache, runGit: git })
   if (!base)
     return refus(
