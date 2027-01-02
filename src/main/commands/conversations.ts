@@ -13,6 +13,18 @@ import { questionPoseeDuMessage, type QuestionPosee } from '../chat/question-pos
 import { CARACTERES_MAX_RESULTAT_COMMANDE } from '../chat/resultat-de-commande-borne'
 import { clampMiddle } from '../verify/evidence-digest'
 import { LOT_SUPPRESSION_MAX } from '../store/conversations'
+import { tmpdir } from 'node:os'
+import { copieOuTravailleLeFil, dossierDuFilOuvertPar } from '../conversations/bascule-dossier-conversation'
+import { autorisationDuFil } from '../git/git-apres-fil'
+import { racineDeLApplication } from '../profil/identite-entreprise'
+import { FICHIER_DU_PROJET } from '../../shared/fiche-projet'
+import {
+  annoncerLaNaissance,
+  emplacementsPossibles,
+  faireNaitreLeProjet,
+  phraseDeNaissance
+} from '../projets/naissance-du-projet'
+import { consigneDEclaircir } from '../board/suite-des-quetes'
 
 /**
  * `conversation_read` : ce qu'on garde d'un message trop long, son DÉBUT et sa FIN. Le bilan d'une
@@ -71,6 +83,85 @@ function marquerDansSonDepot(
   return gestionnaires.find((g) => g.marquerTravailTrie(agentId))
 }
 
+/** Les dossiers de projet des fils, du plus récemment touché au plus ancien. */
+function projetsRecents(bus: AppCommandBus): string[] {
+  const dossiers = [...bus.os.conversations.listResumes()]
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .map((fil) => dossierDuFilOuvertPar(fil))
+    .filter((dossier): dossier is string => Boolean(dossier))
+  return [...new Set([...dossiers, bus.os.executionWorkspace])]
+}
+
+/** Deux appels en parallèle dans le même fil ne font qu'un projet. */
+const naissancesEnCours = new Set<string>()
+
+async function creerLeProjetDuFil(
+  bus: AppCommandBus,
+  a: Record<string, unknown>,
+  conversationId?: string
+): Promise<unknown> {
+  const fil = conversationId ? bus.os.conversations.get(conversationId) : undefined
+  if (!conversationId || !fil)
+    throw new Error(
+      'projet_creer s’appelle depuis un fil : aucun fil à rattacher, rien n’a été créé.'
+    )
+  // Dans sa copie, un fil né sans dossier reste un fil sans projet.
+  const saCopie = copieOuTravailleLeFil(fil)
+  const actuel = (saCopie ? saCopie.dossierAvant : fil.projectPath)?.trim()
+  if (actuel && booleenEnvoye(a.neuf, 'neuf') !== true)
+    throw new Error(
+      `Ce fil travaille déjà dans le projet ${actuel} : rien n’a été créé, l’idée concerne ce projet. ` +
+        'Si l’utilisateur a dit vouloir un projet à part, rappelle avec neuf: true ; en cas de vrai ' +
+        'doute, pose-lui la question avec deux boutons (« Dans ce projet » / « Un projet neuf »).'
+    )
+  if (naissancesEnCours.has(conversationId))
+    throw new Error('Le projet de ce fil est déjà en train de naître : n’appelle pas deux fois.')
+  const dernierMessage = fil.messages.findLast((m) => m.role === 'user')?.content ?? ''
+  const application = racineDeLApplication()
+  naissancesEnCours.add(conversationId)
+  try {
+    const projet = await faireNaitreLeProjet({
+      conversationId,
+      nom: typeof a.nom === 'string' ? a.nom : '',
+      idee: (typeof a.idee === 'string' && a.idee.trim()) || dernierMessage,
+      emplacements: emplacementsPossibles({
+        projetsRecents: projetsRecents(bus),
+        interdits: [tmpdir(), ...(application ? [application] : [])]
+      }),
+      sansHistorique: autorisationDuFil(bus.os, conversationId).interdit === 'commit',
+      rattacher: (dossier) => {
+        if (!bus.os.conversations.rangerDansDossier(conversationId, dossier))
+          throw new Error(`le fil ${conversationId} n’existe plus.`)
+      }
+    })
+    bus.os.conversations.append(conversationId, {
+      role: 'assistant',
+      content: phraseDeNaissance(projet),
+      avantLaReponseEnCours: true,
+      auDessusDeLaReponseDuTour: true
+    })
+    bus.broadcast({ type: 'refresh', scope: 'conversations' })
+    bus.broadcast({ type: 'refresh', scope: 'chat', convId: conversationId })
+    annoncerLaNaissance(projet)
+    return {
+      nom: projet.nom,
+      dossier: projet.dossier,
+      fiche: FICHIER_DU_PROJET,
+      historique: projet.historique,
+      // Le processus du modèle garde son dossier de départ jusqu'à la fin du tour ; l'app, elle, a basculé.
+      suite:
+        `L’utilisateur a déjà lu la création : ne la répète pas. Aucun code maintenant : ` +
+        `${consigneDEclaircir(projet.dossier)} Dans ce tour, pose UNE question ` +
+        `simple avec \`ask\`, avec un choix conseillé et « Choisis pour moi » ; ton tour s’arrête là et le ` +
+        `prochain partira dans ${projet.dossier}. D’ici là ton terminal est resté dans l’ancien dossier : ` +
+        `tout ce que tu lis ou écris pour ce projet porte son chemin complet sous ${projet.dossier} ` +
+        `(et \`cd "${projet.dossier}"\` en tête de commande).`
+    }
+  } finally {
+    naissancesEnCours.delete(conversationId)
+  }
+}
+
 /** Cas de `AppCommandBus.run` : fils de conversation et tri des travaux. Corps déplacé tel quel depuis commands.ts (lot 2). */
 export async function executerConversations(
   bus: AppCommandBus,
@@ -124,6 +215,8 @@ export async function executerConversations(
       bus.broadcast({ type: 'refresh', scope: 'conversations' })
       return c
     }
+    case 'projet_creer':
+      return creerLeProjetDuFil(bus, a, conversationId)
     case 'classer_conversation': {
       // fix-ok: la commande classer_conversation écrivait le libellé dans le dossier de travail ; elle route désormais sur la forme de la valeur et rend les DEUX champs.
       const dossier = typeof a.dossier === 'string' ? a.dossier.trim() : ''

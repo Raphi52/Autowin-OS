@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DemandeRecue } from '../../../main/board/demandes-entre-postes'
 import type { FilsDesCollegues } from '../../../shared/fils-partages'
 import { PanneauDesConversations } from './chat-view-panneau-liste'
-import type { VueDesFils } from './vue-des-fils'
+import type { OngletDeLaListe, VueDesFils } from './vue-des-fils'
 import {
   choisirCollegue,
   RELECTURE_DES_COLLEGUES_MS,
@@ -166,6 +166,7 @@ const importerChezMoi = vi.fn(async (_compte: string, _id: string, _nom: string)
 function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
   const [convQuery, setConvQuery] = useState('')
   const [vueDesFils, setVueDesFils] = useState<VueDesFils>('etat')
+  const [ongletDeLaListe, choisirOnglet] = useState<OngletDeLaListe>('fils')
   const rien = (): void => undefined
   const panneau = createElement(PanneauDesConversations, {
     activeId: 'conv-1',
@@ -211,6 +212,8 @@ function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
     setListeTelOuverte: rien,
     setSaisieCategorie: rien,
     setVueDesFils,
+    ongletDeLaListe,
+    choisirOnglet,
     signalerFils: rien,
     vueDesFils
   })
@@ -329,7 +332,8 @@ describe('liste des fils du chat : le menu des collègues', () => {
     const panneau = vue.querySelector('.est-liste')
     expect(barre?.closest('.est-personnes')?.nextElementSibling).toBe(panneau)
     expect(panneau?.firstElementChild).toBe(vue.querySelector('.conv-search')?.parentElement)
-    expect(panneau?.children[1]).toBe(vue.querySelector('.conv-vues'))
+    expect(panneau?.children[1]).toBe(vue.querySelector('.conv-onglets'))
+    expect(panneau?.children[2]).toBe(vue.querySelector('.conv-vues'))
     expect(barre?.querySelector('.choix-collegue-nom')?.textContent).toBe('Moi')
     // Fermé : aucune ligne de l'équipe à l'écran.
     expect(parId(vue, 'chat-collegue-alice')).toBeNull()
@@ -464,7 +468,9 @@ describe('liste des fils du chat : le menu des collègues', () => {
       parId(vue, 'chat-fils-collegue')
     )
     expect(choix('etat')?.disabled).toBe(true)
-    expect(choix('quetes')?.disabled).toBe(true)
+    const quetes = vue.querySelector<HTMLButtonElement>('[data-onglet="quetes"]')
+    expect(quetes?.disabled).toBe(true)
+    expect(quetes?.title).toContain('Alice Martin')
     expect(choix('etat')?.title).toContain('Alice Martin')
     expect(choix('projet')?.getAttribute('aria-checked')).toBe('true')
     await choisir(vue, 'moi')

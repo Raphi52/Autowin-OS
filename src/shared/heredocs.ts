@@ -22,6 +22,8 @@ export interface Heredoc {
   tube: string
   /** La suite de la ligne après ce tube (`; ./m.py`, `&& python f`). */
   reste: string
+  /** `<<E` sans guillemets : le shell exécute les `$(…)` du corps avant de le livrer. */
+  remplace: boolean
   /** Le fichier écrit par `>`, `>>` ou `tee`, s'il y en a un. */
   cible?: string
 }
@@ -52,7 +54,14 @@ export function decouperHeredocs(commande: string): { lignes: string[]; heredocs
       const cible = /(?:(?<![0-9&>])>>?|\btee\s+(?:-a\s+)?)\s*(["']?)([^\s"'<>|;&]+)\1/.exec(
         tube
       )?.[2]
-      heredocs.push({ debut: suivante, fin, tube, reste: apres.slice(finDuTube.length), cible })
+      heredocs.push({
+        debut: suivante,
+        fin,
+        tube,
+        reste: apres.slice(finDuTube.length),
+        remplace: !o[2],
+        cible
+      })
       suivante = fin + 1
     }
     i = suivante - 1
@@ -96,6 +105,8 @@ export function sansHeredocsDeDonnees(
       .map((e) => e.trim())
       .filter(Boolean)
     if (!elements.every((e) => lecteur.test(e))) continue
+    // Un remplacement du corps est une commande que le shell exécute : la garde doit la lire.
+    if (h.remplace && /\$\(|`/.test(lignes.slice(h.debut, h.fin).join('\n'))) continue
     const nom = h.cible && !/^\/dev\//.test(h.cible) ? h.cible.split(/[\\/]/).pop() : undefined
     if (nom) {
       const echappe = nom.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

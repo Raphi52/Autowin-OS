@@ -1,0 +1,41 @@
+/* Les onglets Fils / Quêtes, au-dessus du classement : un trait, pour ne pas ressembler à sa pastille. */
+.conv-onglets {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  flex: none;
+  border-bottom: 1px solid var(--line);
+}
+.conv-onglets button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: -1px;
+  padding: 5px 0 7px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.conv-onglets button:hover:not(:disabled) {
+  color: var(--text);
+}
+.conv-onglets button[aria-selected='true'] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+.conv-onglets button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+.conv-onglets button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

@@ -10,6 +10,8 @@
  * preambule.md (le texte avant la demande), outils-mcp.json (la réponse de `tools/list`). Les outils de
  * l'app y sont déclarés mais INERTES : un essai ne doit pas agir sur l'app ouverte.
  *
+ * Le bilan dit aussi OÙ part ce que chaque camp écrit : réflexion, commandes, texte, relectures.
+ *
  * Ne mesure pas ce qui entoure le CLI (préparation du tour, contrôles d'après) : voir temps-des-tours.mjs.
  *
  * Usage :
@@ -89,16 +91,29 @@ export function argumentsDuCamp(camp, { modele, effort, budget, dossier, reglage
   ]
 }
 
-/** Ce que le flux du CLI dit de l'essai : premier signe, gestes, temps passé dans les outils. */
+/**
+ * Ce que le flux du CLI dit de l'essai : premier signe, gestes, temps passé dans les outils, et ce que
+ * l'agent a écrit (en caractères). `debordements` : résultats trop gros, rendus par un simple aperçu, que
+ * l'agent doit relire autrement.
+ */
 export function lireFlux(lignes) {
   const r = { premierTexteMs: null, outils: {}, outilsMs: 0, resultat: null }
+  r.ecrit = { commandes: 0, texte: 0, gestes: 0, debordements: 0 }
   const ouverts = new Map()
   let debutOutils = null
   for (const { t, e } of lignes) {
     if (e.type === 'stream_event' && e.event?.delta?.type === 'text_delta') r.premierTexteMs ??= t
     const blocs = Array.isArray(e.message?.content) ? e.message.content : []
     for (const b of blocs) {
+      if (e.type === 'assistant' && b.type === 'text') r.ecrit.texte += b.text.length
+      if (
+        b.type === 'tool_result' &&
+        /Output too large/.test(JSON.stringify(b.content)?.slice(0, 200))
+      )
+        r.ecrit.debordements++
       if (e.type === 'assistant' && b.type === 'tool_use') {
+        r.ecrit.gestes++
+        r.ecrit.commandes += JSON.stringify(b.input ?? {}).length
         r.outils[b.name] = (r.outils[b.name] ?? 0) + 1
         if (!ouverts.size) debutOutils = t
         ouverts.set(b.id, t)
@@ -109,6 +124,11 @@ export function lireFlux(lignes) {
     if (e.type === 'result') r.resultat = e
   }
   return r
+}
+
+const moyenne = (v) => {
+  const s = v.filter((x) => typeof x === 'number')
+  return s.length ? Math.round((100 * s.reduce((a, x) => a + x, 0)) / s.length) / 100 : null
 }
 
 const mediane = (v) => {
@@ -130,7 +150,18 @@ export function bilan(resultats) {
       horsOutilsS: mediane(l.map((r) => (r.dureeMs - r.outilsMs) / 1000)),
       coutUsd: mediane(l.map((r) => r.coutUsd)),
       tours: mediane(l.map((r) => r.tours)),
-      sortie: mediane(l.map((r) => r.jetonsSortie))
+      sortie: mediane(l.map((r) => r.jetonsSortie)),
+      // Où part ce que l'agent écrit, en moyenne : réflexion en jetons, commandes et texte en caractères.
+      ecrit: {
+        jetons: moyenne(l.map((r) => r.jetonsSortie)),
+        reflexion: moyenne(l.map((r) => r.usage?.output_tokens_details?.thinking_tokens)),
+        ...Object.fromEntries(
+          ['commandes', 'texte', 'gestes', 'debordements'].map((k) => [
+            k,
+            moyenne(l.map((r) => r.ecrit?.[k]))
+          ])
+        )
+      }
     }
   }
   const rapports = { duree: [], cout: [] }
@@ -270,6 +301,7 @@ function jugerEssai({ o, nom, dossier, res }, r) {
     usage: f.usage,
     modeles: Object.keys(f.modelUsage ?? {}),
     outils: r.outils,
+    ecrit: r.ecrit,
     touches,
     fin: f.subtype ?? `code ${r.code} ${r.err}`,
     texteFinal: f.result

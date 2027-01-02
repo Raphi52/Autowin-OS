@@ -39,6 +39,7 @@ import type { AttributionDesBrouillons } from '../activity/gestes-en-direct'
 import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import {
   avancerLaBaseDuFil,
+  estUnePhoto,
   fichiersNonFusionnes,
   LONGUEUR_MAX_CHEMIN_DE_COPIE,
   lireLaBaseDuFil,
@@ -879,6 +880,16 @@ async function preparerLaFusion(
         entree.depot,
         git
       )
+      if (
+        enConflit.every((f) => bloquants.includes(f)) &&
+        (await ecartDeSeulsBrouillons(enConflit, base, teteDuDepot, entree.depot, git))
+      )
+        return attendreFichiers(
+          entree,
+          ecart.arbreCopie,
+          bloquants,
+          `Modifié et non commité dans le dossier partagé : ${liste(bloquants)}. La copie est partie de ces brouillons ; main n’a rien changé à ces lignes, il n’y a pas de conflit à régler. Rien n’est entré ; la copie reste.`
+        )
       return {
         ...refus(
           'conflit',
@@ -1387,6 +1398,30 @@ async function analyserFichiersVises(
     }
   }
   return resultat
+}
+
+/**
+ * La fusion bute-t-elle sur des brouillons du dossier partagé, et non sur un changement de la branche ? Une base
+ * tirée d'une photo porte le travail non commité du moment : tant qu'il n'est pas commité, git lit son absence de
+ * la branche comme un changement de celle-ci. La branche a alors encore la version d'avant la photo.
+ */
+async function ecartDeSeulsBrouillons(
+  chemins: readonly string[],
+  base: string,
+  tete: string,
+  depot: string,
+  git: GitRunner
+): Promise<boolean> {
+  if (!estUnePhoto(await git(['log', '-1', '--format=%s', base], depot))) return false
+  for (const paquet of parPaquets(chemins)) {
+    const ecart = await git(
+      ['diff-tree', '-r', '--name-only', '-z', `${base}^`, tete, '--', ...paquet],
+      depot,
+      { env: { GIT_LITERAL_PATHSPECS: '1' } }
+    )
+    if (ecart) return false
+  }
+  return true
 }
 
 function brouillonsNotes(commitDeLaBase: string): Map<string, string | null> {

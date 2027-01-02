@@ -589,6 +589,33 @@ function avantParentheseOuverte(texte: string, index: number): string | undefine
   return undefined
 }
 
+/**
+ * « cette fonction, que X:295 appelle » nomme l'APPELANT : il situe ce qui manque, il n'est pas à
+ * modifier.
+ *
+ * Défaut vécu (2027-01-02, lot de plan qui réparait trois tests) : « Le faux os du test n'a pas cette
+ * fonction, que X.ts:295 appelle. Compléter le faux os ». Le contrôle final a exigé la modification de
+ * X, que la même demande interdisait, et refusé un travail fait et prouvé. Le « que » doit toucher le
+ * chemin et le verbe d'appel le suivre ; un verbe de correction dans la même phrase garde la cible
+ * (« …, que x.ts:12 appelle deux fois : retire le second appel »).
+ */
+const RELATIVE_AVANT_APPELANT = /\b(?:que|that|which)\s+[\x60"'«\s]*(?:[A-Za-z]:[\\/])?$/i
+const APPEL_APRES_CHEMIN =
+  /^(?:\s*[-–]\s*\d+)?[\x60"'»\s]*\s(?:appelle|utilise|lit|importe|charge|calls|uses|reads|imports|loads)\b/i
+
+function appelantCite(texte: string, index: number, fin: number): boolean {
+  const apres = texte.slice(fin)
+  if (!RELATIVE_AVANT_APPELANT.test(texte.slice(Math.max(0, index - 40), index))) return false
+  if (!APPEL_APRES_CHEMIN.test(apres)) return false
+  const debutDePhrase =
+    texte
+      .slice(0, index)
+      .split(/[.!?]\s|\n/)
+      .at(-1) ?? ''
+  const finDePhrase = apres.split(/[.!?](?:\s|$)|\n/)[0]
+  return !VERBE_DE_CORRECTION.test(`${debutDePhrase} ${finDePhrase}`)
+}
+
 /** Une clause « hors perimetre » decrit ce qu'il ne faut PAS toucher : jamais une obligation. */
 const HORS_PERIMETRE =
   /\b(?:perimetre\s+out|out\s+of\s+scope|hors\s+perimetre|reste\s+intacts?|touche\w*\s+pas|sans\s+toucher|pas\s+toucher|ne\s+pas\s+modifier|exclu\w*)\b/i
@@ -727,6 +754,7 @@ export function ciblesNommees(
     if (dansUneListeDeCodeATester(texte, index)) continue
     if (dansUneListeDExemples(texte, index)) continue
     if (MODELE_NOMME_EN_PARENTHESE.test(clauseAvantChemin(texte, index))) continue
+    if (appelantCite(texte, index, index + match[0].length)) continue
     const avantParenthese = avantParentheseOuverte(texte, index)
     if (avantParenthese !== undefined && QUESTION_DE_LECTURE.test(avantParenthese)) continue
     if (avantParenthese !== undefined && preuveDUnEtatPasse(avantParenthese)) continue

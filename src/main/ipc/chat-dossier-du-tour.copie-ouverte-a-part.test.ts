@@ -55,7 +55,7 @@ async function filSansCopie() {
       appDataRoot: donnees,
       broadcast,
       dossierDuTour: () => depot,
-      os: { conversations, executionWorkspace: depot }
+      os: { conversations, executionWorkspace: depot, autoCloseEnabled: () => true }
     } as never,
     { avisAvantTour: { annoncer: vi.fn() }, reglageCopieParFil: () => 'actif' } as never
   )

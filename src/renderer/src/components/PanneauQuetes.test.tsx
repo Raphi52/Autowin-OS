@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EtapeDeQuete, Quete } from '../../../shared/quetes'
 import type { Conv } from './chat-view-types'
 import { PanneauQuetes } from './PanneauQuetes'
+import type { VueDesFils } from './vue-des-fils'
 import { CLE_CHOIX_DES_QUETES, lireChoixDesQuetes } from './quetes-du-poste'
 
 /**
@@ -84,8 +85,13 @@ describe('PanneauQuetes', () => {
     vi.useRealTimers()
     vi.restoreAllMocks()
   })
-  const afficher = async (fils: Conv[] = [fil('conv-1'), fil('conv-2')]): Promise<void> => {
-    await act(async () => racine.render(createElement(PanneauQuetes, { fils, liensDeLots: LIENS })))
+  const afficher = async (
+    fils: Conv[] = [fil('conv-1'), fil('conv-2')],
+    vue: VueDesFils = 'etat'
+  ): Promise<void> => {
+    await act(async () =>
+      racine.render(createElement(PanneauQuetes, { fils, liensDeLots: LIENS, vue }))
+    )
     await act(async () => vi.advanceTimersByTimeAsync(5_000))
   }
   const partie = (id: string): HTMLElement | null => boite.querySelector(`[data-testid="${id}"]`)
@@ -124,11 +130,61 @@ describe('PanneauQuetes', () => {
     expect(ligne('quete-principale', 'Mise à jour')?.textContent).toContain('ajouté par Autowin')
     const secondaires = partie('quetes-secondaires')
     expect([...(secondaires?.querySelectorAll('summary') ?? [])].map((s) => s.textContent)).toEqual(
-      ['Imports du magasin1 / 2']
+      ['Imports du magasin1 / 2Lancer']
     )
     expect(secondaires?.textContent).toContain('dort depuis 9 jours')
     expect(partie('quetes-finies')?.textContent).toContain('1 quête finie ce mois-ci')
     expect(boite.textContent).not.toContain('Un lot')
+  })
+
+  it('les secondaires suivent le classement de la liste : par état, par projet ou par jour', async () => {
+    const suite = etape('Suite', 'a-faire')
+    lire.mockResolvedValue([
+      quete('tete', 'En tête', [etape('Un', 'faite'), suite]),
+      quete('echec', 'Échouée', [etape('Un', 'refusee'), suite], { projet: 'Jeu' }),
+      quete('ouverte', 'Ouverte', [etape('Un', 'faite'), suite], { derniere: MAINTENANT - JOUR }),
+      quete('tourne', 'Lancée', [etape('Un', 'en-cours'), etape('Deux', 'a-toi')], {
+        derniere: MAINTENANT - JOUR
+      }),
+      quete('attend', 'Bloquée', [etape('Un', 'faite'), etape('Deux', 'a-toi')], {
+        projet: 'Jeu',
+        derniere: MAINTENANT - JOUR
+      })
+    ])
+    const groupes = (): string[][] =>
+      [...(partie('quetes-secondaires')?.querySelectorAll('.quete-groupe') ?? [])].map((g) => [
+        g.querySelector('h4')?.textContent ?? '',
+        ...[...g.querySelectorAll('.quete-secondaire summary > span')].map(
+          (s) => s.textContent ?? ''
+        )
+      ])
+    await afficher(undefined, 'etat')
+    expect(groupes()).toEqual([
+      ['À toi1', 'Bloquée'],
+      ['En cours1', 'Lancée'],
+      ['À reprendre1', 'Échouée'],
+      ['À poursuivre1', 'Ouverte']
+    ])
+    await afficher(undefined, 'projet')
+    expect(groupes()).toEqual([
+      ['Jeu2', 'Échouée', 'Bloquée'],
+      ['Gestion Boucherie2', 'Ouverte', 'Lancée']
+    ])
+    await afficher(undefined, 'jour')
+    expect(groupes()).toEqual([
+      ['Aujourd’hui1', 'Échouée'],
+      ['Hier3', 'Ouverte', 'Lancée', 'Bloquée']
+    ])
+    expect(partie('quete-principale')?.textContent).toContain('En tête')
+
+    // Un classement choisi sous une longue quête principale amène ses groupes à l'écran.
+    const cadre = partie('conv-quetes')!
+    partie('quetes-secondaires')!.getBoundingClientRect = () => ({ top: 640 }) as DOMRect
+    cadre.getBoundingClientRect = () => ({ top: 40 }) as DOMRect
+    await afficher(undefined, 'jour')
+    expect(cadre.scrollTop).toBe(0)
+    await afficher(undefined, 'etat')
+    expect(cadre.scrollTop).toBe(600)
   })
 
   it('« voir le fil » ouvre le fil qui a coché l’étape', async () => {
@@ -182,19 +238,140 @@ describe('PanneauQuetes', () => {
     expect(ligne('quete-principale', 'Lire la matrice')?.dataset.etat).toBe('faite')
   })
 
-  it('cocher à la main se défait ; choisir la principale et terminer une quête tiennent', async () => {
+  it('rien ne se coche à la main ; mettre une quête de côté ne la dit pas finie', async () => {
+    window.localStorage.setItem(
+      CLE_CHOIX_DES_QUETES,
+      JSON.stringify({ cochees: { 'rendements|prix conseillé': MAINTENANT } })
+    )
     await afficher()
-    await cliquer(ligne('quete-principale', 'Pièce à fondue'), 'Cocher « Pièce à fondue »')
-    expect(ligne('quete-principale', 'Pièce à fondue')?.textContent).toContain('coché par toi')
-    await cliquer(ligne('quete-principale', 'Pièce à fondue'), 'annuler')
-    expect(ligne('quete-principale', 'Pièce à fondue')?.dataset.etat).toBe('a-toi')
+    expect(ligne('quete-principale', 'Prix conseillé')?.dataset.etat).toBe('a-faire')
+    expect(boite.querySelector('[aria-label^="Cocher"]')).toBeNull()
 
     await cliquer(partie('quetes-secondaires'), 'en faire la principale')
     expect(partie('quete-principale')?.textContent).toContain('Imports du magasin')
-    await cliquer(partie('quete-principale'), 'terminer la quête')
+    await cliquer(partie('quete-principale'), 'mettre de côté')
     expect(partie('quete-principale')?.textContent).toContain('Rendements au premier clic')
-    await cliquer(partie('quetes-finies'), 'rouvrir')
+    expect(partie('quetes-finies')?.textContent).not.toContain('Imports du magasin')
+    await cliquer(partie('quetes-rangees'), 'rouvrir')
     expect(partie('quete-principale')?.textContent).toContain('Imports du magasin')
+  })
+
+  it('sans preuve, une quête reste à vérifier, et « Vérifier » envoie /check dans son fil', async () => {
+    const commande = vi.fn(async () => ({ ok: true }))
+    Object.assign(window, { api: { quetes: lire, appCommand: commande } })
+    lire.mockResolvedValue([
+      quete('a', 'Bouton bleu', [etape('Un', 'faite'), etape('Deux', 'sans-preuve')]),
+      quete('b', 'Ancienne sans preuve', [etape('Un', 'sans-preuve'), etape('Deux', 'faite')])
+    ])
+    await afficher()
+    expect(partie('quete-principale')?.textContent).toContain('1 / 2 étapes')
+    expect(partie('quetes-finies')?.textContent).toContain('Ancienne sans preuve')
+    await cliquer(partie('quete-principale'), 'Vérifier')
+    expect(commande).toHaveBeenCalledWith('chat_send', {
+      conversationId: 'conv-1',
+      message: '/check'
+    })
+  })
+
+  it('« Vérifier » n’est pas offert quand le fil est passé à une autre demande', async () => {
+    lire.mockResolvedValue([
+      quete('a', 'Laissée derrière', [etape('Un', 'sans-preuve')]),
+      quete('b', 'Suivante', [etape('Deux', 'faite', { quand: MAINTENANT - MIN })])
+    ])
+    await afficher()
+    expect(partie('quete-principale')?.textContent).toContain('Laissée derrière')
+    expect(partie('quete-principale')?.querySelector('.quete-lancer')).toBeNull()
+  })
+
+  describe('lancer', () => {
+    let creer: ReturnType<typeof vi.fn<(p: object) => Promise<{ id: string }>>>
+    let envois: { conversationId: string; prompt: string; send: boolean }[]
+    const noter = (e: Event): void => void envois.push((e as CustomEvent).detail)
+    const FILS = [
+      fil('conv-1', {
+        provider: 'claude',
+        projectPath: 'C:\\copie',
+        copieDuFil: { depot: 'C:\\boucherie' }
+      }),
+      fil('conv-2', { provider: 'claude' })
+    ]
+    beforeEach(() => {
+      envois = []
+      creer = vi.fn(async () => ({ id: 'conv-9' }))
+      Object.assign(window, { api: { quetes: lire, conversationsCreate: creer } })
+      window.addEventListener('autowin:prefill-conversation', noter)
+    })
+    afterEach(() => window.removeEventListener('autowin:prefill-conversation', noter))
+
+    it('un clic ouvre UN fil dans le dossier du projet et y envoie tout ce qui reste', async () => {
+      await afficher(FILS)
+      const bouton = partie('quete-principale')!.querySelector<HTMLElement>('.quete-lancer')!
+      await act(async () => {
+        bouton.click()
+        bouton.click()
+      })
+      expect(creer).toHaveBeenCalledTimes(1)
+      expect(creer.mock.calls[0][0]).toMatchObject({
+        title: 'Rendements au premier clic',
+        provider: 'claude',
+        projectPath: 'C:\\boucherie'
+      })
+      expect(envois).toHaveLength(1)
+      expect(envois[0]).toMatchObject({ conversationId: 'conv-9', send: true })
+      expect(envois[0].prompt).toContain('- Prix conseillé\n- Mise à jour seule')
+      expect(envois[0].prompt).not.toContain('Pièce à fondue')
+      expect(envois[0].prompt).toContain('conv-1')
+      expect(ligne('quete-principale', 'Prix conseillé')?.dataset.etat).toBe('en-cours')
+      expect(partie('quete-principale')?.querySelector('.quete-lancer')).toBeNull()
+    })
+
+    it('une étape lancée suit son fil : cochée par sa preuve, jamais par le clic', async () => {
+      await afficher(FILS)
+      await cliquer(
+        ligne('quete-principale', 'Prix conseillé'),
+        'Lancer « Prix conseillé » dans un nouveau fil'
+      )
+      const suite = (etat: EtapeDeQuete['etat']): Quete =>
+        quete('neuve', 'Suite du prix', [etape('Prix', etat, { conversationId: 'conv-9' })], {
+          conversationId: 'conv-9'
+        })
+      for (const [i, etat] of (['sans-preuve', 'refusee', 'faite'] as const).entries()) {
+        lire.mockResolvedValue([...QUETES, suite(etat)])
+        await afficher([...FILS, fil('conv-9', { updatedAt: i + 2 })])
+        expect(ligne('quete-principale', 'Prix conseillé')?.dataset.etat).toBe(etat)
+      }
+    })
+
+    it('un fil neuf resté sans travail rend l’étape à lancer', async () => {
+      await afficher(FILS)
+      await cliquer(
+        ligne('quete-principale', 'Prix conseillé'),
+        'Lancer « Prix conseillé » dans un nouveau fil'
+      )
+      await act(async () => vi.advanceTimersByTimeAsync(3 * MIN))
+      expect(ligne('quete-principale', 'Prix conseillé')?.dataset.etat).toBe('a-faire')
+    })
+
+    it('une quête secondaire se lance sans se déplier ; une idée lancée devient une étape', async () => {
+      await afficher(FILS)
+      await cliquer(partie('quetes-secondaires'), 'Lancer')
+      expect(partie('quetes-secondaires')?.querySelector('details[open]')).toBeNull()
+      await cliquer(partie('quetes-idees'), 'lancer')
+      expect(envois.map((e) => e.prompt.split('\n')[0])).toEqual([
+        'Un seul point',
+        'Importer la matrice'
+      ])
+      expect(ligne('quete-principale', 'Importer la matrice')?.dataset.etat).toBe('en-cours')
+    })
+
+    it('un refus se dit, et rien n’est marqué lancé', async () => {
+      creer.mockRejectedValue(new Error('disque plein'))
+      await afficher(FILS)
+      await cliquer(partie('quete-principale'), 'Lancer')
+      expect(boite.querySelector('[role="alert"]')?.textContent).toContain('disque plein')
+      expect(envois).toEqual([])
+      expect(ligne('quete-principale', 'Prix conseillé')?.dataset.etat).toBe('a-faire')
+    })
   })
 
   it('un fil qui attend une réponse le dit, même sans rubrique pour l’annoncer', async () => {

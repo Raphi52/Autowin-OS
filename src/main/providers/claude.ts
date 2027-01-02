@@ -1,4 +1,5 @@
 // fix-ok: cause mesurée — le hook PreToolUse (matcher Bash|PowerShell seul) ne vérifiait que git destructeur ; prod-niveau/autorite/passphrase.json passaient par Bash et Edit/Write (test rouge 3/4 : « Unexpected end of JSON input », « expected [Bash, PowerShell] to include Edit »).
+import { envDesBrouillonsAPoser } from '../copies/brouillons-a-poser'
 import { FluxClaude } from './claude-evenements'
 import { armerCopieALaDemande } from '../copies/copie-a-la-demande-app'
 import { assertArgvWithinLimit, createStreamWatchdog, killEscalate } from './watchdog'
@@ -1265,6 +1266,11 @@ export function reglagesCliAutowin(hookGarde: string, hookNpm?: string): Record<
     // settings.json de l'utilisateur. Ce n'est qu'un conseil au modèle : sans effet tant que l'outil
     // n'est pas chargé (`demandeUnChantier`). https://code.claude.com/docs/en/workflows.md
     workflowSizeGuideline: 'unrestricted',
+    // RÉSULTAT DE COMMANDE AFFICHÉ EN ENTIER jusqu'ici. Au-delà, le CLI ne rend qu'un aperçu, et l'agent
+    // relance ou relit par morceaux. Sa limite d'origine (30 000) tombait juste sous la taille courante :
+    // sur 143 résultats coupés en 7 jours, 125 faisaient moins de 60 Ko.
+    // `BASH_MAX_OUTPUT_LENGTH` seul n'y change rien (CLI 2.1.358).
+    bashOutputMaxChars: 60_000,
     hooks: {
       PreToolUse: [
         {
@@ -2437,7 +2443,8 @@ export class ClaudeCliAdapter implements ProviderAdapter {
           // run », et livrerait alors autrement les messages des autres fils.
           ...(opts.conversationId?.trim()
             ? { AUTOWIN_FIL_DU_CHAT: opts.conversationId.trim() }
-            : {})
+            : {}),
+          ...envDesBrouillonsAPoser(opts.conversationId)
         },
         execution?.agentEnv
       )

@@ -1069,7 +1069,15 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   n'accepte qu'un fournisseur routé et un booléen, et n'écrit que ce réglage.
     // 2027-01-02 (2) — 348 → 349 : un ajout, `os:quetes` (`ipc/carte-des-besoins.ts`), gardé « Quêtes »
     //   dès sa PREMIÈRE ligne. Lecture seule, sans argument : les fils du poste en checklists.
-    expect(handlers).toHaveLength(349)
+    // 2027-01-02 (3) — 349 → 354 : cinq ajouts, `os:quetes-proposees` et ses gestes `:etudier`, `:ecarter`, `:lancer`
+    //   et `:enchainer`
+    //   (`ipc/quetes-proposees.ts`), gardés dès leur PREMIÈRE ligne. Le dossier étudié est relu dans les
+    //   projets du poste : un chemin inventé est refusé.
+    // 2027-01-02 (4) — 354 → 357 : trois ajouts, `guide:lire`, `guide:essayer` et `guide:arreter`
+    //   (`ipc/guide-du-projet.ts`), gardés dès leur PREMIÈRE ligne. L'écran ne donne qu'un identifiant de fil
+    //   et le texte accepté ; la commande est relue dans PROJET.md et ne part que si elle est ce texte, ou
+    //   déjà acceptée.
+    expect(handlers).toHaveLength(357)
     expect(unguarded).toEqual([])
   })
 

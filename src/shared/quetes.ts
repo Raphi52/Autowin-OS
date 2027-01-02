@@ -2,7 +2,7 @@
  * LES QUÊTES : le travail de tous les fils, en checklists. Partagé par le calcul
  * (`src/main/board/quetes.ts`), le pont et le panneau.
  *
- * Rien ne s'y saisit : une quête est une fiche de demande, une étape cochée est une demande finie, et
+ * Rien ne s'y saisit : une quête est une fiche de demande, une étape cochée est une demande prouvée, et
  * ce qui reste vient de la clôture de la dernière réponse. Une liste tenue par l'agent lui-même
  * dépendrait de sa bonne volonté ; celle-ci suit le travail même quand il n'y pense pas.
  */
@@ -57,8 +57,8 @@ export interface Quete {
 export const estVecue = (etape: EtapeDeQuete): boolean =>
   etape.etat !== 'a-faire' && etape.etat !== 'a-toi'
 
-export const estCochee = (etape: EtapeDeQuete): boolean =>
-  etape.etat === 'faite' || etape.etat === 'sans-preuve'
+/** Comme sur le Board : seule une preuve compte. Fini sans vérification reste à vérifier. */
+export const estProuvee = (etape: EtapeDeQuete): boolean => etape.etat === 'faite'
 
 /** Deux écritures du même texte ont la même clé : accents, casse et ponctuation ne comptent pas. */
 export const cleDuTexte = (texte: string): string =>

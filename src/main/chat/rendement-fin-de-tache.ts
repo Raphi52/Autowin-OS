@@ -407,6 +407,8 @@ export interface TacheFinie {
   turnId: string
   ok: boolean
   annule: boolean
+  /** Un lot de plan porte un chantier entier : sa durée est voulue, pas une cause de gaspillage. */
+  lotDePlan?: boolean
   demande: string | undefined
   /** La réponse affichée : dit si l'annonce d'un passage a été montrée. */
   reponse?: string
@@ -468,6 +470,7 @@ async function mesurerPuisDecider(
     new Set(tache.ok ? [] : [tache.turnId])
   ).find((r) => r.tour === tache.turnId)
   if (!releve) return undefined
+  if (tache.lotDePlan) releve.causes = releve.causes.filter((cause) => cause !== 'tour-sans-fin')
   await ajouterReleves(donnees, [releve])
 
   const maintenant = (deps.maintenant ?? Date.now)()

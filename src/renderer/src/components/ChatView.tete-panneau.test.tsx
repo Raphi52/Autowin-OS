@@ -26,7 +26,7 @@ describe('ChatView — tete du panneau des conversations', () => {
     vi.restoreAllMocks()
   })
 
-  it('pose la recherche et « + » sur une ligne, puis le classement en tête de la liste, sans titre', async () => {
+  it('pose la recherche et « + » sur une ligne, puis les onglets et le classement en tête de la liste, sans titre', async () => {
     h = await mountChat(chatApi())
     const panneau = h.container.querySelector('.conv-colonne')
     const nouveau = panneau?.querySelector('.conv-new-row')
@@ -34,7 +34,9 @@ describe('ChatView — tete du panneau des conversations', () => {
     // Le raccourci marche toujours, mais ne s'affiche pas dans le champ.
     expect(recherche?.querySelector('kbd')).toBeNull()
     const liste = panneau?.querySelector('.conv-list')
+    const onglets = panneau?.querySelector('.conv-onglets')
     const vues = panneau?.querySelector('.conv-vues')
+    expect(onglets).toBeTruthy()
     expect(nouveau).toBeTruthy()
     expect(recherche).toBeTruthy()
     expect(liste).toBeTruthy()
@@ -42,12 +44,17 @@ describe('ChatView — tete du panneau des conversations', () => {
     // Hors du conteneur qui defile : sinon le bouton et le classement partent avec le defilement.
     expect(liste!.contains(nouveau!)).toBe(false)
     expect(liste!.contains(vues!)).toBe(false)
-    // Ordre visuel, dans un seul panneau : la ligne « recherche, + », le classement, puis la liste.
+    // Ordre visuel, dans un seul panneau : la ligne « recherche, + », les onglets, le classement, puis la liste.
     const ligne = recherche!.parentElement!
     expect(nouveau!.parentElement).toBe(ligne)
     expect(Array.from(ligne.children)).toEqual([recherche, nouveau])
     expect(liste!.parentElement!.classList.contains('est-liste')).toBe(true)
-    expect(Array.from(liste!.parentElement!.children)).toEqual([ligne, vues, liste])
+    expect(Array.from(liste!.parentElement!.children)).toEqual([
+      ligne,
+      onglets,
+      vues,
+      liste
+    ])
     // « + » seul à l'écran, mais nommé pour un lecteur d'écran.
     expect(nouveau!.textContent).toBe('Nouveau fil')
 

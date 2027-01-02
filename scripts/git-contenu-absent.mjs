@@ -39,12 +39,25 @@ function lignesAjoutees(diff) {
   return ajouts
 }
 
+/** Sans ancêtre commun avec la base (une photo d'agent enregistrée seule) : tout son contenu compte comme ajouté. */
+const ARBRE_VIDE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+function soucheCommune(cwd, revision, base) {
+  try {
+    return git(cwd, 'merge-base', revision, base).trim()
+  } catch (erreur) {
+    // Code 1 sans message : git n'a trouvé aucun ancêtre. Le reste (révision inconnue) est une vraie erreur.
+    if (erreur.status === 1 && !erreur.stderr) return undefined
+    throw erreur
+  }
+}
+
 /** Les lignes qu'un commit, ou une copie de travail (fichiers non suivis compris), ajoute depuis sa souche commune. */
 function apport(depot, base, porteur) {
   const copie = existsSync(porteur) && statSync(porteur).isDirectory()
   const cwd = copie ? porteur : depot
-  const souche = git(cwd, 'merge-base', copie ? 'HEAD' : porteur, base).trim()
-  const bornes = copie ? [souche] : [souche, porteur]
+  const souche = soucheCommune(cwd, copie ? 'HEAD' : porteur, base)
+  const depart = souche ?? ARBRE_VIDE
+  const bornes = copie ? [depart] : [depart, porteur]
   const ajouts = lignesAjoutees(
     git(cwd, 'diff', '-U0', '--no-color', '--no-ext-diff', ...bornes, '--')
   )
@@ -54,7 +67,7 @@ function apport(depot, base, porteur) {
       for (const ligne of readFileSync(join(cwd, fichier), 'utf8').split('\n'))
         if (parlante(nette(ligne))) ajouts.push({ fichier, texte: nette(ligne) })
   }
-  return { nom: copie ? basename(resolve(porteur)) : porteur, souche, ajouts }
+  return { nom: copie ? basename(resolve(porteur)) : porteur, souche: souche ?? 'aucune', ajouts }
 }
 
 export function comparerAuPublie({ depot, base = 'origin/main', porteurs }) {

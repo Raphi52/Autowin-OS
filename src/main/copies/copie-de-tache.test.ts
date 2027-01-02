@@ -775,6 +775,52 @@ describe('entrer — le travail de la copie entre dans la branche, sans toucher 
     expect(await entrer(t)).not.toHaveProperty('nonCommites')
   })
 
+  /*
+   * La copie ouverte pendant qu'un autre fil écrit part de ses brouillons. Dit « conflit avec main », ce refus
+   * lançait des réparations sans objet, puis n'était jamais refait : main n'avait pourtant rien changé.
+   */
+  it('un écart avec les seuls brouillons d’un autre fil attend leur commit, puis entre sans nouveau tour', async () => {
+    const t = await temoin()
+    const brouillon = 'un\nBROUILLON\ntrois\n'
+    writeFileSync(join(t.depot, 'a.txt'), brouillon)
+    const copie = await ouvrir(t)
+    writeFileSync(join(copie, 'a.txt'), 'un\nBROUILLON et COPIE\ntrois\n')
+
+    const attente = await entrer(t)
+    expect(attente).toMatchObject({
+      ok: false,
+      motif: 'modifie-non-commite',
+      fichiers: ['a.txt'],
+      raison: expect.stringContaining('main n’a rien changé')
+    })
+    expect(uneEntreeEstEnAttente(t.donnees, TACHE)).toBe(true)
+    expect(readFileSync(join(t.depot, 'a.txt'), 'utf8')).toBe(brouillon)
+
+    await commitDansLaBranche(t.depot, 'a.txt', brouillon)
+    expect(
+      await entrerLeTravailDeLaCopie({
+        dossierDeDonnees: t.donnees,
+        depot: t.depot,
+        tache: TACHE,
+        sansDistant: true,
+        reprise: true
+      })
+    ).toMatchObject({ ok: true, etat: 'entree', fichiers: ['a.txt'] })
+    expect(await git(t.depot, 'show', 'HEAD:a.txt')).toBe('un\nBROUILLON et COPIE\ntrois\n')
+    expect(uneEntreeEstEnAttente(t.donnees, TACHE)).toBe(false)
+  })
+
+  it('une branche qui a aussi changé ce fichier reste un conflit, brouillon ou non', async () => {
+    const t = await temoin()
+    writeFileSync(join(t.depot, 'a.txt'), 'un\nBROUILLON\ntrois\n')
+    const copie = await ouvrir(t)
+    writeFileSync(join(copie, 'a.txt'), 'un\nCOPIE\ntrois\n')
+    await commitDansLaBranche(t.depot, 'a.txt', 'un\nBRANCHE\ntrois\n')
+    writeFileSync(join(t.depot, 'a.txt'), 'un\nEN COURS\ntrois\n')
+    expect(await entrer(t)).toMatchObject({ ok: false, motif: 'conflit', fichiers: ['a.txt'] })
+    expect(uneEntreeEstEnAttente(t.donnees, TACHE)).toBe(false)
+  })
+
   it('un commit posé sur la branche pendant chaque fusion à blanc survit à l’entrée, qui refuse et garde la copie', async () => {
     const t = await temoin()
     const copie = await ouvrir(t)

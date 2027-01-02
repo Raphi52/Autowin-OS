@@ -34,6 +34,7 @@ const SKILLS_SANS_ECRITURE_DANS_LE_CODE = new Set([
   'learn',
   'look',
   'mise-en-forme',
+  'quetes',
   'rendement',
   'residus',
   'scout',

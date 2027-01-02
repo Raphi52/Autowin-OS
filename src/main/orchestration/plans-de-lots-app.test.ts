@@ -863,6 +863,18 @@ describe('CoordinateurDesPlans — un redémarrage n’arrête plus les plans', 
     expect(plan.raison).toBeUndefined()
   })
 
+  it('un poste plein ne laisse tourner qu’un lot à la fois ; dès qu’il se libère, le reste part', async () => {
+    let plein = true
+    const b = banc({ extra: { prendrePlace: () => !plein } })
+    const etats = (): string[] => b.coord.plans()[0].lots.map((l) => l.etat)
+    const libres = { ...plan4, parallele: 4 }
+    await b.coord.outil('conv-1', { plan: libres })
+    expect(etats()).toEqual(['en-cours', 'a-faire', 'a-faire', 'a-faire'])
+    plein = false
+    await b.coord.lancerApresDemarrage()
+    expect(etats()).toEqual(['en-cours', 'en-cours', 'en-cours', 'en-cours'])
+  })
+
   it('pendant la fermeture, même un plan sans lot terminé ne démarre plus', async () => {
     const b = banc({ extra: { fermetureEngagee: () => true } })
     await b.coord.outil('conv-1', { plan: plan4 })

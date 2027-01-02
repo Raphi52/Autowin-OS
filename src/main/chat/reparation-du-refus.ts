@@ -45,7 +45,30 @@ export const NON_COMMITE_DANS_LE_PARTAGE = 'modifié et non commité dans le dos
 
 /** Le geste d'un refus pour un fichier modifié à part dans le dossier partagé. */
 const GESTE_DU_DOSSIER_PARTAGE =
-  'Un fichier est modifié et non commité dans le dossier partagé (le dépôt lui-même, pas ta copie) : la porte ne l’écrase jamais. Regarde d’abord à qui il est (`proprietaire_fichier`). À ce fil (écrit avant l’ouverture de sa copie, ou par un script lancé du terminal) : pose dans le dossier partagé la version de ta copie, car un fichier déjà identique à ce qui entre passe la porte. À un autre fil ou à l’utilisateur : n’y touche pas, nomme-le dans ton compte rendu ; Autowin refait l’entrée seul dès qu’il est commité.'
+  'Un fichier est modifié et non commité dans le dossier partagé (le dépôt lui-même, pas ta copie) : la porte ne l’écrase jamais. Regarde d’abord à qui il est (`proprietaire_fichier`). À ce fil (écrit avant l’ouverture de sa copie, ou par un script lancé du terminal) : pose dans le dossier partagé la version de ta copie, car un fichier déjà identique à ce qui entre passe la porte. Une commande à part, avec les chemins complets et un `cp` par fichier : `cp "<ta copie>/<fichier>" "<dossier partagé>/<fichier>"`. La garde n’accepte que cette forme, et seulement pour les fichiers que l’app sait écrits par ce fil et intacts depuis. Refusé : l’app n’en a pas la preuve ; n’insiste pas et nomme le fichier dans ton compte rendu. Ces fichiers ne retiennent que ce qui dépend d’eux : si une autre partie de ton travail tient seule, fais-la entrer maintenant. Garde d’abord le reste sous une référence git (`refs/sauvegardes/<fil>`, la copie peut être fermée), remets ces fichiers à la version de main dans ta copie, et dis où est ce qui attend. À un autre fil ou à l’utilisateur : n’y touche pas, nomme-le dans ton compte rendu ; Autowin refait l’entrée seul dès qu’il est commité.'
+
+function bloqueParLeDossierPartage(raison = ''): boolean {
+  return (
+    raison.endsWith(SUITE_QUAND_LA_PORTE_RETENTE_SEULE) ||
+    raison.includes(NON_COMMITE_DANS_LE_PARTAGE)
+  )
+}
+
+const ligneDeLaRaison = (raison: string): string => `Raison donnée par l’app : ${raison}`
+
+/**
+ * La réparation qui finit portait déjà ce refus mot pour mot, pour des fichiers du dossier partagé. Le seul
+ * geste possible y est permis ou non par l'app : s'il n'a rien changé une fois, un autre tour ne fera que
+ * répéter le même compte rendu. Un test rouge ou un conflit, lui, peut céder à un second essai.
+ */
+function dejaRefuseALIdentique(demande: string, detail: unknown): boolean {
+  const raison = typeof detail === 'string' ? detail.trim() : ''
+  return (
+    estUneReparationDuRefus(demande) &&
+    bloqueParLeDossierPartage(raison) &&
+    demande.includes(`${ligneDeLaRaison(raison)}\n`)
+  )
+}
 
 /** Ce message est-il le tour de réparation composé ici ? */
 export function estUneReparationDuRefus(message: string | undefined): boolean {
@@ -103,12 +126,9 @@ export function composerPromptDeReparation(
   return [
     entete(rang),
     raison
-      ? `Raison donnée par l’app : ${raison}`
+      ? ligneDeLaRaison(raison)
       : 'Raison non précisée par l’app : retrouve-la (fusion à blanc avec main, contrôle des noms réservés, base du fil).',
-    ...(raison?.endsWith(SUITE_QUAND_LA_PORTE_RETENTE_SEULE) ||
-    raison?.includes(NON_COMMITE_DANS_LE_PARTAGE)
-      ? [GESTE_DU_DOSSIER_PARTAGE]
-      : []),
+    ...(bloqueParLeDossierPartage(raison) ? [GESTE_DU_DOSSIER_PARTAGE] : []),
     'Règle la cause là où ce fil travaille (sa copie, ou son dossier s’il n’en a pas), sans rien demander à l’utilisateur : corrige les fichiers nommés (un conflit se tranche par contenu, en gardant les deux apports ; un nom réservé se retire), puis rejoue les tests de ce que tu touches.',
     // La porte publie depuis le point de départ du fil, qui ne suit que la TÊTE de la copie
     // (`recalerLaBaseSurLaCopie`) : des fichiers fusionnés à la main sur l'ancienne tête rejouent le conflit.
@@ -288,7 +308,12 @@ export type DecisionDeReparation =
   | {
       lancer: false
       raison:
-        'pas-un-refus-reparable' | 'deja-tentee' | 'tour-de-fond' | 'lot-de-plan' | 'fil-occupe'
+        | 'pas-un-refus-reparable'
+        | 'deja-tentee'
+        | 'refus-inchange'
+        | 'tour-de-fond'
+        | 'lot-de-plan'
+        | 'fil-occupe'
     }
 
 export interface TourRefuse {
@@ -327,6 +352,8 @@ export function decisionDeReparation(tour: TourRefuse): DecisionDeReparation {
   const prompt = promptPourLeRefus(lu, lu.obstacles, rang)
   if (!prompt) return { lancer: false, raison: 'pas-un-refus-reparable' }
   if (rang > REPARATIONS_MAX) return { lancer: false, raison: 'deja-tentee' }
+  if (lu.reason === 'porte-refusee' && dejaRefuseALIdentique(tour.demande, lu.detail))
+    return { lancer: false, raison: 'refus-inchange' }
   if (tour.deFond) return { lancer: false, raison: 'tour-de-fond' }
   if (tour.lotDePlan) return { lancer: false, raison: 'lot-de-plan' }
   if (tour.filOccupe) return { lancer: false, raison: 'fil-occupe' }

@@ -68,6 +68,10 @@ describe('sansHeredocsDeDonnees — le texte d’un heredoc n’est pas du shell
       ["cat > notes.md <<'E'", 'x', 'E', 'git stash -q'].join(SAUT)
     ],
     [
+      'un remplacement du corps que le shell exécute (<<E sans guillemets)',
+      ['cat > notes.md <<E', '$(git stash)', 'E'].join(SAUT)
+    ],
+    [
       'un <<E sans terminateur n’est pas un heredoc',
       ['grep -c "<<E" notes.md', 'git stash'].join(SAUT)
     ]

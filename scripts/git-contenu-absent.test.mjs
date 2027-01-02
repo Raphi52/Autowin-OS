@@ -53,6 +53,20 @@ describe('comparerAuPublie', () => {
     expect(r.jamais).toEqual([{ fichier: 'a.ts', texte: 'avocat par la liste' }])
   })
 
+  it('un porteur sans ancêtre commun avec la base est jugé en entier, sans arrêter la comparaison des autres', () => {
+    const d = depot()
+    d.git('switch', '-q', '--orphan', 'sans-souche')
+    d.ecrire('a.ts', 'ligne de départ\nligne jamais publiée\n')
+    d.commit('travail préservé')
+    d.git('switch', '-q', '-c', 'essai', 'main')
+    d.ecrire('a.ts', 'ligne de départ\nautre travail\n')
+    d.commit('essai')
+    const [orphelin, essai] = d.comparer('sans-souche', 'essai')
+    expect(orphelin.jamais).toEqual([{ fichier: 'a.ts', texte: 'ligne jamais publiée' }])
+    expect(orphelin.souche).toBe('aucune')
+    expect(essai.jamais).toEqual([{ fichier: 'a.ts', texte: 'autre travail' }])
+  })
+
   it('en ligne dans un autre fichier, ou publié puis réécrit : jamais 0', () => {
     const d = depot()
     d.git('switch', '-q', '-c', 'essai')

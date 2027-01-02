@@ -2,13 +2,21 @@ import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { registerConversationsIpc } from './conversations'
 import { registerConversationsEtBoardIpc } from './chat-conversations-et-board'
+import { annoncerLaNaissance } from '../projets/naissance-du-projet'
+import type { FilsDesQuetes } from '../board/quetes-proposees'
 
 /** LES CANAUX DES FILS, branchement joué : chaque famille voisine est fausse, ce qu'on lui confie est appelé. */
 type Deps = Parameters<typeof registerConversationsIpc>[0]
-const d = vi.hoisted(() => ({ deps: undefined as unknown }))
+const d = vi.hoisted(() => ({
+  deps: undefined as unknown,
+  quetes: undefined as unknown,
+  lecteur: undefined as unknown,
+  naitre: vi.fn(async () => undefined),
+  chemin: vi.fn(async () => null)
+}))
 vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false } }))
 vi.mock('electron', () => ({
-  app: { getPath: () => 'profil', on: vi.fn() },
+  app: { once: vi.fn(), getPath: () => 'profil', on: vi.fn() },
   BrowserWindow: class {},
   ipcMain: { handle: vi.fn(), on: vi.fn() }
 }))
@@ -18,6 +26,16 @@ vi.mock('../app/app-data', async (importer) => ({
 }))
 vi.mock('./conversations', () => ({
   registerConversationsIpc: (deps: unknown) => void (d.deps = deps)
+}))
+vi.mock('../board/quetes-proposees', async (importer) => ({
+  ...(await importer<typeof import('../board/quetes-proposees')>()),
+  creerQuetesProposees: (deps: unknown) => {
+    d.quetes = deps
+    return { naitre: d.naitre, chemin: d.chemin, demarrer: () => () => undefined }
+  }
+}))
+vi.mock('./guide-du-projet', () => ({
+  brancherLeChemin: (lecteur: unknown) => void (d.lecteur = lecteur)
 }))
 vi.mock('./carte-des-besoins', () => ({ registerCarteDesBesoinsIpc: () => ({}) }))
 vi.mock('./quartier-presence', () => ({ registerQuartierPresenceIpc: vi.fn() }))
@@ -41,10 +59,18 @@ function monter(repriseDesFilsActive = true) {
     agentModels: ['du cache'],
     agentModelsReady: Promise.resolve(),
     appDataRoot: 'racine',
+    broadcast: vi.fn(),
     corbeilleDesConversations: { lire: vi.fn() },
     fichesDeDemande: {},
     repriseDesFilsActive,
-    os: { conversations: { archivesChargees: new Promise(() => undefined) } }
+    os: {
+      executionWorkspace: 'C:\\app',
+      conversations: {
+        archivesChargees: new Promise(() => undefined),
+        get: (id: string) => fils[id],
+        append: (id: string, message: { content: string }) => void fils[id].messages.push(message)
+      }
+    }
   }
   const suiviDesFilsCoupes: { reprise?: unknown } = {}
   registerConversationsEtBoardIpc(ctx as never, { suiviDesFilsCoupes, suiviDesPlans: {} } as never)
@@ -52,8 +78,10 @@ function monter(repriseDesFilsActive = true) {
   suiviDesFilsCoupes.reprise = { replanifier }
   return { ctx, replanifier, deps: d.deps as Deps }
 }
+let fils: Record<string, { id: string; projectPath: string; messages: { content: string }[] }>
 beforeEach(() => {
   d.deps = undefined
+  fils = { 'conv-1': { id: 'conv-1', projectPath: 'C:\\projets\\recettes', messages: [] } }
 })
 
 describe('ce que reçoivent les canaux des fils', () => {
@@ -75,5 +103,26 @@ describe('ce que reçoivent les canaux des fils', () => {
     const { deps, replanifier } = monter(active)
     deps.relireLesFilsCoupes!()
     expect(replanifier).toHaveBeenCalledTimes(fois)
+  })
+})
+
+describe('le chemin d’une idée', () => {
+  it('un projet né entre dans le chemin, et le guide le lit sous le dossier du projet', async () => {
+    monter()
+    const ne = { conversationId: 'conv-1', nom: 'Recettes', dossier: 'C:\\projets\\recettes' }
+    annoncerLaNaissance(ne as never)
+    expect(d.naitre).toHaveBeenCalledWith(expect.objectContaining(ne))
+    const lire = d.lecteur as (fil: string) => unknown
+    await lire('conv-1')
+    expect(d.chemin).toHaveBeenCalledWith(expect.stringMatching(/^c:[\\/]projets[\\/]recettes$/iu))
+    expect(lire('inconnu')).toBeNull()
+  })
+
+  it('la remise s’écrit une seule fois dans le fil, même redite après un redémarrage', () => {
+    monter()
+    const { dire, messages } = (d.quetes as { fils: FilsDesQuetes }).fils
+    dire('conv-1', 'Recettes est fini.')
+    dire('conv-1', 'Recettes est fini.')
+    expect(messages('conv-1').map((m) => m.content)).toEqual(['Recettes est fini.'])
   })
 })

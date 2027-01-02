@@ -1,0 +1,29 @@
+/* L'icône d'une rubrique : les dessins à deux tons se peignent avec `--accent`, donc avec son ton. */
+.icone-rubrique {
+  --accent: var(--gold);
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+  line-height: 0;
+}
+.icone-rubrique[data-ton='rose'] {
+  --accent: var(--rose);
+}
+.icone-rubrique[data-ton='violet'] {
+  --accent: var(--violet);
+}
+.icone-rubrique[data-ton='ok'] {
+  --accent: var(--ok);
+}
+.icone-rubrique[data-ton='err'] {
+  --accent: var(--err);
+}
+/* Plus vives que dans un menu : ici l'icône est petite et sa couleur dit la rubrique. */
+.icone-rubrique .icone-jeu[data-jeu='deux-tons'] .icone-jeu__p {
+  fill: var(--accent);
+}
+.icone-rubrique .icone-jeu[data-jeu='deux-tons'] .icone-jeu__s {
+  fill: color-mix(in srgb, var(--accent) 45%, var(--text));
+}

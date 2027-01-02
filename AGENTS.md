@@ -20,6 +20,7 @@
 - Consignes scout/frame/build/clean/judge → `src/main/consignes/phase-briefs.ts` (pas `skills/*/SKILL.md`)
 - Chargement de ce fichier → `src/main/consignes/context-files.ts`
 - Outils directs du chat → `src/main/chat/chat-mcp.ts`
+- Charge du poste permise à Autowin (80 % du processeur et de la mémoire) → `src/main/app/limite-du-materiel.ts`
 - Dossier de données → `src/main/app/app-data.ts` (`.autowin-data/`)
 
 ## Vérifier

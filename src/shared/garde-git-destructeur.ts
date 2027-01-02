@@ -4,6 +4,8 @@ import { refusEcriturePythonCrlf } from './garde-python-crlf'
 import { AVIS_COMMANDE_EN_FOND, commandeLongueEnFond } from './garde-commande-longue'
 import { refusRechercheRecursive } from './garde-recherche-recursive'
 import { decouperHeredocs, sansHeredocsDeDonnees } from './heredocs'
+import { sansTexteDeTest } from './heredocs-de-test'
+import { AVIS_TMP_DU_FIL, commandeDansLeTmpDuFil } from './tmp-du-fil'
 import { refusArretHote, refusBoucle } from './garde-hote-et-boucle'
 import { refusTacheWindows } from './garde-tache-windows'
 import { refusSuiteEntiere, suiteDemandeeParLUtilisateur } from './garde-suite-entiere-scout'
@@ -495,6 +497,8 @@ export function scriptHookGardes(
   // vitest et les bundlers réécrivent un appel importé (voir src/shared/heredocs.ts).
   return `const decouperHeredocs = ${decouperHeredocs.toString()};
 const sansHeredocsDeDonnees = ${sansHeredocsDeDonnees.toString()};
+const sansTexteDeTest = ${sansTexteDeTest.toString()};
+const commandeDansLeTmpDuFil = ${commandeDansLeTmpDuFil.toString()};
 const refusGitDestructeur = ${refusGitDestructeur.toString()};
 const refusRechercheRecursive = ${refusRechercheRecursive.toString()};
 const commandeLongueEnFond = ${commandeLongueEnFond.toString()};
@@ -777,6 +781,31 @@ const refusAvantBilanGrow = (j, shell) => {
     return gesteDeTravail(String(j.tool_name || ''), j.tool_input || {}, ecritDansLeCode) ? ${JSON.stringify(MOTIF_BILAN_GROW)} : undefined;
   } catch { return undefined; }
 };
+// LE /tmp DU FIL (shared/tmp-du-fil.ts). Le dossier est créé ici, avant la commande. Toute panne, ou un
+// appel sans fil connu = la commande part telle quelle.
+const dansLeTmpDuFil = (j) => {
+  try {
+    const t = j.tool_input || {};
+    if (!/^(?:Bash|Monitor)$/.test(String(j.tool_name || '')) || typeof t.command !== 'string' || !t.command.includes('/tmp')) return undefined;
+    const fil = String(process.env.AUTOWIN_CONVERSATION_ID || process.env.AUTOWIN_FIL_DU_CHAT || '').replace(/[^A-Za-z0-9_-]/g, '');
+    if (!fil) return undefined;
+    const fs = process.getBuiltinModule('node:fs');
+    const path = process.getBuiltinModule('node:path');
+    const windows = process.platform === 'win32';
+    const partage = windows ? process.getBuiltinModule('node:os').tmpdir() : '/tmp';
+    const dossier = 'tmp-fil-' + fil;
+    const ailleurs = (nom) => {
+      try { return !fs.existsSync(path.join(partage, dossier, nom)) && fs.statSync(path.join(partage, nom)).isDirectory(); } catch { return false; }
+    };
+    const command = commandeDansLeTmpDuFil(t.command, dossier, decouperHeredocs, ailleurs);
+    if (command === t.command) return undefined;
+    const neuf = fs.mkdirSync(path.join(partage, dossier), { recursive: true }) !== undefined;
+    // Sous Windows, Python et Node lisent /tmp comme un dossier à la racine du disque.
+    const racine = path.resolve(String(j.cwd || process.cwd()), '/tmp');
+    if (windows && fs.existsSync(racine)) fs.mkdirSync(path.join(racine, dossier), { recursive: true });
+    return { entree: { ...t, command }, avis: neuf ? ${JSON.stringify(AVIS_TMP_DU_FIL)}.replace('DOSSIER', dossier) : undefined };
+  } catch { return undefined; }
+};
 // fix-ok: en lecture seule le script d'écriture peut manquer. Le refus reste disponible dans la garde commune.
 export function sortieDuRefus(motif) {
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: motif } };
@@ -830,7 +859,9 @@ export function controlerAppel(j, fichiers, confirme) {
     motif ||= motifDuChemin(chemin);
     if (motif) break;
   }
-  motif ||= refusSqlAgent(shell, []) && refusSqlAgent(shell, basesNonProdCourantes());
+  // Un client nommé dans le texte d'un test écrit par la commande n'est pas un appel (heredocs-de-test.ts).
+  const shellSql = sansTexteDeTest(shell, decouperHeredocs);
+  motif ||= refusSqlAgent(shellSql, []) && refusSqlAgent(shellSql, basesNonProdCourantes());
   motif ||= refusRechercheRecursive(shell, String(j.cwd || process.cwd()), dossier => {
     const { existsSync } = process.getBuiltinModule('node:fs');
     return existsSync(dossier + '/.autowin-tmp') || existsSync(dossier + '/.autowin-data');
@@ -877,10 +908,13 @@ export function controlerAppel(j, fichiers, confirme) {
   // appel d'outil (un refus les laisse pour le suivant), et les rappels à la suite (conv-1457).
   const avis = versLaCopie && '📂 Ce fil travaille dans sa copie ' + versLaCopie.copie + ', pas dans le dossier partagé. Autowin y a envoyé cette écriture : le fichier est ' + versLaCopie.chemin + '. C’est voulu, ne la refais pas. Jusqu’à la fin du tour, lis et écris sous ' + versLaCopie.copie + ' (et \`cd "' + versLaCopie.copie + '"\` pour le terminal) : c’est ce qui entre dans le dépôt à la fin du tour.' + alerte;
   const enFond = fichiers ? undefined : commandeLongueEnFond(String(j.tool_name || ''), j.tool_input);
-  const recus = [avis, enFond && ${JSON.stringify(AVIS_COMMANDE_EN_FOND)}, orientationsEnAttente(), messagesEnAttente(j), ...chemins.map(chemin => rappelsAuBonMoment(cible(chemin), shell))].filter(Boolean).join('\\n\\n');
+  // En dernier : les gardes ont jugé la commande telle que l'agent l'a écrite.
+  const isole = fichiers ? undefined : dansLeTmpDuFil(enFond ? { ...j, tool_input: enFond } : j);
+  const entree = (isole && isole.entree) || enFond || (versLaCopie ? j.tool_input : undefined);
+  const recus = [avis, isole && isole.avis, enFond && ${JSON.stringify(AVIS_COMMANDE_EN_FOND)}, orientationsEnAttente(), messagesEnAttente(j), ...chemins.map(chemin => rappelsAuBonMoment(cible(chemin), shell))].filter(Boolean).join('\\n\\n');
   // Sans décision : la redirection ne donne aucune autorisation, et le refus d'une autre garde l'emporte.
   // https://code.claude.com/docs/en/hooks.md#pretooluse-decision-control
-  if (recus) return { hookSpecificOutput: { hookEventName: 'PreToolUse', ...(versLaCopie || enFond ? { updatedInput: enFond || j.tool_input } : {}), additionalContext: recus } };
+  if (recus || entree) return { hookSpecificOutput: { hookEventName: 'PreToolUse', ...(entree ? { updatedInput: entree } : {}), ...(recus ? { additionalContext: recus } : {}) } };
 }
 // fix-ok: node résout les liens de import.meta.url, pas ceux de argv[1]. Un dossier temporaire atteint
 // par un lien laissait passer « git reset --hard » sans un mot. Comparer les deux chemins réels.

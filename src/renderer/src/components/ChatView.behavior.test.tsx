@@ -1701,7 +1701,7 @@ describe('ChatView behavior under concurrent UI actions', () => {
     await click('.conv-pick')
     await click('button[title="Détails de l’exécution"]')
     // Les RUN.md ont leur propre onglet depuis le 2026-09-01 : il faut l'ouvrir pour les lire.
-    await click('button[role="tab"]:nth-of-type(2)')
+    await click('.runs-pane button[role="tab"]:nth-of-type(2)')
 
     const deleteButton = container!.querySelector(
       'button[aria-label="Supprimer le run ancien-run"]'

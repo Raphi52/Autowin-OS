@@ -138,9 +138,34 @@ describe('réparation lancée par l’app après un refus de la porte', () => {
     // Le tour cherche à qui est le fichier avant d'y toucher, et ne touche jamais celui d'un autre.
     expect(decision.prompt).toMatch(/proprietaire_fichier/u)
     expect(decision.prompt).toMatch(/autre fil ou à l’utilisateur : n’y touche pas/u)
+    // Un fichier retenu ne retient pas ce qui n'en dépend pas, et ce qui attend est gardé hors de la copie.
+    expect(decision.prompt).toMatch(/tient seule, fais-la entrer maintenant/u)
+    expect(decision.prompt).toMatch(/refs\/sauvegardes/u)
   })
 
   // La réparation ne part qu'une fois : le tour doit savoir AVANT sa fin si la porte refusera encore.
+  // Vécu le 2027-01-02 : la garde refusait le geste demandé, et six tours de réparation ont rendu le même
+  // compte rendu, mot pour mot, sur les mêmes fichiers.
+  it('le même refus du dossier partagé après une réparation n’en relance pas une autre', () => {
+    const refusPour = (fichiers: string): unknown =>
+      refusDeLaPorte(
+        `Modifié et non commité dans le dossier partagé : ${fichiers}. Rien n’y a été écrit ; la copie reste. ${SUITE_QUAND_LA_PORTE_RETENTE_SEULE}`
+      )
+    const premiere = decisionDeReparation(tour({ rapport: refusPour('src/a.ts, src/b.ts') }))
+    if (!premiere.lancer) throw new Error(premiere.raison)
+    const demande = premiere.prompt
+    expect(
+      decisionDeReparation(tour({ rapport: refusPour('src/a.ts, src/b.ts'), demande }))
+    ).toEqual({ lancer: false, raison: 'refus-inchange' })
+    // La réparation a réglé un des deux fichiers, ou l'utilisateur a repris la main : un tour repart.
+    expect(decisionDeReparation(tour({ rapport: refusPour('src/b.ts'), demande })).lancer).toBe(
+      true
+    )
+    expect(decisionDeReparation(tour({ rapport: refusPour('src/a.ts, src/b.ts') })).lancer).toBe(
+      true
+    )
+  })
+
   it('le tour rejoue la porte à blanc avant de finir, par un chemin complet', () => {
     const prompt = composerPromptDeReparation(DETAIL)
     const script = /node "([^"]+entree-a-blanc\.mjs)"/u.exec(prompt)?.[1]

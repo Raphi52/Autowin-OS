@@ -394,8 +394,14 @@ export class LancementsParDossier {
     private readonly options: {
       notifier?: (cle: string, etat: EtatLancement) => void
       choisirPort?: (nom: string) => Promise<number>
+      /** D'où vient la commande ; par défaut, la déclaration du dossier. */
+      lire?: (dossier: string, cle: string) => Promise<ScriptsLus>
     } = {}
   ) {}
+
+  private lire(dossier: string, cle: string): Promise<ScriptsLus> {
+    return (this.options.lire ?? lireScriptsCopie)(dossier, cle)
+  }
 
   private publier(cle: string, entree: Entree): EtatLancement {
     const copie = { ...entree.etat, lignes: [...entree.etat.lignes] }
@@ -409,7 +415,7 @@ export class LancementsParDossier {
     if (entree && entree.etat.statut === 'en-cours') {
       return { ...entree.etat, lignes: [...entree.etat.lignes] }
     }
-    const { scripts, erreur } = await lireScriptsCopie(dossier)
+    const { scripts, erreur } = await this.lire(dossier, cle)
     const base = entree?.etat ?? { statut: 'arrete' as const, lignes: [] }
     return {
       ...base,
@@ -423,7 +429,7 @@ export class LancementsParDossier {
   async demarrer(cle: string, dossier: string): Promise<EtatLancement> {
     const existante = this.entrees.get(cle)
     if (existante?.etat.statut === 'en-cours') return this.publier(cle, existante)
-    const { scripts, erreur } = await lireScriptsCopie(dossier)
+    const { scripts, erreur } = await this.lire(dossier, cle)
     const entree: Entree = {
       etat: { statut: 'arrete', lignes: [] },
       generation: (existante?.generation ?? 0) + 1

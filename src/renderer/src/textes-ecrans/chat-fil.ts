@@ -78,10 +78,14 @@ export const TEXTES_FR = {
 
   // vue-des-fils.ts, ChoixDeLaVue.tsx
   'vue.aria': 'Classer les fils',
+  'vue.ariaQuetes': 'Classer les quêtes',
   'vue.etat': 'État',
   'vue.projet': 'Projet',
   'vue.jour': 'Jour',
-  'vue.quetes': 'Quêtes',
+  'onglet.aria': 'Ce que montre la liste',
+  'onglet.fils': 'Fils',
+  'onglet.quetes': 'Quêtes',
+  'onglet.sansQuetes': 'Le partage de {nom} ne dit rien de ses quêtes',
   'vue.sansEtat': 'Le partage de {nom} ne dit pas l’état de ses fils',
   'vue.aReprendre': 'À reprendre',
   'vue.aujourdhui': 'Aujourd’hui',
@@ -852,10 +856,14 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
 
   // vue-des-fils.ts, ChoixDeLaVue.tsx
   'vue.aria': 'Sort the threads',
+  'vue.ariaQuetes': 'Sort the quests',
   'vue.etat': 'Status',
   'vue.projet': 'Project',
   'vue.jour': 'Day',
-  'vue.quetes': 'Quests',
+  'onglet.aria': 'What the list shows',
+  'onglet.fils': 'Threads',
+  'onglet.quetes': 'Quests',
+  'onglet.sansQuetes': 'What {nom} shares does not include their quests',
   'vue.sansEtat': 'What {nom} shares does not say the status of their threads',
   'vue.aReprendre': 'To resume',
   'vue.aujourdhui': 'Today',

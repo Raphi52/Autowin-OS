@@ -6,27 +6,29 @@ import './ChoixDeLaVue.css'
 const LIBELLES = {
   etat: 'vue.etat',
   projet: 'vue.projet',
-  jour: 'vue.jour',
-  quetes: 'vue.quetes'
+  jour: 'vue.jour'
 } as const
 
 /**
- * LE CLASSEMENT DE LA LISTE, EN QUATRE POSITIONS : état, projet, jour, quêtes. Un groupe de boutons radio : une
+ * LE CLASSEMENT DE LA LISTE, EN TROIS POSITIONS : état, projet, jour. Un groupe de boutons radio : une
  * seule étape de tabulation, puis les flèches passent d'une vue à l'autre.
  */
 export function ChoixDeLaVue({
   vue,
   choisir,
+  nom,
   sansEtat
 }: {
   vue: VueDesFils
   choisir: (vue: VueDesFils) => void
-  /** La raison pour laquelle « État » et « Quêtes » ne peuvent rien dire ici ; absente : elles sont offertes. */
+  /** Ce que le groupe classe, pour les lecteurs d'écran. */
+  nom: string
+  /** La raison pour laquelle « État » ne peut rien dire ici ; absente : il est offert. */
   sansEtat?: string
 }): React.JSX.Element {
   const { t } = useTextesChatFil()
   const boite = useRef<HTMLDivElement>(null)
-  const offertes = VUES_DES_FILS.filter((v) => !sansEtat || v === 'projet' || v === 'jour')
+  const offertes = VUES_DES_FILS.filter((v) => !sansEtat || v !== 'etat')
   const avancer = (pas: number): void => {
     const suivante = offertes[(offertes.indexOf(vue) + pas + offertes.length) % offertes.length]
     choisir(suivante)
@@ -37,7 +39,7 @@ export function ChoixDeLaVue({
       ref={boite}
       className="conv-vues"
       role="radiogroup"
-      aria-label={t('vue.aria')}
+      aria-label={nom}
       data-testid="conv-vues"
       onKeyDown={(event) => {
         const pas = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]

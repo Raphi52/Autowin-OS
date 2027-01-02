@@ -1,7 +1,7 @@
-/* Le sélecteur État / Projet / Jour / Quêtes, en tête de la liste des fils. */
+/* Le sélecteur État / Projet / Jour, en tête de la liste. */
 .conv-vues {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   flex: none;
   padding: 3px;
   border-radius: 99px;
@@ -36,7 +36,7 @@
   opacity: 0.45;
   cursor: default;
 }
-/* Colonne tirée au minimum (téléphone, panneau serré) : les quatre mots gardent leur place. */
+/* Colonne tirée au minimum (téléphone, panneau serré) : les trois mots gardent leur place. */
 @container convpane (max-width: 170px) {
   .conv-vues button {
     padding: 4px 0;

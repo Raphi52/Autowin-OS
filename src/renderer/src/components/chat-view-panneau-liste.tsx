@@ -7,10 +7,11 @@ import { traduireChatFilsEtLots } from '../textes-ecrans/chat-fils-et-lots'
 import { langueCourante } from '../langue'
 import { ConvListeProgressive } from './ConvListeProgressive'
 import { ChoixDeLaVue } from './ChoixDeLaVue'
+import { OngletsDeLaListe } from './OngletsDeLaListe'
 import { PanneauQuetes } from './PanneauQuetes'
 import type { LienDeLot } from './chat-view-outils'
 import { DecisionsEnAttente } from './DecisionsEnAttente'
-import type { VueDesFils } from './vue-des-fils'
+import type { OngletDeLaListe, VueDesFils } from './vue-des-fils'
 import { vueChezLeCollegue } from './lots-chez-le-collegue'
 import {
   libelleDensite,
@@ -159,6 +160,8 @@ export function PanneauDesConversations({
   setVueDesFils,
   signalerFils,
   vueDesFils,
+  ongletDeLaListe,
+  choisirOnglet,
   liensDeLots
 }: {
   activeId: string | null
@@ -213,6 +216,8 @@ export function PanneauDesConversations({
   setVueDesFils: React.Dispatch<React.SetStateAction<VueDesFils>>
   signalerFils: (ids: readonly string[]) => void
   vueDesFils: VueDesFils
+  ongletDeLaListe: OngletDeLaListe
+  choisirOnglet: (onglet: OngletDeLaListe) => void
   liensDeLots: ReadonlyMap<string, LienDeLot>
 }): React.JSX.Element {
   // Le partage se relit tant que la liste est à l'écran : la vue du chat cachée la sort de l'écran.
@@ -223,7 +228,7 @@ export function PanneauDesConversations({
   // Le collègue choisi, s'il partage encore un fil ; sinon « Moi ».
   const collegue = donnees?.collegues.find((c) => c.compte === compte && c.fils.length > 0) ?? null
   // Une recherche vise les fils : elle rend la liste, même sous « Quêtes ».
-  const enQuetes = vueDesFils === 'quetes' && !collegue && !convQuery.trim()
+  const enQuetes = ongletDeLaListe === 'quetes' && !collegue && !convQuery.trim()
   const nouveauChezLui = Boolean(
     collegue && selection?.nouveau && selection.compte === collegue.compte
   )
@@ -456,10 +461,18 @@ export function PanneauDesConversations({
               {repriseQuotaNotice}
             </span>
           ) : null}
-          {/* « MA VUE » : le classement, juste au-dessus des fils qu'il classe. */}
+          <OngletsDeLaListe
+            onglet={enQuetes ? 'quetes' : 'fils'}
+            choisir={choisirOnglet}
+            {...(collegue
+              ? { sansQuetes: texteFil('onglet.sansQuetes', { nom: collegue.nom }) }
+              : {})}
+          />
+          {/* « MA VUE » : le classement, juste au-dessus des fils ou des quêtes qu'il classe. */}
           <ChoixDeLaVue
             vue={collegue ? vueChezLeCollegue(vueDesFils) : vueDesFils}
             choisir={setVueDesFils}
+            nom={texteFil(enQuetes ? 'vue.ariaQuetes' : 'vue.aria')}
             {...(collegue ? { sansEtat: texteFil('vue.sansEtat', { nom: collegue.nom }) } : {})}
           />
           {/* fix-ok: cause mesurée — chaque tranche relançait tout ChatView, un rendu du chat par tranche pendant le
@@ -476,7 +489,7 @@ export function PanneauDesConversations({
               {...(importerChezMoi ? { importerChezMoi } : {})}
             />
           ) : enQuetes ? (
-            <PanneauQuetes fils={convs} liensDeLots={liensDeLots} />
+            <PanneauQuetes fils={convs} liensDeLots={liensDeLots} vue={vueDesFils} />
           ) : (
             <ConvListeProgressive total={lignesAffichables} rendre={rendreLignesListe}>
               {convs.length === 0 && (

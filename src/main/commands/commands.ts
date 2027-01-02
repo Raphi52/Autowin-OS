@@ -1006,6 +1006,7 @@ export class AppCommandBus {
       case 'orchestrate':
         return executerOrchestration(this, name, a, conversationId, bindingOverride, turnId, onProgress)
       case 'create_conversation':
+      case 'projet_creer':
       case 'classer_conversation':
       case 'retrospective':
       case 'conversation_search':

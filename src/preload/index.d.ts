@@ -262,6 +262,26 @@ interface ChatApi {
     conversationId: string
   ) => Promise<import('../shared/historique-local').HistoriqueLocalCree>
   /**
+   * Le guide au-dessus de la saisie : le chemin, la fiche et l'essai du projet du fil. `accord` est le
+   * texte que l'utilisateur vient d'accepter ; sans lui, une commande nouvelle revient en `accord`.
+   */
+  guideLire: (
+    conversationId: string
+  ) => Promise<import('../shared/guide-du-projet').LectureDuGuide>
+  guideEssayer: (
+    conversationId: string,
+    accord?: string
+  ) => Promise<import('../shared/guide-du-projet').EtatDeLEssai>
+  guideArreter: (
+    conversationId: string
+  ) => Promise<import('../shared/guide-du-projet').EtatDeLEssai>
+  onGuideEssai: (
+    cb: (maj: {
+      conversationId: string
+      essai: import('../shared/guide-du-projet').EtatDeLEssai
+    }) => void
+  ) => () => void
+  /**
    * Bouton « Lancer » (panneau Fichiers) : état, démarrage, arrêt du lancement déclaré pour le
    * dossier de la conversation, et mises à jour poussées pendant qu'il tourne.
    */
@@ -681,6 +701,23 @@ interface ChatApi {
   }) => Promise<CarteDesBesoins>
   /** L'onglet « Quêtes » : le travail de tous les fils en checklists, sans modèle. */
   quetes: () => Promise<import('../shared/quetes').Quete[]>
+  /** Les quêtes qu'un modèle propose après avoir étudié un projet ; l'ouvrir peut lancer une étude. */
+  quetesProposees: () => Promise<import('../shared/quetes-proposees').ProjetAQuetes[]>
+  quetesProposeesEtudier: (
+    cle: string
+  ) => Promise<import('../shared/quetes-proposees').ProjetAQuetes[]>
+  quetesProposeesEcarter: (
+    cle: string,
+    id: string
+  ) => Promise<import('../shared/quetes-proposees').ProjetAQuetes[]>
+  quetesProposeesLancer: (
+    cle: string,
+    id: string
+  ) => Promise<import('../shared/quetes-proposees').ProjetAQuetes[]>
+  quetesProposeesEnchainer: (
+    cle: string,
+    oui: boolean
+  ) => Promise<import('../shared/quetes-proposees').ProjetAQuetes[]>
   /** La ville de l'Accueil : par projet, les demandes et les fichiers qu'elles ont écrits. */
   ville: () => Promise<import('../shared/ville').VilleDuPoste>
   /** La dernière ville mesurée sur ce poste, rendue sans calcul ; `null` si aucune n'est gardée. */

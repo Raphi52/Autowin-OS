@@ -31,6 +31,7 @@ import { SuperConvDuChat } from './SuperConvMosaique'
 import { TableauDesLots } from './TableauDesLots'
 import { QuestionACote } from './QuestionACote'
 import { TravailDuFil } from './TravailDuFil'
+import { GuideDuProjet } from './GuideDuProjet'
 import { porteUneOrchestrationOuverte } from './chat-view-model'
 import { SaisieDuFil } from './chat-view-saisie'
 import type {
@@ -137,6 +138,8 @@ export function SectionDuFil({
   modelChangePending,
   modeleSousAgentsDuFil,
   navigateurOuvert,
+  ouvrirDansLeNavigateur,
+  ouvrirLesQuetes,
   ongletDuFilOuvert,
   openRunsCount,
   pagesNonVues,
@@ -288,6 +291,8 @@ export function SectionDuFil({
   modelChangePending: boolean
   modeleSousAgentsDuFil: ModeleDuFil | null
   navigateurOuvert: boolean
+  ouvrirDansLeNavigateur: (conversationId: string, adresse: string) => Promise<void>
+  ouvrirLesQuetes: () => void
   ongletDuFilOuvert: number | 'chef' | null
   openRunsCount: number
   pagesNonVues: number
@@ -707,6 +712,18 @@ export function SectionDuFil({
           </BarriereErreur>
         )}
         {activeId && <TravailDuFil fil={activeId} dejaVisible={travailEnDerniereBulle} />}
+        {activeId && (
+          <BarriereErreur zone="chat-guide" cle={activeId}>
+            <GuideDuProjet
+              key={activeId}
+              fil={activeId}
+              occupe={busy}
+              onEnvoyer={(demande) => void send(demande, { keepComposerDraft: true })}
+              onMontrer={ouvrirDansLeNavigateur}
+              onQuetes={ouvrirLesQuetes}
+            />
+          </BarriereErreur>
+        )}
         <SaisieDuFil
           activeId={activeId}
           addFiles={addFiles}
