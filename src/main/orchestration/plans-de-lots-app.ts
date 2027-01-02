@@ -209,6 +209,11 @@ export interface DepsPlans {
    * prochain changement d'activité la révèle.
    */
   activiteDesRuns?: () => readonly ActiviteDeRun[]
+  /**
+   * Un lot de plus tient-il sur le poste (`limite-du-materiel.ts`) ? Non : il attend une fin de lot ou la
+   * veille. Sans effet quand aucun lot du plan ne tourne : un plan avance toujours.
+   */
+  prendrePlace?: () => boolean
   /** Une sortie déjà engagée interdit tout nouveau lancement automatique. */
   fermetureEngagee?: () => boolean
   /** L'app se ferme pour de bon : un tour qui échoue maintenant a été coupé par elle. */
@@ -1664,6 +1669,9 @@ export class CoordinateurDesPlans {
       }
       const lot = plan.lots.find((l) => l.rang === rang)
       if (!lot) break
+      // Demandée même au premier lot : sa place se compte, et les suivants en tiennent compte.
+      const tient = this.#deps.prendrePlace?.() ?? true
+      if (!tient && plan.lots.some((l) => l.etat === 'en-cours')) break
       lancements.push(this.#reserverEtLancer(plan, lot))
     }
     await Promise.all(lancements)

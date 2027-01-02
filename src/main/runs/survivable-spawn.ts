@@ -4,6 +4,7 @@ import { open as openAsync, writeFile as writeFileAsync } from 'node:fs/promises
 import { createHash, randomUUID } from 'node:crypto'
 import { join, win32 } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
+import { PART_AUTORISEE } from '../app/limite-du-materiel'
 import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import {
   openStdoutJournal,
@@ -123,7 +124,7 @@ public static class AutowinHiddenRunner {
   // Docker est hors du groupe : il a sa propre limite (processors, dans .wslconfig), a compter en plus.
   // Le 29/12/2026, 24 calculs lances par deux agents sur 16 coeurs ont fige le PC malgre leur priorite
   // reduite. Un script improvise echappe a toute file d'attente, pas a une limite tenue par Windows.
-  const uint PLAFOND_POURCENT = 60;
+  const uint PLAFOND_POURCENT = ${PART_AUTORISEE};
   const uint INFINITE = 0xFFFFFFFF;
   const uint SYNCHRONIZE = 0x00100000;
   const uint WAIT_OBJECT_0 = 0;

@@ -10,6 +10,7 @@ import { lancerSansAttendre } from '../chat/lancer-sans-attendre'
 import { demarrerPointEntreeLocal } from '../app/point-entree-local'
 import { creerRelanceurSurDisque, type RelanceurTachesDeFond } from '../chat/relance-taches-de-fond'
 import { ensureAutowinAppData } from '../app/app-data'
+import { limiteDuMateriel } from '../app/limite-du-materiel'
 import { homedir } from 'node:os'
 import { canonicalProjectPath } from '../../shared/project-path'
 import { CoordinateurDesPlans, type DepsPlans } from '../orchestration/plans-de-lots-app'
@@ -359,6 +360,7 @@ export function demarrerLesPlansEtLesTaches(
     // reste à faire, et `lancerApresDemarrage` le lance.
     fermetureEngagee: () => (bus.fermetureEngagee?.() ?? false) || activeChatTurns.departs.active,
     appSeFerme: () => bus.fermetureEngagee?.() ?? false,
+    prendrePlace: limiteDuMateriel.prendrePlace,
     travailRepris: (fil) => bus.travailReprisSurLeFil(fil),
     filsEnEntree: () => entreesParProjet.filsEnEntree(),
     // Même voie qu'un agent qui envoie un ordre : un fil inactif reçoit un tour.
