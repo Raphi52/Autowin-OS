@@ -26,6 +26,12 @@
 import { ipcMain } from 'electron'
 import { assertTrustedRendererSender } from './ipc-senders'
 import { creerCalculateurDeCarte, type ConversationPourLaCarte } from '../board/carte-des-besoins'
+import {
+  creerLecteurDeDemandes,
+  quetesDeLaCarte,
+  type ConversationPourLesQuetes
+} from '../board/quetes'
+import type { Quete } from '../../shared/quetes'
 import { creerLecteurDesEcritures, creerTriDesPresents } from '../board/fichiers-des-demandes'
 import { villeDuPoste } from '../board/ville'
 import { creerMesureDeVille } from '../board/lignes-de-ville'
@@ -257,6 +263,20 @@ export function registerCarteDesBesoinsIpc({
     copieDeFinDeTour?.retenirManuels(manuels)
     dossierDuBoard?.enregistrer(carte, manuels)
     return carte
+  })
+
+  // L'onglet « Quêtes » de la liste des fils : la même carte, lue en checklists. Aucun argument.
+  // La carte ENTIÈRE, pas celle du Board : un fil rangé sous une catégorie n'a pas de dossier, et sa
+  // liste le montre.
+  const lireDemande = creerLecteurDeDemandes()
+  ipcMain.handle('os:quetes', async (event): Promise<Quete[]> => {
+    assertTrustedRendererSender(event, 'Quêtes')
+    return quetesDeLaCarte({
+      carte: await calculateur.calculer(),
+      conversations: lireConversations() as readonly ConversationPourLesQuetes[],
+      maintenant: Date.now(),
+      lire: lireDemande
+    })
   })
 
   // Le dossier du Board. Le chemin vient du sélecteur natif, jamais d'un texte de la vue.

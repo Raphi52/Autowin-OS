@@ -1,0 +1,228 @@
+/**
+ * LES QUÊTES SE REMPLISSENT SEULES. Chaque cas rejoue de vraies formes de clôture et dit l'entrée qui
+ * doit le faire échouer : une étape qu'il faudrait cocher à la main, un reste périmé, un « rien » pris
+ * pour une étape.
+ */
+import { describe, expect, it } from 'vitest'
+import type { DemandeDeLaCarte, StatutDemande } from '../../shared/carte-des-besoins'
+import { demandesDuFil, type MessageStockePourLaCarte } from './carte-des-besoins'
+import {
+  creerLecteurDeDemandes,
+  FENETRE_DES_QUETES_MS,
+  lireLaDemande,
+  quetesDeLaCarte,
+  titreCourt,
+  type ConversationPourLesQuetes
+} from './quetes'
+
+const T0 = new Date(2027, 0, 2, 9, 0).getTime()
+const MIN = 60_000
+
+const cloture = (reste: string, suite = ''): string =>
+  `✅ Fait\n1. Fait.\n\n📍 Maintenant\nEn place.\n\n⏳ Reste à faire\n${reste}\n\n👉 Recommandé\nRegarde.\n\n${suite}`
+const user = (n: number, content: string): MessageStockePourLaCarte => ({
+  role: 'user',
+  content,
+  messageId: `u${n}`,
+  ts: T0 + n * MIN
+})
+const agent = (n: number, texte: string, compris?: string): MessageStockePourLaCarte => ({
+  role: 'assistant',
+  messageId: `a${n}`,
+  ts: T0 + n * MIN,
+  status: 'completed',
+  content: '',
+  parts: [
+    ...(compris
+      ? [
+          {
+            kind: 'text' as const,
+            streamId: 'lectures:retenue',
+            text: `Compréhension : « ${compris} »\n\n`
+          }
+        ]
+      : []),
+    { kind: 'text' as const, text: texte }
+  ]
+})
+const fil = (
+  messages: MessageStockePourLaCarte[],
+  surplus: Partial<ConversationPourLesQuetes> = {}
+): ConversationPourLesQuetes => ({ id: 'conv-1', title: 'Un fil', messages, ...surplus })
+
+function quetes(
+  conversation: ConversationPourLesQuetes,
+  reglages: {
+    fiches?: (string | undefined)[]
+    statuts?: StatutDemande[]
+    maintenant?: number
+  } = {}
+): ReturnType<typeof quetesDeLaCarte> {
+  const demandes = demandesDuFil(conversation).map((d, i): DemandeDeLaCarte => ({
+    ...d,
+    ...(reglages.statuts?.[i] ? { statut: reglages.statuts[i] } : {}),
+    ...((reglages.fiches ?? [])[i] === undefined ? {} : { fiche: reglages.fiches?.[i] })
+  }))
+  return quetesDeLaCarte({
+    carte: {
+      projets: [{ cle: 'p', libelle: 'Gestion Boucherie', nature: 'dossier', demandes }] as never
+    },
+    conversations: [conversation],
+    maintenant: reglages.maintenant ?? T0 + 60 * MIN
+  })
+}
+
+describe('les quêtes', () => {
+  const un = [
+    user(0, 'fais moi le truc des rendements'),
+    agent(
+      1,
+      cloture(
+        '- Prix et cadenas sur la ligne\n- Prix conseillé des pièces créées\n  - un détail\n- Taper tes parts de pièce à fondue',
+        'AUTOWIN_PROMPT_V1: [80] Importe la matrice de commande.\nAUTOWIN_PROMPT_V1: [60] /grow sur la demande'
+      ),
+      'Corriger Rendements : glisser les pièces, et « poids » au premier clic.'
+    )
+  ]
+
+  it('une demande devient une quête : étape cochée, reste à faire, part de l’utilisateur, idée', async () => {
+    const [q] = await quetes(fil(un), { fiches: ['f'], statuts: ['prouve'] })
+    expect(q.titre).toBe('Corriger Rendements')
+    expect(q.projet).toBe('Gestion Boucherie')
+    expect(q.etapes.map((e) => [e.titre, e.etat])).toEqual([
+      ['Corriger Rendements', 'faite'],
+      ['Prix et cadenas sur la ligne', 'a-faire'],
+      ['Prix conseillé des pièces créées', 'a-faire'],
+      ['Taper tes parts de pièce à fondue', 'a-toi']
+    ])
+    expect(q.idees.map((i) => i.texte)).toEqual(['Importe la matrice de commande.'])
+  })
+
+  it('le tour suivant coche, retire ce qui est fait, ajoute le neuf et garde la date de l’ancien', async () => {
+    const suite = [
+      ...un,
+      user(10, 'vas-y pour les prix'),
+      agent(
+        11,
+        cloture('- Prix conseillé des pièces créées\n- Page ouverte : se met à jour seule'),
+        'Poser les prix et le cadenas sur la ligne'
+      )
+    ]
+    const [q] = await quetes(fil(suite), { fiches: ['f', 'f'], statuts: ['prouve', 'sans-preuve'] })
+    expect(q.etapes.map((e) => [e.titre, e.etat])).toEqual([
+      ['Corriger Rendements', 'faite'],
+      ['Poser les prix et le cadenas sur la ligne', 'sans-preuve'],
+      ['Prix conseillé des pièces créées', 'a-faire'],
+      ['Page ouverte : se met à jour seule', 'a-faire']
+    ])
+    expect(q.etapes[2].quand).toBeLessThan(q.etapes[3].quand ?? 0)
+    // Les idées d'une réponse dépassée ne reviennent pas.
+    expect(q.idees).toEqual([])
+  })
+
+  it('« Rien » et ses variantes ne sont pas des étapes', async () => {
+    for (const rien of [
+      'Rien.',
+      'Aucun reste sur ce sujet.',
+      '- Rien de plus : tout est en ligne.',
+      'Tout ce que tu as demandé est livré.'
+    ]) {
+      const { suites } = lireLaDemande([user(0, 'x'), agent(1, cloture(rien))], 0)
+      expect(suites, rien).toEqual({ reste: [], aToi: [] })
+    }
+  })
+
+  it('une question « À éclaircir » attend l’utilisateur', async () => {
+    const texte = cloture('Rien.\n\n❓ À éclaircir\n1. Quel prix pour la bavette ?')
+    const [q] = await quetes(fil([user(0, 'x'), agent(1, texte)]), { fiches: ['f'] })
+    expect(q.etapes.at(-1)).toMatchObject({
+      titre: 'Quel prix pour la bavette ?',
+      etat: 'a-toi'
+    })
+  })
+
+  it('un tour sans clôture ne vide pas ce qui reste', async () => {
+    const suite = [...un, user(10, 'où en est-on ?'), agent(11, 'Presque fini.')]
+    const [q] = await quetes(fil(suite), { fiches: ['f', 'f'] })
+    expect(q.etapes.filter((e) => e.etat === 'a-faire')).toHaveLength(2)
+  })
+
+  it('la demande en cours, pas encore rangée, rejoint la quête de son fil ; une question non', async () => {
+    const suite = [...un, user(10, 'la suite'), { ...agent(11, ''), status: 'streaming' as const }]
+    const enCours = await quetes(fil(suite), { fiches: ['f'], statuts: ['prouve', 'en-cours'] })
+    expect(enCours).toHaveLength(1)
+    expect(enCours[0].etapes[1]).toMatchObject({ titre: 'La suite', etat: 'en-cours' })
+    const question = await quetes(fil(suite), { fiches: ['f'], statuts: ['prouve', 'prouve'] })
+    expect(question[0].etapes.filter((e) => e.etat === 'faite')).toHaveLength(1)
+  })
+
+  it('pendant le travail, l’étape en cours n’est pas répétée à venir, et les idées restent', async () => {
+    const suite = [
+      ...un,
+      user(10, 'continue'),
+      {
+        ...agent(11, 'Je pose les prix.', 'Poser le prix conseillé des pièces créées'),
+        status: 'streaming' as const
+      }
+    ]
+    const [q] = await quetes(fil(suite), { fiches: ['f'], statuts: ['prouve', 'en-cours'] })
+    expect(q.etapes.map((e) => [e.titre, e.etat])).toEqual([
+      ['Corriger Rendements', 'faite'],
+      ['Poser le prix conseillé des pièces créées', 'en-cours'],
+      ['Prix et cadenas sur la ligne', 'a-faire'],
+      ['Taper tes parts de pièce à fondue', 'a-toi']
+    ])
+    expect(q.idees).toHaveLength(1)
+  })
+
+  it('une reprise automatique n’est pas une étape, mais sa réponse dit ce qui reste', async () => {
+    const suite = [
+      ...un,
+      user(10, '[Reprise automatique] Envoi refusé, réparation lancée'),
+      agent(11, cloture('- Relire la fiche du produit'))
+    ]
+    const [q] = await quetes(fil(suite), { fiches: ['f', 'f'], statuts: ['prouve', 'prouve'] })
+    expect(q.etapes.map((e) => e.titre)).toEqual([
+      'Corriger Rendements',
+      'Relire la fiche du produit'
+    ])
+  })
+
+  it('un échec repris par la demande suivante ne bloque plus la quête ; le dernier, si', async () => {
+    const suite = [...un, user(10, 'corrige'), agent(11, cloture('Rien.'))]
+    const etats = async (statuts: StatutDemande[]): Promise<string[]> =>
+      (await quetes(fil(suite), { fiches: ['f', 'f'], statuts }))[0].etapes.map((e) => e.etat)
+    expect(await etats(['refuse', 'prouve'])).toEqual(['sans-preuve', 'faite'])
+    expect(await etats(['prouve', 'refuse'])).toEqual(['faite', 'refusee'])
+  })
+
+  it('le titre donné à la main prime ; un fil de service et une vieille quête sont absents', async () => {
+    const nomme = { origineTitre: 'utilisateur', title: 'Les rendements' }
+    expect((await quetes(fil(un, nomme), { fiches: ['f'] }))[0].titre).toBe('Les rendements')
+    expect(await quetes(fil(un, { enCoulisses: true }), { fiches: ['f'] })).toEqual([])
+    const tard = T0 + FENETRE_DES_QUETES_MS + 2 * MIN
+    expect(await quetes(fil(un), { fiches: ['f'], maintenant: tard })).toEqual([])
+  })
+
+  it('un titre se coupe à une articulation, jamais au milieu d’un mot', async () => {
+    expect(titreCourt('/draft refais la page des prix')).toBe('Refais la page des prix')
+    expect(titreCourt('Relis `a.ts` puis corrige')).toBe('Relis a.ts puis corrige')
+    const coupe =
+      'Mettre en ligne les corrections de Rendements (prix, cadenas, pièces) et vérifier le site'
+    expect(titreCourt(coupe)).toBe('Mettre en ligne les corrections de Rendements')
+    expect(
+      titreCourt('Comparer par des mesures Claude et Autowin et (surtout) dire pourquoi c’est lent')
+    ).toBe('Comparer par des mesures Claude et Autowin')
+    const long = titreCourt(`${'mot '.repeat(40)}fin`)
+    expect(long.length).toBeLessThanOrEqual(65)
+    expect(long).toMatch(/mot…$/)
+  })
+
+  it('un fil qui n’a pas bougé n’est pas relu ; une réponse neuve l’est', async () => {
+    const lire = creerLecteurDeDemandes()
+    const avant = fil(un, { updatedAt: 1 })
+    const lue = lire(avant, 0)
+    expect(lire({ ...avant }, 0)).toBe(lue)
+    expect(lire({ ...avant, updatedAt: 2 }, 0)).not.toBe(lue)
+  })
+})

@@ -3,10 +3,15 @@ import { useTextesChatFil } from '../textes-ecrans/chat-fil'
 import { VUES_DES_FILS, type VueDesFils } from './vue-des-fils'
 import './ChoixDeLaVue.css'
 
-const LIBELLES = { etat: 'vue.etat', projet: 'vue.projet', jour: 'vue.jour' } as const
+const LIBELLES = {
+  etat: 'vue.etat',
+  projet: 'vue.projet',
+  jour: 'vue.jour',
+  quetes: 'vue.quetes'
+} as const
 
 /**
- * LE CLASSEMENT DE LA LISTE, EN TROIS POSITIONS : état, projet, jour. Un groupe de boutons radio : une
+ * LE CLASSEMENT DE LA LISTE, EN QUATRE POSITIONS : état, projet, jour, quêtes. Un groupe de boutons radio : une
  * seule étape de tabulation, puis les flèches passent d'une vue à l'autre.
  */
 export function ChoixDeLaVue({
@@ -16,12 +21,12 @@ export function ChoixDeLaVue({
 }: {
   vue: VueDesFils
   choisir: (vue: VueDesFils) => void
-  /** La raison pour laquelle la vue « État » ne peut rien dire ici ; absente : elle est offerte. */
+  /** La raison pour laquelle « État » et « Quêtes » ne peuvent rien dire ici ; absente : elles sont offertes. */
   sansEtat?: string
 }): React.JSX.Element {
   const { t } = useTextesChatFil()
   const boite = useRef<HTMLDivElement>(null)
-  const offertes = VUES_DES_FILS.filter((v) => v !== 'etat' || !sansEtat)
+  const offertes = VUES_DES_FILS.filter((v) => !sansEtat || v === 'projet' || v === 'jour')
   const avancer = (pas: number): void => {
     const suivante = offertes[(offertes.indexOf(vue) + pas + offertes.length) % offertes.length]
     choisir(suivante)

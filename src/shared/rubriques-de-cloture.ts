@@ -161,6 +161,29 @@ function aUnContenu(lignes: readonly string[], motif: RegExp, debut: number, fin
 }
 
 /**
+ * Ce que la dernière clôture laisse à faire et ce qu'elle demande à l'utilisateur, ligne par ligne,
+ * puces comprises : l'appelant distingue ainsi un point de son détail. `null` sans clôture complète.
+ */
+export function suitesDeLaCloture(
+  reponse: string
+): { reste: string[]; aEclaircir: string[] } | null {
+  const lignes = texteLu(reponse).split(/\r?\n/u)
+  const rangs = rangsDeLaCloture(lignes, markdownCodeLineProtection([lignes.join('\n')])[0])
+  if (!rangs) return null
+  const question = lignes.findIndex(
+    (ligne, rang) => rang > rangs[2] && rang < rangs[3] && MOTIF_A_ECLAIRCIR.test(sansDecor(ligne))
+  )
+  const lire = (motif: RegExp, debut: number, fin: number): string[] => [
+    motif.exec(sansDecor(lignes[debut]))?.[1] ?? '',
+    ...lignes.slice(debut + 1, fin)
+  ]
+  return {
+    reste: lire(MOTIFS[2], rangs[2], question < 0 ? rangs[3] : question),
+    aEclaircir: question < 0 ? [] : lire(MOTIF_A_ECLAIRCIR, question, rangs[3])
+  }
+}
+
+/**
  * Pourquoi cette réponse n'a pas de vraie clôture, ou `undefined` si elle en a une : les quatre
  * intitulés dans l'ordre, chacun avec un contenu. « ❓ À éclaircir » est facultative, mais à sa place
  * et jamais vide.

@@ -1901,6 +1901,7 @@ export function ChatView({
         setVueDesFils={setVueDesFils}
         signalerFils={signalerFils}
         vueDesFils={vueDesFils}
+        liensDeLots={liensDeLots}
       />
       {convMenu &&
         createPortal(

@@ -1,0 +1,102 @@
+import { tableDeTextes } from '../textes'
+
+/**
+ * TEXTES — L'ONGLET « QUÊTES » DE LA LISTE DES FILS (PanneauQuetes). Règles communes dans
+ * `tables.test.ts` : le français fait foi, l'anglais a les mêmes clés et les mêmes `{valeurs}`.
+ */
+export const TEXTES_FR = {
+  principale: 'Quête principale',
+  secondaires: 'Quêtes secondaires',
+  idees: 'Idées d’Autowin',
+  'etapes.un': '{faites} / {total} étape · {projet}',
+  'etapes.plusieurs': '{faites} / {total} étapes · {projet}',
+  avancement: 'Avancement : {faites} sur {total}',
+  maintenant: 'maintenant',
+  'plusTot.un': '1 étape plus tôt',
+  'plusTot.plusieurs': '{n} étapes plus tôt',
+  voirLeFil: 'voir le fil',
+  'preuve.tests': 'tests verts',
+  'preuve.controle': 'contrôle passé',
+  'preuve.reponse': 'réponse donnée',
+  'preuve.aucune': 'fini, non vérifié',
+  'preuve.rouge': 'contrôle en échec',
+  'preuve.reprise': 'en échec, repris ensuite',
+  'preuve.interrompue': 'arrêté avant la fin',
+  'preuve.en-cours': 'Autowin y travaille',
+  'preuve.toi': 'coché par toi',
+  cocheeALInstant: 'coché à l’instant',
+  ajouteeALInstant: 'ajouté par Autowin',
+  ensuite: 'ensuite',
+  aToi: 'à toi',
+  cocher: 'Cocher « {titre} »',
+  annuler: 'annuler',
+  repondre: 'Répondre à sa question',
+  garder: 'garder',
+  ecarter: 'écarter',
+  enFaireLaPrincipale: 'en faire la principale',
+  terminer: 'terminer la quête',
+  rouvrir: 'rouvrir',
+  dort: 'dort depuis {n} jours',
+  'autres.un': 'voir l’autre quête',
+  'autres.plusieurs': 'voir les {n} autres quêtes',
+  'autresIdees.un': 'voir l’autre idée',
+  'autresIdees.plusieurs': 'voir les {n} autres idées',
+  'finies.un': '1 quête finie ce mois-ci',
+  'finies.plusieurs': '{n} quêtes finies ce mois-ci',
+  chargement: 'Lecture de tes fils…',
+  vide: 'Aucune quête en cours. Ta prochaine demande en ouvrira une.',
+  illisible: 'Quêtes illisibles pour le moment.',
+  reessayer: 'Réessayer'
+} as const
+
+export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
+  principale: 'Main quest',
+  secondaires: 'Side quests',
+  idees: 'Ideas from Autowin',
+  'etapes.un': '{faites} / {total} step · {projet}',
+  'etapes.plusieurs': '{faites} / {total} steps · {projet}',
+  avancement: 'Progress: {faites} of {total}',
+  maintenant: 'now',
+  'plusTot.un': '1 earlier step',
+  'plusTot.plusieurs': '{n} earlier steps',
+  voirLeFil: 'open the thread',
+  'preuve.tests': 'tests passed',
+  'preuve.controle': 'check passed',
+  'preuve.reponse': 'answered',
+  'preuve.aucune': 'done, not verified',
+  'preuve.rouge': 'check failed',
+  'preuve.reprise': 'failed, picked up later',
+  'preuve.interrompue': 'stopped before the end',
+  'preuve.en-cours': 'Autowin is on it',
+  'preuve.toi': 'ticked by you',
+  cocheeALInstant: 'just ticked',
+  ajouteeALInstant: 'added by Autowin',
+  ensuite: 'next',
+  aToi: 'your turn',
+  cocher: 'Tick “{titre}”',
+  annuler: 'undo',
+  repondre: 'Answer its question',
+  garder: 'keep',
+  ecarter: 'dismiss',
+  enFaireLaPrincipale: 'make it the main quest',
+  terminer: 'finish this quest',
+  rouvrir: 'reopen',
+  dort: 'idle for {n} days',
+  'autres.un': 'show the other quest',
+  'autres.plusieurs': 'show the {n} other quests',
+  'autresIdees.un': 'show the other idea',
+  'autresIdees.plusieurs': 'show the {n} other ideas',
+  'finies.un': '1 quest finished this month',
+  'finies.plusieurs': '{n} quests finished this month',
+  chargement: 'Reading your threads…',
+  vide: 'No quest in progress. Your next request will open one.',
+  illisible: 'Quests cannot be read right now.',
+  reessayer: 'Try again'
+}
+
+export const IDENTIQUES_AU_FRANCAIS: Readonly<Partial<Record<keyof typeof TEXTES_FR, string>>> = {}
+
+export const { useTextes: useTextesQuetes, traduire: traduireQuetes } = tableDeTextes(
+  TEXTES_FR,
+  TEXTES_EN
+)

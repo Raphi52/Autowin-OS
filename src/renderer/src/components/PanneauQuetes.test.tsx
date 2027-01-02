@@ -1,0 +1,219 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EtapeDeQuete, Quete } from '../../../shared/quetes'
+import type { Conv } from './chat-view-types'
+import { PanneauQuetes } from './PanneauQuetes'
+import { CLE_CHOIX_DES_QUETES, lireChoixDesQuetes } from './quetes-du-poste'
+
+/**
+ * L'ONGLET « QUÊTES ». ENTRÉES QUI DOIVENT FAIRE ÉCHOUER CES TESTS : une étape finie qu'il faudrait
+ * cocher à la main, un choix perdu au lancement suivant, une quête finie restée en tête, un fil de lot
+ * affiché comme une quête, une idée écartée qui revient.
+ */
+const MAINTENANT = new Date(2027, 0, 12, 10, 45).getTime()
+const MIN = 60_000
+const JOUR = 24 * 60 * MIN
+
+const etape = (titre: string, etat: EtapeDeQuete['etat'], surplus = {}): EtapeDeQuete => ({
+  cle: titre.toLowerCase(),
+  titre,
+  etat,
+  quand: MAINTENANT - 60 * MIN,
+  conversationId: 'conv-1',
+  ...(etat === 'faite' ? { preuve: 'tests' as const } : {}),
+  ...surplus
+})
+const quete = (cle: string, titre: string, etapes: EtapeDeQuete[], surplus = {}): Quete => ({
+  cle,
+  titre,
+  projet: 'Gestion Boucherie',
+  conversationId: 'conv-1',
+  etapes,
+  idees: [],
+  derniere: MAINTENANT - 60 * MIN,
+  ...surplus
+})
+const QUETES: Quete[] = [
+  quete(
+    'rendements',
+    'Rendements au premier clic',
+    [
+      etape('Glisser les pièces', 'faite'),
+      etape('Prix et cadenas', 'faite', { quand: MAINTENANT - MIN }),
+      etape('Prix conseillé', 'a-faire'),
+      etape('Mise à jour seule', 'a-faire', { quand: MAINTENANT - MIN }),
+      etape('Pièce à fondue', 'a-toi')
+    ],
+    { idees: [{ cle: 'matrice', texte: 'Importer la matrice', conversationId: 'conv-1' }] }
+  ),
+  quete(
+    'imports',
+    'Imports du magasin',
+    [etape('Relevés', 'faite', { conversationId: 'conv-2' }), etape('Un seul point', 'a-faire')],
+    { conversationId: 'conv-2', derniere: MAINTENANT - 9 * JOUR }
+  ),
+  quete('bloc', 'Bloc des lots', [etape('Liste cochée', 'faite', { conversationId: 'conv-3' })], {
+    conversationId: 'conv-3'
+  }),
+  quete('lot', 'Un lot', [etape('Son travail', 'refusee', { conversationId: 'lot-1' })], {
+    conversationId: 'lot-1'
+  })
+]
+const fil = (id: string, surplus = {}): Conv =>
+  ({ id, title: id, messages: [], updatedAt: 1, ...surplus }) as unknown as Conv
+const LIENS = new Map([['lot-1', { chef: 'conv-1' }]]) as never
+
+describe('PanneauQuetes', () => {
+  ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
+  let racine: Root
+  let boite: HTMLDivElement
+  let lire: ReturnType<typeof vi.fn<() => Promise<Quete[]>>>
+  beforeEach(() => {
+    vi.useFakeTimers({ now: MAINTENANT })
+    lire = vi.fn(async () => QUETES)
+    Object.assign(window, { api: { quetes: lire } })
+    boite = document.body.appendChild(document.createElement('div'))
+    racine = createRoot(boite)
+  })
+  afterEach(async () => {
+    await act(async () => racine.unmount())
+    boite.remove()
+    window.localStorage.clear()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+  const afficher = async (fils: Conv[] = [fil('conv-1'), fil('conv-2')]): Promise<void> => {
+    await act(async () => racine.render(createElement(PanneauQuetes, { fils, liensDeLots: LIENS })))
+    await act(async () => vi.advanceTimersByTimeAsync(5_000))
+  }
+  const partie = (id: string): HTMLElement | null => boite.querySelector(`[data-testid="${id}"]`)
+  const ligne = (ou: string, titre: string): HTMLElement | undefined =>
+    [...(partie(ou)?.querySelectorAll<HTMLElement>('li') ?? [])].find((l) =>
+      l.textContent?.includes(titre)
+    )
+  const cliquer = async (ou: Element | null | undefined, texte: string): Promise<void> => {
+    const bouton = [...(ou?.querySelectorAll('button') ?? [])].find(
+      (b) => (b.getAttribute('aria-label') ?? b.textContent) === texte
+    )
+    if (!bouton) throw new Error(`bouton « ${texte} » absent`)
+    await act(async () => bouton.click())
+  }
+
+  it('la principale en grand, ses étapes autour de « maintenant », les autres en lignes, les finies à part', async () => {
+    await afficher()
+    const p = partie('quete-principale')
+    expect(p?.querySelector('.quete-titre')?.textContent).toBe('Rendements au premier clic')
+    expect(p?.textContent).toContain('2 / 5 étapes · Gestion Boucherie')
+    const frise = [...(p?.querySelectorAll('.quete-etape, .quete-maintenant') ?? [])].map(
+      (e) => e.querySelector('.quete-nom')?.textContent ?? '—'
+    )
+    expect(frise).toEqual([
+      'Glisser les pièces',
+      'Prix et cadenas',
+      '—',
+      'Prix conseillé',
+      'Mise à jour seule',
+      'Pièce à fondue'
+    ])
+    const faite = ligne('quete-principale', 'Glisser')
+    expect(faite?.querySelector('time')?.textContent).toBe('09:45')
+    expect(faite?.textContent).toContain('tests verts')
+    expect(ligne('quete-principale', 'Prix et cadenas')?.textContent).toContain('coché à l’instant')
+    expect(ligne('quete-principale', 'Mise à jour')?.textContent).toContain('ajouté par Autowin')
+    const secondaires = partie('quetes-secondaires')
+    expect([...(secondaires?.querySelectorAll('summary') ?? [])].map((s) => s.textContent)).toEqual(
+      ['Imports du magasin1 / 2']
+    )
+    expect(secondaires?.textContent).toContain('dort depuis 9 jours')
+    expect(partie('quetes-finies')?.textContent).toContain('1 quête finie ce mois-ci')
+    expect(boite.textContent).not.toContain('Un lot')
+  })
+
+  it('« voir le fil » ouvre le fil qui a coché l’étape', async () => {
+    const ouverts: unknown[] = []
+    const noter = (e: Event): void => void ouverts.push((e as CustomEvent).detail)
+    window.addEventListener('autowin:open-conversation', noter)
+    await afficher()
+    await cliquer(ligne('quetes-secondaires', 'Relevés'), 'voir le fil')
+    window.removeEventListener('autowin:open-conversation', noter)
+    expect(ouverts).toEqual(['conv-2'])
+  })
+
+  it('un fil qui bouge fait relire les quêtes ; rien ne bouge, rien ne se relit', async () => {
+    await afficher()
+    expect(lire).toHaveBeenCalledTimes(1)
+    await afficher()
+    expect(lire).toHaveBeenCalledTimes(1)
+    lire.mockResolvedValue([
+      quete('rendements', 'Rendements au premier clic', [etape('Prix conseillé', 'faite')])
+    ])
+    await afficher([fil('conv-1', { updatedAt: 2 })])
+    expect(lire).toHaveBeenCalledTimes(2)
+    expect(partie('quete-principale')).toBeNull()
+    expect(partie('quetes-finies')?.textContent).toContain('Rendements au premier clic')
+  })
+
+  it('garder une idée en fait une étape, l’écarter la fait disparaître, et l’app s’en souvient', async () => {
+    await afficher()
+    await cliquer(partie('quetes-idees'), 'garder')
+    expect(partie('quetes-idees')).toBeNull()
+    expect(ligne('quete-principale', 'Importer la matrice')?.dataset.etat).toBe('a-faire')
+    expect(partie('quete-principale')?.textContent).toContain('2 / 6')
+    await cliquer(ligne('quete-principale', 'Importer la matrice'), 'annuler')
+    expect(boite.textContent).not.toContain('Importer la matrice')
+    expect(
+      Object.keys(lireChoixDesQuetes(localStorage.getItem(CLE_CHOIX_DES_QUETES)).ecartees)
+    ).toEqual(['rendements|matrice'])
+  })
+
+  it('une idée gardée puis envoyée n’est plus à faire : son tour la remplace', async () => {
+    await afficher()
+    await cliquer(partie('quetes-idees'), 'garder')
+    const [premiere, ...reste] = QUETES
+    const suite = etape('Lire la matrice', 'faite', { message: 'matrice' })
+    lire.mockResolvedValue([
+      { ...premiere, idees: [], etapes: [suite, ...premiere.etapes] },
+      ...reste
+    ])
+    await afficher([fil('conv-1', { updatedAt: 2 })])
+    expect(ligne('quete-principale', 'Importer la matrice')).toBeUndefined()
+    expect(ligne('quete-principale', 'Lire la matrice')?.dataset.etat).toBe('faite')
+  })
+
+  it('cocher à la main se défait ; choisir la principale et terminer une quête tiennent', async () => {
+    await afficher()
+    await cliquer(ligne('quete-principale', 'Pièce à fondue'), 'Cocher « Pièce à fondue »')
+    expect(ligne('quete-principale', 'Pièce à fondue')?.textContent).toContain('coché par toi')
+    await cliquer(ligne('quete-principale', 'Pièce à fondue'), 'annuler')
+    expect(ligne('quete-principale', 'Pièce à fondue')?.dataset.etat).toBe('a-toi')
+
+    await cliquer(partie('quetes-secondaires'), 'en faire la principale')
+    expect(partie('quete-principale')?.textContent).toContain('Imports du magasin')
+    await cliquer(partie('quete-principale'), 'terminer la quête')
+    expect(partie('quete-principale')?.textContent).toContain('Rendements au premier clic')
+    await cliquer(partie('quetes-finies'), 'rouvrir')
+    expect(partie('quete-principale')?.textContent).toContain('Imports du magasin')
+  })
+
+  it('un fil qui attend une réponse le dit, même sans rubrique pour l’annoncer', async () => {
+    await afficher([fil('conv-3', { lastAssistantAsksUser: true })])
+    const attente = [...boite.querySelectorAll('li')].filter((l) =>
+      l.textContent?.includes('Répondre à sa question')
+    )
+    expect(attente).toHaveLength(1)
+    expect(attente[0].textContent).toContain('à toi')
+  })
+
+  it('une lecture ratée le dit et se retente ; un stockage illisible ne casse rien', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    window.localStorage.setItem(CLE_CHOIX_DES_QUETES, '{"finies":3,"gardees":{"a":[1]}')
+    lire.mockRejectedValueOnce(new Error('coupé'))
+    await afficher()
+    expect(boite.textContent).toContain('Quêtes illisibles')
+    await cliquer(boite, 'Réessayer')
+    await act(async () => vi.advanceTimersByTimeAsync(5_000))
+    expect(partie('quete-principale')).not.toBeNull()
+  })
+})

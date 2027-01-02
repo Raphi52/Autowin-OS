@@ -7,6 +7,8 @@ import { traduireChatFilsEtLots } from '../textes-ecrans/chat-fils-et-lots'
 import { langueCourante } from '../langue'
 import { ConvListeProgressive } from './ConvListeProgressive'
 import { ChoixDeLaVue } from './ChoixDeLaVue'
+import { PanneauQuetes } from './PanneauQuetes'
+import type { LienDeLot } from './chat-view-outils'
 import { DecisionsEnAttente } from './DecisionsEnAttente'
 import type { VueDesFils } from './vue-des-fils'
 import { vueChezLeCollegue } from './lots-chez-le-collegue'
@@ -156,7 +158,8 @@ export function PanneauDesConversations({
   setSaisieCategorie,
   setVueDesFils,
   signalerFils,
-  vueDesFils
+  vueDesFils,
+  liensDeLots
 }: {
   activeId: string | null
   convDensity: 'compact' | 'normal' | 'detail'
@@ -210,6 +213,7 @@ export function PanneauDesConversations({
   setVueDesFils: React.Dispatch<React.SetStateAction<VueDesFils>>
   signalerFils: (ids: readonly string[]) => void
   vueDesFils: VueDesFils
+  liensDeLots: ReadonlyMap<string, LienDeLot>
 }): React.JSX.Element {
   // Le partage se relit tant que la liste est à l'écran : la vue du chat cachée la sort de l'écran.
   const refPanneau = useRef<HTMLElement>(null)
@@ -218,6 +222,8 @@ export function PanneauDesConversations({
   const personnes = personnesDuPartage(donnees)
   // Le collègue choisi, s'il partage encore un fil ; sinon « Moi ».
   const collegue = donnees?.collegues.find((c) => c.compte === compte && c.fils.length > 0) ?? null
+  // Une recherche vise les fils : elle rend la liste, même sous « Quêtes ».
+  const enQuetes = vueDesFils === 'quetes' && !collegue && !convQuery.trim()
   const nouveauChezLui = Boolean(
     collegue && selection?.nouveau && selection.compte === collegue.compte
   )
@@ -469,6 +475,8 @@ export function PanneauDesConversations({
               selection={selection}
               {...(importerChezMoi ? { importerChezMoi } : {})}
             />
+          ) : enQuetes ? (
+            <PanneauQuetes fils={convs} liensDeLots={liensDeLots} />
           ) : (
             <ConvListeProgressive total={lignesAffichables} rendre={rendreLignesListe}>
               {convs.length === 0 && (

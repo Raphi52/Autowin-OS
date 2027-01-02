@@ -1067,7 +1067,9 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     // 2027-01-02 — 347 → 348 : un ajout, reprise automatique après la limite d'usage (page Routeur).
     //   ipc/providers.ts : os:providerReveil:set vérifie l'expéditeur (« Réveil après quota »),
     //   n'accepte qu'un fournisseur routé et un booléen, et n'écrit que ce réglage.
-    expect(handlers).toHaveLength(348)
+    // 2027-01-02 (2) — 348 → 349 : un ajout, `os:quetes` (`ipc/carte-des-besoins.ts`), gardé « Quêtes »
+    //   dès sa PREMIÈRE ligne. Lecture seule, sans argument : les fils du poste en checklists.
+    expect(handlers).toHaveLength(349)
     expect(unguarded).toEqual([])
   })
 

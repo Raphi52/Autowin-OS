@@ -169,6 +169,7 @@ function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
   const rien = (): void => undefined
   const panneau = createElement(PanneauDesConversations, {
     activeId: 'conv-1',
+    liensDeLots: new Map(),
     convDensity: 'normal',
     conversationHits: MES_FILS.map((conversation) => ({ conversation, score: 1 })) as never,
     conversationsPaneWidth: 300,
@@ -463,6 +464,7 @@ describe('liste des fils du chat : le menu des collègues', () => {
       parId(vue, 'chat-fils-collegue')
     )
     expect(choix('etat')?.disabled).toBe(true)
+    expect(choix('quetes')?.disabled).toBe(true)
     expect(choix('etat')?.title).toContain('Alice Martin')
     expect(choix('projet')?.getAttribute('aria-checked')).toBe('true')
     await choisir(vue, 'moi')

@@ -976,6 +976,8 @@ const api = {
     /** Les états posés à la main sur le Board, joints pour la copie vers son dossier. */
     etatsManuels?: Record<string, EtatManuelDuBoard>
   }): Promise<CarteDesBesoins> => ipcRenderer.invoke('os:carteDesBesoins', options),
+  /** L'onglet « Quêtes » : le travail de tous les fils en checklists, sans modèle. */
+  quetes: (): Promise<import('../shared/quetes').Quete[]> => ipcRenderer.invoke('os:quetes'),
   /** La ville de l'Accueil : par projet, les demandes et les fichiers qu'elles ont écrits. */
   ville: (): Promise<import('../shared/ville').VilleDuPoste> => ipcRenderer.invoke('os:ville'),
   /** La dernière ville mesurée sur ce poste, rendue sans calcul ; `null` si aucune n'est gardée. */

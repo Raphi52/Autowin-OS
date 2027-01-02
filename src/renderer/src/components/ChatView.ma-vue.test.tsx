@@ -66,6 +66,14 @@ describe('ChatView — « Ma vue »', () => {
   }
   const choix = (vue: string): HTMLButtonElement =>
     h!.container.querySelector(`.conv-vues [data-vue="${vue}"]`) as HTMLButtonElement
+  const rechercher = async (texte: string): Promise<void> => {
+    const champ = h!.container.querySelector('.conv-search input') as HTMLInputElement
+    const poser = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      poser?.call(champ, texte)
+      champ.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
   /** La liste telle qu'affichée : chaque groupe, son compte, ses fils et leur date. */
   const liste = (): Array<[string, string, string[]]> => {
     const groupes: Array<[string, string, string[]]> = []
@@ -147,6 +155,8 @@ describe('ChatView — « Ma vue »', () => {
     expect(choix('projet').getAttribute('aria-checked')).toBe('true')
     await fleche('ArrowLeft')
     await fleche('ArrowLeft')
+    expect(choix('quetes').getAttribute('aria-checked')).toBe('true')
+    await fleche('ArrowLeft')
     expect(choix('jour').getAttribute('aria-checked')).toBe('true')
   })
 
@@ -161,16 +171,21 @@ describe('ChatView — « Ma vue »', () => {
     expect(liste().at(-1)).toEqual(['À jour', '2', ['fini 30 min', 'lu 1 j']])
   })
 
+  it('« Quêtes » remplace la liste, et une recherche rend les fils', async () => {
+    await monter()
+    await act(async () => choix('quetes').click())
+    expect(h!.container.querySelector('[data-testid="conv-quetes"]')).not.toBeNull()
+    expect(h!.container.querySelector('.conv-list')).toBeNull()
+    await rechercher('Fil lu')
+    expect(h!.container.querySelector('[data-testid="conv-quetes"]')).toBeNull()
+    expect(liste().flatMap(([, , fils]) => fils)).toEqual(['lu 1 j'])
+  })
+
   it('un groupe se replie, garde son compte, et une recherche montre quand même ses fils', async () => {
     await monter()
     await h!.click('[data-testid="conv-group-etat-a-jour"] .conv-group-head')
     expect(liste().at(-1)).toEqual(['À jour', '1', []])
-    const champ = h!.container.querySelector('.conv-search input') as HTMLInputElement
-    const poser = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
-    await act(async () => {
-      poser?.call(champ, 'Fil lu')
-      champ.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    await rechercher('Fil lu')
     expect(liste()).toEqual([['À jour', '1', ['lu 1 j']]])
   })
 })
