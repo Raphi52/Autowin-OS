@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ajouterUneDecision,
+  ajouterUnePromesse,
+  changerUnePromesse,
   ficheInitiale,
   lireLaFiche,
   manquesPourConstruire,
   noterUnePreuve,
-  promessesOuvertes
+  promessesOuvertes,
+  suitLeFormat
 } from './fiche-projet'
 
 const FICHE = `# Carnet de recettes
@@ -254,5 +258,58 @@ describe('noterUnePreuve', () => {
     expect(noterUnePreuve(FICHE, 'R1', 'prouve', ' ')).toBeUndefined()
     expect(noterUnePreuve('', 'R1', 'a-faire', '')).toBeUndefined()
     expect(noterUnePreuve(FICHE, 'R1', 'a-essayer', '')).toContain('- R1 (à essayer par toi) :')
+  })
+})
+
+describe('ce qui change en route', () => {
+  const PROMESSE = 'Je touche « Imprimer » → la recette sort'
+
+  it('ajoute une promesse et une décision sans toucher au reste, fins de ligne comprises', () => {
+    for (const texte of [FICHE, FICHE.replace(/\n/g, '\r\n'), FICHE.trimEnd()]) {
+      const ajoutee = ajouterUnePromesse(texte, PROMESSE)!
+      expect(ajoutee.id).toBe('R4')
+      const neuf = ajouterUneDecision(ajoutee.texte, '2027-01-04', 'Imprimer aussi')
+      const apres = lireLaFiche(neuf)
+      expect(apres.promesses.slice(0, 3)).toEqual(lireLaFiche(texte).promesses)
+      expect(apres.promesses[3]).toMatchObject({ texte: PROMESSE, etat: 'a-faire' })
+      expect(apres.decisions.at(-1)).toMatchObject({ date: '2027-01-04', choix: 'Imprimer aussi' })
+      const restantes = neuf.split(/\r?\n/)
+      for (const ligne of texte.split(/\r?\n/)) expect(restantes).toContain(ligne)
+      if (texte.includes('\r\n')) expect(neuf).not.toMatch(/[^\r]\n/)
+    }
+  })
+
+  it('remplace le « à préciser » d’une fiche neuve, et crée la section qui manque', () => {
+    const neuve = ajouterUneDecision(ficheInitiale('x', 'X'), '2027-01-04', 'Sans compte')
+    expect(lireLaFiche(neuve).decisions).toHaveLength(1)
+    expect(neuve.match(/À préciser/g)).toHaveLength(6)
+    expect(lireLaFiche(ajouterUneDecision('# X\n', '2027-01-04', 'Oui')).decisions).toHaveLength(1)
+  })
+
+  it('refuse une promesse déjà là, ou qui ne s’essaie pas', () => {
+    expect(ajouterUnePromesse(FICHE, 'C’est beau')).toBeUndefined()
+    const une = ajouterUnePromesse(FICHE, PROMESSE)!.texte
+    expect(ajouterUnePromesse(une, PROMESSE.toUpperCase())).toBeUndefined()
+  })
+
+  it('réécrit une promesse, à refaire prouver, ou la retire ; jamais une inconnue', () => {
+    const changee = changerUnePromesse(FICHE, 'R2', PROMESSE)!
+    expect(lignesChangees(FICHE, changee)).toHaveLength(1)
+    expect(lireLaFiche(changee).promesses[1]).toMatchObject({
+      id: 'R2',
+      texte: PROMESSE,
+      etat: 'a-faire',
+      preuve: ''
+    })
+    const retiree = lireLaFiche(changerUnePromesse(FICHE, 'R2', undefined)!)
+    expect(retiree.promesses.map((p) => p.id)).toEqual(['R1', 'R3'])
+    expect(changerUnePromesse(FICHE, 'R9', undefined)).toBeUndefined()
+    expect(changerUnePromesse(FICHE, 'R2', 'mieux')).toBeUndefined()
+  })
+
+  it('reconnaît nos sections, pas un fichier qui n’a que le nom', () => {
+    expect(suitLeFormat(FICHE)).toBe(true)
+    expect(suitLeFormat(ficheInitiale('x', 'X'))).toBe(true)
+    expect(suitLeFormat('# Mon projet\n\nPour qui : ma famille\n')).toBe(false)
   })
 })

@@ -185,6 +185,8 @@ describe('la vie du chemin', () => {
         },
         lancer,
         lire: (id) => fils[id],
+        messages: () => [],
+        dire: () => undefined,
         bouges: () => bouges.splice(0)
       },
       seule,

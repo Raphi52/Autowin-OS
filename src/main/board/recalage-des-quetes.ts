@@ -27,15 +27,31 @@ export interface MessageRecu {
   texte: string
   /** `debut` : l'agent commence. `fin` : il a répondu. */
   passe: 'debut' | 'fin'
+  /** Quand il l'a écrit. */
+  ts: number
   /** La demande a passé un contrôle ; `refusee` : elle a été arrêtée ou refusée. */
   prouvee: boolean
   refusee: boolean
+  /** La fiche du projet est-elle prête ? Absent : ce projet n'a pas de fiche à contrôler. */
+  eclairci?: boolean
+  /** Les promesses qui attendent son essai : son oui ne vaut que pour elles. */
+  aEssayer?: readonly string[]
 }
 
 type Contenu = Pick<QueteProposee, 'titre' | 'pourquoi' | 'etapes'>
 export interface RecalageLu {
   quetes: { id: string; effet: string; extrait: string; contenu: Partial<Contenu> }[]
-  neuves: (Contenu & { moment: MomentDuProjet; effort: QueteProposee['effort']; extrait: string })[]
+  neuves: (Contenu & {
+    moment: MomentDuProjet
+    effort: QueteProposee['effort']
+    extrait: string
+    /** Ce souhait dit en « geste → ce qu'on voit », pour la fiche du projet. */
+    promesse?: string
+  })[]
+  /** Une promesse de la fiche qu'il a changée, ou retirée quand `texte` manque. */
+  promesses?: { id: string; texte?: string; extrait: string }[]
+  /** Ce qu'il dit avoir essayé lui-même. */
+  essais?: { id: string; marche: boolean; vu: string; extrait: string }[]
 }
 
 export type ChangementDeQuete =
@@ -44,13 +60,16 @@ export type ChangementDeQuete =
 
 /** Les quêtes que ce fil peut faire bouger : celles à prendre, et les siennes. */
 export const recalables = <Q extends QueteARecaler>(quetes: readonly Q[], fil: string): Q[] =>
-  quetes.filter((q) => !q.choix || (q.choix === 'prise' && q.adoptee && q.fil === fil))
+  // Les étapes posées par l'app se finissent sur un constat, jamais sur ce qu'un message en laisse croire.
+  quetes.filter(
+    (q) => !q.sorte && (!q.choix || (q.choix === 'prise' && q.adoptee && q.fil === fil))
+  )
 
 export function decider(
   lu: RecalageLu,
   message: MessageRecu,
   quetes: readonly QueteARecaler[]
-): { changements: ChangementDeQuete[]; neuves: RecalageLu['neuves'] } {
+): Required<Omit<RecalageLu, 'quetes'>> & { changements: ChangementDeQuete[] } {
   const dit = cleEntiere(message.texte)
   const demande = (extrait: string): boolean => {
     const cle = cleEntiere(extrait)
@@ -63,7 +82,10 @@ export function decider(
     if (!quete) continue
     // Une réponse du modèle ne vaut qu'une fois par quête.
     permises.delete(id)
-    const controlee = message.prouvee || (quete.moment === 'eclaircir' && !message.refusee)
+    const controlee =
+      quete.moment === 'eclaircir'
+        ? !message.refusee && message.eclairci !== false
+        : message.prouvee
     if (effet === 'finie' && message.passe === 'fin' && controlee)
       changements.push({ id, effet: 'finie' })
     else if (effet === 'finie' || effet === 'commencee')
@@ -79,7 +101,13 @@ export function decider(
       (q) => message.passe === 'fin' && demande(q.extrait) && !connues.has(cleDuTexte(q.titre))
     )
     .slice(0, NEUVES_PAR_MESSAGE)
-  return { changements, neuves }
+  // Comme les neuves : en cours de tour, l'agent écrit peut-être déjà dans la fiche.
+  const fin = message.passe === 'fin'
+  const promesses = (lu.promesses ?? []).filter((p) => fin && demande(p.extrait))
+  const essais = (lu.essais ?? []).filter(
+    (e) => fin && demande(e.extrait) && (!e.marche || message.aEssayer?.includes(e.id))
+  )
+  return { changements, neuves, promesses, essais }
 }
 
 /** `cleDuTexte` s'arrête à 160 caractères : un long message y perdrait sa fin. */

@@ -11,12 +11,23 @@
  *
  * La mise à jour par les messages est un petit appel sans outil, au plus deux par demande : au départ si des
  * quêtes attendent, puis à la réponse. Elle suit les fils sans que personne n'ouvre le panneau.
+ *
+ * Un projet dont l'app sait lire la fiche suit le parcours entier : éclaircir, allure, étude, construction,
+ * recette, remise. Chaque étape se garde avant d'être envoyée, et se déduit de la fiche et de la mémoire : un
+ * redémarrage la reprend là où elle en était.
  */
 import { createHash } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import type { CarteDesBesoins, ProjetDeLaCarte } from '../../shared/carte-des-besoins'
+import {
+  ajouterUneDecision,
+  ajouterUnePromesse,
+  changerUnePromesse,
+  FICHIER_DU_PROJET
+} from '../../shared/fiche-projet'
+import { canonicalProjectPath } from '../../shared/project-path'
 import { cleDuTexte } from '../../shared/quetes'
 import {
   EFFORTS,
@@ -28,6 +39,7 @@ import {
   type ProjetAQuetes,
   type QueteProposee
 } from '../../shared/quetes-proposees'
+import { texteDesParties } from '../../shared/recommandation'
 import { redigerTexte } from '../../shared/trace-redact'
 import {
   consigneDeLEtude,
@@ -41,8 +53,31 @@ import type { RoleBinding } from '../profil/roles'
 import type { ProviderRegistry } from '../providers/registry'
 import { skillInstruction } from '../skills/skill-pipeline'
 import { ecrireEntier } from './board-dossier'
+import type { MessageStockePourLaCarte } from './carte-des-besoins'
+import {
+  lireLeProjet,
+  methodeDesQuetes,
+  QUETE_ALLURE,
+  QUETE_ECLAIRCIR,
+  queteDeLaPromesse,
+  queteDeRecette,
+  type LectureDuProjet
+} from './parcours-d-une-idee'
 import { MESSAGE_DE_MACHINE } from './quetes'
 import { decider, recalables, type MessageRecu, type RecalageLu } from './recalage-des-quetes'
+import {
+  etatDuProjet,
+  lireLaRecette,
+  messageDeLaRecette,
+  noterLEssaiDeLUtilisateur,
+  recevoirLaRecette,
+  recetteDue,
+  remiseFinale,
+  SUIVI_VIERGE,
+  type EtatDuProjet,
+  type RecetteRecue,
+  type SuiviDeLaRecette
+} from './recette-du-projet'
 import {
   avancementDuFil,
   messageDeLaQuete,
@@ -64,6 +99,8 @@ const OUVERTES_SUFFISANTES = 2
 const DELAI_MS = 10 * 60_000
 const FICHIER_MAX = 4_000_000
 const QUETES_PAR_ETUDE = 6
+/** Une étude qui doit couvrir toutes les promesses d'une fiche trace le chemin entier. */
+const QUETES_POUR_LES_PROMESSES = 10
 /** L'enchaînement ne réétudie pas plus souvent, même si ses quêtes sont allées vite. */
 const REPOS_DU_CHEMIN_MS = 4 * 60 * 60 * 1000
 /** Au-delà, insister répète la même impasse : la quête attend l'utilisateur. */
@@ -78,6 +115,8 @@ const MESSAGE_MAX = 6_000
 const REPONSE_MAX = 3_000
 /** « go », « continue » : rien à y lire, sauf dans un fil qui mène déjà une quête. */
 const MESSAGE_MIN = 15
+/** Par projet, les derniers fils dont le message lu est retenu d'un démarrage à l'autre. */
+const FILS_LUS_GARDES = 30
 
 interface QueteGardee extends Omit<QueteProposee, 'suivi'> {
   proposeeLe: number
@@ -87,6 +126,8 @@ interface QueteGardee extends Omit<QueteProposee, 'suivi'> {
   /** L'utilisateur s'en est chargé dans un fil à lui : l'app ne le relance jamais. */
   adoptee?: boolean
   etat?: EtatDuSuivi
+  /** Gardée, mais pas encore partie : l'app s'est peut-être fermée entre les deux. */
+  aEnvoyer?: boolean
   reprises?: number
   finieLe?: number
 }
@@ -101,6 +142,14 @@ interface MemoireDuProjet {
   /** L'étude est partie sans clic : elle compte dans le plafond du jour. */
   seule?: boolean
   quetes: QueteGardee[]
+  /** Né d'une idée écrite dans ce fil : la remise finale s'y écrit. */
+  ne?: { fil: string; libelle: string; le: number }
+  /** Ce que les recettes ont montré : lui seul dit « fini ». */
+  recette?: SuiviDeLaRecette
+  /** L'état déjà annoncé à l'utilisateur. */
+  remise?: EtatDuProjet['etat']
+  /** Par fil, l'heure du dernier message lu jusqu'à sa réponse. */
+  lus?: Record<string, number>
 }
 type Memoire = Record<string, MemoireDuProjet>
 
@@ -196,9 +245,23 @@ export function lireLeRecalage(texte: string): RecalageLu | null {
         ...contenu(q),
         moment: momentDe(q.moment),
         effort: effortDe(q.effort),
-        extrait: ligne(q.extrait, 300)
+        extrait: ligne(q.extrait, 300),
+        ...(ligne(q.promesse, 300) ? { promesse: ligne(q.promesse, 300) } : {})
       }))
-      .filter((q) => q.titre && q.pourquoi && q.etapes.length)
+      .filter((q) => q.titre && q.pourquoi && q.etapes.length),
+    promesses: liste(lu.promesses).map((p) => ({
+      id: ligne(p.id, 10).toUpperCase(),
+      ...(ligne(p.texte, 300) ? { texte: ligne(p.texte, 300) } : {}),
+      extrait: ligne(p.extrait, 300)
+    })),
+    essais: liste(lu.essais)
+      .filter((e) => typeof e.marche === 'boolean')
+      .map((e) => ({
+        id: ligne(e.id, 10).toUpperCase(),
+        marche: e.marche === true,
+        vu: ligne(e.vu, 300),
+        extrait: ligne(e.extrait, 300)
+      }))
   }
 }
 
@@ -229,12 +292,15 @@ export async function trierLesQuetes(entree: {
   dejaVues: readonly string[]
   /** Les quêtes déjà au chemin : une neuve peut s'appuyer sur elles. */
   connues?: readonly Pick<QueteProposee, 'id' | 'titre'>[]
+  /** Les promesses à couvrir. Présent, le projet est éclairci : on n'y revient pas. */
+  promesses?: readonly string[]
 }): Promise<{ gardees: QueteProposee[]; jetees: { titre: string; raison: string }[] }> {
   const vues = new Set(entree.dejaVues.map(cleDuTexte))
   const gardees: QueteProposee[] = []
   // Rempli au fil du tri : une quête ne s'appuie que sur une précédente, donc jamais en rond.
   const ids = new Map((entree.connues ?? []).map((q) => [cleDuTexte(q.titre), q.id]))
   const jetees: { titre: string; raison: string }[] = []
+  const maximum = entree.promesses ? QUETES_POUR_LES_PROMESSES : QUETES_PAR_ETUDE
   for (const brute of entree.brutes) {
     const lue = objet(brute)
     const titre = ligne(lue.titre, 90)
@@ -250,12 +316,16 @@ export async function trierLesQuetes(entree: {
     if (!titre || !pourquoi || !etapes.length) jeter('incomplète')
     else if (vues.has(cleDuTexte(titre))) jeter('déjà vue')
     else if (!(await preuveTient(entree.dossier, brut))) jeter('preuve introuvable')
-    else if (gardees.length >= QUETES_PAR_ETUDE) jeter('en trop')
+    else if (entree.promesses && lue.moment === 'eclaircir') jeter('déjà éclairci')
+    else if (gardees.length >= maximum) jeter('en trop')
     else {
       vues.add(cleDuTexte(titre))
       const apres = (Array.isArray(lue.apres) ? lue.apres : [])
         .map((autre) => ids.get(cleDuTexte(ligne(autre, 90))))
         .filter((id) => id !== undefined)
+      const promesses = (Array.isArray(lue.promesses) ? lue.promesses : [])
+        .map((id) => ligne(id, 10).toUpperCase())
+        .filter((id) => entree.promesses?.includes(id))
       ids.set(cleDuTexte(titre), idDe(titre))
       gardees.push({
         id: idDe(titre),
@@ -266,6 +336,7 @@ export async function trierLesQuetes(entree: {
         etapes,
         effort: effortDe(lue.effort),
         ...(apres.length ? { apres } : {}),
+        ...(promesses.length ? { promesses } : {}),
         ...(lue.audacieuse === true ? { audacieuse: true as const } : {}),
         preuve: { fichier: ligne(brut.fichier, 300), citation: ligne(brut.citation, 300) }
       })
@@ -376,7 +447,39 @@ const aLancer = (quetes: readonly QueteGardee[]): QueteGardee[] => {
 const finies = (m: MemoireDuProjet | undefined): QueteGardee[] =>
   (m?.quetes ?? []).filter((q) => q.choix === 'finie')
 
+/** La quête qui tranche les points flous du projet, et non d'un seul souhait. */
+const eclaircitLeProjet = (q: QueteGardee): boolean =>
+  q.moment === 'eclaircir' && !q.demande && !q.sorte
+/** Ce qui reste à construire : une idée en plus que l'utilisateur a lancée en fait partie. */
+const resteAFaire = (quetes: readonly QueteGardee[]): boolean =>
+  quetes.some((q) => q.choix === 'prise' || seLanceSeule(q))
+/** Une étude d'avant les réponses ne connaissait pas les promesses. */
+const etudeDue = (m: MemoireDuProjet): boolean =>
+  !m.etudieLe ||
+  m.etudieLe <
+    Math.max(
+      0,
+      ...finies(m)
+        .filter(eclaircitLeProjet)
+        .map((q) => q.finieLe ?? 0)
+    )
+/** Sa fiche dit quand il est réussi : sa recette décide de la fin. */
+const aDesPromesses = (lu: LectureDuProjet): boolean => lu.guide && lu.fiche.promesses.length > 0
+const nAttendPlusQueToi = (lu: LectureDuProjet, suivi: SuiviDeLaRecette | undefined): boolean =>
+  ['fini', 'a-toi'].includes(etatDuProjet(lu.fiche, suivi ?? SUIVI_VIERGE).etat)
+/** Le jour de l'utilisateur, tel que la fiche l'écrit. */
+const jourDe = (instant: number): string => {
+  const d = new Date(instant)
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()]
+    .map((n) => String(n).padStart(2, '0'))
+    .join('-')
+}
+
 export interface QuetesProposees {
+  /** Un projet vient de naître d'une idée : il entre dans le chemin, sa première quête est ce fil. */
+  naitre: (projet: { conversationId: string; nom: string; dossier: string }) => Promise<void>
+  /** Le chemin d'un projet tel qu'il est, pour le guide : ni étude, ni envoi. */
+  chemin: (cle: string) => Promise<ProjetAQuetes | null>
   /** Les projets vivants du poste et leurs quêtes ; lance au besoin l'étude de l'un d'eux. */
   ouvrir: () => Promise<ProjetAQuetes[]>
   /** L'étude demandée par l'utilisateur ; rend la main sans l'attendre. */
@@ -403,6 +506,10 @@ export interface FilsDesQuetes {
   /** Rend la main au départ du tour. */
   lancer: (fil: string, message: string) => Promise<{ ok: boolean; error?: string }>
   lire: (fil: string) => FilDeQuete | undefined
+  /** Ses messages, avec les contrôles qu'ils portent : la recette s'y vérifie. */
+  messages: (fil: string) => readonly MessageStockePourLaCarte[]
+  /** Écrit dans le fil au nom de l'app, sans lancer de tour. Le même texte n'y entre pas deux fois. */
+  dire: (fil: string, texte: string) => void
   /** Les fils de l'utilisateur touchés depuis cet instant. */
   bouges: (depuis: number) => string[]
 }
@@ -416,7 +523,7 @@ export function creerQuetesProposees(deps: {
   fils: FilsDesQuetes
   /** La limite du poste : un agent de plus tient-il ? Oui le compte, il part aussitôt. */
   prendrePlace: () => boolean
-  /** Un message a changé le chemin : l'écran le relit. */
+  /** Le chemin a changé : l'onglet et le guide le relisent. */
   apresChangement?: () => void
   /** `false` : rien ne part sans clic (instance d'essai). */
   seule: boolean
@@ -429,6 +536,7 @@ export function creerQuetesProposees(deps: {
   let memoire: Promise<Memoire> | undefined
   let ecriture = Promise.resolve()
   let file = Promise.resolve()
+  let fiches = Promise.resolve()
   let pas: Promise<void> | undefined
   let enCours: string | undefined
   const enAttente = new Set<string>()
@@ -464,12 +572,28 @@ export function creerQuetesProposees(deps: {
   /** Toujours relu au moment d'écrire : une étude et un geste peuvent se croiser. */
   const changer = async (
     cle: string,
-    suite: (m: MemoireDuProjet) => Partial<MemoireDuProjet>
+    suite: (m: MemoireDuProjet) => Partial<MemoireDuProjet>,
+    /** Ce changement ne se voit pas à l'écran. */
+    muet = false
   ): Promise<void> => {
     const notes = await lireMemoire()
     const m = notes[cle] ?? VIERGE
     notes[cle] = { ...m, ...suite(m) }
     await garder(notes)
+    if (!muet) deps.apresChangement?.()
+  }
+  const relireLeProjet = async (cle: string): Promise<LectureDuProjet> =>
+    lireLeProjet(cle, (await lireMemoire())[cle]?.ne !== undefined)
+  /** Lit puis écrit la fiche sans qu'une autre écriture de l'app passe entre les deux. */
+  const surLaFiche = (cle: string, suite: (texte: string) => string): Promise<void> => {
+    const tour = fiches.then(async () => {
+      const chemin = join(cle, FICHIER_DU_PROJET)
+      const texte = await readFile(chemin, 'utf8')
+      const neuf = suite(texte)
+      if (neuf !== texte) await ecrireEntier(chemin, neuf)
+    })
+    fiches = tour.catch(() => undefined)
+    return tour
   }
   const changerLaQuete = (cle: string, id: string, suite: Partial<QueteGardee>): Promise<void> =>
     changer(cle, (m) => ({ quetes: m.quetes.map((q) => (q.id === id ? { ...q, ...suite } : q)) }))
@@ -477,7 +601,17 @@ export function creerQuetesProposees(deps: {
   const projetsVivants = async (): Promise<Projet[]> => {
     const [{ projets }, notes] = await Promise.all([deps.lireLaCarte(), lireMemoire()])
     const exclus = [homedir(), tmpdir()]
-    const candidats: Projet[] = projets.filter(
+    // La carte ne connaît un projet qu'à partir d'une demande rangée : celui qui vient de naître n'en a pas.
+    const nes = Object.entries(notes)
+      .filter(([cle, m]) => m.ne && !projets.some((p) => p.cle === cle))
+      .map(([cle, { ne }]) => ({
+        cle,
+        libelle: ne!.libelle,
+        nature: 'dossier' as const,
+        demandes: [],
+        derniereActivite: ne!.le
+      }))
+    const candidats: Projet[] = [...nes, ...projets].filter(
       (p) =>
         p.nature === 'dossier' &&
         isAbsolute(p.cle) &&
@@ -496,13 +630,19 @@ export function creerQuetesProposees(deps: {
     return candidats.filter((_, i) => existe[i])
   }
 
-  const montrer = async (projets: readonly Projet[]): Promise<ProjetAQuetes[]> => {
+  const montrer = async (
+    projets: readonly Pick<Projet, 'cle' | 'libelle'>[]
+  ): Promise<ProjetAQuetes[]> => {
     const notes = await lireMemoire()
     return projets.map(({ cle, libelle }) => {
       const m = notes[cle]
+      const aEssayer = Object.values(m?.recette?.promesses ?? {}).filter((p) =>
+        ['a-essayer', 'remise'].includes(p.etat)
+      ).length
       return {
         cle,
-        libelle,
+        // La carte ne connaît que le nom du dossier, réduit à ce qu'un chemin accepte.
+        libelle: m?.ne?.libelle ?? libelle,
         ...(m?.ideal ? { ideal: m.ideal } : {}),
         quetes: ouvertes(m).map(
           ({
@@ -515,6 +655,7 @@ export function creerQuetesProposees(deps: {
             audacieuse,
             preuve,
             demande,
+            sorte,
             fil,
             etat
           }) => ({
@@ -527,12 +668,14 @@ export function creerQuetesProposees(deps: {
             ...(audacieuse ? { audacieuse } : {}),
             ...(preuve ? { preuve } : {}),
             ...(demande ? { demande } : {}),
+            ...(sorte ? { sorte } : {}),
             ...(fil ? { suivi: { fil, etat: etat ?? 'en-cours' } } : {})
           })
         ),
         finies: finies(m).length,
         enchaine: m?.enchaine === true,
         abouti: m?.abouti === true,
+        ...(aEssayer ? { aEssayer } : {}),
         etude:
           enCours === cle
             ? 'en-cours'
@@ -557,6 +700,11 @@ export function creerQuetesProposees(deps: {
     try {
       const procedure = (deps.procedure ?? (() => skillInstruction('quetes')))()
       if (!procedure) throw new Error('la skill « quetes » est introuvable')
+      const lu = await relireLeProjet(projet.cle)
+      const aCouvrir =
+        aDesPromesses(lu) && lu.eclairci.pret
+          ? etatDuProjet(lu.fiche, avant.recette ?? SUIVI_VIERGE).aEssayer
+          : undefined
       const texte = await deps.demander(
         projet.cle,
         consigneDeLEtude(procedure, {
@@ -564,7 +712,8 @@ export function creerQuetesProposees(deps: {
           demandes: projet.demandes.map((d) => ligne(d.titre, 140)).filter(Boolean),
           prises: titres('prise', 'finie'),
           ecartees: titres('ecartee'),
-          ouvertes: titres(undefined)
+          ouvertes: titres(undefined),
+          ...(aCouvrir ? { promesses: aCouvrir.map((p) => `${p.id} : ${p.texte}`) } : {})
         })
       )
       const etude = lireLEtude(texte)
@@ -574,7 +723,8 @@ export function creerQuetesProposees(deps: {
         dossier: projet.cle,
         brutes: etude.quetes,
         dejaVues: [...connues, ...projet.demandes].map((q) => q.titre),
-        connues
+        connues,
+        ...(aCouvrir ? { promesses: aCouvrir.map((p) => p.id) } : {})
       })
       if (jetees.length) console.warn(`[quêtes] ${projet.libelle}, jetées :`, jetees)
       // Ne rien trouver de neuf est une réponse honnête ; n'avoir que des preuves fausses est un échec.
@@ -587,6 +737,12 @@ export function creerQuetesProposees(deps: {
           ),
           ...gardees.map((q) => ({ ...q, proposeeLe: maintenant() }))
         ]
+        // Parti d'une page blanche, ce qu'aucune quête ne sert ne serait construit par personne.
+        const servies = new Set(quetes.flatMap((q) => q.promesses ?? []))
+        const socle = gardees.filter(seLanceSeule).map((q) => q.id)
+        for (const promesse of m.ne ? (aCouvrir ?? []) : [])
+          if (!servies.has(promesse.id))
+            quetes.push({ ...queteDeLaPromesse(promesse, socle), proposeeLe: maintenant() })
         return {
           ...(etude.ideal ? { ideal: etude.ideal } : {}),
           essaiLe: maintenant(),
@@ -594,7 +750,9 @@ export function creerQuetesProposees(deps: {
           echec: false,
           seule,
           quetes,
-          abouti: !ouvertes({ ...m, quetes }).some(seLanceSeule)
+          abouti:
+            !ouvertes({ ...m, quetes }).some(seLanceSeule) &&
+            (!aDesPromesses(lu) || nAttendPlusQueToi(lu, m.recette))
         }
       })
     } catch (erreur) {
@@ -606,6 +764,7 @@ export function creerQuetesProposees(deps: {
   const lancerLEtude = (projet: Projet, seule: boolean): void => {
     if (enCours === projet.cle || enAttente.has(projet.cle)) return
     enAttente.add(projet.cle)
+    deps.apresChangement?.()
     file = file.then(async () => {
       enAttente.delete(projet.cle)
       enCours = projet.cle
@@ -613,6 +772,7 @@ export function creerQuetesProposees(deps: {
         await mener(projet, seule)
       } finally {
         enCours = undefined
+        deps.apresChangement?.()
       }
     })
   }
@@ -630,6 +790,8 @@ export function creerQuetesProposees(deps: {
         if (!m) return true
         const repos = m.echec ? REPOS_APRES_ECHEC_MS : REPOS_MS
         return (
+          // Une idée qui s'enchaîne reçoit son étude à son tour : avant ses réponses, elle serait à refaire.
+          !(m.ne && m.enchaine) &&
           // Une quête en route change le projet : l'étudier maintenant décrirait un chantier.
           !m.quetes.some((q) => q.choix === 'prise') &&
           ouvertes(m).length < OUVERTES_SUFFISANTES &&
@@ -641,19 +803,45 @@ export function creerQuetesProposees(deps: {
 
   // ———————————————————————————————————————————————————————————————— l'enchaînement
 
+  const messageDe = async (cle: string, quete: QueteGardee): Promise<string> => {
+    const lu = await relireLeProjet(cle)
+    return quete.sorte === 'recette'
+      ? messageDeLaRecette(
+          lu.fiche,
+          (await lireMemoire())[cle]?.recette ?? SUIVI_VIERGE,
+          methodeDesQuetes('recette')
+        )
+      : messageDeLaQuete(quete, lu)
+  }
+
+  const envoyer = async (cle: string, id: string, fil: string, message: string): Promise<void> => {
+    const depart = await deps.fils.lancer(fil, message)
+    if (!depart.ok) console.warn('[quêtes] départ refusé :', depart.error)
+    await changerLaQuete(cle, id, {
+      aEnvoyer: undefined,
+      ...(depart.ok ? {} : { etat: 'bloquee' as const })
+    })
+  }
+
   const partir = async (cle: string, quete: QueteGardee): Promise<void> => {
     // Deux clics, ou un clic pendant un battement : un seul fil.
     if (departs.has(quete.id)) return
     departs.add(quete.id)
     try {
-      const fil = deps.fils.ouvrir(quete.titre, cle)
+      const message = await messageDe(cle, quete)
+      const origine = (await lireMemoire())[cle]?.ne?.fil
+      // L'allure continue la conversation de l'idée : ce sont encore des choix de la même personne.
+      const memeFil = quete.sorte === 'allure' && origine && deps.fils.lire(origine)
+      const fil = memeFil ? origine : deps.fils.ouvrir(quete.titre, cle)
       // Gardée avant l'envoi : un départ raté laisse un fil à reprendre, jamais un second fil.
-      await changerLaQuete(cle, quete.id, { choix: 'prise', fil, etat: 'en-cours', reprises: 0 })
-      const depart = await deps.fils.lancer(fil, messageDeLaQuete(quete))
-      if (!depart.ok) {
-        console.warn('[quêtes] départ refusé :', depart.error)
-        await changerLaQuete(cle, quete.id, { etat: 'bloquee' })
-      }
+      await changerLaQuete(cle, quete.id, {
+        choix: 'prise',
+        fil,
+        etat: 'en-cours',
+        reprises: 0,
+        aEnvoyer: true
+      })
+      await envoyer(cle, quete.id, fil, message)
     } finally {
       departs.delete(quete.id)
     }
@@ -666,8 +854,71 @@ export function creerQuetesProposees(deps: {
     return !quetes.some((q) => q.id !== id && q.choix === 'prise' && q.etat === 'en-cours')
   }
 
+  /** L'app s'est fermée au moment du départ : le message part dans le même fil, sauf s'il y est déjà. */
+  const reprendreLeDepart = async (
+    cle: string,
+    quete: QueteGardee,
+    fil: FilDeQuete
+  ): Promise<void> => {
+    if (fil.occupe) return
+    const message = await messageDe(cle, quete)
+    if (fil.demande?.texte.split('\n')[0] === message.split('\n')[0])
+      return changerLaQuete(cle, quete.id, { aEnvoyer: undefined })
+    departs.add(quete.id)
+    try {
+      await envoyer(cle, quete.id, quete.fil!, message)
+    } finally {
+      departs.delete(quete.id)
+    }
+  }
+
+  /** Le rapport de la recette est là : la fiche dit ce qu'il a montré, et ses écarts deviennent des quêtes. */
+  const recevoir = async (projet: Projet, quete: QueteGardee): Promise<void> => {
+    const m = (await lireMemoire())[projet.cle] ?? VIERGE
+    let recue: RecetteRecue | undefined
+    // La fiche avant la mémoire : fermée entre les deux, l'app relit le même rapport et réécrit la même chose.
+    await surLaFiche(projet.cle, (texte) => {
+      recue = recevoirLaRecette({
+        texte,
+        suivi: m.recette ?? SUIVI_VIERGE,
+        fil: quete.fil!,
+        messages: deps.fils.messages(quete.fil!),
+        constructeurs: m.quetes.flatMap((q) => (q.fil && q.sorte !== 'recette' ? [q.fil] : [])),
+        le: jourDe(maintenant())
+      })
+      return recue.fiche
+    })
+    const { suivi, quetes, refusees } = recue!
+    if (refusees.length) console.warn(`[quêtes] ${projet.libelle}, non montrées :`, refusees)
+    await changer(projet.cle, (courant) => ({
+      recette: suivi,
+      remise: undefined,
+      abouti: false,
+      quetes: [
+        ...courant.quetes.map((q) =>
+          q.id === quete.id ? { ...q, choix: 'finie' as const, finieLe: maintenant() } : q
+        ),
+        ...quetes.map((q) => ({ ...q, proposeeLe: maintenant() }))
+      ]
+    }))
+  }
+
+  const rapportRendu = (fil: string): boolean =>
+    deps.fils
+      .messages(fil)
+      .some(
+        (m) =>
+          m.role === 'assistant' &&
+          [m.content ?? '', texteDesParties(m.parts ?? [])].some((t) => lireLaRecette(t) !== null)
+      )
+
   /** Relit le fil d'une quête lancée ; la relance si son projet s'enchaîne et qu'elle n'est pas finie. */
-  const suivre = async (projet: Projet, quete: QueteGardee, enchaine: boolean): Promise<void> => {
+  const suivre = async (
+    projet: Projet,
+    quete: QueteGardee,
+    enchaine: boolean,
+    lu: LectureDuProjet
+  ): Promise<void> => {
     if (!quete.fil || departs.has(quete.id)) return
     const noter = async (suite: Partial<QueteGardee>): Promise<void> => {
       if ('choix' in suite || suite.etat !== quete.etat || suite.reprises !== undefined)
@@ -685,10 +936,16 @@ export function creerQuetesProposees(deps: {
     }
     // Son fil supprimé, l'utilisateur n'en veut plus.
     if (!fil) return noter({ choix: 'ecartee' })
+    if (quete.aEnvoyer) return reprendreLeDepart(projet.cle, quete, fil)
+    // Une recette est finie quand son rapport est rendu, même s'il ne dit que des écarts.
+    if (quete.sorte === 'recette' && !fil.occupe && rapportRendu(quete.fil))
+      // Sans sa fiche, le rapport ne dit plus quelles promesses il juge : il attend qu'elle revienne.
+      return lu.texte === undefined ? noter({ etat: 'bloquee' }) : recevoir(projet, quete)
     const avancement = avancementDuFil(
       quete,
       fil,
-      projet.demandes.filter((d) => d.conversationId === quete.fil)
+      projet.demandes.filter((d) => d.conversationId === quete.fil),
+      lu
     )
     if (avancement === 'finie') return noter({ choix: 'finie', finieLe: maintenant() })
     if (avancement === 'en-cours' || avancement === 'a-toi') return noter({ etat: avancement })
@@ -699,16 +956,74 @@ export function creerQuetesProposees(deps: {
     await noter({ etat: 'en-cours', reprises: reprises + 1 })
     const reprise = await deps.fils.lancer(
       quete.fil,
-      messageDeReprise(avancement === 'sans-preuve')
+      messageDeReprise(quete, avancement === 'sans-preuve', lu)
     )
     if (!reprise.ok) await noter({ etat: 'bloquee', reprises: REPRISES_MAX })
+  }
+
+  /** Ajoute au chemin l'étape que la fiche réclame : l'allure avant de construire, la recette à la fin. */
+  const poserLEtape = async (cle: string, lu: LectureDuProjet): Promise<void> => {
+    const m = (await lireMemoire())[cle] ?? VIERGE
+    const restantes = ouvertes(m)
+    if (!lu.guide || m.abouti || restantes.some(eclaircitLeProjet)) return
+    const allure = m.quetes.find((q) => q.sorte === 'allure')
+    if (m.ne && lu.eclairci.pret && lu.allure.etat === 'due') {
+      if (!allure)
+        await changer(cle, ({ quetes }) => ({
+          quetes: [...quetes, { ...QUETE_ALLURE, proposeeLe: maintenant() }]
+        }))
+      // La maquette a disparu : les quêtes suivantes n'auraient plus de modèle.
+      else if (allure.choix === 'finie' || allure.choix === 'perimee')
+        await changerLaQuete(cle, allure.id, { choix: undefined, etat: undefined, reprises: 0 })
+      if (allure?.choix !== 'ecartee') return
+    } else if (allure && !allure.choix) await changerLaQuete(cle, allure.id, { choix: 'perimee' })
+    const suivi = m.recette ?? SUIVI_VIERGE
+    if (!aDesPromesses(lu) || etudeDue(m) || !recetteDue(lu.fiche, suivi, resteAFaire(restantes)))
+      return
+    const recette = queteDeRecette(suivi.passe + 1)
+    if (!m.quetes.some((q) => q.id === recette.id))
+      await changer(cle, ({ quetes }) => ({
+        quetes: [...quetes, { ...recette, proposeeLe: maintenant() }]
+      }))
+  }
+
+  /** Plus rien pour l'agent : l'utilisateur reçoit son projet là où il a écrit son idée. */
+  const remettre = async (cle: string, lu: LectureDuProjet): Promise<void> => {
+    const m = (await lireMemoire())[cle] ?? VIERGE
+    if (m.abouti || !aDesPromesses(lu) || etudeDue(m) || resteAFaire(ouvertes(m))) return
+    const suivi = m.recette ?? SUIVI_VIERGE
+    const { etat } = etatDuProjet(lu.fiche, suivi)
+    const texte = remiseFinale(lu.fiche, suivi)
+    if (!texte) return
+    if (m.remise !== etat) {
+      const recettes = m.quetes.filter((q) => q.sorte === 'recette').map((q) => q.fil)
+      const fil = [m.ne?.fil, recettes.at(-1)].find((f) => f && deps.fils.lire(f))
+      // Au milieu d'une réponse, elle se perdrait.
+      if (fil && deps.fils.lire(fil)?.occupe) return
+      if (fil)
+        deps.fils.dire(
+          fil,
+          etat === 'a-toi'
+            ? `${texte}\n\nEssaie, et écris ici ce qui marche ou non : je m’occupe de la suite.`
+            : texte
+        )
+    }
+    // Une idée née ici reste allumée : ce que l'utilisateur écrira ensuite avance seul aussi.
+    await changer(cle, () => ({
+      remise: etat,
+      abouti: true,
+      ...(etat === 'fini' && !m.ne ? { enchaine: false } : {})
+    }))
   }
 
   const avancerLeProjet = async (projet: Projet): Promise<void> => {
     const lire = async (): Promise<MemoireDuProjet> => (await lireMemoire())[projet.cle] ?? VIERGE
     const avant = await lire()
     for (const quete of avant.quetes.filter((q) => q.choix === 'prise'))
-      await suivre(projet, quete, avant.enchaine === true)
+      await suivre(projet, quete, avant.enchaine === true, await relireLeProjet(projet.cle))
+    const lu = await relireLeProjet(projet.cle)
+    await poserLEtape(projet.cle, lu)
+    await remettre(projet.cle, lu)
     const m = await lire()
     if (!m.enchaine || enCours === projet.cle || enAttente.has(projet.cle)) return
     for (const quete of aLancer(ouvertes(m))) {
@@ -716,7 +1031,13 @@ export function creerQuetesProposees(deps: {
       await partir(projet.cle, quete)
     }
     // Étudier un projet pendant qu'une quête le change décrirait un chantier.
-    if (ouvertes(await lire()).some((q) => q.choix === 'prise' || seLanceSeule(q))) return
+    if (resteAFaire(ouvertes(await lire()))) return
+    if (aDesPromesses(lu)) {
+      // Le chemin couvre déjà les promesses : c'est la recette, pas une autre étude, qui dit ce qui manque.
+      if (etudeDue(m) && (!m.echec || maintenant() - m.essaiLe >= REPOS_DU_CHEMIN_MS))
+        lancerLEtude(projet, false)
+      return
+    }
     const derniere = Math.max(0, ...finies(m).map((q) => q.finieLe ?? 0))
     if (m.etudieLe && m.etudieLe >= derniere) {
       if (m.abouti) await changer(projet.cle, () => ({ enchaine: false }))
@@ -731,12 +1052,19 @@ export function creerQuetesProposees(deps: {
       try {
         const notes = await lireMemoire()
         const suivis = Object.values(notes).some(
-          (m) => m.enchaine || m.quetes.some((q) => q.choix === 'prise')
+          (m) =>
+            (m.enchaine && !(m.ne && m.abouti)) ||
+            (m.recette && !m.abouti) ||
+            m.quetes.some((q) => q.choix === 'prise')
         )
         // La carte coûte une lecture du poste : rien en route, rien à relire.
         if (!suivis) return
         await deps.fils.prets
-        for (const projet of await projetsVivants()) await avancerLeProjet(projet)
+        for (const projet of await projetsVivants())
+          await avancerLeProjet(projet).catch((erreur: unknown) =>
+            // Un projet illisible ne retient pas les autres.
+            console.warn(`[quêtes] ${projet.libelle}, pas manqué, retenté au suivant :`, erreur)
+          )
       } catch (erreur) {
         console.warn('[quêtes] pas manqué, retenté au suivant :', erreur)
       } finally {
@@ -753,7 +1081,44 @@ export function creerQuetesProposees(deps: {
     const siennes = recalables(avant.quetes, message.fil)
     const enMain = siennes.some((q) => q.adoptee)
     if (message.passe === 'debut' && !siennes.length) return
-    if (message.texte.trim().length < MESSAGE_MIN && !(enMain && message.passe === 'fin')) return
+    const projetLu = await relireLeProjet(projet.cle)
+    // Les réponses données à l'entretien vont dans la fiche par son agent : en tirer aussi des quêtes ferait
+    // construire en double ce qu'il est en train de préciser.
+    if (
+      projetLu.guide &&
+      avant.quetes.some(
+        (q) =>
+          q.moment === 'eclaircir' &&
+          !q.adoptee &&
+          q.fil === message.fil &&
+          (q.choix === 'prise' || (q.choix === 'finie' && (q.finieLe ?? 0) >= message.ts))
+      )
+    )
+      return
+    const suivi = avant.recette ?? SUIVI_VIERGE
+    const aEssayer = aDesPromesses(projetLu)
+      ? etatDuProjet(projetLu.fiche, suivi).aToi.map((p) => p.id)
+      : []
+    // « ça marche » suffit là où la remise vient de demander un essai.
+    const attendSonEssai = aEssayer.length > 0 && avant.ne?.fil === message.fil
+    const courtMaisUtile = message.passe === 'fin' && (enMain || attendSonEssai)
+    if (message.texte.trim().length < MESSAGE_MIN && !courtMaisUtile) return
+    if (message.passe === 'fin') {
+      // Relu après un redémarrage, le même message ajouterait deux fois ses souhaits.
+      if ((avant.lus?.[message.fil] ?? 0) >= message.ts) return
+      await changer(
+        projet.cle,
+        ({ lus }) => ({
+          lus: Object.fromEntries([
+            ...Object.entries(lus ?? {})
+              .filter(([fil]) => fil !== message.fil)
+              .slice(1 - FILS_LUS_GARDES),
+            [message.fil, message.ts]
+          ])
+        }),
+        true
+      )
+    }
     let lu: RecalageLu | null = null
     try {
       const texte = await deps.situer(
@@ -773,7 +1138,16 @@ export function creerQuetesProposees(deps: {
             .slice(-40),
           message: message.texte,
           reponse,
-          prouvee: message.prouvee
+          prouvee: message.prouvee,
+          ...(projetLu.guide
+            ? {
+                promesses: projetLu.fiche.promesses.map(({ id, texte }) => ({
+                  id,
+                  texte,
+                  aEssayer: aEssayer.includes(id)
+                }))
+              }
+            : {})
         })
       )
       lu = lireLeRecalage(texte)
@@ -783,14 +1157,64 @@ export function creerQuetesProposees(deps: {
     }
     // Relu après l'appel : un clic a pu passer entre-temps.
     const m = await lire()
-    const { changements, neuves } = decider(lu ?? { quetes: [], neuves: [] }, message, m.quetes)
+    const { changements, neuves, promesses, essais } = decider(
+      lu ?? { quetes: [], neuves: [] },
+      { ...message, ...(projetLu.guide ? { eclairci: projetLu.eclairci.pret, aEssayer } : {}) },
+      m.quetes
+    )
+    const fiche = projetLu.guide && projetLu.texte !== undefined
+    const noteesPar = new Map<string, string>()
+    let recette = m.recette
+    const reparations: RecetteRecue['quetes'] = []
+    if (fiche && (neuves.length || promesses.length || essais.length))
+      await surLaFiche(projet.cle, (avantLui) => {
+        const le = jourDe(maintenant())
+        let texte = avantLui
+        for (const { id, texte: neuve, extrait } of promesses) {
+          const changee = changerUnePromesse(texte, id, neuve)
+          if (changee === undefined) continue
+          texte = ajouterUneDecision(
+            changee,
+            le,
+            `${id} ${neuve ? 'changée' : 'retirée'} : « ${extrait} »`
+          )
+        }
+        for (const { titre, promesse, extrait } of neuves) {
+          const ajoutee = promesse ? ajouterUnePromesse(texte, promesse) : undefined
+          if (ajoutee) noteesPar.set(titre, ajoutee.id)
+          texte = ajouterUneDecision(ajoutee?.texte ?? texte, le, `En plus : « ${extrait} »`)
+        }
+        for (const { id, marche, vu } of essais) {
+          const note = noterLEssaiDeLUtilisateur({
+            texte,
+            suivi: recette ?? SUIVI_VIERGE,
+            id,
+            marche,
+            vu,
+            le
+          })
+          if (!note) continue
+          texte = note.fiche
+          recette = note.suivi
+          // Déjà réparé et contrôlé dans ce tour : il ne reste qu'à le réessayer.
+          if (!message.prouvee) reparations.push(...note.quetes)
+        }
+        return texte
+      })
     const enAttenteDeLui = (q: QueteGardee): boolean =>
       message.passe === 'fin' &&
       q.choix === 'prise' &&
       q.adoptee === true &&
       q.fil === message.fil &&
       q.etat === 'en-cours'
-    if (!changements.length && !neuves.length && !m.quetes.some(enAttenteDeLui)) return
+    if (
+      !changements.length &&
+      !neuves.length &&
+      !promesses.length &&
+      !essais.length &&
+      !m.quetes.some(enAttenteDeLui)
+    )
+      return
     await changer(projet.cle, (courant) => {
       const quetes = courant.quetes.map((q): QueteGardee => {
         const c = changements.find((autre) => autre.id === q.id)
@@ -807,18 +1231,33 @@ export function creerQuetesProposees(deps: {
           }
         return enAttenteDeLui(q) ? { ...q, etat: 'a-toi' } : q
       })
-      const ajoutees = neuves.map(({ extrait, ...q }) => ({
-        ...q,
-        id: idDe(q.titre),
-        demande: { fil: message.fil, extrait },
-        proposeeLe: maintenant()
-      }))
+      const ajoutees: QueteGardee[] = [
+        ...neuves.map(({ extrait, titre, moment, pourquoi, etapes, effort }) => {
+          const promesse = noteesPar.get(titre)
+          return {
+            id: idDe(titre),
+            titre,
+            moment,
+            pourquoi,
+            etapes,
+            effort,
+            demande: { fil: message.fil, extrait },
+            ...(promesse ? { promesses: [promesse] } : {}),
+            proposeeLe: maintenant()
+          }
+        }),
+        ...reparations.map((q) => ({ ...q, proposeeLe: maintenant() }))
+      ]
+      // Une promesse neuve, changée ou essayée remet la fin en question, même sans quête de plus.
+      const ficheChangee =
+        fiche && (promesses.length > 0 || essais.length > 0 || noteesPar.size > 0)
       return {
         quetes: [...quetes, ...ajoutees],
-        ...(ajoutees.some(seLanceSeule) ? { abouti: false } : {})
+        ...(recette === m.recette ? {} : { recette }),
+        ...(ajoutees.some(seLanceSeule) || ficheChangee ? { abouti: false } : {}),
+        ...(ajoutees.some(seLanceSeule) ? { remise: undefined } : {})
       }
     })
-    deps.apresChangement?.()
   }
 
   const relireLesFils = async (): Promise<void> => {
@@ -861,6 +1300,7 @@ export function creerQuetesProposees(deps: {
           {
             fil,
             texte: redigerTexte(lu.demande!.texte).slice(0, MESSAGE_MAX),
+            ts: lu.demande!.ts,
             passe,
             prouvee: rangee?.statut === 'prouve',
             refusee: rangee?.statut === 'refuse'
@@ -896,6 +1336,30 @@ export function creerQuetesProposees(deps: {
   const relire = async (): Promise<ProjetAQuetes[]> => montrer(await projetsVivants())
 
   return {
+    naitre: async ({ conversationId, nom, dossier }) => {
+      const cle = canonicalProjectPath(dossier) ?? dossier
+      if ((await lireMemoire())[cle]?.ne) return
+      const le = maintenant()
+      await changer(cle, ({ quetes }) => ({
+        ne: { fil: conversationId, libelle: nom, le },
+        enchaine: true,
+        quetes: [
+          ...quetes,
+          {
+            ...QUETE_ECLAIRCIR,
+            proposeeLe: le,
+            choix: 'prise',
+            fil: conversationId,
+            etat: 'en-cours',
+            reprises: 0
+          }
+        ]
+      }))
+    },
+    chemin: async (cle) => {
+      const m = (await lireMemoire())[cle]
+      return m ? (await montrer([{ cle, libelle: basename(cle) }]))[0] : null
+    },
     ouvrir: async () => {
       await avancer()
       const projets = await projetsVivants()
@@ -921,7 +1385,16 @@ export function creerQuetesProposees(deps: {
     },
     enchainer: async (cle, oui) => {
       await connu(cle)
-      await changer(cle, () => ({ enchaine: oui, ...(oui ? { abouti: false } : {}) }))
+      await changer(cle, ({ quetes }) => ({
+        enchaine: oui,
+        // Rallumer, c'est vouloir aller au bout : une recette écartée redevient due.
+        ...(oui
+          ? {
+              abouti: false,
+              quetes: quetes.filter((q) => !(q.sorte === 'recette' && q.choix === 'ecartee'))
+            }
+          : {})
+      }))
       if (oui) await avancer()
       return relire()
     },

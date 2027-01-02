@@ -2,6 +2,8 @@ import { nomUtilisateurCourant } from '../profil/identite-utilisateur'
 import { registerConversationsIpc } from './conversations'
 import { registerCarteDesBesoinsIpc } from './carte-des-besoins'
 import { registerQuetesProposeesIpc } from './quetes-proposees'
+import { brancherLeChemin } from './guide-du-projet'
+import { surNaissanceDeProjet } from '../projets/naissance-du-projet'
 import {
   creerAppelDeLEtude,
   creerAppelDuRecalage,
@@ -334,6 +336,14 @@ export function registerConversationsEtBoardIpc(
           dernier: fil.messages.at(-1)
         }
       },
+      messages: (id) => os.conversations.get(id)?.messages ?? [],
+      dire: (id, texte) => {
+        // Fermée juste après l'écriture, l'app la referait au démarrage suivant.
+        if (os.conversations.get(id)?.messages.some((m) => m.content === texte)) return
+        os.conversations.append(id, { role: 'assistant', content: texte })
+        broadcast({ type: 'refresh', scope: 'conversations' })
+        broadcast({ type: 'refresh', scope: 'chat', convId: id })
+      },
       bouges: (depuis) =>
         os.conversations
           .list()
@@ -344,6 +354,16 @@ export function registerConversationsEtBoardIpc(
     seule: repriseDesFilsActive
   })
   registerQuetesProposeesIpc(quetesProposees)
+  surNaissanceDeProjet((projet) => {
+    quetesProposees
+      .naitre(projet)
+      .catch((erreur: unknown) => console.warn('[quêtes] naissance non gardée :', erreur))
+  })
+  // Le dossier du fil peut être sa copie de travail : le chemin est rangé sous celui du projet.
+  brancherLeChemin((id) => {
+    const fil = os.conversations.get(id)
+    return fil ? quetesProposees.chemin(groupeDe(fil, os.executionWorkspace).key) : null
+  })
   if (repriseDesFilsActive) app.once('before-quit', quetesProposees.demarrer())
   // Les RUN.md légers comparés au Board : le Board est lu, jamais changé.
   const mesureDesEcarts = creerMesureDesEcarts({

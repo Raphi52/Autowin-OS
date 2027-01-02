@@ -41,6 +41,10 @@ export interface QueteProposee {
   preuve?: { fichier: string; citation: string }
   /** Les mots de l'utilisateur qui l'ont fait naître, dans un fil ordinaire. */
   demande?: { fil: string; extrait: string }
+  /** Une étape que l'app pose elle-même : montrer l'allure, ou essayer le projet avant de le dire fini. */
+  sorte?: 'allure' | 'recette'
+  /** Les promesses de `PROJET.md` qu'elle sert : R1, R2… */
+  promesses?: string[]
   /** Elle est lancée, ou un fil ordinaire s'en est chargé : son fil, et où il en est. */
   suivi?: { fil: string; etat: EtatDuSuivi }
 }
@@ -57,8 +61,13 @@ export interface ProjetAQuetes {
   finies: number
   /** Ses quêtes se lancent sans clic, ensemble quand elles sont indépendantes. */
   enchaine: boolean
-  /** La dernière étude n'a plus rien trouvé à faire avant les idées en plus. */
+  /**
+   * Plus rien à faire avant les idées en plus. Un projet qui a des promesses n'y arrive qu'après sa
+   * recette ; les autres, quand l'étude ne trouve plus rien.
+   */
   abouti: boolean
+  /** Les promesses que seul l'utilisateur peut essayer. */
+  aEssayer?: number
   etude: 'jamais' | 'attente' | 'en-cours' | 'faite' | 'echec'
   etudieLe?: number
 }

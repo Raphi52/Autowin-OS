@@ -49,6 +49,11 @@ export function registerGuideDuProjetIpc({
   /** Vide sans dossier rangé : rien ne s'essaie dans le dossier partagé par les autres fils. */
   const dossierDe = (fil: string): string =>
     dossierDeTravailDuTour(os.conversations.get(fil)?.projectPath, '')
+  /** Le dossier du projet, pas la copie du fil : celle-ci s'arrête au dernier tour de ce fil. */
+  const dossierDuProjet = async (fil: string): Promise<string> => {
+    const dossier = dossierDe(fil)
+    return (dossier && (await lireLeChemin?.(fil, dossier))?.cle) || dossier
+  }
   const ficheDe = async (dossier: string): Promise<FicheDuProjet | null> => {
     const lu = dossier ? await readProjectFile(dossier, FICHIER_DU_PROJET) : null
     return lu?.ok ? lireLaFiche(lu.content) : null
@@ -61,7 +66,7 @@ export function registerGuideDuProjetIpc({
     const chemin = dossier ? await lireLeChemin?.(fil, dossier) : null
     return {
       chemin: chemin ?? null,
-      fiche: chemin ? await ficheDe(dossier) : null,
+      fiche: chemin ? await ficheDe(chemin.cle) : null,
       essai: essais.etat(fil)
     }
   })
@@ -71,7 +76,7 @@ export function registerGuideDuProjetIpc({
       assertTrustedRendererSender(event, PORTEE)
       const fil = guardString(brut, 'conversationId')
       const accepte = accord === undefined ? undefined : guardString(accord, 'accord')
-      const dossier = dossierDe(fil)
+      const dossier = await dossierDuProjet(fil)
       const fiche = await ficheDe(dossier)
       if (!fiche) throw new Error(`${FICHIER_DU_PROJET} est introuvable dans le dossier de ce fil`)
       return essais.demarrer(fil, dossier, fiche.essai, accepte)

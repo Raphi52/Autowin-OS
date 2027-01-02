@@ -4,6 +4,7 @@ import { MOMENTS, type ProjetAQuetes, type QueteProposee } from '../../../shared
 import { Glyphe } from '../apparence/icones'
 import { langueCourante } from '../langue'
 import { useTextesQuetesProposees } from '../textes-ecrans/quetes-proposees'
+import { masquerLeGuide, useGuideMasque } from './guide-masque'
 import './QuetesProposees.css'
 
 /** Une étude ou une quête dure des minutes : leur avancée se guette à ce rythme, et seulement pendant elles. */
@@ -179,8 +180,9 @@ export function QuetesProposees({ visible }: { visible: boolean }): React.JSX.El
     }
   }, [visible, occupe])
 
+  const projet = projets?.find((p) => p.cle === choisi) ?? projets?.[0]
+  const guideMasque = useGuideMasque(projet?.cle)
   if (!projets) return null
-  const projet = projets.find((p) => p.cle === choisi) ?? projets[0]
   if (!projet) return null
   const enEtude = projet.etude === 'en-cours' || projet.etude === 'attente'
   const gestes: Gestes = {
@@ -196,7 +198,9 @@ export function QuetesProposees({ visible }: { visible: boolean }): React.JSX.El
   const etat = enEtude
     ? t(projet.etude === 'attente' ? 'proposees.attente' : 'proposees.enCours')
     : projet.abouti
-      ? t('proposees.abouti')
+      ? projet.aEssayer
+        ? t('proposees.aEssayer', { n: projet.aEssayer })
+        : t('proposees.abouti')
       : premiere
         ? ''
         : projet.etude === 'faite'
@@ -260,6 +264,13 @@ export function QuetesProposees({ visible }: { visible: boolean }): React.JSX.El
         />
         {t('proposees.enchainer')}
       </label>
+      {guideMasque && (
+        <div className="quete-gestes">
+          <button type="button" onClick={() => masquerLeGuide(projet.cle, false)}>
+            {t('proposees.guide')}
+          </button>
+        </div>
+      )}
       {suivantes.length > 0 && (
         <details className="chemin-ensuite">
           <summary>{t('proposees.ensuite', { n: suivantes.length })}</summary>
