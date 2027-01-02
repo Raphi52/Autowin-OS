@@ -412,9 +412,16 @@ export function ChatView({
     setConvDensity,
     vueDesFils,
     setVueDesFils,
+    ongletDeLaListe,
+    setOngletDeLaListe,
     conversationsPaneWidth,
     setConversationsPaneWidth
   } = useAffichageDeLaListe({ repeindreLesFenetresVides })
+  const choisirOnglet = (choisi: typeof ongletDeLaListe): void => {
+    setOngletDeLaListe(choisi)
+    // La recherche montre les fils : la garder rendrait le clic sur « Quêtes » sans effet.
+    if (choisi === 'quetes') setConvQuery('')
+  }
   const [hasNewActivity, setHasNewActivity] = useState(false)
   /* Fil remonté : le saut vers le dernier message ne dépend pas d'une nouvelle activité. */
   const [scrolledAwayFromTail, setScrolledAwayFromTail] = useState(false)
@@ -1901,6 +1908,8 @@ export function ChatView({
         setVueDesFils={setVueDesFils}
         signalerFils={signalerFils}
         vueDesFils={vueDesFils}
+        ongletDeLaListe={ongletDeLaListe}
+        choisirOnglet={choisirOnglet}
         liensDeLots={liensDeLots}
       />
       {convMenu &&
@@ -2070,8 +2079,7 @@ export function ChatView({
           navigateurOuvert={navigateurOuvert}
           ouvrirDansLeNavigateur={ouvrirDansLeNavigateur}
           ouvrirLesQuetes={() => {
-            setConvQuery('')
-            setVueDesFils('quetes')
+            choisirOnglet('quetes')
             setListeTelOuverte(true)
           }}
           ongletDuFilOuvert={ongletDuFilOuvert}

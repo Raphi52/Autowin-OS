@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DemandeRecue } from '../../../main/board/demandes-entre-postes'
 import type { FilsDesCollegues } from '../../../shared/fils-partages'
 import { PanneauDesConversations } from './chat-view-panneau-liste'
-import type { VueDesFils } from './vue-des-fils'
+import type { OngletDeLaListe, VueDesFils } from './vue-des-fils'
 import {
   choisirCollegue,
   RELECTURE_DES_COLLEGUES_MS,
@@ -166,6 +166,7 @@ const importerChezMoi = vi.fn(async (_compte: string, _id: string, _nom: string)
 function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
   const [convQuery, setConvQuery] = useState('')
   const [vueDesFils, setVueDesFils] = useState<VueDesFils>('etat')
+  const [ongletDeLaListe, choisirOnglet] = useState<OngletDeLaListe>('fils')
   const rien = (): void => undefined
   const panneau = createElement(PanneauDesConversations, {
     activeId: 'conv-1',
@@ -211,6 +212,8 @@ function Banc({ newConv }: { newConv: () => void }): React.JSX.Element {
     setListeTelOuverte: rien,
     setSaisieCategorie: rien,
     setVueDesFils,
+    ongletDeLaListe,
+    choisirOnglet,
     signalerFils: rien,
     vueDesFils
   })

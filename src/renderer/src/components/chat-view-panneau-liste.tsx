@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { Glyphe, IconeGeste } from '../apparence/icones'
 import { VueMesuree } from './VueMesuree'
 import { texteFil, LIBELLE_FILTRE_STATUT } from './chat-view-outils'
@@ -11,12 +11,7 @@ import { OngletsDeLaListe } from './OngletsDeLaListe'
 import { PanneauQuetes } from './PanneauQuetes'
 import type { LienDeLot } from './chat-view-outils'
 import { DecisionsEnAttente } from './DecisionsEnAttente'
-import {
-  CLE_ONGLET_DE_LA_LISTE,
-  lireOngletDeLaListe,
-  type OngletDeLaListe,
-  type VueDesFils
-} from './vue-des-fils'
+import type { OngletDeLaListe, VueDesFils } from './vue-des-fils'
 import { vueChezLeCollegue } from './lots-chez-le-collegue'
 import {
   libelleDensite,
@@ -165,6 +160,8 @@ export function PanneauDesConversations({
   setVueDesFils,
   signalerFils,
   vueDesFils,
+  ongletDeLaListe,
+  choisirOnglet,
   liensDeLots
 }: {
   activeId: string | null
@@ -219,6 +216,8 @@ export function PanneauDesConversations({
   setVueDesFils: React.Dispatch<React.SetStateAction<VueDesFils>>
   signalerFils: (ids: readonly string[]) => void
   vueDesFils: VueDesFils
+  ongletDeLaListe: OngletDeLaListe
+  choisirOnglet: (onglet: OngletDeLaListe) => void
   liensDeLots: ReadonlyMap<string, LienDeLot>
 }): React.JSX.Element {
   // Le partage se relit tant que la liste est à l'écran : la vue du chat cachée la sort de l'écran.
@@ -229,16 +228,7 @@ export function PanneauDesConversations({
   // Le collègue choisi, s'il partage encore un fil ; sinon « Moi ».
   const collegue = donnees?.collegues.find((c) => c.compte === compte && c.fils.length > 0) ?? null
   // Une recherche vise les fils : elle rend la liste, même sous « Quêtes ».
-  const [onglet, setOnglet] = useState(() =>
-    lireOngletDeLaListe(window.localStorage.getItem(CLE_ONGLET_DE_LA_LISTE))
-  )
-  const enQuetes = onglet === 'quetes' && !collegue && !convQuery.trim()
-  const choisirOnglet = (choisi: OngletDeLaListe): void => {
-    window.localStorage.setItem(CLE_ONGLET_DE_LA_LISTE, choisi)
-    setOnglet(choisi)
-    // La recherche montre les fils : la garder rendrait le clic sur « Quêtes » sans effet.
-    if (choisi === 'quetes') setConvQuery('')
-  }
+  const enQuetes = ongletDeLaListe === 'quetes' && !collegue && !convQuery.trim()
   const nouveauChezLui = Boolean(
     collegue && selection?.nouveau && selection.compte === collegue.compte
   )

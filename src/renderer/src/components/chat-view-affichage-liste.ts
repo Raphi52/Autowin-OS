@@ -5,7 +5,14 @@ import {
   type DensiteConversation
 } from './chat-view-model'
 import type { Msg, Conv } from './chat-view-types'
-import { CLE_VUE_DES_FILS, lireVueDesFils, type VueDesFils } from './vue-des-fils'
+import {
+  CLE_ONGLET_DE_LA_LISTE,
+  CLE_VUE_DES_FILS,
+  lireOngletDeLaListe,
+  lireVueDesFils,
+  type OngletDeLaListe,
+  type VueDesFils
+} from './vue-des-fils'
 import { useClampDansFenetre } from './useClampDansFenetre'
 
 // Extrait de ChatView.tsx tel quel, sans changement de comportement.
@@ -87,6 +94,12 @@ export function useAffichageDeLaListe(ctx: AffichageDeLaListeCtx) {
   useEffect(() => {
     window.localStorage.setItem(CLE_VUE_DES_FILS, vueDesFils)
   }, [vueDesFils])
+  const [ongletDeLaListe, setOngletDeLaListe] = useState<OngletDeLaListe>(() =>
+    lireOngletDeLaListe(window.localStorage.getItem(CLE_ONGLET_DE_LA_LISTE))
+  )
+  useEffect(() => {
+    window.localStorage.setItem(CLE_ONGLET_DE_LA_LISTE, ongletDeLaListe)
+  }, [ongletDeLaListe])
   const [conversationsPaneWidth, setConversationsPaneWidth] = useState(() => {
     const saved = Number(window.localStorage.getItem('autowin.chat.conversationsPaneWidth'))
     return clampConversationPaneWidth(Number.isFinite(saved) && saved > 0 ? saved : 280)
@@ -105,6 +118,8 @@ export function useAffichageDeLaListe(ctx: AffichageDeLaListeCtx) {
     setConvDensity,
     vueDesFils,
     setVueDesFils,
+    ongletDeLaListe,
+    setOngletDeLaListe,
     conversationsPaneWidth,
     setConversationsPaneWidth
   }

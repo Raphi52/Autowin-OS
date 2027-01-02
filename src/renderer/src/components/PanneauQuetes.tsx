@@ -10,6 +10,7 @@ import type { LienDeLot } from './chat-view-outils'
 import type { Conv } from './chat-view-types'
 import { messageDErreur } from './equipe-demandes'
 import { lancerDansUnFilNeuf } from './lancer-une-quete'
+import { QuetesProposees } from './QuetesProposees'
 import { lancerLesVerifications } from './verification-du-board'
 import {
   appliquerLeGeste,
@@ -564,6 +565,7 @@ export function PanneauQuetes({
           </div>
         </section>
       )}
+      <QuetesProposees visible={visible} />
       {secondaires.length > 0 && (
         <section ref={classees} data-testid="quetes-secondaires">
           <h3>

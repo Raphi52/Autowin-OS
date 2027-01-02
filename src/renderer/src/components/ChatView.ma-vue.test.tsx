@@ -8,6 +8,7 @@ vi.mock('./Markdown', () => ({
 }))
 
 const { chatApi, installRafShim, mountChat } = await import('./ChatView.harness')
+const { lireLaFiche } = await import('../../../shared/fiche-projet')
 type Harness = Awaited<ReturnType<typeof mountChat>>
 
 /**
@@ -56,9 +57,10 @@ describe('ChatView — « Ma vue »', () => {
     fil('lu', 26 * 60 * MIN, 'D:\\Autowin'),
     fil('rate', 49 * 60 * MIN, 'D:\\Jeu', { lastAssistantStatus: 'failed' })
   ]
-  const monter = async (): Promise<void> => {
+  const monter = async (surplus = {}): Promise<void> => {
     h = await mountChat(
       chatApi({
+        ...surplus,
         conversations: vi.fn().mockResolvedValue(FILS),
         conversation: vi.fn(async (id: string) => FILS.find((f) => (f as { id: string }).id === id))
       })
@@ -196,6 +198,34 @@ describe('ChatView — « Ma vue »', () => {
 
     await act(async () => onglet('fils').click())
     expect(liste()[0][0]).toBe('Aujourd’hui')
+  })
+
+  it('le guide d’un fil ouvre l’onglet « Quêtes », sans changer le classement', async () => {
+    const quete = {
+      titre: 'La page d’accueil',
+      moment: 'bases',
+      suivi: { fil: 'lu', etat: 'en-cours' }
+    }
+    await monter({
+      guideLire: async () => ({
+        fiche: lireLaFiche('# Recettes\n\n## Réussi quand\n\n- R1 : Je cherche → je trouve\n'),
+        chemin: {
+          cle: 'D:\\Autowin',
+          quetes: [quete],
+          finies: 0,
+          enchaine: true,
+          abouti: false,
+          etude: 'faite'
+        },
+        essai: { statut: 'arrete', tourne: false, lignes: [] }
+      })
+    })
+    await act(async () => choix('jour').click())
+    await h!.click('[data-conversation-id="lu"] .conv-pick')
+    await act(async () => h!.container.querySelector<HTMLElement>('.guide-ouvrir')!.click())
+    await act(async () => h!.container.querySelector<HTMLElement>('.guide-lien')!.click())
+    expect(h!.container.querySelector('[data-testid="conv-quetes"]')).not.toBeNull()
+    expect(choix('jour').getAttribute('aria-checked')).toBe('true')
   })
 
   it('un groupe se replie, garde son compte, et une recherche montre quand même ses fils', async () => {
