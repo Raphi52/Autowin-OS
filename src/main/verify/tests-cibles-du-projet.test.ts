@@ -276,6 +276,38 @@ describe('tests ciblés déclarés par un projet sans vitest', () => {
     }
   })
 
+  it('tests ciblés d’un lot qui avancent : ils finissent au-delà de l’ancienne limite fixe', async () => {
+    vi.stubEnv('AUTOWIN_VERIFY_TIMEOUT_MS', '20000')
+    try {
+      const repo = declarant({
+        'cibles.mjs': `import { writeFileSync } from 'node:fs'
+let ligne = 0
+const avance = setInterval(() => {
+  console.log('test ' + ++ligne)
+  if (ligne < 50) return
+  clearInterval(avance)
+  writeFileSync(process.argv[3], '{"couvertures":{"jeu.gd":["tests/test_jeu.gd"]}}')
+}, 500)
+`
+      })
+      const { bus } = await banc(repo)
+      const v = await bus.verifierAvantPublication(repo, ['jeu.gd'], ['fil-lot'])
+      expect(v, JSON.stringify(v)).toMatchObject({ statut: 'vert', testsCibles: true })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('leurs bornes par défaut : 20 min de silence, 90 min en tout', async () => {
+    const repo = declarant()
+    const { bus } = await banc(repo)
+    const lancer = vi.spyOn(bus, 'spawnVerify')
+    await bus.verifierAvantPublication(repo, ['jeu.gd'], ['fil-lot'])
+    expect(lancer.mock.calls.map((appel) => appel.at(-1))).toEqual([
+      { silenceMs: 20 * 60_000, totalMs: 90 * 60_000 }
+    ])
+  })
+
   it('un dépôt vitest qui porterait ce script garde ses tests concernés', async () => {
     const repo = depot({ test: 'vitest run', 'test:cibles': 'node -e "process.exit(1)"' })
     const { bus } = await banc(repo)

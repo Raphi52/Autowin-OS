@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AppCommandBus } from '../commands/commands'
 import type { PlafondParSilence } from '../commands/verification'
+import { verifyTimeoutMs } from '../commands/verify-command'
 import { supprimerArbreAsync } from '../fichiers/fs-supprimer'
 import type { VerificationAvantPublication } from '../runs/run-autoclose'
 import { chronometrer } from './passages-de-controle'
@@ -46,13 +47,23 @@ async function lireLeRapport(chemin: string): Promise<Rapport | undefined> {
   }
 }
 
+/**
+ * Les bornes de l'entrée d'un lot : 20 min de silence, 90 min en tout. Une durée fixe de 10 min coupait, sur un
+ * poste chargé, des tests verts qui avançaient encore, et le lot retenait tous ceux qui l'attendaient. Le
+ * silence dépasse le plus long test d'un seul tenant mesuré dans un projet (877 s) : il n'écrit qu'à sa fin.
+ */
+const bornesALEntreeDUnLot = (): PlafondParSilence => ({
+  silenceMs: 2 * verifyTimeoutMs(),
+  totalMs: 9 * verifyTimeoutMs()
+})
+
 /** `undefined` : le projet ne déclare pas de tests ciblés, la suite entière reste due. */
 export async function testsCiblesDuProjet(
   bus: AppCommandBus,
   repo: string,
   fichiers: readonly string[],
-  /** Bornes de la suite de fin de plan ; absentes, le plafond des contrôles d'envoi. */
-  plafond?: PlafondParSilence
+  /** La suite de fin de plan passe les siennes. */
+  plafond: PlafondParSilence = bornesALEntreeDUnLot()
 ): Promise<VerificationAvantPublication | undefined> {
   if (!scriptsDeclares(repo)?.[SCRIPT_DES_TESTS_CIBLES]?.trim()) return undefined
   const commande = `npm run ${SCRIPT_DES_TESTS_CIBLES}`
