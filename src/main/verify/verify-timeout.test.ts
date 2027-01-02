@@ -76,6 +76,36 @@ describe('verify — une attente sans plafond est un blocage, pas une attente', 
     expect(resteAvantPlafond(600_000, 600_000, attente(9_999_999))).toBe(ATTENTE_MAX_MS)
   })
 
+  // 20 min d'attente annoncées pour une borne de 3 s : déduite sans fin, elle laisserait tourner la suite.
+  it('un plafond par silence déduit l’attente jusqu’à la valeur de sa borne totale, pas plus', async () => {
+    const racine = projetQuiNeRendJamaisLaMain()
+    const jouer = (fin: number): ReturnType<AppCommandBus['spawnVerify']> =>
+      busSur(racine).spawnVerify(
+        [
+          'node',
+          script(
+            racine,
+            `console.log('[places de tests] départ de Godot [1200000 ms]')
+setInterval(()=>console.log('encore'),100);setTimeout(()=>process.exit(0),${fin})`
+          )
+        ],
+        racine,
+        'suite',
+        undefined,
+        undefined,
+        undefined,
+        { silenceMs: 3_000, totalMs: 3_000 }
+      )
+    expect((await jouer(4_500)).exitCode).toBe(0)
+    expect((await jouer(20_000)).coupure).toContain('borne totale')
+  }, 30_000)
+
+  it('une suite de deux heures se voit déduire cinquante minutes d’attente, pas dix', () => {
+    const deuxHeures = 2 * 60 * 60_000
+    const attente = '[places de tests] départ de Godot [3000000 ms]'
+    expect(resteAvantPlafond(deuxHeures, deuxHeures, attente, deuxHeures)).toBe(3_000_000)
+  })
+
   // Une ligne toutes les 300 ms pendant 3 s : au-delà du silence permis (1,5 s), jamais muette aussi longtemps.
   const BAVARDE =
     'let n=0;const t=setInterval(()=>{console.log(n);if(++n===10)clearInterval(t)},300)'

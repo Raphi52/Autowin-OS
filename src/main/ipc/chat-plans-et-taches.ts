@@ -6,6 +6,7 @@ import type { RunPilotChat } from '../chat/run-pilot-chat'
 import type { DepartRetenu } from '../chat/retenue-des-departs'
 import type { RoleBinding } from '../profil/roles'
 import type { Attachment } from '../providers/types'
+import type { PlanDeLots } from '../../shared/plan-de-lots'
 import { lancerSansAttendre } from '../chat/lancer-sans-attendre'
 import { demarrerPointEntreeLocal } from '../app/point-entree-local'
 import { creerRelanceurSurDisque, type RelanceurTachesDeFond } from '../chat/relance-taches-de-fond'
@@ -18,7 +19,12 @@ import { fournisseurDuFil, modeleEffectifSousAgents } from '../chat/modele-de-co
 import { laNuitTient } from '../task-manager/suite-de-nuit'
 import { tacheDeJugementDuPlan } from '../orchestration/jugement-du-plan'
 import { jugerPlan } from '../commands/jugement-plan'
-import { jouerLaSuiteComplete } from '../orchestration/suite-complete-du-plan'
+import { controleCommun } from '../orchestration/controle-commun-des-plans'
+import {
+  jouerLaSuiteComplete,
+  type IssueDeSuiteComplete
+} from '../orchestration/suite-complete-du-plan'
+import { declareVitest } from '../verify/projet-de-tests'
 import {
   dossierDuFilOuvertPar,
   lireReglageCopieParFil
@@ -284,27 +290,51 @@ export function demarrerLesPlansEtLesTaches(
    * le dossier du chef ; lancé par la MÊME capacité que `chat_send` (hors du devis du tour appelant) ;
    * comptes rendus par le journal des messages entre fils, l'expéditeur étant le fil du lot.
    */
+  const jouerPourLesPlans = async (
+    dossier: string | undefined,
+    plans: readonly PlanDeLots[]
+  ): Promise<IssueDeSuiteComplete> => {
+    const filDuRun = new Map(
+      os.getWorktreeActivity().map((agent) => [agent.agentId, agent.conversationId])
+    )
+    const filsParPlan = plans.map((plan) => plan.lots.flatMap((lot) => (lot.fil ? [lot.fil] : [])))
+    const chefs = [...new Set(plans.map((plan) => plan.chef))]
+    const issue = await jouerLaSuiteComplete(
+      bus,
+      dossier,
+      Math.min(...plans.map((plan) => plan.creeLe)),
+      // Un plan sans fil ne dit pas ce qu'il a changé : aucun fil, donc la suite entière pour tous.
+      filsParPlan.every((fils) => fils.length) ? [...new Set(filsParPlan.flat())] : [],
+      undefined,
+      (run) => filDuRun.get(run),
+      { chefs, laNuitRattrape: laNuitRattrape(dossier) }
+    )
+    return plans.length > 1
+      ? {
+          ...issue,
+          detail: `${issue.detail} Contrôle commun à ${plans.length} plans (chefs : ${chefs.join(', ')}) : un rouge peut venir d’un autre.`
+        }
+      : issue
+  }
+  const controleFinal = controleCommun<{ dossier: string; plan: PlanDeLots }, IssueDeSuiteComplete>(
+    (demandes) =>
+      jouerPourLesPlans(
+        demandes[0].dossier,
+        demandes.map((demande) => demande.plan)
+      )
+  )
   const coordinateurDesPlans = new CoordinateurDesPlans({
     jugerPlan: (plan) =>
       os.executionSupervisor.runOutsideCurrent(() =>
         jugerPlan(bus, plan.chef, tacheDeJugementDuPlan(plan))
       ),
-    jouerSuiteComplete: (plan, dossier) => {
-      const filDuRun = new Map(
-        os.getWorktreeActivity().map((agent) => [agent.agentId, agent.conversationId])
-      )
-      return os.executionSupervisor.runOutsideCurrent(() =>
-        jouerLaSuiteComplete(
-          bus,
-          dossier,
-          plan.creeLe,
-          plan.lots.flatMap((lot) => (lot.fil ? [lot.fil] : [])),
-          undefined,
-          (run) => filDuRun.get(run),
-          { chef: plan.chef, laNuitRattrape: laNuitRattrape(dossier) }
-        )
-      )
-    },
+    // Avec vitest, chaque plan joue les tests liés à ses seuls fichiers, et ses rouges se comparent à son départ.
+    jouerSuiteComplete: (plan, dossier) =>
+      os.executionSupervisor.runOutsideCurrent(() =>
+        !dossier || declareVitest(dossier)
+          ? jouerPourLesPlans(dossier, [plan])
+          : controleFinal(cleDuProjet(dossier), { dossier, plan })
+      ),
     ...filsDuPlan(os, bus),
     annoncer: annoncerDansLeFil,
     // Lot à branche : sa copie git, dans le dépôt du plan, rangée dans les données de l'app.

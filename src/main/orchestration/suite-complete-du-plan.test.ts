@@ -609,7 +609,7 @@ writeFileSync(versLeRapport, JSON.stringify({ couvertures: Object.fromEntries(fi
       (run) => (run === 'run-chef-1' ? 'conv-9' : undefined),
       {
         laNuitRattrape: true,
-        chef: 'conv-9'
+        chefs: ['conv-9']
       }
     )
     expect(m.passages[0].cible).toEqual(['src/a.test.ts', 'src/b.test.ts', 'src/x.test.ts'])
@@ -618,7 +618,7 @@ writeFileSync(versLeRapport, JSON.stringify({ couvertures: Object.fromEntries(fi
 
   it('un chef sans commit n’est pas un manque ; des lots sans commit le restent', async () => {
     const lot = { message: 'fix: un lot (conv-1)', fichiers: { 'src/x.test.ts': '\n' } }
-    const contexte = { laNuitRattrape: true, chef: 'conv-9' }
+    const contexte = { laNuitRattrape: true, chefs: ['conv-9'] }
     const sansChef = await planVitest([lot]).jouer(['conv-1'], undefined, contexte)
     expect(sansChef.detail).not.toMatch(/conv-9|aucun commit/i)
 

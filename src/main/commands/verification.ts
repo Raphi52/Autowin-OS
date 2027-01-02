@@ -544,7 +544,14 @@ export async function spawnVerify(
       typeof plafond === 'number' ? { silenceMs: plafond, totalMs: plafond } : plafond
     const auPlafond = (): void => {
       const ecrit = sortie()
-      const resteEnTout = resteAvantPlafond(totalMs, Date.now() - debut, ecrit)
+      // Une suite de deux heures peut attendre son tour bien plus de 10 min, derrière d'autres aussi longues
+      // qu'elle : cette attente n'use pas son temps de test.
+      const resteEnTout = resteAvantPlafond(
+        totalMs,
+        Date.now() - debut,
+        ecrit,
+        typeof plafond === 'number' ? undefined : totalMs
+      )
       const reste = Math.min(
         resteAvantPlafond(silenceMs, Date.now() - derniereSortie, ecrit),
         resteEnTout

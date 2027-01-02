@@ -60,8 +60,8 @@ export const PLAFOND_MAX_D_UNE_SELECTION_MS = 2 * 60 * 60_000
 export const PLAFOND_SUITE_COMPLETE_MS = 4 * 60 * 60_000
 
 export interface ContexteDuPlan {
-  /** Le fil chef : ses commits sont du travail du plan, mais ne prouvent rien de celui des lots. */
-  chef?: string
+  /** Les fils chefs : leurs commits sont du travail du plan, mais ne prouvent rien de celui des lots. */
+  chefs?: readonly string[]
   /** La suite de nuit joue ce projet en entier, et son dernier passage est vert (`laNuitTient`). */
   laNuitRattrape?: boolean
   /**
@@ -144,7 +144,7 @@ export async function jouerLaSuiteComplete(
   entiere?: SuiteEntiereDemandee,
   /** Le fil d'un run : l'app commite un lot sous `agent <run>`, sans nommer son fil. */
   filDuRun: (run: string) => string | undefined = () => undefined,
-  { chef, laNuitRattrape = false, nodeDeLApp = () => ouvrirNodeDeLApp() }: ContexteDuPlan = {}
+  { chefs = [], laNuitRattrape = false, nodeDeLApp = () => ouvrirNodeDeLApp() }: ContexteDuPlan = {}
 ): Promise<IssueDeSuiteComplete> {
   if (!repo) return { etat: 'sans-objet', detail: 'Le plan n’est rangé dans aucun projet.' }
   if (projetsAJouer(repo).length === 0)
@@ -164,7 +164,7 @@ export async function jouerLaSuiteComplete(
     if (projets.length === 0) return indisponible('la branche réunie ne déclare plus aucune suite')
     const portee: Portee = entiere
       ? { suiteEntiere: entiere.motif }
-      : await porteeDuPlan(copie.chemin, commit, creeLe, fils, filDuRun, chef)
+      : await porteeDuPlan(copie.chemin, commit, creeLe, fils, filDuRun, chefs)
     const details: string[] = 'fichiers' in portee ? [portee.resume] : []
     let joues = 0
     for (const projet of projets) {
@@ -216,7 +216,7 @@ async function porteeDuPlan(
   creeLe: number,
   fils: readonly string[],
   filDuRun: (run: string) => string | undefined,
-  chef: string | undefined
+  chefs: readonly string[]
 ): Promise<Portee> {
   if (!fils.length) return { suiteEntiere: 'aucun lot du plan n’a de fil' }
   const avant = await commitDAvantLePlan(copie, creeLe, commit)
@@ -229,7 +229,7 @@ async function porteeDuPlan(
     '--name-only',
     '--format=%x00%s',
     '-F',
-    ...[...fils, ...(chef ? [chef] : []), 'agent '].map((motif) => `--grep=${motif}`),
+    ...[...fils, ...chefs, 'agent '].map((motif) => `--grep=${motif}`),
     avant ? `${avant}..${commit}` : commit
   )
   const fichiers = new Set<string>()
@@ -249,7 +249,7 @@ async function porteeDuPlan(
     const siens = marque.filter((m) => fils.includes(m))
     if (run && !filDuCommit) sansFil++
     else if (siens.length) commits++
-    else if (chef && marque.includes(chef)) duChef++
+    else if (marque.some((m) => chefs.includes(m))) duChef++
     else continue
     for (const fil of siens) retrouves.add(fil)
     for (const nom of noms) if (nom.trim()) fichiers.add(nom.trim())

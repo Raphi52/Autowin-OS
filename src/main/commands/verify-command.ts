@@ -89,8 +89,13 @@ export function verifyTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
  * Ce qu'il reste avant le plafond, sans compter l'attente d'une place dans la file des tests du poste :
  * attendre son tour n'est pas être bloqué. Cette attente est bornée, car n'importe quel test peut en écrire la ligne.
  */
-export function resteAvantPlafond(plafond: number, ecouleMs: number, sortie: string): number {
-  return plafond + Math.min(attenteDansLaSortie(sortie), ATTENTE_MAX_MS) - ecouleMs
+export function resteAvantPlafond(
+  plafond: number,
+  ecouleMs: number,
+  sortie: string,
+  attenteMaxMs = ATTENTE_MAX_MS
+): number {
+  return plafond + Math.min(attenteDansLaSortie(sortie), attenteMaxMs) - ecouleMs
 }
 
 /**

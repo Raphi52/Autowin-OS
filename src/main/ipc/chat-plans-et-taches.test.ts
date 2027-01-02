@@ -267,8 +267,31 @@ describe('le coordinateur des plans', () => {
     expect(d.suite).toHaveBeenCalledOnce()
     const [, dossier, depuis, fils, , filDuRun, contexte] = d.suite.mock.calls[0]!
     expect([dossier, depuis, fils]).toEqual(['dossier', 7, ['conv-lot']])
-    expect(contexte).toEqual({ chef: 'conv-chef', laNuitRattrape: false })
+    expect(contexte).toEqual({ chefs: ['conv-chef'], laNuitRattrape: false })
     expect((filDuRun as (run: string) => unknown)('run-1')).toBe('conv-lot')
+  })
+
+  it('sans vitest, les plans qui attendent leur contrôle final en partagent un seul, et il couvre tous leurs fils', async () => {
+    const { plans } = monter()
+    const finir: ((issue: unknown) => void)[] = []
+    d.suite.mockImplementation(() => new Promise((ok) => finir.push(ok)) as never)
+    const jouer = (chef: string, creeLe: number): Promise<unknown> =>
+      plans.jouerSuiteComplete!({ chef, creeLe, lots: [{ fil: `lot-${chef}` }] } as never, racine)
+    try {
+      const issues = [jouer('a', 9), jouer('b', 8), jouer('c', 5)]
+      await vi.waitFor(() => expect(finir).toHaveLength(1))
+      finir[0]({ etat: 'verte', detail: 'premier.' })
+      await vi.waitFor(() => expect(finir).toHaveLength(2))
+      const [, , depuis, fils, , , contexte] = d.suite.mock.calls[1]!
+      expect([depuis, fils]).toEqual([5, ['lot-b', 'lot-c']])
+      expect(contexte).toMatchObject({ chefs: ['b', 'c'] })
+      finir[1]({ etat: 'rouge', detail: 'test_x.' })
+      const [seul, ...groupe] = (await Promise.all(issues)) as { detail: string }[]
+      expect(seul.detail).toBe('premier.')
+      for (const issue of groupe) expect(issue.detail).toMatch(/commun à 2 plans \(chefs : b, c\)/)
+    } finally {
+      d.suite.mockReset()
+    }
   })
 
   const nuitRattrape = async (taches: TaskStore, dossier = racine): Promise<unknown> => {
