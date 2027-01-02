@@ -7,6 +7,7 @@ import { parsePorcelainPaths, type VerificationAvantPublication } from '../runs/
 import { controlerAvantPublication } from '../verify/controles-de-publication'
 import { seuleDocumentationNonTestee } from '../verify/documentation-non-testee'
 import { typerCeQuiPart, type Typeur } from '../verify/typage-avant-publication'
+import { surveillerReferencesGit } from './surveillance-references-git'
 
 /**
  * LE CONTRÔLE DE CE QUI ENTRE VRAIMENT dans la base à la fin d'un run.
@@ -39,6 +40,8 @@ export type ControlerUnArbre = (entree: {
   fichiers: string[]
   /** Les fils dont le travail entre, s'ils sont TOUS connus (`bus.verifierAvantPublication`). */
   fils?: readonly string[]
+  /** Levé quand ce contrôle ne sert plus à rien : ses tests sont tués, et son verdict n'est pas lu. */
+  arret?: AbortSignal
 }) => Promise<VerdictDUnArbre>
 
 export type IssueDuControleDeFusion =
@@ -140,17 +143,14 @@ export async function controlerLaFusionDuRun(entree: {
     }
     if (fichiers.length === 0) return { etat: 'sans-controle' }
 
-    let verdict: VerdictDUnArbre
-    try {
-      verdict = await entree.controler({
-        repo: entree.repo,
-        base,
-        arbre,
-        fichiers,
-        ...(entree.fils ? { fils: entree.fils } : {})
-      })
-    } catch (erreur) {
-      verdict = { statut: 'indisponible', detail: messageDe(erreur) }
+    const surArbre = { repo: entree.repo, base, arbre, fichiers }
+    const verdict = await controlerTantQueLeTravailManque(entree, base, photo, (arret) =>
+      entree.controler({ ...surArbre, ...(entree.fils ? { fils: entree.fils } : {}), arret })
+    )
+    if (!verdict) {
+      // La base est relue en tête de boucle : si elle a reculé entre-temps, rien n'entre sans contrôle.
+      essai--
+      continue
     }
     if (verdict.statut === 'rouge') {
       return {
@@ -175,6 +175,55 @@ export async function controlerLaFusionDuRun(entree: {
     reason: 'base-in-progress',
     files: fichiers,
     detail: 'La base a avancé pendant chaque contrôle de la fusion : elle sera recontrôlée.'
+  }
+}
+
+/**
+ * Le verdict de `lancer`, ou `undefined` si le travail est entré dans la base entre-temps (poussé par le fil
+ * lui-même, puis reçu par le dossier local) : ce contrôle est alors arrêté, au lieu de tenir la file et une
+ * place de tests pour rien. Une base qui avance sans ce travail, ou illisible, n'arrête rien.
+ */
+async function controlerTantQueLeTravailManque(
+  entree: { repo: string; conflictStrategy?: 'ours' | 'theirs' },
+  base: string,
+  photo: string,
+  lancer: (arret: AbortSignal) => Promise<VerdictDUnArbre>
+): Promise<VerdictDUnArbre | undefined> {
+  const { repo } = entree
+  const arret = new AbortController()
+  let fini = false
+  let vue = base
+  const relireLaBase = async (): Promise<void> => {
+    if (fini) return
+    const actuelle = (await gitHorsFil(['rev-parse', '--verify', 'HEAD^{commit}'], repo)).trim()
+    if (actuelle === vue) return
+    const arbre = await arbreFusionne(repo, actuelle, photo, entree.conflictStrategy)
+    const entre = arbre && (await fichiersChanges(repo, actuelle, arbre)).length === 0
+    vue = actuelle
+    if (entre && !fini) {
+      fini = true
+      arret.abort()
+    }
+  }
+  let releve = Promise.resolve()
+  const relire = (): void => {
+    releve = releve.then(relireLaBase).catch((erreur: unknown) => {
+      console.warn('[contrôle de la fusion] base illisible, le contrôle continue :', erreur)
+    })
+  }
+  const cesser = surveillerReferencesGit(repo, relire)
+  // La base a pu avancer avant que la surveillance ne commence.
+  relire()
+  try {
+    const verdict = await lancer(arret.signal).catch((erreur: unknown): VerdictDUnArbre => ({
+      statut: 'indisponible',
+      detail: messageDe(erreur)
+    }))
+    return arret.signal.aborted ? undefined : verdict
+  } finally {
+    fini = true
+    cesser?.()
+    await releve
   }
 }
 
@@ -314,11 +363,13 @@ export function controleurCommunDUnArbre(entree: {
   verifier: (
     racine: string,
     fichiers: readonly string[],
-    fils?: readonly string[]
+    fils?: readonly string[],
+    arret?: AbortSignal
   ) => Promise<VerificationAvantPublication>
 }): ControlerUnArbre {
-  return async ({ repo, base, arbre, fichiers, fils }) => {
+  return async ({ repo, base, arbre, fichiers, fils, arret }) => {
     const ouvrir = async (): Promise<CopieDeBase> => {
+      arret?.throwIfAborted()
       const copie = await ouvrirCopieDeBase(repo, undefined, base)
       try {
         await gitHorsFil(['read-tree', '-m', '-u', 'HEAD', arbre], copie.chemin)
@@ -351,7 +402,7 @@ export function controleurCommunDUnArbre(entree: {
           }
         }
         try {
-          return await entree.verifier(copie.chemin, fichiers, fils)
+          return await entree.verifier(copie.chemin, fichiers, fils, arret)
         } finally {
           await copie.fermer()
         }

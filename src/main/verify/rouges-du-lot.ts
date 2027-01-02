@@ -25,12 +25,13 @@ export async function rougesDuLot(entree: {
   echec: Echec
   /** Le verdict si aucun rouge n'est dû au lot. */
   sinon: VerificationAvantPublication
+  arret?: AbortSignal
 }): Promise<VerificationAvantPublication> {
-  const { bus, repo, fichiers, echec, sinon } = entree
+  const { bus, repo, fichiers, echec, sinon, arret } = entree
   const rouges = echec.testsEnEchec
   if (!rouges.length || sinon.statut !== 'vert') return echec
 
-  const encore = await rougesParmi(bus, repo, rouges)
+  const encore = await rougesParmi(bus, repo, rouges, arret)
   if (!encore) return echec
   const calmes = rouges.filter((test) => !encore.includes(test))
   const instables = calmes.length ? { instablesSousCharge: calmes } : {}
@@ -39,7 +40,8 @@ export async function rougesDuLot(entree: {
   const dejaRouges = await rougesDansLaBase(
     bus,
     repo,
-    encore.filter((test) => !fichiers.includes(test))
+    encore.filter((test) => !fichiers.includes(test)),
+    arret
   )
   const duLot = encore.filter((test) => !dejaRouges.includes(test))
   if (!duLot.length) return { ...sinon, ...instables, dejaRouges }
@@ -57,9 +59,10 @@ export async function rougesDuLot(entree: {
 async function rougesParmi(
   bus: AppCommandBus,
   racine: string,
-  tests: readonly string[]
+  tests: readonly string[],
+  arret: AbortSignal | undefined
 ): Promise<string[] | undefined> {
-  const v = await testsCiblesDuProjet(bus, racine, tests)
+  const v = await testsCiblesDuProjet(bus, racine, tests, undefined, undefined, arret)
   if (v?.statut === 'echec' && v.testsEnEchec.length)
     return tests.filter((test) => v.testsEnEchec.includes(test))
   // Un vert ne vaut que si chacun a été joué.
@@ -70,13 +73,14 @@ async function rougesParmi(
 async function rougesDansLaBase(
   bus: AppCommandBus,
   repo: string,
-  tests: readonly string[]
+  tests: readonly string[],
+  arret: AbortSignal | undefined
 ): Promise<string[]> {
   if (!tests.length) return []
   try {
     const base = await ouvrirCopieDeBase(repo)
     try {
-      return (await rougesParmi(bus, base.chemin, tests)) ?? []
+      return (await rougesParmi(bus, base.chemin, tests, arret)) ?? []
     } finally {
       await base.fermer()
     }

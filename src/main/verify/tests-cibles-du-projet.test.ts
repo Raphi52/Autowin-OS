@@ -349,14 +349,14 @@ const avance = setInterval(() => {
  * `ipc/chat-plans-et-taches.test.ts`.
  */
 describe('branchements de l’app', () => {
-  it('le contrôle d’une fusion transmet les fils à la vérification', () => {
+  it('le contrôle d’une fusion transmet les fils et le signal d’arrêt à la vérification', () => {
     const verifier = option(
       appelUnique(lireLeCode('src/main/index.ts'), 'controleurCommunDUnArbre'),
       'verifier'
     ) as ts.ArrowFunction
     const recus = verifier.parameters.map((p) => p.name.getText())
     const appel = appelUnique(verifier, 'bus.verifierAvantPublication')
-    expect(recus).toHaveLength(3)
+    expect(recus).toHaveLength(4)
     expect(appel.arguments!.map((a) => a.getText())).toEqual(recus)
   })
 

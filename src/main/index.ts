@@ -1164,7 +1164,8 @@ bus.signalDuTour = (conversationId) => activeChatTurns.get(conversationId)?.cont
 os.brancherLeControleDeFusion(
   controleurCommunDUnArbre({
     typer: typeurTsc(process.execPath),
-    verifier: (racine, fichiers, fils) => bus.verifierAvantPublication(racine, fichiers, fils)
+    verifier: (racine, fichiers, fils, arret) =>
+      bus.verifierAvantPublication(racine, fichiers, fils, arret)
   })
 )
 /**

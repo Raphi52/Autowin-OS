@@ -70,7 +70,9 @@ export async function testsCiblesDuProjet(
   imputer?: (
     echec: EchecDesTests,
     sinon: VerificationAvantPublication
-  ) => Promise<VerificationAvantPublication>
+  ) => Promise<VerificationAvantPublication>,
+  /** Tue la commande en cours ; son verdict ne se lit pas. */
+  arret?: AbortSignal
 ): Promise<VerificationAvantPublication | undefined> {
   if (!scriptsDeclares(repo)?.[SCRIPT_DES_TESTS_CIBLES]?.trim()) return undefined
   const commande = `npm run ${SCRIPT_DES_TESTS_CIBLES}`
@@ -85,7 +87,7 @@ export async function testsCiblesDuProjet(
         repo,
         commande,
         undefined,
-        undefined,
+        arret,
         join(repo, 'node_modules', '.bin'),
         plafond
       )

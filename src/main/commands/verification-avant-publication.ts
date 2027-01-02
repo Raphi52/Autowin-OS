@@ -73,11 +73,13 @@ export async function verifierAvantPublication(
   repo: string,
   fichiers: readonly string[],
   /** Les fils dont le travail entre ; absent, rien ne dit que c'est celui d'un lot. */
-  fils?: readonly string[]
+  fils?: readonly string[],
+  /** Ce contrôle ne sert plus : les tests en cours sont tués, et le verdict ne se lit pas. */
+  arret?: AbortSignal
 ): Promise<VerificationAvantPublication> {
   const plans = bus.plansDeLots
   const duPlan = vientDeLotsOuverts((fil) => plans?.planDuFil?.(fil), fils)
-  const verdict = await verifierCeQuiEntre(bus, repo, fichiers, duPlan)
+  const verdict = await verifierCeQuiEntre(bus, repo, fichiers, duPlan, arret)
   const controle = duPlan ? controleANoter(verdict) : undefined
   if (duPlan && controle) plans?.noterControleDesLots?.(fils, controle)
   return verdict
@@ -87,7 +89,8 @@ async function verifierCeQuiEntre(
   bus: AppCommandBus,
   repo: string,
   fichiers: readonly string[],
-  duPlan: boolean
+  duPlan: boolean,
+  arret?: AbortSignal
 ): Promise<VerificationAvantPublication> {
   const tri = await testsDeCeQuiPart(repo, fichiers)
   if (!tri) {
@@ -98,7 +101,7 @@ async function verifierCeQuiEntre(
   }
   // Une suite entière ne dit rien d'une documentation que personne ne teste.
   const suite = tri.sansTest.some((f) => !/\.md$/iu.test(f))
-    ? await suiteDuProjet(bus, repo, duPlan ? tri.sansTest : undefined)
+    ? await suiteDuProjet(bus, repo, duPlan ? tri.sansTest : undefined, arret)
     : undefined
   if (suite && suite.statut !== 'vert' && suite.statut !== 'sans-objet') return suite
   const sansTest = suite ? (suite.sansTest ?? []) : tri.sansTest
@@ -114,7 +117,7 @@ async function verifierCeQuiEntre(
       }
     )
   }
-  const verdict = await verifierLaPortee(bus, repo, fichiers, tri.portee)
+  const verdict = await verifierLaPortee(bus, repo, fichiers, tri.portee, arret)
   if (verdict.statut !== 'vert' || !sansTest.length) return verdict
   return {
     ...verdict,
@@ -173,20 +176,26 @@ async function suiteDuProjet(
   bus: AppCommandBus,
   repo: string,
   /** Les fichiers d'un lot de plan : ses tests ciblés suffisent, si le projet en déclare. */
-  duLot?: readonly string[]
+  duLot?: readonly string[],
+  arret?: AbortSignal
 ): Promise<VerificationAvantPublication | undefined> {
   if (declareVitest(repo) || !decideVerifyCommand(repo).allowed) return undefined
   const cibles =
     duLot &&
-    (await testsCiblesDuProjet(bus, repo, duLot, undefined, (echec, sinon) =>
-      rougesDuLot({ bus, repo, fichiers: duLot, echec, sinon })
+    (await testsCiblesDuProjet(
+      bus,
+      repo,
+      duLot,
+      undefined,
+      (echec, sinon) => rougesDuLot({ bus, repo, fichiers: duLot, echec, sinon, arret }),
+      arret
     ))
   if (cibles) return cibles
   const contenu = await contenuTeste(repo)
   const commande = suiteDejaVerte(contenu)
   if (commande) return { statut: 'vert', commande, testsJoues: 0, suiteDuProjet: true }
   const mesure = await chronometrer('suite du projet', () =>
-    bus.mesurerAvecRapport(repo, [], join(repo, 'node_modules', '.bin'), undefined, undefined, true)
+    bus.mesurerAvecRapport(repo, [], join(repo, 'node_modules', '.bin'), arret, undefined, true)
   )
   if (!mesure.allowed)
     return { statut: 'non-verifie', raison: mesure.reason ?? 'suite du projet indisponible' }
@@ -209,7 +218,8 @@ async function mesurerParProjet(
   racine: string,
   cible: readonly string[],
   /** Les paquets viennent de là : la copie comparée n'a pas toujours les siens. */
-  depotDesPaquets: string
+  depotDesPaquets: string,
+  arret?: AbortSignal
 ): Promise<MesureVerifiee> {
   const mesures: MesureVerifiee[] = []
   for (const [dossier, chemins] of parDossierDeTests(racine, cible)) {
@@ -217,7 +227,7 @@ async function mesurerParProjet(
       join(racine, dossier),
       chemins,
       join(depotDesPaquets, dossier, 'node_modules', '.bin'),
-      undefined,
+      arret,
       undefined,
       true
     )
@@ -240,14 +250,15 @@ async function verifierLaPortee(
   bus: AppCommandBus,
   repo: string,
   fichiers: readonly string[],
-  portee: readonly string[]
+  portee: readonly string[],
+  arret?: AbortSignal
 ): Promise<VerificationAvantPublication> {
   const versRelatif = (chemin: string): string =>
     (isAbsolute(chemin) ? relative(repo, chemin) : chemin).split(sep).join('/')
   const fichierExiste = (chemin: string): boolean =>
     existsSync(isAbsolute(chemin) ? chemin : join(repo, chemin))
   const mesure = await chronometrer('tests concernés', () =>
-    mesurerParProjet(bus, repo, portee, repo)
+    mesurerParProjet(bus, repo, portee, repo, arret)
   )
   if (!mesure.allowed) {
     return { statut: 'non-verifie', raison: mesure.reason ?? 'vérification indisponible' }
@@ -289,7 +300,7 @@ async function verifierLaPortee(
   const suites = [...new Set((brut?.suitesEnEchec ?? []).map(versRelatif))]
   if (suites.length > 0 && suites.every((suite) => dossierDeTests(repo, suite) !== undefined)) {
     const seules = await chronometrer('suites rouges rejouées seules', () =>
-      mesurerParProjet(bus, repo, suites, repo)
+      mesurerParProjet(bus, repo, suites, repo, arret)
     )
     if (seules.allowed && seules.exitCode !== null) {
       const rapportSeules = echecsDuRapport(seules.rapport, fichierExiste)
@@ -319,7 +330,7 @@ async function verifierLaPortee(
           suites: restees,
           mesurer: async (racine, cible) => {
             const m = await chronometrer('comparaison à la base', () =>
-              mesurerParProjet(bus, racine, cible, repo)
+              mesurerParProjet(bus, racine, cible, repo, arret)
             )
             return {
               lancee: m.allowed,

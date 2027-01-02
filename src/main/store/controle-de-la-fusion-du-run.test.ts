@@ -7,7 +7,8 @@ import {
   controlerLaFusionDuRun,
   controleurCommunDUnArbre,
   rappelDuControleDeFusion,
-  type ControlerUnArbre
+  type ControlerUnArbre,
+  type VerdictDUnArbre
 } from './controle-de-la-fusion-du-run'
 import { cleDuProjet, entreesParProjet } from '../git/file-par-projet'
 import {
@@ -16,6 +17,7 @@ import {
   type ControleDeFusion
 } from '../copies/copie-de-tache'
 import { AppCommandBus } from '../commands/commands'
+import { arbresSuivis } from '../verify/verify-extinction'
 import { verifyTimeoutOutcome } from '../commands/verify-command'
 import {
   CAUSES_REESSAYABLES,
@@ -346,6 +348,124 @@ describe('fin de run : la fusion avec la base actuelle est contrôlée avant d�
     expect(existsSync(join(b.repo, 'run.txt'))).toBe(false)
     expect(git(b.repo, 'log', '--format=%s', '-1')).toBe('ajoute pendant-2.txt')
   })
+
+  /*
+   * Le fil pousse lui-même son travail, puis le dossier local le reçoit : le contrôle parti juste avant
+   * continuait près d'une heure pour rien. Vrais programmes, qui ne finissent pas seuls avant la borne du test.
+   */
+  it.each<[string, boolean, Record<string, string>]>([
+    ['la suite du projet', false, { test: 'node sans-fin.mjs' }],
+    [
+      'les tests ciblés d’un lot',
+      true,
+      { test: 'node -e "process.exit(0)"', 'test:cibles': 'node sans-fin.mjs' }
+    ],
+    ['les tests vitest concernés', false, { test: 'vitest run' }]
+  ])(
+    'le travail entre dans la base pendant %s : tout s’arrête, rien n’entre deux fois',
+    async (_nom, lot, scripts) => {
+      const repo = tempRepo()
+      const temoin = join(repo, '..', `temoin-${Date.now()}.txt`)
+      const gestionnaire = vraiGestionnaire(repo)
+      writeFileSync(join(repo, '.gitignore'), 'node_modules\n')
+      commit(repo, 'package.json', JSON.stringify({ name: 'b', private: true, scripts }))
+      commit(repo, 'run.test.ts', "import './run'\n")
+      commit(
+        repo,
+        'sans-fin.mjs',
+        `import { writeFileSync } from 'node:fs'
+writeFileSync(${JSON.stringify(temoin)}, String(process.pid))
+setTimeout(() => process.exit(1), 600_000)
+`
+      )
+      const bin = join(repo, 'node_modules', '.bin')
+      mkdirSync(bin, { recursive: true })
+      writeFileSync(join(bin, 'vitest.cmd'), '@node sans-fin.mjs\r\n')
+      writeFileSync(join(bin, 'vitest'), '#!/bin/sh\nexec node sans-fin.mjs\n', { mode: 0o755 })
+
+      const bus = new AppCommandBus({ executionWorkspace: repo } as never, () => undefined)
+      if (lot)
+        bus.plansDeLots = {
+          planDuFil: () => ({
+            role: 'enfant',
+            rang: 1,
+            plan: { statut: 'en-cours', lots: [{ rang: 1, etat: 'en-cours' }] }
+          })
+        } as never
+      const issues: unknown[] = []
+      const co = new RunWorktreeCoordinator({
+        manager: gestionnaire,
+        nowFn: () => 1,
+        controlerLaFusion: async (runId) => {
+          const issue = await controlerLaFusionDuRun({
+            repo,
+            copie: gestionnaire.pathFor(runId),
+            runId,
+            fils: ['conv-1'],
+            controler: controleurCommunDUnArbre({
+              typer: async () => ({ lancee: true, exitCode: 0, sortie: '' }),
+              verifier: (...recu) => bus.verifierAvantPublication(...recu)
+            })
+          })
+          issues.push(issue)
+          return issue
+        }
+      })
+      co.begin('run-a', 'Builder', true)
+      writeFileSync(join(gestionnaire.pathFor('run-a'), 'run.ts'), 'export {}\n')
+
+      const fin = co.endAsync('run-a')
+      await attendreQue(() => existsSync(temoin) && readFileSync(temoin, 'utf8') !== '')
+      const pid = Number(readFileSync(temoin, 'utf8'))
+      // Une première avance sans ce travail n'arrête rien ; la seconde l'apporte.
+      commit(repo, 'autre.txt', 'un autre fil\n')
+      const main = commit(repo, 'run.ts', 'export {}\n')
+
+      expect((await fin)?.outcome).not.toBe('blocked')
+      expect(issues).toEqual([{ etat: 'sans-controle' }])
+      expect(git(repo, 'rev-parse', 'main^{tree}')).toBe(git(repo, 'rev-parse', `${main}^{tree}`))
+      await attendreQue(() => {
+        try {
+          process.kill(pid, 0)
+          return false
+        } catch {
+          return arbresSuivis().length === 0
+        }
+      })
+    }
+  )
+
+  it.each<[string, VerdictDUnArbre, object]>([
+    ['vert', { statut: 'vert' }, { etat: 'vert' }],
+    ['rouge', { statut: 'rouge', detail: 'x' }, { etat: 'bloque', reason: 'fusion-rouge' }]
+  ])(
+    'la base avance sans ce travail : le contrôle va au bout, et son %s est gardé',
+    async (_nom, verdict, attendu) => {
+      const repo = tempRepo()
+      const copie = vraiGestionnaire(repo).acquire('run-a')
+      writeFileSync(join(copie, 'run.txt'), 'travail du run\n')
+      const arrets: (boolean | undefined)[] = []
+
+      const issue = await controlerLaFusionDuRun({
+        repo,
+        copie,
+        runId: 'run-a',
+        controler: async ({ arret }) => {
+          if (arrets.length === 0) {
+            commit(repo, 'autre.txt', 'un autre fil\n')
+            // Le temps que la surveillance voie la base bouger et refasse la fusion.
+            await new Promise((suite) => setTimeout(suite, 4_000))
+          }
+          arrets.push(arret?.aborted)
+          return verdict
+        }
+      })
+
+      expect(issue).toMatchObject(attendu)
+      // Vert : la base a changé de code, donc un second contrôle, comme avant.
+      expect(arrets).toEqual(verdict.statut === 'vert' ? [false, false] : [false])
+    }
+  )
 
   it('contrôle indisponible : la base ne bouge pas, et la reprise automatique relance', async () => {
     const b = banc(async () => ({

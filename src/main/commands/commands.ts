@@ -1101,9 +1101,10 @@ export class AppCommandBus {
     repo: string,
     fichiers: readonly string[],
     /** Les fils dont le travail entre : des lots de plan ne jouent que leurs tests ciblés. */
-    fils?: readonly string[]
+    fils?: readonly string[],
+    arret?: AbortSignal
   ): Promise<VerificationAvantPublication> {
-    return verificationAvantPublication.verifierAvantPublication(this, repo, fichiers, fils)
+    return verificationAvantPublication.verifierAvantPublication(this, repo, fichiers, fils, arret)
   }
 
   /** Corps : `commands/verification-avant-publication.ts` (lot 6). */
