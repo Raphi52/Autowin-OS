@@ -101,6 +101,7 @@ import {
 import {
   leTourLaisseDuTravail,
   publierLaCopieQuitteeDuFil,
+  estLaCopieDeLaRacineUnique,
   publierTourDeChat,
   rapportDeRefus,
   type ControlesDuTour,
@@ -1420,12 +1421,18 @@ export class AutowinOS {
       const depots = [tour.debut.repo, depotDeLaCopie].flatMap((depot) =>
         depot ? [cleDuProjet(depot)] : []
       )
-      // Le fil hors plan joue ici sa suite entière, parfois plus d'une heure : un lot qui n'écrit que dans sa
-      // copie n'attend que les autres lots. Son entrée, elle, garde la file commune (`entreesParProjet`).
-      const file =
-        dansSaCopie && entreesParProjet.estUnLot(tour.conversationId)
-          ? depots.map((depot) => `lots:${depot}`)
-          : depots
+      // Un lot qui n'écrit que dans sa copie se contrôle sans attendre personne ; son entrée seule garde la file
+      // commune (`entreesParProjet`). Une copie d'avant passe par une autre porte, qui contrôle et entre d'un
+      // bloc : les lots s'y suivent encore.
+      const file = !(dansSaCopie && entreesParProjet.estUnLot(tour.conversationId))
+        ? depots
+        : (await estLaCopieDeLaRacineUnique(
+              copieNotee.chemin,
+              tour.conversationId,
+              ensureAutowinAppData()
+            ))
+          ? []
+          : depots.map((depot) => `lots:${depot}`)
       return this.chatTurnPublications.passer([...new Set(file)], publier)
     })
   }

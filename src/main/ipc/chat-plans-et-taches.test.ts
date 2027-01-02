@@ -190,13 +190,13 @@ describe('le coordinateur des plans', () => {
     expect(plans.fermetureEngagee!()).toBe(true)
   })
 
-  it('un fil hors plan se contrôle avant la file du projet où des lots travaillent', () => {
+  it('un lot, et un fil hors plan, se contrôlent avant la file du projet où des lots travaillent', () => {
     monter()
     const cle = cleDuProjet(racine)
     d.plans = [{ statut: 'en-cours', dossier: racine, lots: [{ rang: 1, etat: 'en-cours' }] }]
     try {
       expect(entreesParProjet.seJugeAvantLaFile(cle, 'conv-chat')).toBe(true)
-      expect(entreesParProjet.seJugeAvantLaFile(cle, 'conv-lot')).toBe(false)
+      expect(entreesParProjet.seJugeAvantLaFile(cle, 'conv-lot')).toBe(true)
     } finally {
       d.plans = []
     }

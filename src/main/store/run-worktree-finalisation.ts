@@ -406,8 +406,9 @@ export class FinalisationDesRuns {
    * Avec un contrôle de la fusion, contrôle ET entrée tiennent ensemble la file du projet : un autre
    * travail qui entrerait entre les deux ferait refuser la fusion contrôlée et tout rejouer. `finalize`
    * refuse encore d'avancer la base si elle a bougé hors de l'app. Ceux qui attendent ensemble sont contrôlés
-   * une seule fois, réunis (`entree-groupee.ts`). Un fil hors plan, lui, se contrôle avant la file quand des
-   * lots y travaillent (`seJugeAvantLaFile`).
+   * une seule fois, réunis (`entree-groupee.ts`). Un lot se contrôle d'abord AVANT la file, comme un fil hors
+   * plan quand des lots y travaillent (`seJugeAvantLaFile`) : rouge, il ne la prend jamais ; vert et seul à son
+   * tour, il entre sans rejouer.
    */
   async fusionner(
     runId: string,
@@ -419,11 +420,13 @@ export class FinalisationDesRuns {
     if (!this.deps.controlerLaFusion || !repo) return entrerSeul()
     const cle = cleDuProjet(repo)
     const fil = this.suivi.runs.get(runId)?.conversationId
+    let arbreVert: string | undefined
     if (fil && entreesParProjet.seJugeAvantLaFile(cle, fil)) {
       const controle = await this.deps.controlerLaFusion(runId, options.conflictStrategy)
       if (controle.etat === 'bloque' && controle.reason === 'fusion-rouge')
         return this.refusDuControle(runId, controle)
       if (controle.etat === 'vert') {
+        arbreVert = controle.arbre
         entrerSeul = async () => {
           const res = await this.ecrireLaFusion(runId, {
             ...options,
@@ -431,7 +434,8 @@ export class FinalisationDesRuns {
           })
           return this.estARefaire(res) ? this.controlerPuisEntrer(runId, options) : res
         }
-        return entreesParProjet.entrer(cle, { entrerSeul })
+        // Un fil hors plan perdrait son vert dans un groupe, qui rejoue tout ; des lots y gagnent un seul contrôle.
+        if (!entreesParProjet.estUnLot(fil)) return entreesParProjet.entrer(cle, { entrerSeul })
       }
     }
     const copie = manager.pathFor?.(runId)
@@ -453,7 +457,8 @@ export class FinalisationDesRuns {
           const res = await this.ecrireLaFusion(runId, { ...options, arbreControle })
           return this.estARefaire(res) ? undefined : res
         },
-        avertir: (res, detail) => (res.outcome === 'merged' ? { ...res, detail } : res)
+        avertir: (res, detail) => (res.outcome === 'merged' ? { ...res, detail } : res),
+        ...(arbreVert ? { arbreVert } : {})
       }
     })
   }

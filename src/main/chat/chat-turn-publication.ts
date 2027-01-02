@@ -1217,7 +1217,7 @@ async function estUneCopieDetacheeDuDepot(
 
 /** La copie d'un fil est-elle celle de la racine unique (`copies-de-taches\<fil>`) ? */
 // fix-ok: comparaison de chemins réels (nom court tmpdir contre nom long git).
-async function estLaCopieDeLaRacineUnique(
+export async function estLaCopieDeLaRacineUnique(
   copie: string,
   tache: string,
   dossierDeDonnees: string

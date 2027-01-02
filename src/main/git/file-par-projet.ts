@@ -81,11 +81,12 @@ export class EntreesDuProjet extends FileParCle {
   }
 
   /**
-   * Un fil hors plan doit la suite entière du projet, des minutes ou plus d'une heure, là où un lot ne joue que
-   * ses tests ciblés. Quand des lots attendent derrière lui, il se contrôle donc avant de prendre la file.
+   * Un lot se contrôle toujours avant de prendre la file : rouge, il le sait tout de suite et la laisse aux
+   * autres. Un fil hors plan doit la suite entière du projet, parfois plus d'une heure : il fait de même quand
+   * des lots attendent derrière lui.
    */
   seJugeAvantLaFile(cle: string, fil: string): boolean {
-    return this.lots !== undefined && !this.estUnLot(fil) && this.lots.enCours(cle)
+    return this.lots !== undefined && (this.estUnLot(fil) || this.lots.enCours(cle))
   }
 
   estUnLot(fil: string): boolean {

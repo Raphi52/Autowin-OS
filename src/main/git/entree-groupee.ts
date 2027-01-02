@@ -48,6 +48,8 @@ export interface EntreeEnGroupe<T> {
   entrer: (arbre: string) => Promise<T | undefined>
   /** Porte un avertissement dans le compte rendu d'un travail entré. */
   avertir: (resultat: T, avertissement: string) => T
+  /** Un arbre déjà contrôlé au vert, avant la file : l'avance d'un lot s'en sert sans le rejouer. */
+  arbreVert?: string
 }
 
 export type IssueEnGroupe = { resultat: unknown } | { erreur: unknown }

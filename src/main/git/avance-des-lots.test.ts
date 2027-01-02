@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { entrerLeTravailDeLaCopie, ouvrirLaCopieDeTache } from '../copies/copie-de-tache'
-import type { VerdictDUnArbre } from '../store/controle-de-la-fusion-du-run'
+import { controlerLaFusionDuRun, type VerdictDUnArbre } from '../store/controle-de-la-fusion-du-run'
 import { RunWorktreeCoordinator } from '../store/run-worktree-coordinator'
 import { git, manager, nettoyerRacines, tempRepo } from '../store/worktree-manager.test-helpers'
 import { avancesDesLots, pointDeDepartEnAvance, reposerSurLaBranche } from './avance-des-lots'
@@ -15,6 +15,7 @@ vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 })
 afterEach(() => {
   avancesDesLots.brancher(undefined)
   entreesParProjet.brancherLeControle(undefined)
+  entreesParProjet.brancherLesLots(undefined)
   nettoyerRacines()
 })
 
@@ -23,7 +24,7 @@ const texte = (...change: [number, string][]): string =>
   LIGNES.map((l, i) => change.find(([n]) => n === i)?.[1] ?? l).join('\n') + '\n'
 
 /** Le lot 2 (`conv-b`) n'attend que le lot 1 (`conv-a`), dont l'entrée attend derrière un autre travail. */
-function banc(verdict: VerdictDUnArbre = { statut: 'vert' }) {
+function banc(verdict: VerdictDUnArbre = { statut: 'vert' }, avantLaFile?: () => void) {
   const repo = tempRepo()
   writeFileSync(join(repo, 'commun.txt'), texte())
   git(repo, 'add', '-A')
@@ -38,10 +39,22 @@ function banc(verdict: VerdictDUnArbre = { statut: 'vert' }) {
   })
   const controler = vi.fn(async () => verdict)
   entreesParProjet.brancherLeControle({ controler, journal: join(repo, '.git', 'groupes') })
+  const copies = manager(repo)
   const co = new RunWorktreeCoordinator({
-    manager: manager(repo),
+    manager: copies,
     nowFn: () => 1,
-    controlerLaFusion: async () => ({ etat: 'sans-controle' })
+    controlerLaFusion: async (runId) =>
+      avantLaFile
+        ? controlerLaFusionDuRun({
+            repo,
+            copie: copies.pathFor(runId),
+            runId,
+            controler: async () => {
+              avantLaFile()
+              return { statut: 'vert' }
+            }
+          })
+        : { etat: 'sans-controle' }
   })
   const ouvrir = async (run: string, fil: string): Promise<string> => {
     const copie = await co.beginAsync(run, 'Builder', true, { conversationId: fil, role: 'build' })
@@ -61,6 +74,21 @@ function banc(verdict: VerdictDUnArbre = { statut: 'vert' }) {
 }
 
 describe('un lot part avant l’entrée de son prérequis', () => {
+  it('le vert acquis avant la file sert d’avance, sans rejouer le contrôle', async () => {
+    entreesParProjet.brancherLesLots({ estUnLot: () => true, enCours: () => true })
+    const avantLaFile = vi.fn()
+    const b = banc({ statut: 'vert' }, avantLaFile)
+    const copieA = await b.ouvrir('run-a', 'conv-a')
+    writeFileSync(join(copieA, 'commun.txt'), texte([1, 'DEUX par le lot 1']))
+    const entreeA = b.co.endAsync('run-a')
+    await vi.waitFor(() => expect(b.plans.avance).toBeDefined(), { timeout: 30_000 })
+    expect(avantLaFile).toHaveBeenCalledTimes(1)
+    await b.libererLaFile()
+    await expect(entreeA).resolves.toMatchObject({ outcome: 'merged' })
+    expect(avantLaFile).toHaveBeenCalledTimes(1)
+    expect(b.controler).not.toHaveBeenCalled()
+  })
+
   it('il reçoit le travail vérifié du premier, attend son entrée, puis n’apporte que le sien', async () => {
     const b = banc()
     const tete = git(b.repo, 'rev-parse', 'HEAD')
