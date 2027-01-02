@@ -73,6 +73,8 @@ export function sameExecutionUsage(
 }
 
 interface ExecutionRuntime {
+  /** Le signal reçu de l'appelant, tel quel : il dit à qui appartient cette exécution. */
+  origine?: AbortSignal
   executionId: string
   quote: ExecutionQuote
   controller: AbortController
@@ -168,6 +170,11 @@ export class ExecutionSupervisor {
     return this.storage.getStore()?.signal
   }
 
+  /** Le signal remis par celui qui a lancé l'exécution courante ; rien hors de toute exécution. */
+  currentOrigin(): AbortSignal | undefined {
+    return this.storage.getStore()?.origine
+  }
+
   currentSnapshot(): ExecutionUsageSnapshot | undefined {
     const runtime = this.storage.getStore()
     return runtime ? snapshot(runtime) : undefined
@@ -231,6 +238,7 @@ export class ExecutionSupervisor {
       quote,
       controller,
       signal: combinedSignal(outerSignal, controller.signal),
+      origine: outerSignal,
       // Les checkpoints antérieurs au compteur agents ne doivent jamais recréer un budget vierge.
       // Dans une orchestration historique, chaque appel payé est une borne haute conservatrice du
       // nombre d'agents déjà admis. Mieux vaut refuser une reprise ambiguë que doubler son fan-out.

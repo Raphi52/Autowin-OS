@@ -2295,9 +2295,8 @@ if (ownsInstanceLock) {
 // (fenêtres + runs + persistance). On loggue et on survit. Branché AVANT whenReady.
 installCrashHandlers({
   logDir: app.getPath('userData'),
-  // Sur crash non catché, le finally du handler os:orchestrate ne tourne pas → couper les
-  // orchestrations en vol pour ne pas laisser de controllers fantômes (cancel no-op sinon).
-  onFatal: () => bus.abortAllOrchestrations()
+  // Seul le run dont sort l'erreur s'arrête, pour ne pas laisser de travail fantôme ; les autres continuent.
+  onFatal: () => bus.arreterLeRunEnErreur(os.executionSupervisor.currentOrigin())
 })
 
 // Vidéos du fil lues depuis le disque par plages : Electron n'accepte ce schéma

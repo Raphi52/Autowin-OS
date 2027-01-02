@@ -896,16 +896,30 @@ describe('AppCommandBus orchestration cancel (#2)', () => {
     expect(second.signal.aborted).toBe(false)
   })
 
-  it('abortAllOrchestrations coupe et vide tout le registre (filet de crash, Faithful minor)', () => {
+  it('arreterLeRunEnErreur coupe et retire le seul run désigné : aucun travail fantôme, aucun voisin touché', () => {
     const bus = new AppCommandBus(fakeOs(), () => {})
-    const a = bus.registerOrchestration('conv-1')
+    const a = new AbortController()
+    bus.claimOrchestration('conv-1', 1, a, 'empreinte-a')
+    bus.activeOrchestrationByFingerprint.set('empreinte-a', Promise.resolve(undefined))
     const b = bus.registerOrchestration('conv-2')
-    bus.abortAllOrchestrations()
+    expect(bus.arreterLeRunEnErreur(a.signal)).toBe(true)
     expect(a.signal.aborted).toBe(true)
-    expect(b.signal.aborted).toBe(true)
-    // Registre vidé → plus rien à couper.
+    // Retiré : rien à couper une seconde fois, et la même demande peut repartir.
+    expect(bus.arreterLeRunEnErreur(a.signal)).toBe(false)
     expect(bus.abortOrchestration('conv-1', 'test')).toBe(false)
-    expect(bus.abortOrchestration('conv-2', 'test')).toBe(false)
+    expect(bus.activeOrchestrationByFingerprint.size).toBe(0)
+    expect(b.signal.aborted).toBe(false)
+    expect(bus.abortOrchestration('conv-2', 'test')).toBe(true)
+  })
+
+  it('une erreur étrangère, ou sortie d’un run remplacé, n’arrête aucun run', () => {
+    const bus = new AppCommandBus(fakeOs(), () => {})
+    const ancien = bus.registerOrchestration('conv-1')
+    const actuel = bus.registerOrchestration('conv-1')
+    for (const origine of [undefined, new AbortController().signal, ancien.signal])
+      expect(bus.arreterLeRunEnErreur(origine)).toBe(false)
+    expect(actuel.signal.aborted).toBe(false)
+    expect(bus.abortOrchestration('conv-1', 'test')).toBe(true)
   })
 
   it('clearOrchestration par IDENTITÉ : le finally d’un run écrasé n’efface pas le run courant (Corrector #2)', () => {

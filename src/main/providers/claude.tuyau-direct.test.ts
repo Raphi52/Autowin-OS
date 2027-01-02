@@ -5,8 +5,7 @@
  *
  * 1. L'ENTRÉE du CLI n'avait aucune écoute d'erreur. Quand le CLI meurt avant d'avoir lu le message,
  *    Node émet `write EOF` / `EPIPE` sur ce flux : sans écoute, l'erreur sort du processus principal,
- *    et son gestionnaire de plantage arrête TOUTES les orchestrations (`index.ts`,
- *    `abortAllOrchestrations`). Mesuré en réel : 20 exceptions non rattrapées sur 20 lancements.
+ *    et son gestionnaire de plantage arrête le travail en cours (`arreterLeRunEnErreur`). Mesuré en réel : 20 exceptions non rattrapées sur 20 lancements.
  * 2. La SORTIE était décodée morceau par morceau : un « é » coupé entre deux morceaux devenait « �� ».
  */
 import { EventEmitter } from 'node:events'

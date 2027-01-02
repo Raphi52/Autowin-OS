@@ -19,8 +19,9 @@ export interface CrashHandlerOptions {
   /** Horodatage injectable (test déterministe). Défaut : ISO now. */
   now?: () => string
   /**
-   * Action de récupération best-effort exécutée après le log (ex. abort des orchestrations en vol dont
-   * le `finally` ne tournera pas). Invoquée DANS le filet : si elle jette, on l'avale (inviolable).
+   * Action de récupération best-effort exécutée après le log (ex. arrêt du run dont sort l'erreur et dont
+   * le `finally` ne tournera pas). Appelée dans le contexte asynchrone de l'erreur : c'est lui qui désigne ce
+   * run. Invoquée DANS le filet : si elle jette, on l'avale (inviolable).
    */
   onFatal?: () => void
 }
