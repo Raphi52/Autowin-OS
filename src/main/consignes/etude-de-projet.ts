@@ -21,6 +21,8 @@ export interface ProjetAEtudier {
   prises: readonly string[]
   ecartees: readonly string[]
   ouvertes: readonly string[]
+  /** Celles du chemin dont les étapes n'ont encore ni pourquoi ni comment. */
+  sansDetail: readonly { titre: string; etapes: readonly string[] }[]
   /** Ce que `PROJET.md` promet et que rien n'a encore montré, « R1 : … » ; absent sans fiche à couvrir. */
   promesses?: readonly string[]
 }
@@ -46,6 +48,16 @@ export function consigneDeLEtude(procedure: string, projet: ProjetAEtudier): str
           '`perimees`, titre recopié tel quel. Une quête seulement moins bonne que les neuves n’y va pas.'
         ]
       : []),
+    ...(projet.sansDetail.length
+      ? [
+          ...liste(
+            'QUÊTES DU CHEMIN SANS DÉTAIL, leurs étapes séparées par « | » :',
+            projet.sansDetail.map((q) => `${q.titre} — ${q.etapes.join(' | ')}`)
+          ),
+          'Donne à chacune, dans `precisees`, le pourquoi et le comment de ses étapes ; `titre` et `quoi` recopiés',
+          'tels quels. Elles ne comptent pas dans tes quêtes.'
+        ]
+      : []),
     ...(projet.promesses
       ? [
           ...liste('PROMESSES DE `PROJET.md` À TENIR :', projet.promesses),
@@ -60,7 +72,7 @@ export function consigneDeLEtude(procedure: string, projet: ProjetAEtudier): str
     '',
     'RENDS un seul bloc, en dernière position :',
     '```json',
-    `{"ideal":"…","perimees":[],"quetes":[{"titre":"…","moment":"coeur","pourquoi":"…","etapes":[{"quoi":"…","pourquoi":"…","comment":"…"}],"effort":"court","apres":[],${projet.promesses ? '"promesses":["R1"],' : ''}"audacieuse":false,"preuve":{"fichier":"chemin/relatif.ext","citation":"…"}}]}`,
+    `{"ideal":"…","perimees":[],${projet.sansDetail.length ? '"precisees":[{"titre":"…","etapes":[{"quoi":"…","pourquoi":"…","comment":"…"}]}],' : ''}"quetes":[{"titre":"…","moment":"coeur","pourquoi":"…","etapes":[{"quoi":"…","pourquoi":"…","comment":"…"}],"effort":"court","apres":[],${projet.promesses ? '"promesses":["R1"],' : ''}"audacieuse":false,"preuve":{"fichier":"chemin/relatif.ext","citation":"…"}}]}`,
     '```',
     '`moment` : `eclaircir`, `bases`, `coeur`, `solidite`, `finition` ou `depassement`. `quetes` suit l’ordre du chemin.',
     '`apres` : les titres, recopiés tels quels, des quêtes précédentes ou encore proposées dont elle a besoin.',

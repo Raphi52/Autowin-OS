@@ -305,6 +305,42 @@ describe('la vie du chemin', () => {
     expect(consigne).toMatch(/ENCORE PROPOSÉES[^\n]*\n- Trois\n/u)
   })
 
+  it('actualiser donne leur détail aux quêtes d’avant, sans toucher à leurs étapes, et il reste au redémarrage', async () => {
+    const quetes = service(false)
+    await quetes.etudier(projet)
+    await quetes.auRepos()
+    const detail = (quoi: string): object => ({ quoi, pourquoi: `P ${quoi}`, comment: `C ${quoi}` })
+    demander.mockResolvedValue(
+      reponse([], {
+        precisees: [
+          { titre: 'une', etapes: [detail('Montrer'), detail('comparer.')] },
+          { titre: 'Deux', etapes: [detail('Réécrite par le modèle')] },
+          { titre: 'Inconnue', etapes: [detail('Comparer')] }
+        ]
+      })
+    )
+    await quetes.etudier(projet)
+    await quetes.auRepos()
+    const [vu] = await service(false).ouvrir()
+    expect(vu.quetes.map((q) => [q.titre, q.etapes, q.details])).toEqual([
+      [
+        'Une',
+        ['Comparer', 'Montrer'],
+        [
+          { pourquoi: 'P comparer.', comment: 'C comparer.' },
+          { pourquoi: 'P Montrer', comment: 'C Montrer' }
+        ]
+      ],
+      ['Deux', ['Comparer', 'Montrer'], undefined],
+      ['Trois', ['Comparer', 'Montrer'], undefined]
+    ])
+    expect(demander.mock.calls[1][1]).toMatch(/SANS DÉTAIL[^\n]*\n- Une — Comparer \| Montrer\n/u)
+    await quetes.etudier(projet)
+    await quetes.auRepos()
+    expect(demander.mock.calls[2][1]).not.toContain('- Une — ')
+    expect(demander.mock.calls[2][1]).toContain('- Deux — ')
+  })
+
   it('un choix fait pendant l’étude n’est pas perdu', async () => {
     const quetes = service(false)
     await quetes.etudier(projet)

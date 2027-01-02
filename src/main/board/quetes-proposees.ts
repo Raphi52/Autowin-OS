@@ -177,7 +177,7 @@ const phrase = (valeur: unknown, max: number): string => {
 /** La réponse de l'étude : le dernier bloc JSON lisible. `null` = rien d'exploitable, jamais réparé. */
 export function lireLEtude(
   texte: string
-): { ideal: string; quetes: unknown[]; perimees: string[] } | null {
+): { ideal: string; quetes: unknown[]; perimees: string[]; precisees: unknown[] } | null {
   const blocs = [...texte.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/gu)].map((m) => m[1]).reverse()
   const nu = texte.slice(texte.indexOf('{'), texte.lastIndexOf('}') + 1)
   for (const bloc of [...blocs, nu]) {
@@ -189,7 +189,8 @@ export function lireLEtude(
           quetes: lu.quetes,
           perimees: (Array.isArray(lu.perimees) ? lu.perimees : [])
             .map((titre) => cleDuTexte(ligne(titre, 90)))
-            .filter(Boolean)
+            .filter(Boolean),
+          precisees: Array.isArray(lu.precisees) ? lu.precisees : []
         }
     } catch {
       // Bloc illisible : le précédent, puis le texte nu.
@@ -222,6 +223,25 @@ const etapesDe = (valeur: unknown): Pick<QueteProposee, 'etapes' | 'details'> =>
       ? lues.map(({ pourquoi, comment }) => ({ pourquoi, comment }))
       : undefined
   }
+}
+
+/**
+ * Le détail rendu pour une quête déjà au chemin. Ses étapes restent celles que l'utilisateur a lues : chacune
+ * ne reçoit que le détail qui la nomme.
+ */
+const detailsPour = (
+  quete: Pick<QueteProposee, 'titre' | 'etapes'>,
+  precisees: readonly unknown[]
+): QueteProposee['details'] => {
+  const lue = precisees
+    .map(objet)
+    .find((p) => cleDuTexte(ligne(p.titre, 90)) === cleDuTexte(quete.titre))
+  const { etapes, details } = etapesDe(lue?.etapes)
+  const parEtape = new Map(details?.map((detail, i) => [cleDuTexte(etapes[i]), detail]))
+  const trouves = quete.etapes.map((etape) => parEtape.get(cleDuTexte(etape)))
+  return trouves.some(Boolean)
+    ? trouves.map((detail) => detail ?? { pourquoi: '', comment: '' })
+    : undefined
 }
 
 /** La réponse du recalage ; `null` = rien d'exploitable, et le chemin ne bouge pas. */
@@ -732,6 +752,7 @@ export function creerQuetesProposees(deps: {
           prises: titres('prise', 'finie'),
           ecartees: titres('ecartee'),
           ouvertes: titres(undefined),
+          sansDetail: ouvertes(avant).filter((q) => !q.details),
           ...(aCouvrir ? { promesses: aCouvrir.map((p) => `${p.id} : ${p.texte}`) } : {})
         })
       )
@@ -751,9 +772,12 @@ export function creerQuetesProposees(deps: {
       const perimees = new Set(etude.perimees)
       await changer(projet.cle, (m) => {
         const quetes = [
-          ...m.quetes.map((q) =>
-            !q.choix && perimees.has(cleDuTexte(q.titre)) ? { ...q, choix: 'perimee' as const } : q
-          ),
+          ...m.quetes.map((q) => {
+            if (!q.choix && perimees.has(cleDuTexte(q.titre)))
+              return { ...q, choix: 'perimee' as const }
+            const details = q.details ?? detailsPour(q, etude.precisees)
+            return details ? { ...q, details } : q
+          }),
           ...gardees.map((q) => ({ ...q, proposeeLe: maintenant() }))
         ]
         // Parti d'une page blanche, ce qu'aucune quête ne sert ne serait construit par personne.

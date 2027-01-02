@@ -104,6 +104,25 @@ describe('les quêtes proposées', () => {
     expect(api.quetesProposees.mock.calls.length).toBeLessThanOrEqual(lectures + 1)
   })
 
+  it('une étape s’ouvre sur son propre détail ; sans lui, elle dit que le pourquoi est celui de la quête', async () => {
+    const p = projet('A')
+    const details = [
+      { pourquoi: 'Sans lui, rien ne démarre.', comment: 'Dans prix.js.' },
+      { pourquoi: '', comment: '' }
+    ]
+    const etapes = ['Premier pas', 'Second pas']
+    api.quetesProposees.mockResolvedValue([{ ...p, quetes: [{ ...p.quetes[0], etapes, details }] }])
+    await ouvrir()
+    const detail = (): (string | null)[] =>
+      [...hote.querySelectorAll('.quete-detail dd')].map((d) => d.textContent)
+    await cliquer('Premier pas')
+    expect(detail()).toEqual(['Premier pas', 'Sans lui, rien ne démarre.', 'Dans prix.js.'])
+    await cliquer('Premier pas')
+    await cliquer('Second pas')
+    expect(detail().slice(0, 2)).toEqual(['Second pas', 'Parce que.'])
+    expect(detail()[2]).toContain('ce pourquoi est celui de la quête')
+  })
+
   it('dit ce qui reste à essayer, et non que tout est fini', async () => {
     api.quetesProposees.mockResolvedValue([projet('A', { abouti: true, aEssayer: 2, quetes: [] })])
     await ouvrir()

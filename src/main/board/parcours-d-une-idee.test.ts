@@ -14,6 +14,12 @@ import { ficheInitiale, lireLaFiche } from '../../shared/fiche-projet'
 import type { ProjetAQuetes } from '../../shared/quetes-proposees'
 import type { MessageStockePourLaCarte } from './carte-des-besoins'
 import {
+  QUETE_ALLURE,
+  QUETE_ECLAIRCIR,
+  queteDeLaPromesse,
+  queteDeRecette
+} from './parcours-d-une-idee'
+import {
   creerQuetesProposees,
   FICHIER_DES_PROPOSITIONS,
   type QuetesProposees
@@ -587,4 +593,12 @@ describe('les projets d’avant', () => {
     expect(lances).toHaveLength(2)
     if (texte) expect(fiche()).toBe(texte)
   })
+})
+
+it('les quêtes que l’app pose elle-même ont le pourquoi et le comment de chaque étape', () => {
+  const promesse = queteDeLaPromesse({ id: 'R1', texte: 'x → y' } as never, [])
+  for (const quete of [QUETE_ECLAIRCIR, QUETE_ALLURE, queteDeRecette(1), promesse]) {
+    expect(quete.details, quete.titre).toHaveLength(quete.etapes.length)
+    expect(quete.details!.every((d) => d.pourquoi && d.comment)).toBe(true)
+  }
 })

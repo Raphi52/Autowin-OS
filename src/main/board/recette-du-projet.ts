@@ -32,6 +32,7 @@ export interface QueteDeReparation {
   moment: 'bases' | 'coeur' | 'solidite' | 'finition'
   pourquoi: string
   etapes: string[]
+  details: { pourquoi: string; comment: string }[]
   effort: 'court' | 'moyen' | 'long'
 }
 
@@ -298,6 +299,21 @@ function commandeConstatee(citee: string, { commandes }: ControlesConstates): st
   )?.commande
 }
 
+const DETAILS_D_UNE_REPARATION: QueteDeReparation['details'] = [
+  {
+    pourquoi: 'Un défaut qu’on n’a pas revu se corrige au hasard.',
+    comment: 'L’agent rejoue l’essai raté sur le projet, sans rien y changer.'
+  },
+  {
+    pourquoi: 'Masqué, le défaut reviendrait ailleurs.',
+    comment: 'L’agent remonte du défaut à ce qui le produit, et corrige là.'
+  },
+  {
+    pourquoi: 'Seul l’essai refait montre que c’est réparé.',
+    comment: 'L’agent repart de zéro, refait l’essai et compare avec le résultat attendu.'
+  }
+]
+
 // ── Ce que la recette change ─────────────────────────────────────────────────────────────────────
 
 const aReparer = (
@@ -315,6 +331,7 @@ const aReparer = (
     'Trouve pourquoi, et corrige la cause.',
     `Contrôle : rejoue ce geste en entier. Résultat attendu : ${promesse.texte}.`
   ],
+  details: DETAILS_D_UNE_REPARATION,
   effort: 'moyen'
 })
 
@@ -330,6 +347,7 @@ const defautAReparer = (id: string, { nature, titre, vu }: DefautSuivi): QueteDe
       : 'Corrige la cause.',
     'Contrôle : refais le même essai depuis un projet fermé. Le défaut a disparu, le reste marche toujours.'
   ],
+  details: DETAILS_D_UNE_REPARATION,
   effort: 'court'
 })
 

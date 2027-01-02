@@ -64,6 +64,16 @@ export const QUETE_ECLAIRCIR: QueteProposee = {
     'Répondre à quelques questions simples, une à la fois.',
     'Relire en cinq lignes ce que sera ton projet, et dire oui.'
   ],
+  details: [
+    {
+      pourquoi: 'Sans tes réponses, l’agent choisirait à ta place.',
+      comment: 'Dans ce fil : chaque question arrive avec des réponses à cliquer et un conseil.'
+    },
+    {
+      pourquoi: 'Un malentendu se corrige ici en un mot, et plus tard en refaisant.',
+      comment: 'Le résumé s’affiche dans ce fil ; ton oui termine la quête.'
+    }
+  ],
   effort: 'court'
 }
 
@@ -77,6 +87,17 @@ export const QUETE_ALLURE: QueteProposee = {
   etapes: [
     'Comparer trois propositions du même écran, et en prendre une.',
     'Voir le geste principal dessiné du début à la fin, et dire oui.'
+  ],
+  details: [
+    {
+      pourquoi: 'Un goût se reconnaît en comparant, rarement en le décrivant.',
+      comment: 'Les trois images s’affichent dans le fil ; tu cliques celle que tu gardes.'
+    },
+    {
+      pourquoi: 'Un bel écran peut cacher un geste pénible.',
+      comment:
+        'Le fil montre chaque écran du geste, dans l’allure choisie ; ton oui en fait le modèle.'
+    }
   ],
   effort: 'court'
 }
@@ -92,6 +113,17 @@ export const queteDeRecette = (passe: number): QueteProposee => ({
   etapes: [
     'Ouvrir le projet comme quelqu’un qui le découvre.',
     'Jouer chaque promesse, et noter ce qui ne va pas.'
+  ],
+  details: [
+    {
+      pourquoi: 'Qui l’a construit ne voit plus ce qui manque au premier démarrage.',
+      comment: 'Un fil neuf suit seulement « Pour l’essayer » dans `PROJET.md`.'
+    },
+    {
+      pourquoi: 'Une promesse jamais jouée n’est qu’une intention.',
+      comment:
+        'Chaque geste de la fiche est refait en entier ; un écart devient une quête de réparation.'
+    }
   ],
   effort: 'moyen'
 })
@@ -109,6 +141,20 @@ export const queteDeLaPromesse = (
     'Regarde si le projet le fait déjà.',
     'Construis ce qui manque.',
     `Contrôle : rejoue le geste en entier. Résultat attendu : ${texte}`
+  ],
+  details: [
+    {
+      pourquoi: 'Le refaire à côté donnerait deux versions du même geste.',
+      comment: 'L’agent cherche ce geste dans le projet et l’essaie.'
+    },
+    {
+      pourquoi: 'Aucune autre quête ne s’en charge.',
+      comment: 'L’agent part de ce qui existe et n’ajoute que la part absente.'
+    },
+    {
+      pourquoi: 'Seul le geste rejoué montre que la promesse est tenue.',
+      comment: 'L’agent ouvre le projet, fait le geste et compare avec le résultat attendu.'
+    }
   ],
   effort: 'moyen',
   promesses: [id],
