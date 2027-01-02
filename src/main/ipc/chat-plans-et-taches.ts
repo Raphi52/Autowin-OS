@@ -37,6 +37,7 @@ import {
 } from '../activity/conversation-file-trace-spool'
 import { type ScheduledChatRuntime, scheduledTaskBinding } from '../task-manager/chat-dispatch'
 import { runWatchdogOrchestration } from '../task-manager/watchdog-orchestration-adapter'
+import { desLotsTravaillent, vientDeLotsOuverts } from '../orchestration/controle-d-un-lot'
 import { lanceurDuLot } from '../orchestration/outils-du-lot'
 import type { SuiviDesPlans, RelanceTachesDeFond, ReparationDuRefus } from './chat-boites'
 import type { ContexteIpcChat } from '../index'
@@ -371,6 +372,10 @@ export function demarrerLesPlansEtLesTaches(
     }
   })
   bus.plansDeLots = coordinateurDesPlans
+  entreesParProjet.brancherLesLots({
+    estUnLot: (fil) => vientDeLotsOuverts((f) => coordinateurDesPlans.planDuFil(f), [fil]),
+    enCours: (cle) => desLotsTravaillent(coordinateurDesPlans.plans(), cle)
+  })
   suiviDesPlans.coordinateur = coordinateurDesPlans
   setInterval(
     () =>

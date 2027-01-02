@@ -7,7 +7,7 @@ import { promesseOuverte } from '../../shared/promesse-ouverte'
 import { ActiveChatTurns } from '../chat/active-chat-turns'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
 import type { DepsPlans } from '../orchestration/plans-de-lots-app'
-import { entreesParProjet } from '../git/file-par-projet'
+import { cleDuProjet, entreesParProjet } from '../git/file-par-projet'
 import { ConversationStore } from '../store/conversations'
 import { suiteDeNuitSeed } from '../task-manager/suite-de-nuit'
 import { TaskStore } from '../task-manager/task-store'
@@ -20,6 +20,7 @@ import { demarrerLesPlansEtLesTaches } from './chat-plans-et-taches'
  */
 const d = vi.hoisted(() => ({
   coordinateurs: [] as unknown[],
+  plans: [] as unknown[],
   relanceur: undefined as unknown,
   suite: vi.fn(async (...entree: unknown[]) => void entree)
 }))
@@ -35,6 +36,9 @@ vi.mock('../orchestration/plans-de-lots-app', async (importer) => ({
     constructor(deps: unknown) {
       d.coordinateurs.push(deps)
     }
+    plans = (): unknown[] => d.plans
+    planDuFil = (fil: string): unknown =>
+      fil === 'conv-lot' ? { plan: d.plans[0], role: 'enfant', rang: 1 } : undefined
   }
 }))
 vi.mock('../chat/relance-taches-de-fond', async (importer) => ({
@@ -184,6 +188,19 @@ describe('le coordinateur des plans', () => {
     bus.fermetureEngagee = () => false
     activeChatTurns.departs.retenir()
     expect(plans.fermetureEngagee!()).toBe(true)
+  })
+
+  it('un fil hors plan se contrôle avant la file du projet où des lots travaillent', () => {
+    monter()
+    const cle = cleDuProjet(racine)
+    d.plans = [{ statut: 'en-cours', dossier: racine, lots: [{ rang: 1, etat: 'en-cours' }] }]
+    try {
+      expect(entreesParProjet.seJugeAvantLaFile(cle, 'conv-chat')).toBe(true)
+      expect(entreesParProjet.seJugeAvantLaFile(cle, 'conv-lot')).toBe(false)
+    } finally {
+      d.plans = []
+    }
+    expect(entreesParProjet.seJugeAvantLaFile(cle, 'conv-chat')).toBe(false)
   })
 
   it('sait quels fils attendent leur entrée dans un projet', async () => {

@@ -30,7 +30,11 @@ import {
 } from './run-worktree-suivi'
 import type { FinalizeResult } from './worktree-manager'
 import type { WorktreePublicationState } from './worktree-run-state'
-import { poserLaFusionDuRun, type ControleDeLaFusionDuRun } from './controle-de-la-fusion-du-run'
+import {
+  poserLaFusionDuRun,
+  type ControleDeLaFusionDuRun,
+  type IssueDuControleDeFusion
+} from './controle-de-la-fusion-du-run'
 
 /** L'identifiant nul de git : ne vaut l'arbre d'aucune fusion. */
 const AUCUN_ARBRE_CONTROLE = '0'.repeat(40)
@@ -358,23 +362,41 @@ export class FinalisationDesRuns {
    * Avec un contrôle de la fusion, contrôle ET entrée tiennent ensemble la file du projet : un autre
    * travail qui entrerait entre les deux ferait refuser la fusion contrôlée et tout rejouer. `finalize`
    * refuse encore d'avancer la base si elle a bougé hors de l'app. Ceux qui attendent ensemble sont contrôlés
-   * une seule fois, réunis (`entree-groupee.ts`).
+   * une seule fois, réunis (`entree-groupee.ts`). Un fil hors plan, lui, se contrôle avant la file quand des
+   * lots y travaillent (`seJugeAvantLaFile`).
    */
-  fusionner(
+  async fusionner(
     runId: string,
     options: Parameters<CopiesDesRuns['finalize']>[1] = {}
   ): Promise<FinalizeResult> {
-    const entrerSeul = (): Promise<FinalizeResult> => this.controlerPuisEntrer(runId, options)
+    let entrerSeul = (): Promise<FinalizeResult> => this.controlerPuisEntrer(runId, options)
     const { manager } = this.suivi
     const { baseRepo: repo } = manager
     if (!this.deps.controlerLaFusion || !repo) return entrerSeul()
+    const cle = cleDuProjet(repo)
+    const fil = this.suivi.runs.get(runId)?.conversationId
+    if (fil && entreesParProjet.seJugeAvantLaFile(cle, fil)) {
+      const controle = await this.deps.controlerLaFusion(runId, options.conflictStrategy)
+      if (controle.etat === 'bloque' && controle.reason === 'fusion-rouge')
+        return this.refusDuControle(runId, controle)
+      if (controle.etat === 'vert') {
+        entrerSeul = async () => {
+          const res = await this.ecrireLaFusion(runId, {
+            ...options,
+            arbreControle: controle.arbre
+          })
+          return this.estARefaire(res) ? this.controlerPuisEntrer(runId, options) : res
+        }
+        return entreesParProjet.entrer(cle, { entrerSeul })
+      }
+    }
     const copie = manager.pathFor?.(runId)
-    if (!copie) return entreesParProjet.entrer(cleDuProjet(repo), { entrerSeul })
-    return entreesParProjet.entrer(cleDuProjet(repo), {
+    if (!copie) return entreesParProjet.entrer(cle, { entrerSeul })
+    return entreesParProjet.entrer(cle, {
       entrerSeul,
       groupe: {
         repo,
-        fil: this.suivi.runs.get(runId)?.conversationId,
+        fil,
         poser: (tete) =>
           poserLaFusionDuRun({
             repo,
@@ -385,15 +407,25 @@ export class FinalisationDesRuns {
           }),
         entrer: async (arbreControle) => {
           const res = await this.ecrireLaFusion(runId, { ...options, arbreControle })
-          // La base ou la copie a bougé depuis le contrôle du groupe : il repasse seul.
-          const aRefaire =
-            res.outcome === 'conflict' ||
-            (res.outcome === 'blocked' && res.reason === 'base-in-progress')
-          return aRefaire ? undefined : res
+          return this.estARefaire(res) ? undefined : res
         },
         avertir: (res, detail) => (res.outcome === 'merged' ? { ...res, detail } : res)
       }
     })
+  }
+
+  /** La base ou la copie a bougé depuis le contrôle : la fusion contrôlée n'est plus celle qui entrerait. */
+  private estARefaire(res: FinalizeResult): boolean {
+    return (
+      res.outcome === 'conflict' || (res.outcome === 'blocked' && res.reason === 'base-in-progress')
+    )
+  }
+
+  private refusDuControle(
+    runId: string,
+    { reason, files, detail }: Extract<IssueDuControleDeFusion, { etat: 'bloque' }>
+  ): FinalizeResult {
+    return { outcome: 'blocked', agentId: runId, reason, files, detail }
   }
 
   private async controlerPuisEntrer(
@@ -401,10 +433,7 @@ export class FinalisationDesRuns {
     options: Parameters<CopiesDesRuns['finalize']>[1]
   ): Promise<FinalizeResult> {
     const controle = await this.deps.controlerLaFusion?.(runId, options?.conflictStrategy)
-    if (controle?.etat === 'bloque') {
-      const { reason, files, detail } = controle
-      return { outcome: 'blocked', agentId: runId, reason, files, detail }
-    }
+    if (controle?.etat === 'bloque') return this.refusDuControle(runId, controle)
     if (controle?.etat === 'vert') options = { ...options, arbreControle: controle.arbre }
     // `finalize` garde le refus et son adresse d'attente. Si les fichiers se libèrent juste avant lui, un
     // arbre qu'aucune fusion ne donne l'empêche d'entrer sans contrôle : refus passager, donc repris.

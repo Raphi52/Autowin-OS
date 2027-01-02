@@ -1,4 +1,5 @@
-import type { VuePlanDeLots } from '../../shared/plan-de-lots-contrats'
+import type { PlanDeLots, VuePlanDeLots } from '../../shared/plan-de-lots-contrats'
+import { cleDuProjet } from '../git/file-par-projet'
 import type { VerificationAvantPublication } from '../runs/run-autoclose'
 
 /** Un plan arrêté ou remplacé ne jouera pas sa suite de fin : ses lots gardent la suite entière. */
@@ -25,6 +26,17 @@ export function vientDeLotsOuverts(
     const lot = vu.plan.lots.find((l) => l.rang === vu.rang)
     return lot !== undefined && lot.etat !== 'fait' && !lot.branche
   })
+}
+
+/** Des lots de plan travaillent-ils, ou attendent-ils d'entrer, dans le projet `cle` (`cleDuProjet`) ? */
+export function desLotsTravaillent(plans: readonly PlanDeLots[], cle: string): boolean {
+  return plans.some(
+    ({ statut, dossier, lots }) =>
+      dossier !== undefined &&
+      PLAN_QUI_FINIRA.has(statut) &&
+      lots.some(({ etat }) => etat === 'en-cours' || etat === 'attend-publication') &&
+      cleDuProjet(dossier) === cle
+  )
 }
 
 export interface ControleDUnLot {

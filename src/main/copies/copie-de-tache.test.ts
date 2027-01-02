@@ -15,9 +15,10 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cloreLesGestes, noterGesteEnDirect, suivreLesGestes } from '../activity/gestes-en-direct'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { entreesParProjet } from '../git/file-par-projet'
 import { lireLaBaseDuFil, refDeBaseDuFil } from '../git/photo-du-code'
 import { defaultGitRunner, type GitRunner } from '../runs/run-autoclose'
 import { dossierDeCopieDeTache, racineDesCopiesDeTaches } from './chemins-de-copies'
@@ -1370,6 +1371,80 @@ describe('ouvrir en plein tour — ce que le fil a écrit dans le dossier partag
       expect.objectContaining({ etat: 'entree' })
     ])
     expect(croises).toBe(2)
+  })
+
+  describe('un fil hors plan, quand des lots travaillent dans le même projet', () => {
+    beforeEach(() =>
+      entreesParProjet.brancherLesLots({
+        estUnLot: (fil) => fil === 'conv-lot',
+        enCours: () => true
+      })
+    )
+    afterEach(() => entreesParProjet.brancherLesLots(undefined))
+
+    const entrerSous = async (
+      t: Temoin,
+      tache: string,
+      controler: () => Promise<string | undefined>
+    ): ReturnType<typeof entrerLeTravailDeLaCopie> => {
+      writeFileSync(join(await ouvrir(t, tache), `${tache}.txt`), `${tache}\n`)
+      return entrerLeTravailDeLaCopie({
+        dossierDeDonnees: t.donnees,
+        depot: t.depot,
+        tache,
+        sansDistant: true,
+        controler
+      })
+    }
+
+    it('un lot entre pendant sa longue suite, et un rouge ne prend jamais la file', async () => {
+      const t = await temoin()
+      let lot: unknown
+      const avant = await tete(t.depot)
+      const resultat = await entrerSous(t, 'conv-chat', async () => {
+        // Si la suite du fil tenait la file, l'entrée du lot attendrait sa fin et ce contrôle ne finirait jamais.
+        lot = await entrerSous(t, 'conv-lot', async () => undefined)
+        return 'tests rouges'
+      })
+      expect(lot).toMatchObject({ ok: true, etat: 'entree' })
+      expect(resultat).toMatchObject({ ok: false, motif: 'echec' })
+      expect(await tete(t.depot)).not.toBe(avant)
+      expect(await git(t.depot, 'ls-tree', '--name-only', 'HEAD')).not.toContain('conv-chat.txt')
+    })
+
+    it('vert et la branche n’a pas bougé : il entre sans rejouer son contrôle', async () => {
+      const t = await temoin()
+      let controles = 0
+      const resultat = await entrerSous(t, 'conv-chat', async () => {
+        controles++
+        return undefined
+      })
+      expect(resultat).toMatchObject({ ok: true, etat: 'entree' })
+      // Le second appel, `dejaVert`, ne rejoue aucun test : il ne relit que les refus qui n'en dépendent pas.
+      expect(controles).toBe(2)
+    })
+
+    it('vert mais un lot est entré entre-temps : la réunion est rejugée avant d’entrer', async () => {
+      const t = await temoin()
+      const dejaVerts: (boolean | undefined)[] = []
+      writeFileSync(join(await ouvrir(t, 'conv-chat'), 'chat.txt'), 'chat\n')
+      const resultat = await entrerLeTravailDeLaCopie({
+        dossierDeDonnees: t.donnees,
+        depot: t.depot,
+        tache: 'conv-chat',
+        sansDistant: true,
+        controler: async (_arbre, _fichiers, _source, dejaVert) => {
+          dejaVerts.push(dejaVert)
+          if (dejaVerts.length === 1) await entrerSous(t, 'conv-lot', async () => undefined)
+          return undefined
+        }
+      })
+      expect(resultat).toMatchObject({ ok: true, etat: 'entree' })
+      expect(dejaVerts).toEqual([false, false])
+      expect((await git(t.depot, 'ls-tree', '--name-only', 'HEAD')).split('\n')).toEqual(
+        expect.arrayContaining(['chat.txt', 'conv-lot.txt'])
+      )
+    })
   })
 
   it('une copie changée pendant les contrôles : rien n’entre, le travail reste', async () => {

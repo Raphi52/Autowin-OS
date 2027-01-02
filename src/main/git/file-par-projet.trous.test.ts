@@ -137,6 +137,70 @@ describe('EntreesDuProjet — entrer', () => {
   })
 })
 
+describe('EntreesDuProjet — les lots de plan et les autres fils', () => {
+  const avecDesLots = (): InstanceType<typeof EntreesDuProjet> => {
+    const entrees = new EntreesDuProjet()
+    entrees.brancherLeControle(CONTROLE)
+    entrees.brancherLesLots({
+      estUnLot: (fil) => fil.startsWith('lot'),
+      enCours: (cle) => cle === 'p'
+    })
+    return entrees
+  }
+  const du = (fil: string, seuls: string[], pendant?: () => void) => ({
+    entrerSeul: async () => {
+      seuls.push(fil)
+      pendant?.()
+      return fil
+    },
+    groupe: { ...groupe('depot'), fil } as never
+  })
+
+  it('les lots entrent ensemble et d’abord, sans la suite entière due à l’autre fil', async () => {
+    const seuls: string[] = []
+    const issues = await ensemble(avecDesLots(), [
+      du('chat', seuls),
+      du('lot-1', seuls),
+      du('lot-2', seuls)
+    ])
+    expect(groupes.entrer).toHaveBeenCalledTimes(1)
+    expect(groupes.entrer.mock.calls[0][0].map(({ fil }: { fil: string }) => fil)).toEqual([
+      'lot-1',
+      'lot-2'
+    ])
+    expect(seuls).toEqual(['lot-1', 'lot-2', 'chat'])
+    expect(issues.map((issue) => (issue as { value: unknown }).value)).toEqual([
+      'chat',
+      'lot-1',
+      'lot-2'
+    ])
+  })
+
+  it('un lot arrivé pendant l’entrée des lots passe aussi avant l’autre fil, une seule fois', async () => {
+    const entrees = avecDesLots()
+    const seuls: string[] = []
+    const tardifs: Promise<unknown>[] = []
+    const arrive = (fil: string, pendant?: () => void): void => {
+      tardifs.push(entrees.entrer('p', du(fil, seuls, pendant)))
+    }
+    await ensemble(entrees, [
+      du('chat', seuls),
+      du('lot-1', seuls, () => arrive('lot-2', () => arrive('lot-3')))
+    ])
+    await Promise.all(tardifs)
+    await entrees.passer(['p'], async () => undefined)
+    expect(seuls).toEqual(['lot-1', 'lot-2', 'chat', 'lot-3'])
+  })
+
+  it('seul un fil hors plan se juge avant la file, et seulement si des lots y travaillent', () => {
+    const entrees = avecDesLots()
+    expect(entrees.seJugeAvantLaFile('p', 'chat')).toBe(true)
+    expect(entrees.seJugeAvantLaFile('p', 'lot-1')).toBe(false)
+    expect(entrees.seJugeAvantLaFile('autre', 'chat')).toBe(false)
+    expect(new EntreesDuProjet().seJugeAvantLaFile('p', 'chat')).toBe(false)
+  })
+})
+
 describe('EntreesDuProjet — les groupes coupés par une fermeture', () => {
   it('chacun est contrôlé à son tour dans la file de son projet, et la reprise attend la fin', async () => {
     const entrees = new EntreesDuProjet()

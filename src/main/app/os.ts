@@ -1417,7 +1417,13 @@ export class AutowinOS {
       const depots = [tour.debut.repo, depotDeLaCopie].flatMap((depot) =>
         depot ? [cleDuProjet(depot)] : []
       )
-      return this.chatTurnPublications.passer([...new Set(depots)], publier)
+      // Le fil hors plan joue ici sa suite entière, parfois plus d'une heure : un lot qui n'écrit que dans sa
+      // copie n'attend que les autres lots. Son entrée, elle, garde la file commune (`entreesParProjet`).
+      const file =
+        dansSaCopie && entreesParProjet.estUnLot(tour.conversationId)
+          ? depots.map((depot) => `lots:${depot}`)
+          : depots
+      return this.chatTurnPublications.passer([...new Set(file)], publier)
     })
   }
 

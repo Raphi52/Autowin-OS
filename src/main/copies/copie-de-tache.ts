@@ -599,17 +599,30 @@ interface FusionPrete {
  * Les contrôles durent des minutes : ils se font HORS de la file des copies, entre un calcul et une entrée qui
  * la tiennent quelques secondes chacun. Tout ce qui a pu bouger entre les deux est relu avant d'écrire.
  */
-export function entrerLeTravailDeLaCopie(entree: Passage): Promise<ResultatEntree> {
-  return entreesParProjet.entrer(cleDuProjet(entree.depot), {
+export async function entrerLeTravailDeLaCopie(entree: Passage): Promise<ResultatEntree> {
+  const cle = cleDuProjet(entree.depot)
+  let acquis: VertAcquis | undefined
+  if (
+    entree.controler &&
+    !entree.reprise &&
+    !entree.travail &&
+    entreesParProjet.seJugeAvantLaFile(cle, entree.tache)
+  ) {
+    const juge = await jugerAvantLaFile(entree).catch((erreur: unknown) => echecDeGit(erreur))
+    if ('ok' in juge) return tenirLaFicheEntreeEnAttente(entree, juge)
+    acquis = juge
+  }
+  return entreesParProjet.entrer(cle, {
     entrerSeul: () =>
-      entrerAvecSesControles(entree)
+      entrerAvecSesControles(entree, acquis)
         .catch((erreur: unknown) => echecDeGit(erreur))
         .then((resultat) =>
           // La fiche porte sur toute la copie : l'entrée d'une partie ne la solde pas.
           entree.travail ? resultat : tenirLaFicheEntreeEnAttente(entree, resultat)
         ),
     // Une reprise compare la copie à sa fiche d'attente, et une entrée sans contrôle n'a rien à partager.
-    ...(entree.controler && !entree.reprise && !entree.travail
+    // Un vert déjà acquis se perdrait dans un groupe, qui rejoue tout.
+    ...(entree.controler && !entree.reprise && !entree.travail && !acquis
       ? { groupe: entreeEnGroupe(entree) }
       : {})
   })
@@ -619,6 +632,19 @@ export function entrerLeTravailDeLaCopie(entree: Passage): Promise<ResultatEntre
 interface VertAcquis {
   fusion?: FusionPrete
   controles: number
+}
+
+/**
+ * Le contrôle joué sans tenir la file du projet. Rouge, le travail ne la prend jamais ; vert, il n'est rejoué à son
+ * tour que si la branche a reçu autre chose que de la documentation. Ce premier contrôle ne compte pas parmi ceux
+ * faits dans la file : la branche a normalement avancé depuis.
+ */
+async function jugerAvantLaFile(entree: Passage): Promise<ResultatEntree | VertAcquis> {
+  const fusion = await enFile(entree.dossierDeDonnees, () => preparerLaFusion(entree, false))
+  if ('ok' in fusion) return fusion
+  const { fichiers, arbreCopie } = fusion.ecart
+  const blocage = await entree.controler?.(fusion.arbreFusionne, fichiers, arbreCopie, false)
+  return blocage ? refus('echec', blocage) : { fusion, controles: 0 }
 }
 
 /** La branche qui avance pendant les contrôles les fait rejouer une fois, jamais deux. */

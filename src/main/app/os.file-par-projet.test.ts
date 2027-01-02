@@ -173,6 +173,49 @@ describe('la file des intégrations', () => {
     }
   )
 
+  it('le long contrôle d’un fil hors plan ne retient pas un lot ; deux lots se suivent', async () => {
+    const depot = join(racine, 'jeu')
+    const copie = (fil: string): string => join(racine, 'copies', fil)
+    entreesParProjet.brancherLesLots({
+      estUnLot: (fil) => fil.startsWith('conv-lot'),
+      enCours: () => true
+    })
+    try {
+      const os = Object.assign(Object.create(AutowinOS.prototype), {
+        autoClose: true,
+        gitApresFil: true,
+        chatTurnPublications: new FileParCle(),
+        conversations: {
+          get: (fil: string) => ({
+            messages: [{ role: 'user', content: 'Corrige' }],
+            copieDuFil: { depot, chemin: copie(fil) }
+          })
+        },
+        tourLaisseDuTravail: async () => true
+      }) as InstanceType<typeof AutowinOS>
+      const publier = (fil: string, tour: string): Promise<unknown> =>
+        os.publishChatTurn({
+          conversationId: fil,
+          turnId: tour,
+          request: 'Corrige',
+          debut: { startedAt: 0, repo: copie(fil), dirty: [] }
+        })
+      void publier('conv-1', 'long')
+      await attendreQue(() => commencees.length === 1)
+      void publier('conv-lot-1', 'lot-1')
+      await attendreQue(() => commencees.length === 2)
+      void publier('conv-lot-2', 'lot-2')
+      await unTour()
+      await unTour()
+      expect(commencees).toEqual(['long', 'lot-1'])
+      enCours.get('lot-1')?.()
+      await attendreQue(() => commencees.length === 3)
+      expect(commencees).toEqual(['long', 'lot-1', 'lot-2'])
+    } finally {
+      entreesParProjet.brancherLesLots(undefined)
+    }
+  })
+
   it('les tours d’un même fil gardent leur ordre, même d’un projet à l’autre', async () => {
     const publier = ouvrir()
     void publier('conv-1', 'premier', 'autowin')

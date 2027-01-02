@@ -45,6 +45,14 @@ interface EnAttente {
   rendre: (issue: IssueEnGroupe) => void
 }
 
+/** Ce que les plans de lots disent à la file. */
+export interface LotsDesPlans {
+  /** Ce fil fait-il un lot dont la suite entière se jouera à la fin du plan ? */
+  estUnLot: (fil: string) => boolean
+  /** Des lots travaillent-ils dans ce projet ? */
+  enCours: (cle: string) => boolean
+}
+
 /**
  * La file des entrées, où ceux qui attendent entrent ensemble. À son tour, un travail prend avec lui tous ceux
  * déjà arrivés ; il n'en attend aucun autre. Seul, il entre tout de suite. Un groupe rouge, non contrôlé ou
@@ -55,10 +63,28 @@ export class EntreesDuProjet extends FileParCle {
   /** Les travaux arrivés et pas encore rendus, contrôle compris (`enAttente` se vide dès qu'il commence). */
   private readonly vivants = new Set<EnAttente>()
   private controle: ControleDesGroupes | undefined
+  private lots: LotsDesPlans | undefined
 
   /** Le contrôle commun des runs et des fils de chat. Sans lui, aucun groupe : chacun passe seul. */
   brancherLeControle(controle: ControleDesGroupes | undefined): void {
     this.controle = controle
+  }
+
+  /** Sans ce branchement, lots et autres fils entrent mêlés, dans l'ordre des arrivées. */
+  brancherLesLots(lots: LotsDesPlans | undefined): void {
+    this.lots = lots
+  }
+
+  /**
+   * Un fil hors plan doit la suite entière du projet, des minutes ou plus d'une heure, là où un lot ne joue que
+   * ses tests ciblés. Quand des lots attendent derrière lui, il se contrôle donc avant de prendre la file.
+   */
+  seJugeAvantLaFile(cle: string, fil: string): boolean {
+    return this.lots !== undefined && !this.estUnLot(fil) && this.lots.enCours(cle)
+  }
+
+  estUnLot(fil: string): boolean {
+    return this.lots?.estUnLot(fil) ?? false
   }
 
   /**
@@ -111,6 +137,25 @@ export class EntreesDuProjet extends FileParCle {
     // Déjà passé avec un travail arrivé avant lui.
     if (!presents.includes(arrive)) return
     this.enAttente.delete(cle)
+    const unLot = ({ groupe }: EnAttente): boolean =>
+      groupe?.fil !== undefined && this.estUnLot(groupe.fil)
+    const lots = presents.filter(unLot)
+    if (lots.length === 0 || lots.length === presents.length) return this.passerEnsemble(presents)
+    // Mêlés aux autres, les lots devraient eux aussi la suite entière : ils entrent entre eux, et d'abord.
+    await this.passerEnsemble(lots)
+    // Une seule reprise : un flot de lots ne doit pas laisser les autres fils dehors.
+    const arrives = this.enAttente.get(cle) ?? []
+    const nouveauxLots = arrives.filter(unLot)
+    this.enAttente.set(
+      cle,
+      arrives.filter((present) => !nouveauxLots.includes(present))
+    )
+    await this.passerEnsemble(nouveauxLots)
+    await this.passerEnsemble(presents.filter((present) => !lots.includes(present)))
+  }
+
+  /** En un seul groupe si possible, sinon un par un. */
+  private async passerEnsemble(presents: readonly EnAttente[]): Promise<void> {
     const faits = new Map<EntreeAnonyme, IssueEnGroupe>()
     const groupables = presents.flatMap(({ groupe }) => (groupe ? [groupe] : []))
     if (this.controle && groupables.length > 1) {
