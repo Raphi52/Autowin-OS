@@ -45,7 +45,12 @@ import {
   type PlanDeLots,
   type PlanLu
 } from './plan-de-lots'
-import { relireAuDemarrage } from './plan-de-lots-transitions'
+import {
+  avanceUtile,
+  departDuLotEnAvance,
+  noterAvance,
+  relireAuDemarrage
+} from './plan-de-lots-transitions'
 import { estPlanLisible, planSansPlafond, RAISON_ANCIEN_PLAFOND } from './plan-de-lots-contrats'
 
 /*
@@ -104,6 +109,60 @@ describe('un même plan au fil des transitions', () => {
     expect(dernier.toursLances).toBe(4)
     expect(noterFinDeTour(dernier, 'f1', preuve, 7).plan).toBe(dernier)
     expect(plan.toursLances).toBe(0)
+  })
+})
+
+describe('départ en avance — le prérequis est vérifié et attend seulement d’entrer', () => {
+  /** 1 → 2 → 3, le lot 1 en cours, chacun dans sa copie. */
+  const chaine = (modif: Partial<PlanDeLots> = {}): PlanDeLots => ({
+    ...marquerLance(
+      planAccepte({
+        parallele: 3,
+        lots: [lot(1), { ...lot(2), apres: [1] }, { ...lot(3), apres: [2] }]
+      }),
+      1,
+      'f1',
+      1
+    ),
+    copiesSeparees: true,
+    ...modif
+  })
+
+  it('le suivant part du travail du premier, et le reste retenu jusqu’à son entrée', () => {
+    const plan = chaine()
+    expect(lotsAPartir(plan)).toEqual([])
+    expect(avanceUtile(plan, 1)).toBe(true)
+    const avance = noterAvance(plan, 1, 'c1')
+    expect(lotsAPartir(avance)).toEqual([2])
+    expect(attenteDuLot(avance, avance.lots[1])).toBeUndefined()
+    const parti = marquerLance(avance, 2, 'f2', 2)
+    expect(departDuLotEnAvance(parti, parti.lots[1])).toBe('c1')
+    expect(promptDuLot(parti, parti.lots[1])).toContain('Tu pars en avance : le travail du lot 1')
+    const entre = noterFinDeTour(parti, 'f1', { ok: true, orchestrationReussie: true }, 3).plan
+    expect(entre.lots[0].etat).toBe('fait')
+    expect(departDuLotEnAvance(entre, entre.lots[1])).toBeUndefined()
+  })
+
+  it('un seul niveau : rien ne part d’un lot lui-même en avance', () => {
+    const parti = marquerLance(noterAvance(chaine(), 1, 'c1'), 2, 'f2', 2)
+    expect(avanceUtile(parti, 2)).toBe(false)
+    expect(lotsAPartir(noterAvance(parti, 2, 'c2'))).toEqual([])
+    expect(attenteDuLot(parti, parti.lots[2])).toEqual({ genre: 'prerequis', rangs: [2] })
+  })
+
+  it('sans copies séparées, sans place ou plan suspendu : aucune avance', () => {
+    expect(avanceUtile(chaine({ copiesSeparees: false }), 1)).toBe(false)
+    expect(avanceUtile(chaine({ parallele: 1 }), 1)).toBe(false)
+    expect(avanceUtile(chaine({ statut: 'suspendu-quota' }), 1)).toBe(false)
+  })
+
+  it('le premier échoue ou est renvoyé : son avance ne sert plus à personne', () => {
+    const avance = noterAvance(chaine(), 1, 'c1')
+    const echec = noterFinDeTour(avance, 'f1', { ok: false, erreur: 'erreur' }, 2).plan
+    expect(lotsAPartir(echec)).toEqual([])
+    const reprise = relancerLot(echec, 1)
+    if (!reprise.ok) throw new Error(reprise.erreur)
+    expect(marquerLance(reprise.plan, 1, 'f1', 3).lots[0].avance).toBeUndefined()
   })
 })
 

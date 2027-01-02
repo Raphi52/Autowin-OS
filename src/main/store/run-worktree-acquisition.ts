@@ -8,6 +8,7 @@
 import { existsSync } from 'node:fs'
 import { motifDeBlocagePublication } from '../../shared/blocage-git-verrou'
 import { raisonDeLErreur } from '../../shared/raison-de-l-erreur'
+import { pointDeDepartEnAvance } from '../git/avance-des-lots'
 import { avertissementCollisionProbable } from './avertissement-collision-probable'
 import {
   copieConnue,
@@ -176,7 +177,8 @@ export class AcquisitionDesCopies {
     if (reprise) return this.rouvrirAsync(runId, agentName, suivies)
     const tracked = this.inscrire(runId, agentName, isMutation, suivies)
     try {
-      const depart = checkpoint(sourceWorkspacePath, sourceBaseSha)
+      const depart =
+        checkpoint(sourceWorkspacePath, sourceBaseSha) ?? (await this.departEnAvance(suivies))
       const context = depart ? { ...(await this.decrire(runId)), ...depart } : undefined
       const prepared = await manager.prepareAsync(runId, context)
       Object.assign(tracked, prepared.context)
@@ -249,6 +251,18 @@ export class AcquisitionDesCopies {
     } finally {
       this.resumeClaims.delete(runId)
     }
+  }
+
+  /** Un lot parti en avance travaille sur le résultat de son prérequis, que la branche n'a pas encore. */
+  private async departEnAvance({
+    role,
+    conversationId
+  }: MetadonneesSuivies): Promise<Pick<WorktreeRunContext, 'baseSha' | 'sourceSha'> | undefined> {
+    const repo = this.suivi.manager.baseRepo
+    // Une commande ou un passage de porte n'est pas le travail du lot : il se pose sur la branche.
+    if (role !== 'build' || !repo) return undefined
+    const depart = await pointDeDepartEnAvance(conversationId, repo)
+    return depart && { baseSha: depart.base, sourceSha: depart.commit }
   }
 
   private async decrire(runId: string): Promise<WorktreeRunContext> {

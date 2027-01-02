@@ -130,6 +130,10 @@ export function promptDuLot(
     `Lot ${lot.rang} sur ${plan.lots.length} du plan « ${plan.titre} », confié par le fil chef ${plan.chef} (${plan.id}).`,
     fichiers
   ]
+  if (lot.partiEnAvanceSur)
+    lignes.push(
+      `Tu pars en avance : le travail du lot ${lot.partiEnAvanceSur.rang}, fini et vérifié, attend encore d’entrer dans la branche, mais il est déjà dans ta copie. Ne l’attends pas et ne le refais pas ; l’app fera entrer le tien après lui.`
+    )
   const voisins = plan.copiesSeparees ? consigneDesVoisins(lot, plan.lots) : undefined
   if (voisins) lignes.push(voisins)
   if (travailGarde) lignes.push('', consigneDuTravailGarde(travailGarde), '')

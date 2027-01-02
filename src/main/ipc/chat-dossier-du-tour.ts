@@ -1,3 +1,4 @@
+import { avancesDesLots } from '../git/avance-des-lots'
 import { randomUUID } from 'node:crypto'
 import type { Message } from '../providers/types'
 import { creerAvisAvantTour } from '../chat/avis-avant-tour'
@@ -319,6 +320,8 @@ export function creerLeDossierDuTour(
      */
     const copie = copieOuTravailleLeFil(os.conversations.get(conversationId))
     if (!copie || issue === 'ouverte') return issue
+    // Parti en avance, il y perdrait le travail de son prérequis, que main n'a pas encore.
+    if (avancesDesLots.retenu(conversationId)) return issue
     const ligne = ligneDeMiseAJour(
       await mettreLaCopieDuFilAJour({ copie: copie.chemin, conversationId, depot: copie.depot })
     )

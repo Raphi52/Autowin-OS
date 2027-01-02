@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs'
 import { formeDuChemin } from '../fichiers/meme-chemin'
+import { avancesDesLots } from './avance-des-lots'
 import { depotPrincipalSurDisque } from './depot-git'
 import {
   controlerUnGroupeCoupe,
@@ -29,6 +30,10 @@ export class FileParCle {
       for (const cle of cles) if (this.derniers.get(cle) === fin) this.derniers.delete(cle)
     })
     return resultat
+  }
+
+  occupee(cle: string): boolean {
+    return this.derniers.has(cle)
   }
 }
 
@@ -128,6 +133,9 @@ export class EntreesDuProjet extends FileParCle {
       }
       this.vivants.add(arrive)
       this.enAttente.set(cle, [...(this.enAttente.get(cle) ?? []), arrive])
+      // Seul, il entre tout de suite : préparer une avance ne ferait que doubler son contrôle.
+      if (this.occupee(cle) && arrive.groupe && this.controle)
+        void avancesDesLots.preparer(arrive.groupe, this.controle, () => this.vivants.has(arrive))
       void this.passer([cle], () => this.tour(cle, arrive))
     })
   }

@@ -1,3 +1,4 @@
+import { pointDeDepartEnAvance } from '../git/avance-des-lots'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { memeCheminSurDisque } from '../fichiers/meme-chemin'
@@ -280,12 +281,14 @@ export async function ouvrirLaCopieDuFilPourLeTour(entree: {
       motif: 'dossier-occupe',
       raison: `Le dossier ${copieDAvant} existe déjà sans être la copie notée sur ce fil : rien n’a été écrit par-dessus.`
     }
+  const avance = await pointDeDepartEnAvance(entree.conversationId, entree.depot)
   const ouverte = await ouvrirLaCopieDeTache({
     dossierDeDonnees: entree.dossierDeDonnees,
     depot: entree.depot,
     tache: entree.conversationId,
     sansDistant: true,
     runGit: entree.runGit,
+    ...(avance ? { depart: avance.commit } : {}),
     ...(entree.enPleinTour ? { enPleinTour: entree.enPleinTour } : {})
   }).catch((erreur: unknown): OuvertureDeCopie => ({
     ok: false,

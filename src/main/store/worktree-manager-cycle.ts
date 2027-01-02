@@ -1,6 +1,7 @@
 // Acquisition, description et validation des copies : méthodes de WorktreeManager déplacées telles quelles depuis worktree-manager.ts
 // (lot 3). Chacune reçoit l'instance en `this` ; elles sont rattachées au prototype
 // par attacherMethodes dans worktree-manager.ts, donc les appels `this.x(...)` restent identiques.
+import { estUnSujetDAvance } from '../git/avance-des-lots'
 import { causeGit } from './cause-git'
 import { estCoquilleVide } from './coquilles-vides'
 import { copiesVivantes, supprimerHistoriqueCli } from './historique-cli-copie'
@@ -832,7 +833,9 @@ export function fichiersDuTravailDeLaCopie(this: WorktreeManager, agentId: strin
   const path = this.pathFor(agentId)
   if (!existsSync(path)) return []
   if (this.refManquanteDeHead(path)) return []
-  const sha = this.git(path, ['rev-parse', 'HEAD'])
+  const [sha, sujet] = this.git(path, ['log', '-1', '--format=%H%n%s']).split(/\r?\n/)
+  // La copie repose encore sur le travail de son prérequis : ce commit-là n'est pas le sien.
+  if (estUnSujetDAvance(sujet)) return this.changedFiles(agentId)
   const commites = parseNullSeparatedPaths(
     this.git(this.baseRepo, ['diff', '--name-only', '-z', `HEAD...${sha}`])
   )

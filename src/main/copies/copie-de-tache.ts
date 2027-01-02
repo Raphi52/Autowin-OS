@@ -313,13 +313,15 @@ async function ouvrirSansFile(
       `Le dossier partagé est en pleine fusion : ${liste(nonFusionnes)} en conflit. Aucune copie n’a été ouverte ; elle s’ouvrira quand la fusion sera finie.`,
       nonFusionnes
     )
-  const photo = await photographierLeCode({
-    dossier: entree.depot,
-    conversationId: entree.tache,
-    quand: entree.quand ?? Date.now(),
-    runGit: git,
-    delaiMaxMs: DELAI_PHOTO_MS
-  })
+  const photo: Pick<PhotoDuCode, 'sha' | 'tete'> | null = entree.depart
+    ? { sha: entree.depart }
+    : await photographierLeCode({
+        dossier: entree.depot,
+        conversationId: entree.tache,
+        quand: entree.quand ?? Date.now(),
+        runGit: git,
+        delaiMaxMs: DELAI_PHOTO_MS
+      })
   if (!photo)
     return refus(
       'photo-impossible',
@@ -413,6 +415,8 @@ interface OuvertureEnPleinTour {
   quand?: number
   /** Absent : la copie s'ouvre avant toute écriture du tour, rien n'est repris. */
   enPleinTour?: DebutDuTour
+  /** Le commit dont part un lot en avance sur son prérequis, au lieu de la photo du dépôt. */
+  depart?: string
 }
 
 interface DepartDeLaCopie {
@@ -473,7 +477,7 @@ function parPaquets<T>(elements: readonly T[], taille = 100): T[][] {
  */
 async function departSansLeTravailDuTour(
   entree: { depot: string; tache: string; enPleinTour?: DebutDuTour },
-  photo: PhotoDuCode,
+  photo: Pick<PhotoDuCode, 'sha' | 'tete'>,
   git: GitRunner
 ): Promise<DepartDeLaCopie> {
   const { enPleinTour } = entree

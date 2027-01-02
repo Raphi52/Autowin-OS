@@ -4,6 +4,7 @@
  * Principe : rien d'exposé ici n'est mort — chaque méthode a un appelant réel
  * (chat, orchestration, dashboards, graphe 3D).
  */
+import { avancesDesLots } from '../git/avance-des-lots'
 import { AgyAdapter, compteAgyActif } from '../providers/agy'
 import { GrokAdapter } from '../providers/grok'
 import { adaptateursServicesHttp } from '../providers/services-http'
@@ -1408,6 +1409,8 @@ export class AutowinOS {
         }))
       )
         return publier()
+      // Avant de prendre la file du projet : tenue pendant cette attente, elle bloquerait le prérequis lui-même.
+      await avancesDesLots.attendre(tour.conversationId)
       // Un tour peut publier dans deux dépôts : le sien, et celui de la copie que son fil a quittée. Vide,
       // cette copie ne prend pas son tour : les contrôles d'un projet retenaient toute la file de l'autre.
       const depotDeLaCopie =

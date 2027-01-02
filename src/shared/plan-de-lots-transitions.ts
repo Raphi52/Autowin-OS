@@ -1,6 +1,5 @@
 import {
   type PlanDeLots,
-  type EtatDuLot,
   type LotDuPlan,
   type IssueDuTour,
   type ActiviteDeRun,
@@ -39,6 +38,7 @@ import { fichiersCommuns } from './plan-de-lots-enchainement'
  * quand les deux écrivent dans le même dossier (`ecritAPart`).
  * Un lot bloqué par un fichier ou un prérequis laisse passer le suivant qui est libre, sans prendre
  * de place ni réserver ses fichiers.
+ * Un prérequis fini, vérifié et seulement en attente d'entrer ne retient plus (`prerequisEnAvance`).
  *
  * `filOccupe` : un lot qui repart dans SON fil (relance, reprise) attend tant qu'un tour y tourne,
  * sans prendre de place. Sinon un agent repris après un redémarrage et un nouvel agent écriraient
@@ -49,12 +49,11 @@ export function lotsAPartir(plan: PlanDeLots, filOccupe?: (fil: string) => boole
   const enCours = plan.lots.filter((l) => l.etat === 'en-cours')
   let places = plan.parallele - enCours.length
   const pris = fichiersPris(plan, enCours)
-  const etats = new Map(plan.lots.map((l) => [l.rang, l.etat]))
   const partants: number[] = []
   for (const lot of plan.lots) {
     if (places <= 0) break
     if (lot.etat !== 'a-faire') continue
-    if (prerequisRestants(lot, etats).length) continue
+    if (prerequisRestants(plan, lot).length) continue
     if (lot.fil && filOccupe?.(lot.fil)) continue
     if (conflitDeFichiers(plan, lot, pris)) continue
     reserverFichiers(plan, pris, lot)
@@ -85,8 +84,54 @@ function reserverFichiers(plan: PlanDeLots, pris: FichiersPris, lot: LotDuPlan):
   for (const chemin of lot.fichiers) pris.set(normaliserChemin(chemin), { rang: lot.rang, chemin })
 }
 
-const prerequisRestants = (lot: LotDuPlan, etats: ReadonlyMap<number, EtatDuLot>): number[] =>
-  prerequisDe(lot).filter((r) => etats.get(r) !== 'fait')
+function prerequisNonFaits(plan: PlanDeLots, lot: LotDuPlan): number[] {
+  const etats = new Map(plan.lots.map((l) => [l.rang, l.etat]))
+  return prerequisDe(lot).filter((r) => etats.get(r) !== 'fait')
+}
+
+/**
+ * Le seul lot que `lot` attende encore, s'il peut partir du travail de celui-ci avant son entrée. UN SEUL
+ * niveau : bâtir sur un lot lui-même en avance ferait refaire toute la chaîne si le premier change. Un lot qui
+ * a déjà son fil a déjà sa copie, partie d'ailleurs : il attend comme avant.
+ */
+function prerequisAnticipable(plan: PlanDeLots, lot: LotDuPlan): LotDuPlan | undefined {
+  if (!plan.copiesSeparees || lot.branche || lot.fil) return undefined
+  const [rang, autre] = prerequisNonFaits(plan, lot)
+  const attendu = plan.lots.find((l) => l.rang === rang)
+  if (autre !== undefined || attendu?.etat !== 'en-cours' || attendu.branche) return undefined
+  return departDuLotEnAvance(plan, attendu) ? undefined : attendu
+}
+
+/** Un lot n'attend-il plus que le travail de celui-ci, avec une place pour partir ? */
+export function avanceUtile(plan: PlanDeLots, rang: number): boolean {
+  const enCours = plan.lots.filter((l) => l.etat === 'en-cours').length
+  return (
+    plan.statut === 'en-cours' &&
+    enCours < plan.parallele &&
+    plan.lots.some((l) => l.etat === 'a-faire' && prerequisAnticipable(plan, l)?.rang === rang)
+  )
+}
+
+export const noterAvance = (plan: PlanDeLots, rang: number, commit: string): PlanDeLots =>
+  avanceUtile(plan, rang) ? avecLot(plan, rang, { avance: commit }) : plan
+
+/** Le commit d'où ce lot est parti, tant que son prérequis n'est pas entré : jusque-là il n'entre pas non plus. */
+export function departDuLotEnAvance(plan: PlanDeLots, lot: LotDuPlan): string | undefined {
+  const parti = lot.partiEnAvanceSur
+  if (!parti) return undefined
+  return plan.lots.find((l) => l.rang === parti.rang)?.etat === 'fait' ? undefined : parti.commit
+}
+
+function prerequisEnAvance(
+  plan: PlanDeLots,
+  lot: LotDuPlan
+): { rang: number; commit: string } | undefined {
+  const attendu = prerequisAnticipable(plan, lot)
+  return attendu?.avance ? { rang: attendu.rang, commit: attendu.avance } : undefined
+}
+
+const prerequisRestants = (plan: PlanDeLots, lot: LotDuPlan): number[] =>
+  prerequisEnAvance(plan, lot) ? [] : prerequisNonFaits(plan, lot)
 
 /** Le premier lot qui tient un fichier de `lot`, et les chemins qu'ils annoncent tous les deux. */
 function conflitDeFichiers(
@@ -123,8 +168,7 @@ export type AttenteDuLot =
  */
 export function attenteDuLot(plan: PlanDeLots, lot: LotDuPlan): AttenteDuLot | undefined {
   if (plan.statut !== 'en-cours' || lot.etat !== 'a-faire') return undefined
-  const etats = new Map(plan.lots.map((l) => [l.rang, l.etat]))
-  const restants = prerequisRestants(lot, etats)
+  const restants = prerequisRestants(plan, lot)
   if (restants.length) return { genre: 'prerequis', rangs: restants }
   const enCours = plan.lots.filter((l) => l.etat === 'en-cours')
   const conflit = conflitDeFichiers(plan, lot, fichiersPris(plan, enCours))
@@ -187,7 +231,13 @@ export function marquerLance(
     debut: premierDebut ?? maintenant,
     fin: undefined,
     passage: maintenant,
-    travailAvant: (lot?.travailAvant ?? 0) + dernierPassage || undefined
+    travailAvant: (lot?.travailAvant ?? 0) + dernierPassage || undefined,
+    avance: undefined,
+    // Renvoyé dans sa copie avant l'entrée de son prérequis, il en porte toujours le travail.
+    partiEnAvanceSur:
+      lot &&
+      (prerequisEnAvance(plan, lot) ??
+        (departDuLotEnAvance(plan, lot) ? lot.partiEnAvanceSur : undefined))
   })
   return { ...p, toursLances: plan.toursLances + 1 }
 }
