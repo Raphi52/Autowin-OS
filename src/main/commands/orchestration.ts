@@ -17,6 +17,7 @@ import { phasesAvecJuge } from '../orchestration/orchestration-memoire'
 import { reuseOrCreateConvRun, noterAuJournal, populateConvRunSections, saveConvRunTrace, closeConvRun, statutDuRunMd, ligneDeClotureDuMoteur, ligneJournalDErreur } from '../runs/conv-runs'
 import { randomUUID } from 'node:crypto'
 import type { OrchestrationStep } from '../orchestration/orchestrator'
+import { ligneDEtapeDUneNote } from '../../shared/etapes-du-tour'
 import { battementDOrchestration, VERIFY_BATTEMENT_MS, bornerLigneDeVie, EN_REFLEXION } from '../verify/verify-battement'
 import { defaultProcessIdentity } from '../store/worktree-manager'
 import { publishedWorktreeProofForResume } from '../runs/startup-resume-publication'
@@ -441,7 +442,9 @@ export async function executerOrchestration(
             // veille ne couvrait que `verify` : le trou noir n'avait pas disparu, il s'etait
             // deplace d'un cran. On REUTILISE la note existante — en fabriquer une seconde ferait
             // diverger deux verites sur le meme fait.
-            if (note) {
+            // Une ÉTAPE n'est pas un signe de vie : l'écran la range dans la liste de sa phase.
+            const etape = Boolean(note && ligneDEtapeDUneNote(note))
+            if (note && !etape) {
               dernierSigneDeVie = bornerLigneDeVie(note)
               onProgress?.(dernierSigneDeVie)
             }
@@ -467,12 +470,8 @@ export async function executerOrchestration(
               deltaStep: step,
               delta,
               ...(note ? { note } : {}),
-              ...(raisonnement
-                ? {
-                    reasoning: raisonnement,
-                    ...(phaseCourante ? { reasoningPhase: phaseCourante } : {})
-                  }
-                : {})
+              ...(raisonnement ? { reasoning: raisonnement } : {}),
+              ...((raisonnement || etape) && phaseCourante ? { reasoningPhase: phaseCourante } : {})
             })
           },
           abortController.signal,

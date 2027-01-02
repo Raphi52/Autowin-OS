@@ -1,3 +1,4 @@
+import type { EtapeDatee } from './etapes-du-tour'
 import type { ChatArtifact } from './artifacts'
 import type { ChatAttachment } from './preload-contracts'
 
@@ -112,6 +113,8 @@ export interface PipelineChoice {
    * de `pipeline` : jamais ecrit par le journal du tour.
    */
   raisonnement?: string
+  /** La liste d'étapes que l'agent tient pendant cette phase. Transitoire, comme le raisonnement. */
+  etapes?: readonly EtapeDatee[]
   /** Faux quand l'etape a echoue (ou que le controle final a refuse) : l'affichage doit le montrer. */
   ok?: boolean
   /**

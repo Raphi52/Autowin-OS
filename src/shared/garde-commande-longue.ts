@@ -10,25 +10,35 @@
  * 10 min, 275 commandes sur 409 durent plus de 2 min et 40 moins de 30 s. En dessous, ou sans délai
  * (5 min par défaut, puis le CLI rend la main tout seul), rien ne change.
  *
+ * PASSÉE EN FOND, PAS REFUSÉE : un refus faisait réécrire toute la commande, souvent un script entier
+ * (mesuré : 10 000 caractères, 55 s). Le hook rend la même commande avec `run_in_background`, et l'avis
+ * dit à l'agent ce qui a changé.
+ *
  * SORTIE DE SECOURS : `attendre-fin.ps1` reste permis au premier plan, sinon un agent qui a tout fini
  * n'aurait plus aucun moyen d'attendre, et l'app fermerait la commande avec son tour.
  *
- * CONTRAINTE : fonction AUTOPORTÉE (aucun import) — sérialisée telle quelle dans le script de hook du
- * CLI (`scriptHookGardes`).
+ * CONTRAINTE : fonctions AUTOPORTÉES (aucun import), sérialisées telles quelles dans le script de hook
+ * du CLI (`scriptHookGardes`).
  */
-export function refusCommandeLongueAuPremierPlan(
+export function commandeLongueEnFond(
   outil: string,
   entree: unknown
-): string | undefined {
+): Record<string, unknown> | undefined {
   if (outil !== 'Bash' && outil !== 'PowerShell') return undefined
-  const { command, timeout, run_in_background } = (entree ?? {}) as Record<string, unknown>
-  if (run_in_background === true || !(Number(timeout) > 600_000)) return undefined
-  if (/attendre-fin\.ps1/i.test(String(command ?? ''))) return undefined
-  return (
-    'Commande longue au premier plan refusée : tu lui donnes plus de 10 min, et tu ne ferais rien ' +
-    'd’autre pendant ce temps. Relance la même avec `run_in_background: true` et le même `timeout`, ' +
-    'puis fais tout ce qui peut l’être pendant qu’elle tourne, sur des fichiers qu’elle ne lit pas. ' +
-    'Sa fin t’est signalée. S’il ne reste vraiment rien d’autre, attends-la avec attendre-fin.ps1 sur ' +
-    'son fichier .output (permis au premier plan) avant de finir ton tour.'
-  )
+  const appel = (entree ?? {}) as Record<string, unknown>
+  if (appel.run_in_background === true || !(Number(appel.timeout) > 600_000)) return undefined
+  if (/attendre-fin\.ps1/i.test(String(appel.command ?? ''))) return undefined
+  return { ...appel, run_in_background: true }
+}
+
+export const AVIS_COMMANDE_EN_FOND =
+  'Autowin a lancé cette commande EN FOND : tu lui donnes plus de 10 min, et au premier plan tu ne ' +
+  'ferais rien d’autre pendant ce temps. Ne la relance pas. Fais tout ce qui peut l’être pendant ' +
+  'qu’elle tourne, sur des fichiers qu’elle ne lit pas. Sa fin t’est signalée. S’il ne reste vraiment ' +
+  'rien d’autre, attends-la avec attendre-fin.ps1 sur son fichier .output (permis au premier plan) ' +
+  'avant de finir ton tour.'
+
+/** La commande tourne-t-elle en fond, demandé par l'agent ou par la garde ? L'appel du modèle ne dit que le premier cas. */
+export function tourneEnFond(outil: string, entree: Record<string, unknown> | undefined): boolean {
+  return entree?.run_in_background === true || commandeLongueEnFond(outil, entree) !== undefined
 }

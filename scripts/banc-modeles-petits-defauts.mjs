@@ -303,7 +303,11 @@ export function oracle(defaut, dossier, touches, { mode = 'strict', typage = tru
   }
   const existe = (f) => existsSync(path.join(dossier, f))
   const voisins = testsVoisins(touches, existe).filter((t) => !d.oracle.includes(t))
-  const deBase = voisins.filter((t) => touches.includes(t))
+  // Un test que le modèle a CRÉÉ à côté d'un fichier neuf n'a pas de version de base : il reste le sien.
+  const suivis = voisins.length
+    ? git(dossier, ['ls-tree', '-r', '--name-only', 'HEAD', '--', ...voisins]).split('\n')
+    : []
+  const deBase = voisins.filter((t) => touches.includes(t) && suivis.includes(t))
   if (deBase.length) git(dossier, ['checkout', 'HEAD', '--', ...deBase])
   // Hors de la file des tests : son attente (10 min au plus) épuiserait ce délai et noterait le modèle en échec.
   const env = { ...environnementPropre(), AUTOWIN_PLACES_DE_TESTS: '0' }

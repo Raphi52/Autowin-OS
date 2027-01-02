@@ -335,6 +335,13 @@ export function envDelaisCommandes(env: NodeJS.ProcessEnv): Record<string, strin
  */
 export const FILET_ELECTRON_AGENT = join('runtime', 'electron-sans-fenetre-erreur.cjs')
 
+/** Chemin lisible par un programme ordinaire (Node, Bash), qui ne sait pas ouvrir l'archive de l'app. */
+const surDisque = (chemin: string): string =>
+  chemin
+    .split('\\')
+    .join('/')
+    .replace(/\/app\.asar\//, '/app.asar.unpacked/')
+
 export function envFiletElectronAgent(
   modAutowin: string | undefined,
   env: NodeJS.ProcessEnv,
@@ -346,15 +353,30 @@ export function envFiletElectronAgent(
   // (les hooks de Claude Code) qui ne savent pas lire un asar : chaque hook plantait
   // (MODULE_NOT_FOUND) et, réglé pour bloquer, interdisait Bash/Edit/Write à l'agent. On vise la
   // copie sur disque, `app.asar.unpacked` (asarUnpack : resources/**) ; absente, aucun filet.
-  const fichier = join(modAutowin, FILET_ELECTRON_AGENT)
-    .split('\\')
-    .join('/')
-    .replace(/\/app\.asar\//, '/app.asar.unpacked/')
+  const fichier = surDisque(join(modAutowin, FILET_ELECTRON_AGENT))
   if (!existe(fichier)) return {}
   const adresse = pathToFileURL(fichier).href
   const actuel = (env.NODE_OPTIONS ?? '').trim()
   if (actuel.includes(adresse)) return {}
   return { NODE_OPTIONS: `${actuel} --import "${adresse}"`.trim() }
+}
+
+/**
+ * Fonction `npx` lue avant chaque commande Bash du CLI : un outil déjà installé part sans le vrai `npx`.
+ * Par `CLAUDE_ENV_FILE`, jamais par `BASH_ENV` : avec lui, le CLI (2.1.358) refuse toute commande trop
+ * longue pour Windows en un morceau, et l'agent la retape en entier.
+ */
+export const RACCOURCI_NPX = join('runtime', 'raccourci-npx.sh')
+
+/** Un `CLAUDE_ENV_FILE` déjà réglé sur le poste est respecté : le CLI n'en lit qu'un. */
+export function envRaccourciNpx(
+  modAutowin: string | undefined,
+  env: NodeJS.ProcessEnv,
+  existe: (chemin: string) => boolean = existsSync
+): Record<string, string> {
+  if (!modAutowin || env.CLAUDE_ENV_FILE?.trim()) return {}
+  const fichier = surDisque(join(modAutowin, RACCOURCI_NPX))
+  return existe(fichier) ? { CLAUDE_ENV_FILE: fichier } : {}
 }
 
 export function environnementAgent(
@@ -2017,7 +2039,11 @@ export class ClaudeCliAdapter implements ProviderAdapter {
        * appels du juge final passent `'read-only'` (orchestrator.execution.test.ts le verrouille).
        */
       const tools =
-        (write ? 'Read,Grep,Glob,Bash,Edit,Write,MultiEdit' : 'Read,Grep,Glob,Bash') +
+        // La liste d'étapes nourrit le bloc Orchestration. Absente du juge final, en lecture seule :
+        // elle coûte environ 2 850 jetons de définitions par appel, et il ne déroule pas un plan.
+        (write
+          ? 'Read,Grep,Glob,Bash,Edit,Write,MultiEdit,' + OUTILS_ETAPES
+          : 'Read,Grep,Glob,Bash') +
         ',' +
         OUTILS_WEB
       // `--tools` EN PLUS de `--allowedTools` : mesure du 2026-07-28 sur les journaux reels — 34
@@ -2394,6 +2420,8 @@ export class ClaudeCliAdapter implements ProviderAdapter {
           ...envDelaisCommandes(process.env),
           // Aucun Electron lancé par l'agent n'ouvre sa boîte d'erreur chez l'utilisateur.
           ...envFiletElectronAgent(modAutowin, process.env),
+          // `npx vitest`, `npx eslint`… partent sans les 1,5 s du vrai `npx`.
+          ...envRaccourciNpx(modAutowin, process.env),
           // Tour de chantier : le CLI ne le tue pas 10 min après son tour (voir `ENV_CHANTIER`).
           ...(args.includes(OUTIL_WORKFLOW) ? ENV_CHANTIER : {}),
           // Le fil du chat, pour qu'un bureau caché ouvert par un script (ui-capture) rejoigne son

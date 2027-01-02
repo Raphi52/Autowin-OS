@@ -26,7 +26,8 @@ describe('vue Hooks — gardes réellement injectées dans les runs', () => {
   it("l'inventaire nomme EXACTEMENT les gardes appelées par le script", () => {
     const script = scriptHookGardes(() => undefined)
     const corps = script.slice(script.indexOf('export function controlerAppel('))
-    const appelees = new Set([...corps.matchAll(/\b(refus\w+)\(/g)].map((m) => m[1]))
+    // Une garde refuse l'appel (`refus…`) ou le corrige (`…EnFond`) : les deux doivent être affichées.
+    const appelees = new Set([...corps.matchAll(/\b(refus\w+|\w+EnFond)\(/g)].map((m) => m[1]))
     expect(new Set(GARDES_DU_HOOK.map((g) => g.fn))).toEqual(appelees)
   })
   it('listClaudeHooks commence par les 15 gardes Autowin, avec leur matcher', () => {

@@ -86,6 +86,17 @@ describe('regles visuelles conditionnelles', () => {
     }
   })
 
+  /** DEFAUT VECU (conv-457, 02/01/2027) : ces deux messages ne servaient AUCUNE règle visuelle ; l'ajout était caché. */
+  it('reconnait une demande d ecran dite avec les mots de l utilisateur, et exige son chemin', () => {
+    for (const message of [
+      'mettre drag en rdrop sur les pieces dans rendement pour les produits meme famille, rajouter piece a fondue en kg et % pour chaque pice',
+      'je trouve pas le % ou kg piece a fondue dans chaque piece dans le rendement quan dje clique sur une piece'
+    ])
+      expect(tourTouchantAuVisuel(message), message).toBe(true)
+    expect(tourTouchantAuVisuel('corrige le calcul de la marge dans feuilles.js')).toBe(false)
+    expect(REGLES_VISUELLES).toContain('fais son premier clic, dans CHAQUE vue et taille')
+  })
+
   it('reconnait un tour qui touche a l interface ou a une capture', () => {
     for (const message of [
       'le bouton de la sidebar est mal aligné',

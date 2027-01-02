@@ -1,3 +1,4 @@
+import { ligneDEtapeDUneNote } from '../../../shared/etapes-du-tour'
 import { reclamerOuvertureConversation } from './pending-conversation-open'
 import { ecouterElementsCibles, type ElementCible } from './alt-clic'
 import { ecouterLesReponses } from './decisions-en-attente'
@@ -8,6 +9,7 @@ import {
   ajouterRaisonnementDePipeline,
   porteUneOrchestrationOuverte,
   noterChoixDePipeline,
+  noterEtapeDePipeline,
   texteDuPrompt,
   reduceAssistantPilotEvent,
   completerChoixDePipeline,
@@ -510,6 +512,23 @@ export function brancherLeChatAuMontage(ctx: MontageCtx): () => void {
         ...(e.reasoningPhase ? { phase: e.reasoningPhase } : {}),
         texte: e.reasoning
       })
+    } else if (
+      e.type === 'orchestrate-delta' &&
+      e.convId &&
+      typeof e.note === 'string' &&
+      ligneDEtapeDUneNote(e.note)
+    ) {
+      // Une ÉTAPE n'est pas une ligne d'état : elle avance la liste de sa phase.
+      const note = e.note
+      const phase = e.reasoningPhase
+      const maintenant = Date.now()
+      patchLast(
+        e.convId,
+        (m) => {
+          m.parts = noterEtapeDePipeline(m.parts, note, phase, maintenant) as typeof m.parts
+        },
+        porteUneOrchestrationOuverte
+      )
     } else if (e.type === 'orchestrate-delta' && typeof e.note === 'string' && e.note && e.convId) {
       // NOTE d'activité : elle ne passe PAS par le batcher de deltas, qui accumule du livrable.
       // Elle remplace l'état courant, pour que la carte cesse d'être muette pendant qu'un outil

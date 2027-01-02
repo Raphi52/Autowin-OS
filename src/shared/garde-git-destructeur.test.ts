@@ -97,6 +97,19 @@ describe('refusGitDestructeur', () => {
     'npx prettier --log-level warn -w "." && git status',
     // Une redirection ne masque pas une cible large.
     'npx prettier --write . >/dev/null',
+    'F=src; npx prettier --write $F',
+    'F=src/a.ts; F=.; npx prettier --write $F',
+    'F=src/a.ts; F+=" src"; npx prettier --write ${F}',
+    'F=$(git ls-files); npx prettier --write $F',
+    'F="$G src/a.ts"; npx prettier --write $F',
+    'F=; npx prettier --write $F',
+    'npx prettier --write $F',
+    'npx prettier --write src/$F',
+    'F=main; npx prettier --write src/$F',
+    'F="a.ts src"; npx prettier --write src/$F',
+    'F=*; npx prettier --write src/${F}.ts',
+    'npx prettier --write src/{main,renderer}',
+    'npx prettier --write src/{*.ts,a.ts}',
     'npx prettier --write src > sortie.txt'
   ])('refuse le reformatage de tout le dépôt : %s', (c) => {
     const m = refusGitDestructeur(c)
@@ -109,6 +122,13 @@ describe('refusGitDestructeur', () => {
     'npx prettier --write src/main/a.ts src/main/b.test.ts',
     'npx prettier --write --end-of-line lf src/main/a.ts',
     'npx prettier --write ./src/x.ts',
+    // Fichiers nommés par une variable ou une liste écrites dans la même commande : refusés à tort
+    // les 3 fois en une semaine, et la commande entière était à retaper.
+    'F="src/a.ts src/b.test.tsx"\nnpx prettier --write $F; npx eslint $F',
+    'T=src/main/x.test.ts; npx prettier --write src/main/x.ts ${T}',
+    'cd src; T=a.test.ts; cd ..; npx prettier --write src/$T',
+    'N=a; npx prettier --write src/${N}.ts',
+    'npx prettier --write src/ville/{Accueil.tsx,Accueil.css,scene.ts} && git diff',
     // 2026-11-05 : `>/dev/null` était lu comme une cible sans extension, donc « tout le
     // dépôt » — refus à tort d'un formatage de deux fichiers nommés.
     'npx prettier --write src/main/a.ts src/main/b.ts >/dev/null',

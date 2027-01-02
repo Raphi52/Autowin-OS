@@ -53,6 +53,8 @@ export const REGLES_VISUELLES: string =
   `PREUVE VISUELLE FRONT : une modification VISIBLE (interface, mise en page, couleur, animation) n'est pas validee par un test qui passe — elle se REGARDE. ` +
   // `desktop_observe` regarde l'écran réel, que le code refuse par défaut (`refusEcranReel`, commands/refus.ts).
   `Capture donc le resultat rendu HORS de son ecran (\`navigateur_capture\`, \`bureau_cache_observer\`, ou \`ui-capture.mjs --code-dev\` pour Autowin), dans l'ÉTAT où l'utilisateur s'en sert — une liste déroulante, un menu ou une infobulle se capture OUVERT (clic seul, puis capture) —, avant de dire « fait », « valide » ou « c'est bon » : la capture part dans le fil, repliée : celle qu'il a demandé à voir se pose ouverte (\`montrer_bloc\`). ` +
+  // Défaut vécu conv-457 (02/01/2027) : trois ajouts annoncés « faits », l'un rangé dans un onglet fermé de la fiche, l'autre caché en CSS dans une des deux vues.
+  `Et par SON chemin : pars de l'écran d'accueil, fais son premier clic, dans CHAQUE vue et taille où l'objet existe (liste et tableau, téléphone et ordinateur) ; ce qu'il a demandé s'y voit sans rien déplier. Absent ou caché dans une vue : tu l'y mets, tu ne le signales pas comme une limite. ` +
   // Défaut vécu conv-400 : icône « vérifiée » sur un next dev lancé par l'agent ; l'utilisateur ouvrait un next start compilé avant elle.
   `Et sur l'INSTANCE qu'il ouvre — son serveur ET l'écran où il la regarde (le navigateur intégré d'Autowin n'est pas Chrome : sa capture le montre) —, jamais seulement sur un serveur de test lancé par toi :\`node scripts/instances-servies.mjs <dépôt>\` (dépôt Autowin) liste les serveurs et conteneurs qui servent son projet et dit lesquels sont PÉRIMÉS. ` +
   `Une instance compilée (next start, Docker, app empaquetée) ne montre ton changement qu'une fois recompilée PUIS relancée : ne lui conseille jamais de recharger sa page à la place. Travail dans une copie : il n'atteint son dépôt qu'en fin de tour ; nomme alors l'instance à recompiler plutôt que « fait ». ` +
@@ -128,7 +130,7 @@ export function tourTouchantAuVisuel(texte: string, imageJointe = false): boolea
 }
 
 const MOTS_DU_VISUEL =
-  /interface|ihm|\bui\b|ecran|écran|screen|capture|screenshot|desktop|bureau cach|fenetre|fenêtre|window|affich|visuel|visible|maquette|design|mise en page|layout|\bcss\b|couleur|color|theme|thème|police|typograph|icone|icône|icon|logo|bouton|button|menu|onglet|pixel|px\b|render|svg|animation|padding|dessine|hdesk|desktop_observe|draft|\bimages?\b|photo|\.?(?:png|jpe?g|webp|gif)\b|\b3d\b|\bthree|scène|\bscenes?\b|planète|planete/i
+  /interface|ihm|\bui\b|ecran|écran|screen|capture|screenshot|desktop|bureau cach|fenetre|fenêtre|window|affich|visuel|visible|maquette|design|mise en page|layout|\bcss\b|couleur|color|theme|thème|police|typograph|icone|icône|icon|logo|bouton|button|menu|onglet|colonne|cliqu|\bdrag|gliss[eé]|pixel|px\b|render|svg|animation|padding|dessine|hdesk|desktop_observe|draft|\bimages?\b|photo|\.?(?:png|jpe?g|webp|gif)\b|\b3d\b|\bthree|scène|\bscenes?\b|planète|planete/i
 
 /** Lue par `interdictionDeclaree` (src/shared/ligne-besoin.ts) : elle retient l'envoi, elle n'accorde rien. */
 export const CONSIGNE_ENVOI_INTERDIT = `Si l'utilisateur refuse, réserve ou reporte l'envoi de son travail (push, GitHub, publication, mise en ligne), même à demi-mot, termine cette ligne par \` · envoi interdit\`, ou \` · commit interdit\` s'il refuse aussi le commit ; jamais pour un bug, une question ou une règle à coder.`
