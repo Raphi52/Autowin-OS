@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { refusCommandeLongueAuPremierPlan } from './garde-commande-longue'
+import { commandeLongueEnFond } from './garde-commande-longue'
 import { FAMILLES_GROW, gesteDeTravail, nomDuFichierGrow } from './garde-grow-avant-travail'
 import { refusArretHote, refusBoucle } from './garde-hote-et-boucle'
 import { refusEcritureModAutowin } from './garde-mod-autowin'
@@ -152,17 +152,16 @@ describe('une tâche posée dans le Planificateur Windows', () => {
 })
 
 describe('une commande longue au premier plan', () => {
-  const lire = (entree: unknown, outil = 'Bash'): string | undefined =>
-    refusCommandeLongueAuPremierPlan(outil, entree)
+  const lire = (entree: unknown, outil = 'Bash'): unknown =>
+    commandeLongueEnFond(outil, entree)?.run_in_background
 
-  it('se refuse au-delà de dix minutes, pour les deux terminaux', () => {
-    const refus = /^Commande longue au premier plan refusée/
-    expect(lire({ command: 'x', timeout: 600_001 })).toMatch(refus)
-    expect(lire({ command: 'x', timeout: '600001' }, 'PowerShell')).toMatch(refus)
-    expect(lire({ timeout: 600_001, run_in_background: 'oui' })).toMatch(refus)
+  it('passe en fond au-delà de dix minutes, pour les deux terminaux', () => {
+    expect(lire({ command: 'x', timeout: 600_001 })).toBe(true)
+    expect(lire({ command: 'x', timeout: '600001' }, 'PowerShell')).toBe(true)
+    expect(lire({ timeout: 600_001, run_in_background: 'oui' })).toBe(true)
   })
 
-  it('reste permise à dix minutes pile, en fond, sans délai, pour l’attente, ou un autre outil', () => {
+  it('reste telle quelle à dix minutes pile, en fond, sans délai, pour l’attente, ou un autre outil', () => {
     expect(lire({ command: 'x', timeout: 600_000 })).toBeUndefined()
     expect(lire({ command: 'x', timeout: 900_000, run_in_background: true })).toBeUndefined()
     expect(lire({ command: 'x' })).toBeUndefined()

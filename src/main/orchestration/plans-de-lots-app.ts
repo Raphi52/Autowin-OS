@@ -57,6 +57,7 @@ import {
   relireAuDemarrage,
   refaireLaRelecture,
   renoncerALaRelecture,
+  reglerParallele,
   reprendreApresRedemarrage,
   reprendrePlan,
   repriseAbandonnee as repriseAbandonneeDuPlan,
@@ -768,11 +769,16 @@ export class CoordinateurDesPlans {
       case 'bloquer':
       case 'refuser':
         return this.#refuserLot(this.#exigerChef(chef, 'refuse un lot de son plan'), args, action)
+      case 'paralleliser':
+        return this.#paralleliser(
+          this.#exigerChef(chef, 'change le nombre de lots de son plan'),
+          args
+        )
       case 'clore':
         return this.#clore(this.#exigerChef(chef, 'clôt son plan'), args)
       default:
         throw new Error(
-          `plan_de_lots : action « ${action} » inconnue. Actions : deposer, etat, relancer, valider, clore, refuser, bloquer, noter, ajouter.`
+          `plan_de_lots : action « ${action} » inconnue. Actions : deposer, etat, relancer, valider, clore, refuser, bloquer, noter, ajouter, paralleliser.`
         )
     }
   }
@@ -831,6 +837,17 @@ export class CoordinateurDesPlans {
     if (plan.copiesSeparees) exigerMotifs(r.plan.lots, plan.lots.length)
     const { apres } = await this.#appliquer(r.plan)
     return reponseOutil(apres, detailDesAjouts(apres, plan.lots.length, r.avertissements))
+  }
+
+  async #paralleliser(plan: PlanDeLots, args: ArgumentsOutil): Promise<ReponseOutil> {
+    const r = reglerParallele(plan, args.parallele, this.#ecritEnCopies(this.#dossierDuPlan(plan)))
+    exigerSucces(r)
+    const { apres } = await this.#appliquer(r.plan)
+    const enCours = apres.lots.filter((l) => l.etat === 'en-cours').length
+    return reponseOutil(
+      apres,
+      `jusqu’à ${apres.parallele} lot(s) ensemble, ${enCours} en cours. ${bilanDuPlan(apres).texte}`
+    )
   }
 
   async #valider(plan: PlanDeLots, args: ArgumentsOutil): Promise<ReponseOutil> {
@@ -1657,7 +1674,8 @@ export class CoordinateurDesPlans {
   }
 
   /**
-   * Le réglage « une copie par fil » éteint en route remet les lots en file. L'inverse n'arrive jamais :
+   * Le réglage « une copie par fil » éteint en route remet les lots en file. L'inverse n'arrive jamais seul
+   * (le chef le demande par « paralleliser ») :
    * le chef d'un plan déjà lancé a compté sur cette file, y compris pour ménager la mémoire du poste.
    */
   #avecSesCopies(planId: string): PlanDeLots | undefined {

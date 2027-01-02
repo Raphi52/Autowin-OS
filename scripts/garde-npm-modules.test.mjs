@@ -279,3 +279,22 @@ describe.skipIf(process.platform !== 'win32')(
     })
   }
 )
+
+describe('une ligne « npm … » écrite dans un fichier de texte', () => {
+  const ecrit = (tete, fin = '') => `${tete} <<'E'\nnpm i vitest\nE\n${fin}`
+  it.each(['cat > src/a.test.ts', 'cat >> "src/a.test.ts"', 'tee notes.md'])(
+    'n’installe rien : %s',
+    (tete) => {
+      expect(cible(ecrit(tete, 'npx vitest run src/a.test.ts'))).toBeUndefined()
+    }
+  )
+  it.each([
+    ['exécutée par le terminal', ecrit('bash')],
+    ['écrite dans un script du terminal', ecrit('cat > a.sh', 'bash a.sh')],
+    ['envoyée à un terminal', ecrit('cat').replace("'E'", "'E' | sh")],
+    ['lancée après le texte', ecrit('cat > a.ts', 'npm install')],
+    ['sans fin de texte', "cat > a.ts <<'E'\nnpm i vitest"]
+  ])('reste lue : %s', (_cas, commande) => {
+    expect(cible(commande)).toBe('D:/Autowin')
+  })
+})

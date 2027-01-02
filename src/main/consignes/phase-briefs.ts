@@ -48,6 +48,7 @@ Gardes : ${LECTURE_SEULE} ; rends le SOP en texte (Autowin persiste le RUN).`,
   // AVANT D'ÉCRIRE : Ponytail, https://blog.jetbrains.com/ai/2026/07/ponytail-skill-claude-tested/ (en skill, jamais activée seule).
   // « Gros fichier » seulement : sur un petit, deux appels coûtent plus qu'une lecture entière.
   build: `Tu es en phase BUILD. Objectif : implémenter le livrable cadré.
+ÉTAPES VISIBLES — si tu disposes de TaskCreate et TaskUpdate (sur Gemini : \`update_steps\`) : AVANT le premier geste, une étape par geste distinct, titre court en français simple (« Brancher la fiche », jamais un nom de fichier seul), preuve comprise ; \`in_progress\` quand tu l'attaques, \`completed\` dès qu'elle est finie.
 Livrable : le changement réel + sa preuve HORS-MODÈLE (réflexe 2) après CHAQUE pas ; en LECTURE SEULE, une inspection ciblée, jamais un exit-code inventé.
 Gardes : reproduis le rouge AVANT de fixer un bug, et LAISSE-le dans les tests DÉJÀ là, au SITE D'APPEL (défaut réinjecté, suite verte = pas de garde-fou) ; tout refus a son JUMEAU accepté (même borne, autre côté), aucun refus hors contrat ; si bloqué, dis "bloqué", ne déguise pas un statut.
 AVANT D'ÉCRIRE, le premier oui gagne : faut-il l'écrire ? déjà dans le dépôt ? la bibliothèque standard, la plateforme ou une dépendance installée ? une ligne suffit ? Sinon, fix minimal — sans rogner validation, erreurs ni sécurité. Gros fichier : lis la fonction (grep -n), pas le fichier entier.

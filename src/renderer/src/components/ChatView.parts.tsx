@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { dureeLisible } from '../../../shared/duree-lisible'
+import type { EtapeDatee } from '../../../shared/etapes-du-tour'
 import { Glyphe, IconeGeste } from '../apparence/icones'
 import { langueCourante } from '../langue'
 import { traduireChatFil, useTextesChatFil } from '../textes-ecrans/chat-fil'
@@ -165,19 +167,107 @@ const ICONE_ORCHESTRATION = (
   </IconeGeste>
 )
 
+/** « 45 s », « 12 min », « 1 h 5 min » : une durée qui change chaque seconde ne se lit pas. */
+function dureeDEtape(ms: number): string {
+  const minutes = Math.floor(Math.max(0, ms) / 60_000)
+  if (minutes === 0) return dureeLisible(Math.floor(Math.max(0, ms) / 1000))
+  const reste = minutes % 60
+  return minutes < 60
+    ? `${minutes} min`
+    : `${Math.floor(minutes / 60)} h${reste ? ` ${reste} min` : ''}`
+}
+
+const CLE_ETAT_ETAPE = {
+  pending: 'capsule.etat.pending',
+  in_progress: 'capsule.etat.in_progress',
+  completed: 'capsule.etat.completed'
+} as const satisfies Record<EtapeDatee['statut'], string>
+
 /**
- * UNE PHASE dans le corps de la capsule d'orchestration : QUI la joue, le prompt qui lui a ete
- * envoye, puis ce qu'elle a rendu — tout visible des que la capsule est ouverte (capsule 2).
+ * LA LISTE COCHÉE (choix de l'utilisateur sur maquettes : « voir en un coup d'œil où on en est ») :
+ * une ligne par étape tenue par l'agent — cochée avec sa durée, surlignée « depuis … » pour celle qui
+ * tourne, pâle pour celles à venir. Une étape ouverte dans une phase FINIE n'a pas été menée au bout :
+ * elle le dit, sans chrono.
+ */
+function ListeCochee({
+  etapes,
+  enCours
+}: {
+  etapes: readonly EtapeDatee[]
+  enCours: boolean
+}): React.JSX.Element {
+  const { t } = useTextesChatFil()
+  const [maintenant, setMaintenant] = useState(Date.now)
+  const vivante = enCours && etapes.some((e) => e.statut === 'in_progress')
+  useEffect(() => {
+    if (!vivante) return
+    const id = window.setInterval(() => setMaintenant(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [vivante])
+  const valeur = (e: EtapeDatee): string => {
+    if (e.statut === 'pending') return ''
+    if (e.statut === 'in_progress' && !enCours) return t('capsule.etapeNonTerminee')
+    if (e.debut === undefined) return ''
+    const duree = dureeDEtape((e.fin ?? maintenant) - e.debut)
+    return e.statut === 'completed' ? duree : t('capsule.etapeDepuis', { duree })
+  }
+  return (
+    <ol className="orch-etapes" data-testid="orch-etapes">
+      {etapes.map((e) => (
+        <li
+          key={e.id}
+          data-statut={e.statut === 'in_progress' && !enCours ? 'arretee' : e.statut}
+          title={t(CLE_ETAT_ETAPE[e.statut])}
+          {...(vivante && e.statut === 'in_progress' ? { 'aria-current': 'step' as const } : {})}
+        >
+          <span className="orch-etape-marque" aria-hidden="true">
+            {e.statut === 'completed' && <Glyphe>✓</Glyphe>}
+          </span>
+          <span className="orch-etape-sujet">{e.sujet || `${t('capsule.etape')} ${e.id}`}</span>
+          <span className="orch-etape-duree">{valeur(e)}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** Un texte long du corps (prompt, raisonnement), replié sous son titre. */
+function RepliDeLaCapsule({
+  titre,
+  children
+}: {
+  titre: string
+  children: React.ReactNode
+}): React.JSX.Element {
+  return (
+    <details className="orch-repli">
+      <summary>
+        <span className="orch-repli-chevron" aria-hidden="true">
+          <Glyphe>›</Glyphe>
+        </span>
+        <span className="orch-titre orch-repli-titre">{titre}</span>
+      </summary>
+      {children}
+    </details>
+  )
+}
+
+/**
+ * UNE PHASE dans le corps de la capsule d'orchestration : ses ETAPES et ce qu'elle a rendu, visibles
+ * des que la capsule est ouverte ; le prompt envoye et le raisonnement, longs, replies dessous.
  * Les regles des lignes depliables restent : rien d'invente (un champ absent n'est pas affiche),
  * et le controle final rend sa « décision et motif ». Le seul texte d'attente, « pas encore », est
  * reserve a la phase qui TOURNE : c'est un etat vrai, pas un depliage vide.
  */
 function PhaseDeLaCapsule({
   choix,
-  enCours
+  enCours,
+  plusieurs
 }: {
   choix: PipelineChoice
   enCours: boolean
+  /** Le run a plusieurs phases : chacune porte alors son nom au-dessus de sa liste. */
+  plusieurs: boolean
 }): React.JSX.Element {
   // La PHASE nomme l'etape ; le role vient a part, apres un point median, et seulement s'il dit
   // autre chose qu'elle. Colle au nom, il donnait « prompt envoyé à scout subagent » (capture du
@@ -186,50 +276,60 @@ function PhaseDeLaCapsule({
   const nom = choix.phase ?? choix.role ?? t('capsule.etape')
   const role = choix.role && choix.role !== nom ? choix.role : undefined
   const estControle = choix.phase === 'gate' || choix.role === 'gate'
-  const qui = choix.model ?? choix.provider
+  const identite = [nom, role, choix.model ?? choix.provider].filter(Boolean)
   return (
     <section className="orch-section" data-testid="activity-pipeline-line">
-      <div className="orch-titre">
-        {[choix.prompt ? t('capsule.promptEnvoyeA', { nom }) : nom, role, qui]
-          .filter(Boolean)
-          .join(' · ')}
-      </div>
-      {choix.prompt && (
-        <pre className="orch-texte" data-testid="activity-pipeline-prompt">
-          {choix.prompt}
-        </pre>
+      {/* Le prompt replié porte déjà l'identité de la phase : ne pas l'écrire deux fois. */}
+      {(!choix.prompt || plusieurs) && (
+        <div className="orch-titre">{(choix.prompt ? [nom] : identite).join(' · ')}</div>
       )}
-      {/* LE RAISONNEMENT, en entier (2026-10-13) : c'est lui dont la ligne repliee
-          montrait des bouts. Tant que la phase tourne, la zone reste calee sur la FIN — ce qui
-          s'ecrit a l'instant —, sans empecher de remonter. */}
-      {choix.raisonnement && (
-        <>
-          <div className="orch-titre">
-            {enCours ? t('capsule.raisonnementDirect') : t('pipeline.raisonnement')}
-          </div>
-          <pre
-            className={`orch-texte orch-raisonnement${enCours ? ' is-direct' : ''}`}
-            data-testid="activity-pipeline-reasoning"
-          >
-            <span>{choix.raisonnement}</span>
-          </pre>
-        </>
-      )}
-      {(choix.outcome || enCours) && (
-        <div className="orch-titre">
-          {estControle ? t('pipeline.decisionEtMotif') : t('capsule.rendu')}
-        </div>
+      {choix.etapes && choix.etapes.length > 0 && (
+        <ListeCochee etapes={choix.etapes} enCours={enCours} />
       )}
       {choix.outcome ? (
-        <pre
-          className={`orch-texte${choix.ok === false ? ' failed' : ''}`}
-          data-testid="activity-pipeline-outcome"
-        >
-          {choix.outcome}
-        </pre>
-      ) : enCours ? (
+        <>
+          <div className="orch-titre">
+            {estControle ? t('pipeline.decisionEtMotif') : t('capsule.rendu')}
+          </div>
+          <pre
+            className={`orch-texte${choix.ok === false ? ' failed' : ''}`}
+            data-testid="activity-pipeline-outcome"
+          >
+            {choix.outcome}
+          </pre>
+        </>
+      ) : enCours && !choix.etapes?.length ? (
         <div className="orch-attente">{t('capsule.pasEncore', { nom })}</div>
       ) : null}
+      {(choix.prompt || choix.raisonnement) && (
+        <div className="orch-replis">
+          {choix.prompt && (
+            <RepliDeLaCapsule titre={t('capsule.promptEnvoyeA', { nom })}>
+              {identite.length > 1 && (
+                <div className="orch-repli-identite">{identite.slice(1).join(' · ')}</div>
+              )}
+              <pre className="orch-texte" data-testid="activity-pipeline-prompt">
+                {choix.prompt}
+              </pre>
+            </RepliDeLaCapsule>
+          )}
+          {/* LE RAISONNEMENT, en entier (2026-10-13) : c'est lui dont la ligne repliee
+          montrait des bouts. Tant que la phase tourne, la zone reste calee sur la FIN — ce qui
+          s'ecrit a l'instant —, sans empecher de remonter. */}
+          {choix.raisonnement && (
+            <RepliDeLaCapsule
+              titre={enCours ? t('capsule.raisonnementDirect') : t('pipeline.raisonnement')}
+            >
+              <pre
+                className={`orch-texte orch-raisonnement${enCours ? ' is-direct' : ''}`}
+                data-testid="activity-pipeline-reasoning"
+              >
+                <span>{choix.raisonnement}</span>
+              </pre>
+            </RepliDeLaCapsule>
+          )}
+        </div>
+      )}
     </section>
   )
 }
@@ -1014,6 +1114,7 @@ export function AssistantActivityGroup({
                       key={`${choix.phase ?? ''}-${choix.model ?? ''}-${index}`}
                       choix={choix}
                       enCours={running && index === pipeline.length - 1}
+                      plusieurs={pipeline.length > 1}
                     />
                   ))
                 : resultats.length === 0 &&

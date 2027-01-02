@@ -56,13 +56,32 @@ export function cheminWindows(p) {
 }
 
 /**
+ * La commande sans le texte qu'elle ne fait qu'ÉCRIRE dans un fichier (`cat > a.test.ts <<'E'`) : une
+ * ligne « npm i x » d'un test n'installe rien, et son refus faisait retaper toute la commande. Un
+ * fichier qu'un terminal sait exécuter (`.sh`, `.ps1`, sans extension…) garde son texte.
+ */
+function sansTexteEcrit(commande) {
+  return commande.replace(
+    /^([^\n]*?\b(?:cat|tee)\b[^\n;|&]*)<<-?[ \t]*(["']?)(\w+)\2([^\n]*)\n(?:[^\n]*\n)*?[ \t]*\3(?=\r?\n|$)/gm,
+    (tout, avant, _guillemet, _fin, apres) => {
+      const fichier = /(?:>|\btee\s(?:-a\s)?)\s*["']?([^\s"'<>|;&]+)/.exec(
+        `${avant} ${apres.split(/[;&|]/)[0]}`
+      )
+      return fichier && /\.([cm]?[jt]sx?|json|md|css|html|txt|py)$/i.test(fichier[1])
+        ? `${avant}${apres}`
+        : tout
+    }
+  )
+}
+
+/**
  * Dossier où une commande npm MODIFIANTE s'exécuterait, ou `undefined` si la commande n'en contient
  * pas. Suit les `cd` / `Set-Location` / `pushd` qui la précèdent, et `--prefix` / `-C`.
  * Pure : `resoudre(base, relatif)` est fourni par l'appelant.
  */
 export function cibleNpmQuiModifie(commande, cwd, resoudre) {
   let dossier = cwd
-  for (const brut of String(commande ?? '').split(/;|&&|\|\||\||\r?\n/)) {
+  for (const brut of sansTexteEcrit(String(commande ?? '')).split(/;|&&|\|\||\||\r?\n/)) {
     let seg = brut.trim().replace(/^&\s*/, '')
     while (/^[A-Za-z_][A-Za-z0-9_]*=("[^"]*"|'[^']*'|\S*)\s+/.test(seg)) {
       seg = seg.replace(/^[A-Za-z_][A-Za-z0-9_]*=("[^"]*"|'[^']*'|\S*)\s+/, '')

@@ -1,3 +1,4 @@
+import { avancerLesEtapes } from '../../../shared/etapes-du-tour'
 import {
   REASONING_MAX,
   type ChatTurnStatus,
@@ -380,6 +381,39 @@ export function ajouterRaisonnementDePipeline(
     }
     const suite = parts.slice()
     suite[i] = { ...part, pipeline: lignes }
+    return suite
+  }
+  return parts
+}
+
+/**
+ * RANGE une note d'étape (« Étape #2 en cours · … ») sous la phase qui l'a émise, sur l'orchestration
+ * ENCORE EN COURS du tour. Un run rattaché après un redémarrage n'a plus aucune ligne de phase : la
+ * première étape reçue ouvre la sienne, sinon la liste resterait invisible jusqu'à la phase suivante.
+ */
+export function noterEtapeDePipeline(
+  parts: ChatPart[],
+  note: string,
+  phase: string | undefined,
+  maintenant: number
+): ChatPart[] {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const part = parts[i]
+    if (part.kind !== 'action' || part.name !== 'orchestrate') continue
+    if (part.ok !== undefined || part.interrupted) return parts
+    const deja = part.pipeline?.length ? part.pipeline : [phase ? { phase } : {}]
+    // Plusieurs agents sous une même phase : leurs étapes sont signées, elles tiennent ensemble sur la
+    // dernière ligne de la phase.
+    const index = phase ? deja.findLastIndex((ligne) => ligne.phase === phase) : deja.length - 1
+    if (index < 0) return parts
+    const avant = deja[index].etapes ?? []
+    const etapes = avancerLesEtapes(avant, note, maintenant)
+    if (etapes === avant) return parts
+    const suite = parts.slice()
+    suite[i] = {
+      ...part,
+      pipeline: deja.map((ligne, rang) => (rang === index ? { ...ligne, etapes } : ligne))
+    }
     return suite
   }
   return parts

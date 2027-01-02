@@ -455,7 +455,7 @@ export function lireThemePourPage(element: Element): ThemePage {
 /**
  * La hauteur visible du fil, offerte a la page : son cadre suit son contenu, elle ne peut donc pas la
  * mesurer elle-meme (`100vh` y vaut sa propre hauteur). Une page qui doit tenir d'un seul regard borne
- * sa hauteur avec `var(--aw-hauteur-fil, <repli>)` (le tri de /swipe).
+ * sa hauteur avec cette variable CSS, assortie d'une valeur de repli (le tri de /swipe).
  */
 export const VARIABLE_HAUTEUR_DU_FIL = '--aw-hauteur-fil'
 

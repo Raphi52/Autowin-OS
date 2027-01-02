@@ -41,8 +41,8 @@ const attendre = (...args) =>
   })
 
 /** Un travail qui tient le journal ouvert pendant `ms`, comme une commande redirigée. */
-const travail = (ms) => {
-  const fd = openSync(journal, 'w')
+const travail = (ms, fichier = journal) => {
+  const fd = openSync(fichier, 'w')
   const enfant = spawn(
     process.execPath,
     ['-e', `console.log('début');setTimeout(()=>console.log('terminé'),${ms})`],
@@ -115,6 +115,22 @@ describe.runIf(process.platform === 'win32')('attendre-fin', () => {
     const [r, arret] = await Promise.all([attendre('-Id', String(enfant.pid)), fini])
     expect(r.code, r.sortie).toBe(0)
     expect(r.fin).toBeGreaterThanOrEqual(arret)
+  }, 90_000)
+
+  it('rend la main quand un autre travail du même agent finit avant', async () => {
+    const attendu = join(dossier, 'long.output')
+    const autre = join(dossier, 'court.output')
+    writeFileSync(join(dossier, 'deja-fini.output'), 'fini avant l’attente')
+    const long = travail(80_000, attendu)
+    // Assez long pour être encore en cours quand PowerShell a démarré.
+    const court = travail(25_000, autre)
+    const [r, arret] = await Promise.all([attendre(attendu), court.fini])
+    expect(r.code, r.sortie).toBe(5)
+    expect(r.sortie).toContain('court.output')
+    expect(r.sortie).toContain('terminé')
+    expect(r.sortie).not.toContain('deja-fini')
+    expect(r.fin).toBeGreaterThan(arret)
+    expect(long.enfant.exitCode).toBeNull()
   }, 90_000)
 
   it("refuse tout de suite d'attendre le journal de la commande qui l'appelle", async () => {

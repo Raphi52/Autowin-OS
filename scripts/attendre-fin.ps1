@@ -8,6 +8,9 @@ ATTENDRE LA FIN d'un travail lancé ailleurs et rendre la main AUSSITÔT, au lie
   confondre la fin avec un trou entre deux commandes d'une série).
 - -Motif : fini dès que le journal contient ce texte. A préférer quand une série rouvre le même
   journal à chaque étape. Si plus personne ne tient le journal depuis 60 s, l'attente s'arrête (code 4).
+- Un fichier .output (travail lancé en fond par un agent) : rend aussi la main dès qu'un AUTRE travail du même
+  dossier, encore en cours au départ, finit. Un agent qui attend le plus long laisserait sinon dormir un échec
+  déjà sorti, et ne lirait pas ses messages.
 - -Id : fini quand ce processus Windows s'arrête.
 - Un échec écrit dans le journal (RATÉ, ROUGE, FAIL, not ok, ×) rend la main TOUT DE SUITE (code 5) :
   il se corrige pendant que le reste tourne. -EchecsVus <n> : les n premiers sont déjà lus, attendre la suite.
@@ -15,7 +18,8 @@ ATTENDRE LA FIN d'un travail lancé ailleurs et rendre la main AUSSITÔT, au lie
   en attente ne lui arrivent qu'au retour. conv-606 : 22 min muettes, un échec déjà écrit, puis tour coupé.
 
 Codes : 0 fini · 2 journal ou processus introuvable, ou journal de la commande qui appelle ce script · 3 délai atteint, le travail tourne encore ·
-4 plus personne n'écrit et le motif n'est jamais venu · 5 échec écrit dans le journal, le travail tourne encore.
+4 plus personne n'écrit et le motif n'est jamais venu · 5 à traiter maintenant, le travail attendu tourne encore : échec écrit
+dans son journal, ou un autre travail du même agent vient de finir.
 
 « Qui tient ce fichier » vient du gestionnaire de redémarrage de Windows : il n'ouvre pas le fichier,
 donc n'empêche jamais le travail attendu d'y écrire.
@@ -141,6 +145,16 @@ function LireEchecs {
   }
 }
 
+# Les autres travaux en cours : les seuls dont la fin est une nouvelle. Fichier -> depuis quand plus personne ne le tient.
+$autres = @{}
+if ([IO.Path]::GetExtension($Journal) -eq '.output') {
+  foreach ($f in Get-ChildItem -LiteralPath (Split-Path $Journal) -Filter '*.output' -File) {
+    if ($f.FullName -eq $Journal) { continue }
+    $tenants = [QuiTient]::Lesquels($f.FullName)
+    if ($tenants.Count -and -not ($tenants | Where-Object { $lignee -contains $_ })) { $autres[$f.FullName] = $null }
+  }
+}
+
 $libreDepuis = $null
 while ($true) {
   # Lu AVANT le motif : ce qui s'écrit entre les deux est revu au tour suivant.
@@ -156,6 +170,17 @@ while ($true) {
   if (-not $libreDepuis -and $echecs.Count -gt $EchecsVus) {
     $echecs | Select-Object -Skip $EchecsVus -First 20 | ForEach-Object { Write-Output $_ }
     Rendre 5 "échec écrit, le travail tourne encore : cherche sa cause maintenant ; pour attendre la suite, ajoute -EchecsVus $($echecs.Count)"
+  }
+  # Après le travail attendu : s'ils finissent ensemble, c'est lui qu'on annonce.
+  foreach ($f in @($autres.Keys)) {
+    if (-not (Test-Path -LiteralPath $f)) { $autres.Remove($f); continue }
+    if ([QuiTient]::Lesquels($f).Count) { $autres[$f] = $null }
+    elseif (-not $autres[$f]) { $autres[$f] = Get-Date }
+    elseif (-not $libreDepuis -and ((Get-Date) - $autres[$f]).TotalSeconds -ge 6) {
+      $attendu = $Journal
+      $Journal = $f
+      Rendre 5 "un autre de tes travaux vient de finir : $f. Traite son résultat, puis reprends l'attente de $attendu, qui tourne encore"
+    }
   }
   if ((Get-Date) -gt $limite) { Rendre 3 "délai atteint, le travail tourne encore : $TOUJOURS" }
   Start-Sleep -Seconds 2
