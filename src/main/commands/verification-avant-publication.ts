@@ -36,6 +36,7 @@ import {
   testsPropres
 } from '../verify/envoi-allege'
 import { declareVitest, dossierDeTests, parDossierDeTests } from '../verify/projet-de-tests'
+import { contenuTeste, noterSuiteVerte, suiteDejaVerte } from '../verify/suites-deja-vertes'
 import { testsCiblesDuProjet } from '../verify/tests-cibles-du-projet'
 import { verdictDUneCoupure } from '../verify/tests-coupes'
 import { controleANoter, vientDeLotsOuverts } from '../orchestration/controle-d-un-lot'
@@ -176,13 +177,18 @@ async function suiteDuProjet(
   if (declareVitest(repo) || !decideVerifyCommand(repo).allowed) return undefined
   const cibles = duLot && (await testsCiblesDuProjet(bus, repo, duLot))
   if (cibles) return cibles
+  const contenu = await contenuTeste(repo)
+  const commande = suiteDejaVerte(contenu)
+  if (commande) return { statut: 'vert', commande, testsJoues: 0, suiteDuProjet: true }
   const mesure = await chronometrer('suite du projet', () =>
     bus.mesurerAvecRapport(repo, [], join(repo, 'node_modules', '.bin'), undefined, undefined, true)
   )
   if (!mesure.allowed)
     return { statut: 'non-verifie', raison: mesure.reason ?? 'suite du projet indisponible' }
-  if (mesure.ok)
+  if (mesure.ok) {
+    noterSuiteVerte(contenu, await contenuTeste(repo), mesure.command)
     return { statut: 'vert', commande: mesure.command, testsJoues: 0, suiteDuProjet: true }
+  }
   if (mesure.exitCode === null) return verdictDUneCoupure(mesure)
   return {
     statut: 'echec',
