@@ -87,10 +87,10 @@ describe('les quêtes', () => {
 
   it('une demande devient une quête : étape cochée, reste à faire, part de l’utilisateur, idée', async () => {
     const [q] = await quetes(fil(un), { fiches: ['f'], statuts: ['prouve'] })
-    expect(q.titre).toBe('Corriger Rendements')
+    expect(q.titre).toBe('Corriger Rendements : glisser les pièces')
     expect(q.projet).toBe('Gestion Boucherie')
     expect(q.etapes.map((e) => [e.titre, e.etat])).toEqual([
-      ['Corriger Rendements', 'faite'],
+      ['Corriger Rendements : glisser les pièces', 'faite'],
       ['Prix et cadenas sur la ligne', 'a-faire'],
       ['Prix conseillé des pièces créées', 'a-faire'],
       ['Taper tes parts de pièce à fondue', 'a-toi']
@@ -110,7 +110,7 @@ describe('les quêtes', () => {
     ]
     const [q] = await quetes(fil(suite), { fiches: ['f', 'f'], statuts: ['prouve', 'sans-preuve'] })
     expect(q.etapes.map((e) => [e.titre, e.etat])).toEqual([
-      ['Corriger Rendements', 'faite'],
+      ['Corriger Rendements : glisser les pièces', 'faite'],
       ['Poser les prix et le cadenas sur la ligne', 'sans-preuve'],
       ['Prix conseillé des pièces créées', 'a-faire'],
       ['Page ouverte : se met à jour seule', 'a-faire']
@@ -167,7 +167,7 @@ describe('les quêtes', () => {
     ]
     const [q] = await quetes(fil(suite), { fiches: ['f'], statuts: ['prouve', 'en-cours'] })
     expect(q.etapes.map((e) => [e.titre, e.etat])).toEqual([
-      ['Corriger Rendements', 'faite'],
+      ['Corriger Rendements : glisser les pièces', 'faite'],
       ['Poser le prix conseillé des pièces créées', 'en-cours'],
       ['Prix et cadenas sur la ligne', 'a-faire'],
       ['Taper tes parts de pièce à fondue', 'a-toi']
@@ -183,7 +183,7 @@ describe('les quêtes', () => {
     ]
     const [q] = await quetes(fil(suite), { fiches: ['f', 'f'], statuts: ['prouve', 'prouve'] })
     expect(q.etapes.map((e) => e.titre)).toEqual([
-      'Corriger Rendements',
+      'Corriger Rendements : glisser les pièces',
       'Relire la fiche du produit'
     ])
   })
@@ -214,8 +214,65 @@ describe('les quêtes', () => {
       titreCourt('Comparer par des mesures Claude et Autowin et (surtout) dire pourquoi c’est lent')
     ).toBe('Comparer par des mesures Claude et Autowin')
     const long = titreCourt(`${'mot '.repeat(40)}fin`)
-    expect(long.length).toBeLessThanOrEqual(65)
+    expect(long.length).toBeLessThanOrEqual(91)
     expect(long).toMatch(/mot…$/)
+  })
+
+  it.each([
+    // Un peu plus long que visé : la phrase va jusqu'au bout au lieu de finir par « … ».
+    [
+      "Comprendre pourquoi l'interface met environ 9 s à s'exécuter au démarrage, puis réparer le test",
+      "Comprendre pourquoi l'interface met environ 9 s à s'exécuter au démarrage"
+    ],
+    // Une annonce trop brève garde ce qu'elle annonce.
+    [
+      'Lancer kaizen sur cette conversation : trouver pourquoi l’agent a calé, puis corriger la cause',
+      'Lancer kaizen sur cette conversation : trouver pourquoi l’agent a calé'
+    ],
+    // « Quand … » seul ne demande rien.
+    [
+      'Quand je fais un lot, avoir dans l’accueil un gros panda, et le voir bouger dès le lancement',
+      'Quand je fais un lot, avoir dans l’accueil un gros panda'
+    ],
+    // Ni une énumération de numéros ni une citation ne se coupent en leur milieu.
+    [
+      'Vérifie que la réunion des lots 2, 3, 4 et 6 est bien entrée dans main, puis ferme le plan de lots',
+      'Vérifie que la réunion des lots 2, 3, 4 et 6 est bien entrée dans main'
+    ],
+    [
+      'Vérifie que le lot « Gestion Boucherie : demandes du 2026 » est fini, puis range sa copie de travail',
+      'Vérifie que le lot « Gestion Boucherie : demandes du 2026 » est fini'
+    ],
+    ['/frame et /scout pour cadrer mes objectifs', 'Cadrer mes objectifs'],
+    ['1. /git : trie les travaux non publiés', 'Trie les travaux non publiés'],
+    ['C:\\Users\\x\\mon projet\\js\\page.js est instable', 'page.js est instable'],
+    ['Corriger le test src/main/gel/gel-main.test.ts', 'Corriger le test gel-main.test.ts'],
+    ['⛔ Envoi refusé : tests rouges', 'Envoi refusé : tests rouges'],
+    ['<progress value="0" max="11"></progress> 0 / 11 décisions', '0 / 11 décisions'],
+    ['conv-474 doit commiter trois fichiers', 'conv-474 doit commiter trois fichiers']
+  ])('« %s » se titre « %s »', (texte, titre) => {
+    expect(titreCourt(texte)).toBe(titre)
+  })
+
+  it('une quête partie d’une commande seule prend le nom de sa première étape lisible', async () => {
+    const messages = [
+      user(0, '/git'),
+      agent(1, cloture('- Rien.')),
+      user(10, 'Réparer la page des prix'),
+      agent(11, cloture('- Rien.', 'AUTOWIN_BESOIN_V1: suite'), 'Réparer la page des prix')
+    ]
+    expect((await quetes(fil(messages), { fiches: ['f', 'f'] }))[0]!.titre).toBe(
+      'Réparer la page des prix'
+    )
+  })
+
+  it('un lot au nom coupé au milieu d’un mot le retrouve entier dans son message', async () => {
+    const entier = 'Une file d’attente commune pour les tests de tous les fils'
+    const messages = [user(0, `Corrige :\n1. **${entier}**`), agent(1, cloture('- Relire.'))]
+    const titre = `Lot 2/5 — À cadrer — ${entier.slice(0, 56)} (+1)`
+    expect((await quetes(fil(messages, { title: titre }), { fiches: ['f'] }))[0]!.titre).toBe(
+      entier
+    )
   })
 
   it('un fil qui n’a pas bougé n’est pas relu ; une réponse neuve l’est', async () => {
