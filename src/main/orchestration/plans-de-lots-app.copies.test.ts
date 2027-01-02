@@ -103,4 +103,39 @@ describe('plan de lots dont chaque fil a sa copie', () => {
     await ajouter(lot(3))
     expect(b.lances).toHaveLength(3)
   })
+
+  it('« paralleliser » lève la limite ET la file des fichiers communs d’un vieux plan lancé', async () => {
+    const avant = banc(() => false)
+    const lots = [1, 2, 3, 4].map((n) => lot(n))
+    await avant.coord.outil('conv-1', {
+      action: 'deposer',
+      plan: { titre: 'Modèle neuf', parallele: 1, lots }
+    })
+    expect(avant.lances).toHaveLength(1)
+    const b = banc(() => true, avant.stockage.contenu)
+    await b.coord.reprendreApresRedemarrage()
+    const deja = b.lances.length
+    await b.coord.outil('conv-1', { action: 'paralleliser', parallele: 20 })
+    const plan = b.coord.planDuFil('conv-1')?.plan
+    expect(plan).toMatchObject({ parallele: 20, copiesSeparees: true })
+    expect(plan?.lots.filter((l) => l.etat === 'en-cours')).toHaveLength(4)
+    expect(b.lances.length).toBeGreaterThan(deja)
+    // Chaque lot ouvre son propre fil : aucun n'est lancé en double.
+    expect(new Set(plan?.lots.map((l) => l.fil)).size).toBe(4)
+  })
+
+  it('« paralleliser » baisse sans couper un lot, et refuse un nombre hors bornes ou un autre fil', async () => {
+    const b = banc(() => true)
+    await deposer(b, [lot(1), lot(2)])
+    await b.coord.outil('conv-1', { action: 'paralleliser', parallele: 1 })
+    await b.coord.outil('conv-1', { action: 'ajouter', plan: { lots: [lot(3)] } })
+    expect(b.lances).toHaveLength(2)
+    for (const parallele of [0, 21, 1.5, '4', undefined])
+      await expect(b.coord.outil('conv-1', { action: 'paralleliser', parallele })).rejects.toThrow(
+        'entier de 1 à 20'
+      )
+    await expect(
+      b.coord.outil(b.lances[0], { action: 'paralleliser', parallele: 4 })
+    ).rejects.toThrow('seul le fil chef')
+  })
 })

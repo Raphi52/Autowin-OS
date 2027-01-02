@@ -17,7 +17,8 @@ import {
   nombreRenvois,
   normaliserChemin,
   prerequisDe,
-  paralleleRelu
+  paralleleRelu,
+  PARALLELE_MAX
 } from './plan-de-lots-contrats'
 import {
   activiteDeLEnvoi,
@@ -130,6 +131,31 @@ export function attenteDuLot(plan: PlanDeLots, lot: LotDuPlan): AttenteDuLot | u
   if (conflit) return { genre: 'fichiers', ...conflit }
   if (enCours.length >= plan.parallele) return { genre: 'place' }
   return undefined
+}
+
+/**
+ * Le chef change en route le nombre de lots qui tournent ensemble. Un plan déposé avant « une copie par
+ * fil » gardait à vie sa file sur les fichiers communs : `enCopies` (le dossier en ouvre aujourd'hui) la
+ * lève aussi, et seul ce geste explicite le fait. Baisser ne coupe aucun lot déjà parti.
+ */
+export function reglerParallele(
+  plan: PlanDeLots,
+  parallele: unknown,
+  enCopies: boolean
+): { ok: true; plan: PlanDeLots } | { ok: false; erreur: string } {
+  if (
+    typeof parallele !== 'number' ||
+    !Number.isInteger(parallele) ||
+    parallele < 1 ||
+    parallele > PARALLELE_MAX
+  )
+    return { ok: false, erreur: `« parallele » : entier de 1 à ${PARALLELE_MAX} attendu.` }
+  if (plan.statut === 'termine' || plan.statut === 'refuse' || plan.statut === 'remplace')
+    return { ok: false, erreur: `plan ${LIBELLE_STATUT[plan.statut]} : plus aucun lot à lancer.` }
+  return {
+    ok: true,
+    plan: { ...plan, parallele, ...(enCopies ? { copiesSeparees: true } : {}) }
+  }
 }
 
 const avecLot = (plan: PlanDeLots, rang: number, modif: Partial<LotDuPlan>): PlanDeLots => ({
