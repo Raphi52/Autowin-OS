@@ -142,6 +142,23 @@ describe('entrée à blanc d’une copie de fil', () => {
     })
   })
 
+  it('un écart avec les seuls brouillons de la photo bloque sans se dire conflit ; main changée, c’en est un', () => {
+    const { depot, copie } = depotAvecCopie()
+    ecrire(copie, 'a.txt', 'BROUILLON\ndeux\ntrois\n')
+    git(copie, 'commit', '-qam', "Autowin — photo du code au début d'un tour (fil)")
+    git(depot, 'update-ref', 'refs/autowin/base-de-fil/conv-9001', git(copie, 'rev-parse', 'HEAD'))
+    ecrire(depot, 'a.txt', 'BROUILLON\ndeux\ntrois\n')
+    ecrire(copie, 'a.txt', 'BROUILLON et COPIE\ndeux\ntrois\n')
+    expect(entreeABlanc({ copie, depot })).toMatchObject({
+      etat: 'bloque',
+      bloquants: ['a.txt'],
+      raison: expect.stringContaining('main n’a rien changé')
+    })
+    commiter(depot, 'a.txt', 'MAIN\ndeux\ntrois\n')
+    ecrire(depot, 'a.txt', 'EN COURS\ndeux\ntrois\n')
+    expect(entreeABlanc({ copie, depot })).toMatchObject({ etat: 'conflit', enConflit: ['a.txt'] })
+  })
+
   it('bloque sans base posée, et ne voit rien à entrer dans une copie identique à sa base', () => {
     const { depot, copie } = depotAvecCopie()
     expect(entreeABlanc({ copie, depot })).toMatchObject({ etat: 'rien-a-entrer' })

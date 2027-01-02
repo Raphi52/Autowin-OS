@@ -121,6 +121,15 @@ function bloquantsDuPartage(depot, fichiers, arbre, base) {
   })
 }
 
+/** Comme la porte (`ecartDeSeulsBrouillons`, copie-de-tache.ts) : main a encore la version d'avant la photo. */
+function ecartDeSeulsBrouillons(depot, chemins, base, tete) {
+  const sujet = git(depot, ['log', '-1', '--format=%s', base])
+  if (!sujet.startsWith("Autowin — photo du code au début d'un tour") && !sujet.startsWith('Base de ')) return false
+  return !git(depot, ['diff-tree', '-r', '--name-only', '-z', `${base}^`, tete, '--', ...chemins], {
+    GIT_LITERAL_PATHSPECS: '1'
+  })
+}
+
 /**
  * @returns {{ etat: 'entrera'|'deja-dans-la-branche'|'rien-a-entrer'|'conflit'|'bloque', fichiers: string[],
  *   enConflit?: string[], bloquants?: string[], base?: string, raison?: string, arbre?: string,
@@ -154,6 +163,11 @@ export function entreeABlanc({ copie, fil = basename(resolve(copie)), depot = do
     const fin = lignes.indexOf('', 1)
     const enConflit = [...new Set(lignes.slice(1, fin === -1 ? undefined : fin).filter(Boolean))]
     const bloquants = bloquantsDuPartage(depot, fichiers, arbre, base)
+    if (enConflit.every((f) => bloquants.includes(f)) && ecartDeSeulsBrouillons(depot, enConflit, base, tete))
+      return {
+        etat: 'bloque', fichiers, bloquants, base,
+        raison: 'la copie est partie de brouillons pas encore commités dans le dossier partagé ; main n’a rien changé à ces lignes'
+      }
     return { etat: 'conflit', fichiers, enConflit, ...(bloquants.length ? { bloquants } : {}), base }
   }
   const arbreFusionne = fusion.split(/\r?\n/u)[0].trim()
