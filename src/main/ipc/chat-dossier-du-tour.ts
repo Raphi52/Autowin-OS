@@ -341,6 +341,16 @@ export function creerLeDossierDuTour(
     /** De quoi dire ce que CE fil a déjà écrit dans le dossier partagé depuis le début du tour. */
     enPleinTour?: DebutDuTour
   ): Promise<ReponseDeCopie> => {
+    /*
+     * LE FIL A CHANGÉ DE PROJET PENDANT CE TOUR (`projet_creer`) : le CLI écrit encore depuis l'ancien
+     * dossier. Ouvrir la copie de l'ancien y ramènerait le fil ; l'écriture est renvoyée là où il est rangé.
+     */
+    const range = dossierDeLectureDuFil(os.conversations.get(conversationId)?.projectPath, depot)
+    if (
+      !copieOuTravailleLeFil(os.conversations.get(conversationId)) &&
+      !memeCheminSurDisque(range, depot)
+    )
+      return { ok: true, chemin: range }
     const annoncer = (ligne: string): void => {
       os.conversations.append(conversationId, {
         role: 'assistant',

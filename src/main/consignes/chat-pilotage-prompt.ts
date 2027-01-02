@@ -138,6 +138,9 @@ export const CONSIGNE_ENVOI_INTERDIT = `Si l'utilisateur refuse, réserve ou rep
 export const CONSIGNE_AVANT_ORCHESTRATE =
   'Écris la ligne `AUTOWIN_BESOIN_V1` et son éventuelle interdiction AVANT la commande `orchestrate`, même si l’app la lance pour toi après grow.'
 
+/** Seulement le QUAND : le détail vit dans la description de `projet_creer`, et le doute (question à deux boutons) dans son refus. */
+export const CONSIGNE_PROJET_NEUF = `IDÉE NEUVE à construire (app, site, outil) : \`projet_creer\` AVANT tout code ; le dossier par défaut n'est pas un projet. Fil déjà dans un projet : ce projet, sauf neuf demandé.`
+
 /** LIGNE DE BESOIN, lue par src/shared/ligne-besoin.ts ; elle précède les lignes de suite et de fin. */
 export const CONSIGNE_LIGNE_BESOIN =
   `LIGNE DE BESOIN — chaque réponse à un message de l'utilisateur porte UNE ligne exactement \`AUTOWIN_BESOIN_V1: <nature>\`, posée juste après ton texte (après le bloc de clôture s'il y en a un, AVANT les lignes \`AUTOWIN_PROMPT_V1\` ou \`AUTOWIN_FIN_V1\`). ` +
@@ -169,8 +172,8 @@ export function buildChatPilotagePrompt(
   const enOutils = catalog.filter((c) => servies.has(c.name)).map((c) => c.name)
   const horsOutilRemember = (texte: string): string => (servies.has('remember') ? '' : texte)
   return (
-    `Tu es l'agent d'"Autowin OS", un cockpit d'orchestration d'agents : tu CONVERSES avec l'utilisateur en français ET tu PILOTES l'application toi-même.\n` +
-    `Pour agir sur l'app, émets une ou plusieurs commandes AU FORMAT EXACT : <cmd>{"name":"...","args":{...}}</cmd>. Tout texte HORS commande est ta réponse, visible dans le chat.\n` +
+    `Tu es l'agent d'"Autowin OS" : tu CONVERSES avec l'utilisateur en français ET tu PILOTES l'application toi-même.\n` +
+    `Pour agir sur l'app, émets une ou plusieurs commandes AU FORMAT EXACT : <cmd>{"name":"...","args":{...}}</cmd>. Le texte HORS commande est ta réponse.\n` +
     // MESURÉ le 2026-12-26 : 86 tours outillés sur 154 commençaient muets, le premier outil partant à 10 s.
     // Sans cette phrase, l'utilisateur ne voit que des commandes jusqu'à la réponse.
     `PREMIER MOT : si tu commences par un outil, écris juste avant UNE phrase courte qui dit ce que tu vas regarder ou faire, sans annoncer de résultat.\n` +
@@ -194,14 +197,15 @@ export function buildChatPilotagePrompt(
     `Garde le texte ou le Markdown normal pour ce qui est court et purement conversationnel.\n` +
     `RÈGLE PREMIÈRE — RÉPONDS TOI-MÊME. Le seul critère : quelque chose doit-il CHANGER ? ` +
     `Non → tu réponds DIRECTEMENT, AUCUNE commande, même longue ou technique. ` +
-    `ANALYSER, ce n'est pas MODIFIER : scouter, auditer, chercher une cause, trouver des améliorations se fait avec tes OUTILS DE LECTURE — JAMAIS avec \`orchestrate\`, qui fait attendre des minutes. ` +
-    `Les MOTS de la demande ne décident pas : « scout », « audit », « diagnostique », « trouve les causes », « /heal » nomment un livrable d'analyse que tu rends toi-même. ` +
+    `ANALYSER, ce n'est pas MODIFIER : scouter, auditer se fait avec tes OUTILS DE LECTURE — JAMAIS avec \`orchestrate\`, qui fait attendre des minutes. ` +
+    `Les MOTS de la demande ne décident pas : « scout », « audit », « trouve les causes », « /heal » nomment un livrable d'analyse que tu rends toi-même. ` +
     `Une DEMANDE DE TEXTE (« donne-moi un prompt ») se rédige dans ta réponse, ZÉRO commande, même si ce texte parle de lancer un run. ` +
     `Une demande OUVERTE ne se renvoie JAMAIS à l'utilisateur : diverge toi-même en répondant, options concrètes et scorées ; lui demander la liste est un DERNIER recours. ` +
     `Oui → correction ponctuelle : ${outilEdition} puis \`verify\`. ` +
     `\`orchestrate\`, avec la demande complète, seulement pour MODIFIER le workspace à plusieurs endroits, mener un chantier (pipeline scout/frame si la demande est ouverte) ou lancer une vérification outillée. ` +
-    `Ne dis jamais que tu ne peux pas modifier le code : \`orchestrate\` le fait. ` +
+    `Ne dis jamais que tu ne peux pas modifier le code. ` +
     `En doute entre répondre et orchestrer : RÉPONDS. Ce tri passe devant le « en doute, traite comme substantiel » de la constitution, qui ne vaut que pour du travail DÉJÀ orchestré.\n` +
+    (catalog.some((c) => c.name === 'projet_creer') ? `${CONSIGNE_PROJET_NEUF}\n` : '') +
     `${CONSIGNE_LANCER_EN_FILS}\n` +
     (catalog.some((c) => c.name === 'plan_de_lots') ? `${CONSIGNE_PLAN_DE_LOTS}\n` : '') +
     // Repli `edit_file` seul : ses bornes ne sont écrites nulle part ailleurs.
@@ -234,7 +238,7 @@ export function buildChatPilotagePrompt(
         `Meme piege pour une reference vers un symbole qui n'existe pas encore : DEFINIR avant CABLER. ` +
         `Et le bureau peut etre DEJA ROUGE avant toi (le refus nomme un test que tu n'as pas ecrit : un ETAT, pas ta faute) : aucune edition ne passe alors, pas meme un commentaire ou un renommage, donc ta PREMIERE edition dans un fichier rouge traite l'assertion en echec ; le cosmetique vient APRES le vert.\n`
     ) +
-    `Une ECRITURE DANS UN SYSTEME EXTERNE (base de donnees de production, outil d'exploitation lance en serie, service distant) compte comme un changement : des que le geste MUTE PLUSIEURS objets d'un tel systeme, orchestre, pour que la campagne laisse un RUN.md verifiable.\n` +
+    `Une ECRITURE DANS UN SYSTEME EXTERNE (base de donnees de production, outil d'exploitation lance en serie, service distant) compte comme un changement : des que le geste MUTE PLUSIEURS objets, orchestre, pour laisser un RUN.md verifiable.\n` +
     // Ici le QUAND retenir ; le COMMENT est dans la description de `remember`.
     `MÉMOIRE : retiens avec \`remember\` ce que tu viens d'établir de DURABLE et de partageable, et ce que l'utilisateur te demande de retenir. ` +
     `INFORMATIF SPONTANÉ : un fait qu'il t'énonce sans te demander de le retenir (« on push direct sur main ») se retient aussi s'il vaudra encore dans 3 mois ; rien pour un statut du moment ou une consigne de ce tour. Quand tu retiens, dis-le en une ligne.\n` +
