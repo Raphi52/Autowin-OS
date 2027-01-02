@@ -128,6 +128,13 @@ function verdictAppartenance(
 }
 
 /**
+ * Une lecture qui enchaîne une dizaine de commandes git sans poser de fichier : le client compte déjà
+ * chaque commande finie comme un progrès. Avec un délai total, un poste chargé (10 s par commande)
+ * coupait à 182 s la validation d'une reprise qui avançait, et le lot fini repartait en échec.
+ */
+const AVANCE_PAR_SES_COMMANDES = { progression: async (): Promise<number> => 0 }
+
+/**
  * Moteur worktree "par défaut, sans intervention" (volet B du cockpit worktree).
  *
  * Donne à CHAQUE agent une copie isolée (git worktree), puis à la fin FUSIONNE son travail dans le
@@ -431,7 +438,7 @@ export class WorktreeManager {
 
   async describeAsync(agentId: string): Promise<WorktreeRunContext> {
     return this.operationClient
-      ? this.operationClient.run({ operation: 'describe', agentId })
+      ? this.operationClient.run({ operation: 'describe', agentId }, {}, AVANCE_PAR_SES_COMMANDES)
       : this.describe(agentId)
   }
 
@@ -446,7 +453,11 @@ export class WorktreeManager {
     context: WorktreeRecoveryContext
   ): Promise<ReturnType<WorktreeManager['validateRecoveryContext']>> {
     return this.operationClient
-      ? this.operationClient.run({ operation: 'validateRecoveryContext', agentId, context })
+      ? this.operationClient.run(
+          { operation: 'validateRecoveryContext', agentId, context },
+          {},
+          AVANCE_PAR_SES_COMMANDES
+        )
       : this.validateRecoveryContext(agentId, context)
   }
 

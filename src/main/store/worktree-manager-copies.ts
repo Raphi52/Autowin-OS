@@ -1782,24 +1782,32 @@ function ignoresARetenir(out: string, repo: string, depot: string): string[] {
       /(?:^|\/)(?:\.eslintcache|\.DS_Store)$|\.tsbuildinfo$|_wpftmp\.(?:cs|vb|fs)proj$/.test(chemin)
     )
       return false
+    // Godot charge une extension depuis une copie `~<nom>` posée à côté, qu'un Godot coupé laisse
+    // (un lot fini refusé pour elle seule). Identique à son original, elle n'apporte rien.
+    if (/(?:^|\/)~[^/]+\.dll$/.test(chemin)) {
+      const original = chemin.replace(/~([^/]+)$/, '$1')
+      if (memesOctets(join(repo, chemin), join(repo, original), 32 * MIO)) return false
+    }
     // Les mêmes octets que dans la base : retirer la copie ne perd rien. Mesuré le 2026-12-25 : un
     // lot Uniwork validé (DoD cochée, 256 min) bloqué par `frontend/next-env.d.ts`, que Next.js
     // régénère à l'identique. Un fichier modifié, ou absent de la base, bloque toujours.
-    return !(estUneCopie && identiqueALaBase(join(repo, chemin), join(base, chemin)))
+    return !(estUneCopie && memesOctets(join(repo, chemin), join(base, chemin), MIO))
   })
 }
 
+const MIO = 1024 * 1024
+
 /**
- * Vrai seulement si les deux fichiers existent avec les mêmes octets. Au-delà de 1 Mio, la lecture
- * figerait le fil principal (la finalisation est synchrone) : le fichier reste alors bloquant.
+ * Vrai seulement si les deux fichiers existent avec les mêmes octets. Au-delà de `limite` octets, la
+ * lecture figerait le fil principal (la finalisation est synchrone) : le fichier reste alors bloquant.
  */
-function identiqueALaBase(copie: string, base: string): boolean {
+function memesOctets(copie: string, original: string, limite: number): boolean {
   try {
     const taille = statSync(copie).size
-    if (taille > 1024 * 1024 || statSync(base).size !== taille) return false
-    return readFileSync(copie).equals(readFileSync(base))
+    if (taille > limite || statSync(original).size !== taille) return false
+    return readFileSync(copie).equals(readFileSync(original))
   } catch {
-    // Illisible ou absent d'un côté : rien ne prouve que la base le garde, il bloque.
+    // Illisible ou absent d'un côté : rien ne prouve que l'original le garde, il bloque.
     return false
   }
 }

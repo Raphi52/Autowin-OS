@@ -201,4 +201,41 @@ describe('WorktreeManager — la preuve se DÉRIVE, elle ne s’énumère plus',
       })
     })
   })
+
+  /*
+   * Godot copie une extension en `~<nom>` pour la charger et retire la copie en se fermant. Un Godot
+   * coupé la laisse : un lot du jeu fini et testé était refusé pour elle seule.
+   */
+  describe('copie de travail d’une extension Godot', () => {
+    const DOSSIER = 'addons/win64'
+    // Plus d'un Mio, comme la vraie extension (4,1 Mio).
+    const EXTENSION = Buffer.alloc(1536 * 1024, 7)
+
+    function copieAvec(tilde: Buffer): { wm: ReturnType<typeof manager>; run: string } {
+      const repo = depotIgnorant('addons/**/~*.dll*\n')
+      mkdirSync(join(repo, DOSSIER), { recursive: true })
+      writeFileSync(join(repo, DOSSIER, 'jeu.dll'), EXTENSION)
+      git(repo, 'add', '-A')
+      git(repo, 'commit', '-q', '-m', 'extension')
+      const wm = manager(repo)
+      const path = wm.acquire('run-extension')
+      writeFileSync(join(path, 'livrable.txt'), 'fait\n')
+      writeFileSync(join(path, DOSSIER, '~jeu.dll'), tilde)
+      return { wm, run: 'run-extension' }
+    }
+
+    it('publie malgré la copie restée à côté de son original', () => {
+      const { wm, run } = copieAvec(EXTENSION)
+      expect(wm.finalize(run)).toMatchObject({ outcome: 'merged' })
+    })
+
+    it('DISCRIMINANT — un contenu différent de l’original bloque toujours', () => {
+      const { wm, run } = copieAvec(Buffer.alloc(1536 * 1024, 8))
+      expect(wm.finalize(run)).toMatchObject({
+        outcome: 'blocked',
+        reason: 'ignored-deliverables',
+        files: [`${DOSSIER}/~jeu.dll`]
+      })
+    })
+  })
 })
