@@ -13,6 +13,7 @@ import {
   pingBrainPerso,
   portBrainPerso,
   preparerDossierBrainPerso,
+  promouvoirBrainPerso,
   racineBrainPerso
 } from './brain-perso'
 import { sharedBrainOrigin, sharedBrainRoot } from './brain-paths'
@@ -203,5 +204,61 @@ describe('deux serveurs, deux compteurs de démarrage', () => {
     expect(r.status).toBe('starting')
     const envLance = spawnFn.mock.calls.at(-1)?.[2]?.env as NodeJS.ProcessEnv
     expect(envLance.AUTOWIN_BRAIN_PORT).toBe('8775')
+  })
+})
+
+/** Mesuré sur un Brain perso neuf : la note déposée restait dans `inbox/`, la curation refusant de tourner sans index. */
+describe('première note d’un Brain perso neuf', () => {
+  const prepare = (): { env: NodeJS.ProcessEnv; racine: string } => {
+    const base = temp()
+    const racine = join(base, 'perso')
+    const tooling = join(base, 'tooling')
+    mkdirSync(tooling, { recursive: true })
+    for (const f of ['python.exe', 'brain_index.py', 'brain_curate.py'])
+      writeFileSync(join(tooling, f), '')
+    preparerDossierBrainPerso(racine)
+    writeFileSync(join(racine, 'inbox', 'note.md'), '# Note')
+    return {
+      racine,
+      env: {
+        LOCALAPPDATA: base,
+        AUTOWIN_BRAIN_ROOT: racine,
+        AUTOWIN_BRAIN_CODE_ROOT: tooling,
+        AUTOWIN_BRAIN_PYTHON: join(tooling, 'python.exe')
+      }
+    }
+  }
+  const suivi = (racine: string) => {
+    const lances: string[] = []
+    const spawn = ((_bin: string, args: readonly string[]) => {
+      const script = args.join(' ').includes('brain_index.py') ? 'index' : 'curation'
+      lances.push(script)
+      return {
+        unref: () => undefined,
+        once: (evenement: string, rappel: (code: number) => void) => {
+          if (evenement !== 'exit') return
+          queueMicrotask(() => {
+            const index = join(racine, 'tooling', 'index')
+            if (script === 'index') {
+              mkdirSync(index, { recursive: true })
+              writeFileSync(join(index, 'CURRENT'), 'g1')
+            } else if (existsSync(join(index, 'CURRENT')))
+              rmSync(join(racine, 'inbox', 'note.md'), { force: true })
+            rappel(0)
+          })
+        }
+      }
+    }) as never
+    return { lances, spawn }
+  }
+
+  it('construit l’index, promeut, puis réindexe la note promue', async () => {
+    const { env, racine } = prepare()
+    // Un dossier d'index encore vide : une construction commencée n'est pas un index lisible.
+    mkdirSync(join(racine, 'tooling', 'index'), { recursive: true })
+    const { lances, spawn } = suivi(racine)
+    promouvoirBrainPerso(env, spawn)
+    await vi.waitFor(() => expect(lances).toEqual(['index', 'curation', 'index']))
+    expect(existsSync(join(racine, 'inbox', 'note.md'))).toBe(false)
   })
 })

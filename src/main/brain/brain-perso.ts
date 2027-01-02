@@ -7,7 +7,7 @@ import {
   resolveBrainRuntime,
   type BrainLaunchResult
 } from './brain-server-launch'
-import { startBrainCuration } from './brain-curation-run'
+import { pendingCandidateCount, startBrainCuration } from './brain-curation-run'
 import { reindexerApresMutation, startBrainIndexRebuild } from './brain-index-refresh'
 
 /**
@@ -112,9 +112,13 @@ export function brainPersoADesNotes(racine: string): boolean {
   return lire(join(racine, 'knowledge'), 0)
 }
 
-/** Vrai si l'index du Brain perso a déjà été construit. */
+/**
+ * Vrai si l'index du Brain perso est LISIBLE : mêmes repères que `brain_curate.py`. Son dossier existe
+ * dès le début d'une construction, avant que la curation puisse s'en servir.
+ */
 export function indexBrainPersoExiste(racine: string): boolean {
-  return existsSync(join(racine, 'tooling', 'index'))
+  const index = join(racine, 'tooling', 'index')
+  return existsSync(join(index, 'CURRENT')) || existsSync(join(index, 'meta.jsonl'))
 }
 
 /** Un chemin rendu par la recherche perso, ou demandé par l'agent avec le préfixe `perso:`. */
@@ -201,29 +205,40 @@ export const depotsBrainPerso = new Map<string, string>()
  * mécanique, sans relecture humaine — l'utilisateur est seul lecteur), puis on reconstruit l'index
  * pour qu'il soit trouvable. En fond : le tour n'attend ni l'un ni l'autre.
  */
-export function promouvoirBrainPerso(envPerso: NodeJS.ProcessEnv): void {
+export function promouvoirBrainPerso(
+  envPerso: NodeJS.ProcessEnv,
+  /** Lancement des processus — injecté par les tests. */
+  spawnFn?: Parameters<typeof startBrainIndexRebuild>[1]
+): void {
   const journal = (etape: string, r: { status: string; detail: string }): void => {
     if (r.status !== 'not-needed' && r.status !== 'nothing-to-do') {
       console.log('[brain-perso]', etape, r.status, '—', r.detail)
     }
   }
+  const racine = envPerso.AUTOWIN_BRAIN_ROOT ?? ''
+  const premierIndex = racine !== '' && !indexBrainPersoExiste(racine)
   const reindexer = (): void => {
-    const racine = envPerso.AUTOWIN_BRAIN_ROOT ?? ''
-    // Premier index : le serveur n'en a encore aucun à déclarer périmé, on le construit d'office.
-    if (racine && !indexBrainPersoExiste(racine)) {
-      journal('index', startBrainIndexRebuild(envPerso))
+    // Le serveur, lancé sans index, n'en a aucun à déclarer périmé : on reconstruit d'office.
+    if (premierIndex) {
+      journal('index', startBrainIndexRebuild(envPerso, spawnFn))
       return
     }
     void reindexerApresMutation({ env: envPerso })
       .then((r) => journal('index', r))
       .catch((e) => console.warn('[brain-perso] sonde impossible —', String(e)))
   }
-  journal('curation', startBrainCuration(envPerso, undefined, reindexer, false, false))
+  const curer = (): void =>
+    journal('curation', startBrainCuration(envPerso, spawnFn as never, reindexer, false, false))
+  // La curation compare à l'index et refuse de tourner sans lui : sur un Brain neuf, l'index (vide)
+  // passe donc AVANT elle. Après, la première note ne serait jamais promue, donc jamais trouvable.
+  if (premierIndex) journal('index', startBrainIndexRebuild(envPerso, spawnFn, curer))
+  else curer()
 }
 
 /**
  * Au démarrage de l'app : lance le serveur perso, et construit son premier index s'il a déjà des
- * notes sans index (Brain copié d'un autre poste, dépôt cloné). Ne throw jamais.
+ * notes sans index (Brain copié d'un autre poste, dépôt cloné). Une note restée dans `inbox/` (passe
+ * échouée, app fermée pendant la curation) y est promue. Ne throw jamais.
  */
 export async function demarrerBrainPersoAuLancement(
   env: NodeJS.ProcessEnv = process.env
@@ -233,7 +248,8 @@ export async function demarrerBrainPersoAuLancement(
   if (!envPerso || !racine) return
   const lancement = await demarrerBrainPerso(env)
   if (lancement) console.log('[brain-perso] serveur', lancement.status, '—', lancement.detail)
-  if (brainPersoADesNotes(racine) && !indexBrainPersoExiste(racine)) {
+  if (pendingCandidateCount(racine) > 0) promouvoirBrainPerso(envPerso)
+  else if (brainPersoADesNotes(racine) && !indexBrainPersoExiste(racine)) {
     const r = startBrainIndexRebuild(envPerso)
     console.log('[brain-perso] index', r.status, '—', r.detail)
   }

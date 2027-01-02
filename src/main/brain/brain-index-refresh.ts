@@ -177,7 +177,9 @@ export function resetBrainIndexRefreshAttempt(): void {
  */
 export function startBrainIndexRebuild(
   env: NodeJS.ProcessEnv = process.env,
-  spawnFn: SpawnLike = spawn as never
+  spawnFn: SpawnLike = spawn as never,
+  /** Appelée une fois l'index construit, jamais après un échec. */
+  apresReussite?: () => void
 ): BrainIndexRefresh {
   const { tooling, python, brainRoot } = resolveBrainRuntime(env)
   const session = etatDe(brainRoot)
@@ -258,6 +260,7 @@ export function startBrainIndexRebuild(
         )
         startBrainIndexRebuild(env, spawnFn)
       }
+      apresReussite?.()
     })
     child.unref?.()
   }
