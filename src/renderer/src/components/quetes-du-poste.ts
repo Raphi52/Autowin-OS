@@ -1,6 +1,6 @@
 import {
   cleDuTexte,
-  estCochee,
+  estProuvee,
   estVecue,
   type EtapeDeQuete,
   type IdeeDeQuete,
@@ -12,18 +12,19 @@ import { grouperConversations, ordonnerGroupes } from './conversation-groups'
 import { grouperParJour, type VueDesFils } from './vue-des-fils'
 
 /**
- * CE QUE L'UTILISATEUR DÉCIDE PAR-DESSUS LES QUÊTES CALCULÉES : sa quête principale, celles qu'il
- * déclare finies, les étapes qu'il coche, les idées qu'il garde ou écarte. Gardé sur ce poste, comme le
+ * CE QUE L'UTILISATEUR DÉCIDE PAR-DESSUS LES QUÊTES CALCULÉES : sa quête principale, celles qu'il met
+ * de côté, les étapes qu'il lance dans un fil neuf, les idées qu'il garde ou écarte. Rien ici ne déclare
+ * un travail fait : comme sur le Board, seule une preuve le fait. Gardé sur ce poste, comme le
  * classement de la liste. Le calcul (`src/main/board/quetes.ts`) n'en sait rien et reste vrai sans lui.
  *
  * Logique PURE : l'heure qu'il est se passe en argument.
  */
 export interface ChoixDesQuetes {
   principale?: string
-  /** Quête déclarée finie → quand. Une activité plus récente la rouvre. */
-  finies: Record<string, number>
-  /** `quête|étape` cochée à la main → quand. */
-  cochees: Record<string, number>
+  /** Quête mise de côté → quand. Une activité plus récente la rouvre. */
+  rangees: Record<string, number>
+  /** `quête|étape` lancée → le fil neuf qui la traite. */
+  lancees: Record<string, { fil: string; quand: number }>
   /** Étape ou idée écartée → quand. */
   ecartees: Record<string, number>
   /** Idées gardées, par quête : des étapes à faire. */
@@ -31,7 +32,15 @@ export interface ChoixDesQuetes {
 }
 
 export const CLE_CHOIX_DES_QUETES = 'autowin.chat.quetes'
-export const CHOIX_VIDE: ChoixDesQuetes = { finies: {}, cochees: {}, ecartees: {}, gardees: {} }
+export const CHOIX_VIDE: ChoixDesQuetes = {
+  rangees: {},
+  lancees: {},
+  ecartees: {},
+  gardees: {}
+}
+
+/** Un fil neuf n'a pas encore de quête tant que son premier tour n'est pas lu : jusque-là, il travaille. */
+const DEMARRAGE_DU_FIL_MS = 2 * 60_000
 
 const objet = (valeur: unknown): Record<string, unknown> =>
   valeur && typeof valeur === 'object' && !Array.isArray(valeur)
@@ -62,22 +71,36 @@ export function lireChoixDesQuetes(brut: string | null | undefined): ChoixDesQue
       )
   return {
     ...(typeof lu.principale === 'string' ? { principale: lu.principale } : {}),
-    finies: dates(lu.finies),
-    cochees: dates(lu.cochees),
+    // `finies` : le nom d'avant, quand ce geste déclarait la quête finie sans preuve.
+    rangees: dates(lu.rangees ?? lu.finies),
+    lancees: Object.fromEntries(
+      Object.entries(objet(lu.lancees)).filter(
+        (e): e is [string, { fil: string; quand: number }] => {
+          const { fil, quand } = objet(e[1])
+          return typeof fil === 'string' && typeof quand === 'number'
+        }
+      )
+    ),
     ecartees: dates(lu.ecartees),
     gardees
   }
 }
 
-/** Une étape telle qu'elle s'affiche : `parToi` dit que la coche, ou l'étape, vient de l'utilisateur. */
-export type EtapeAffichee = EtapeDeQuete & { parToi?: 'cochee' | 'gardee' | 'question' }
+/** Une étape telle qu'elle s'affiche : `parToi` dit qu'elle vient de l'utilisateur. */
+export type EtapeAffichee = EtapeDeQuete & {
+  parToi?: 'gardee' | 'question'
+  /** Traitée dans un fil ouvert d'ici : son état est celui de ce fil. */
+  lancee?: boolean
+}
 
 export interface QueteAffichee extends Omit<Quete, 'etapes'> {
   etapes: EtapeAffichee[]
   faites: number
   finie: boolean
-  /** Finie parce que l'utilisateur l'a dit : elle peut se rouvrir. */
-  finieParToi: boolean
+  /** Mise de côté par l'utilisateur, sans rien dire de ce qui est fait : elle peut se rouvrir. */
+  rangee: boolean
+  /** La dernière demande de son fil : la seule que `/check`, envoyé dans ce fil, sait vérifier. */
+  derniereDuFil: boolean
 }
 
 export interface TableauDesQuetes {
@@ -86,9 +109,32 @@ export interface TableauDesQuetes {
   idees: (IdeeDeQuete & { quete: string; titreDeLaQuete: string })[]
   /** Finies depuis le début du mois. */
   finies: QueteAffichee[]
+  /** Mises de côté, tant que rien n'y bouge. */
+  rangees: QueteAffichee[]
 }
 
-const cleDeCoche = (quete: string, etape: string): string => `${quete}|${etape}`
+const cleDEtape = (quete: string, etape: string): string => `${quete}|${etape}`
+
+/** L'étape lancée dans un autre fil prend l'état, et la preuve, de la quête que ce fil a ouverte. */
+function suivreLeLancement(
+  etape: EtapeAffichee,
+  lancement: { fil: string; quand: number } | undefined,
+  queteDuFil: Quete | undefined,
+  maintenant: number
+): EtapeAffichee {
+  if (!lancement || estProuvee(etape)) return etape
+  const suivie = { ...etape, conversationId: lancement.fil, lancee: true }
+  const issue = queteDuFil?.etapes.findLast(estVecue)
+  if (!queteDuFil || !issue)
+    return maintenant - lancement.quand < DEMARRAGE_DU_FIL_MS
+      ? { ...suivie, etat: 'en-cours', preuve: 'en-cours', quand: lancement.quand }
+      : etape
+  const { preuve, constat, quand } = issue
+  const reste = queteDuFil.etapes.filter((e) => !estVecue(e))
+  if (estProuvee(issue) && reste.length)
+    return { ...suivie, etat: reste.some((e) => e.etat === 'a-toi') ? 'a-toi' : 'a-faire' }
+  return { ...suivie, etat: issue.etat, preuve, constat, quand }
+}
 
 /** Applique les choix de l'utilisateur et répartit les quêtes dans les quatre parties du panneau. */
 export function tableauDesQuetes(entree: {
@@ -104,6 +150,11 @@ export function tableauDesQuetes(entree: {
   const { choix, estUnLot, questionEnAttente, maintenant } = entree
   const envoyes = new Set(entree.quetes.flatMap((q) => q.etapes.map((e) => e.message)))
   const filsVus = new Set<string>()
+  const finDuFil = new Map<string, number>()
+  for (const e of entree.quetes.flatMap((q) => q.etapes.filter(estVecue)))
+    finDuFil.set(e.conversationId, Math.max(finDuFil.get(e.conversationId) ?? 0, e.quand ?? 0))
+  const queteDuFil = (fil: string, sauf: string): Quete | undefined =>
+    entree.quetes.find((q) => q.cle !== sauf && q.etapes.some((e) => e.conversationId === fil))
   const affichees = entree.quetes
     .filter((q) => q.etapes.some((e) => estVecue(e) && !estUnLot(e.conversationId)))
     .map((q): QueteAffichee => {
@@ -120,13 +171,13 @@ export function tableauDesQuetes(entree: {
             conversationId: i.conversationId,
             parToi: 'gardee'
           }))
-      ].flatMap((e): EtapeAffichee[] => {
-        if (estVecue(e)) return [e]
-        const cle = cleDeCoche(q.cle, e.cle)
-        if (choix.ecartees[cle]) return []
-        const quand = choix.cochees[cle]
-        return [quand ? { ...e, etat: 'faite', quand, parToi: 'cochee' } : e]
-      })
+      ]
+        .filter((e) => estVecue(e) || !choix.ecartees[cleDEtape(q.cle, e.cle)])
+        .map((e) => {
+          const lancement = choix.lancees[cleDEtape(q.cle, e.cle)]
+          const suite = lancement && queteDuFil(lancement.fil, q.cle)
+          return suivreLeLancement(e, lancement, suite, maintenant)
+        })
       // La question posée en carte n'est dans aucune rubrique : sans elle, une quête arrêtée là semblerait finie.
       const premiereDuFil = !filsVus.has(q.conversationId)
       filsVus.add(q.conversationId)
@@ -143,11 +194,23 @@ export function tableauDesQuetes(entree: {
           parToi: 'question'
         })
       const dernierGeste = Math.max(q.derniere, ...gardees.map((i) => i.quand))
-      const finieParToi = (choix.finies[q.cle] ?? 0) >= dernierGeste
-      const faites = etapes.filter(estCochee).length
-      return { ...q, etapes, faites, finieParToi, finie: finieParToi || faites === etapes.length }
+      const rangee = (choix.rangees[q.cle] ?? 0) >= dernierGeste
+      // La règle du Board : la dernière demande porte la preuve de celles d'avant.
+      const vecues = new Set(q.etapes.filter(estVecue).map((e) => e.cle))
+      const derniereDemande = etapes.findLast((e) => vecues.has(e.cle))
+      // Écarter ce qui restait n'est pas le faire : la quête n'en devient pas finie.
+      const ecartee = q.etapes.some((e) => !estVecue(e) && choix.ecartees[cleDEtape(q.cle, e.cle)])
+      const finie =
+        !ecartee &&
+        !!derniereDemande &&
+        estProuvee(derniereDemande) &&
+        etapes.every((e) => vecues.has(e.cle) || estProuvee(e))
+      const fin = q.etapes.findLast(estVecue)
+      const derniereDuFil = !!fin && (fin.quand ?? 0) >= (finDuFil.get(fin.conversationId) ?? 0)
+      const faites = etapes.filter(estProuvee).length
+      return { ...q, etapes, faites, rangee, finie, derniereDuFil }
     })
-  const ouvertes = affichees.filter((q) => !q.finie)
+  const ouvertes = affichees.filter((q) => !q.finie && !q.rangee)
   const principale = ouvertes.find((q) => q.cle === choix.principale) ?? ouvertes[0] ?? null
   const debutDuMois = new Date(maintenant)
   debutDuMois.setDate(1)
@@ -157,35 +220,50 @@ export function tableauDesQuetes(entree: {
     principale,
     secondaires: ouvertes.filter((q) => q !== principale),
     idees: affichees.flatMap((q) =>
-      q.finieParToi
+      q.rangee
         ? []
         : q.idees
             .filter((i) => {
               const connue =
                 ideesVues.has(i.cle) ||
                 envoyes.has(i.cle) ||
-                Boolean(choix.ecartees[cleDeCoche(q.cle, i.cle)]) ||
+                Boolean(choix.ecartees[cleDEtape(q.cle, i.cle)]) ||
                 (choix.gardees[q.cle] ?? []).some((g) => g.cle === i.cle)
               ideesVues.add(i.cle)
               return !connue
             })
             .map((i) => ({ ...i, quete: q.cle, titreDeLaQuete: q.titre }))
     ),
-    finies: affichees.filter((q) => q.finie && q.derniere >= debutDuMois.getTime())
+    finies: affichees.filter(
+      (q) =>
+        q.finie &&
+        Math.max(q.derniere, ...q.etapes.map((e) => e.quand ?? 0)) >= debutDuMois.getTime()
+    ),
+    rangees: affichees.filter((q) => q.rangee && !q.finie)
   }
 }
 
 /** Les groupes de la vue « État », dans l'ordre d'affichage : ce qui t'attend d'abord. */
-const ETATS_DE_QUETE = ['a-toi', 'en-cours', 'a-reprendre', 'a-poursuivre'] as const
+const ETATS_DE_QUETE = ['a-toi', 'en-cours', 'a-reprendre', 'a-verifier', 'a-poursuivre'] as const
 type EtatDeQuete = (typeof ETATS_DE_QUETE)[number]
 
-/** Où en est une quête ouverte. Sans étape à venir, ce qui la tient ouverte est un échec à reprendre. */
+/** Où en est une quête ouverte. Sans étape à venir, ce qui la tient ouverte est un échec ou une preuve absente. */
 export function etatDeLaQuete({ etapes }: Pick<QueteAffichee, 'etapes'>): EtatDeQuete {
   const a = (etat: EtapeAffichee['etat']): boolean => etapes.some((e) => e.etat === etat)
   if (a('en-cours')) return 'en-cours'
   if (a('a-toi')) return 'a-toi'
-  if (!a('a-faire') || etapes.filter(estVecue).at(-1)?.etat === 'refusee') return 'a-reprendre'
-  return 'a-poursuivre'
+  const derniere = etapes.findLast(estVecue)?.etat
+  if (derniere === 'refusee') return 'a-reprendre'
+  return !a('a-faire') && derniere === 'sans-preuve' ? 'a-verifier' : 'a-poursuivre'
+}
+
+/** Ce qu'un clic sur la quête lance : tout ce qui reste à l'agent, sinon le dernier échec à reprendre. */
+export function etapesALancer({ etapes }: Pick<QueteAffichee, 'etapes'>): EtapeAffichee[] {
+  if (etapes.some((e) => e.etat === 'en-cours')) return []
+  const aFaire = etapes.filter((e) => e.etat === 'a-faire' && !e.lancee)
+  if (aFaire.length) return aFaire
+  const derniere = etapes.findLast(estVecue)
+  return derniere?.etat === 'refusee' && !derniere.lancee ? [derniere] : []
 }
 
 export interface GroupeDeQuetes {
@@ -227,8 +305,9 @@ const sans = <T>(table: Record<string, T>, cle: string): Record<string, T> =>
   Object.fromEntries(Object.entries(table).filter(([c]) => c !== cle))
 
 export type GesteSurLesQuetes =
-  | { geste: 'principale' | 'terminer' | 'rouvrir'; quete: string }
-  | { geste: 'cocher' | 'decocher' | 'ecarter'; quete: string; etape: string }
+  | { geste: 'principale' | 'ranger' | 'rouvrir'; quete: string }
+  | { geste: 'ecarter'; quete: string; etape: string }
+  | { geste: 'lancer'; quete: string; etapes: readonly string[]; fil: string }
   | { geste: 'garder'; quete: string; idee: IdeeDeQuete }
 
 export function appliquerLeGeste(
@@ -239,21 +318,24 @@ export function appliquerLeGeste(
   switch (g.geste) {
     case 'principale':
       return { ...choix, principale: g.quete }
-    case 'terminer':
-      return { ...choix, finies: { ...choix.finies, [g.quete]: maintenant } }
+    case 'ranger':
+      return { ...choix, rangees: { ...choix.rangees, [g.quete]: maintenant } }
     case 'rouvrir':
-      return { ...choix, finies: sans(choix.finies, g.quete) }
-    case 'cocher':
+      return { ...choix, rangees: sans(choix.rangees, g.quete) }
+    case 'lancer':
       return {
         ...choix,
-        cochees: { ...choix.cochees, [cleDeCoche(g.quete, g.etape)]: maintenant }
+        lancees: {
+          ...choix.lancees,
+          ...Object.fromEntries(
+            g.etapes.map((e) => [cleDEtape(g.quete, e), { fil: g.fil, quand: maintenant }])
+          )
+        }
       }
-    case 'decocher':
-      return { ...choix, cochees: sans(choix.cochees, cleDeCoche(g.quete, g.etape)) }
     case 'ecarter':
       return {
         ...choix,
-        ecartees: { ...choix.ecartees, [cleDeCoche(g.quete, g.etape)]: maintenant },
+        ecartees: { ...choix.ecartees, [cleDEtape(g.quete, g.etape)]: maintenant },
         gardees: {
           ...choix.gardees,
           [g.quete]: (choix.gardees[g.quete] ?? []).filter((i) => i.cle !== g.etape)
