@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync, statSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 // `main` = LE PROCESS PRINCIPAL, pas `index.ts` seul : le fenetrage et les gardes IPC en ont ete
 // extraits le 2026-09-02, et un deplacement de code n'est pas une regression de marque.
 import { sourceProcessPrincipal } from './source-process-principal.test-helpers'
-import { join, relative } from 'node:path'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const ROOT = process.cwd()
@@ -56,7 +57,7 @@ const forbidden = new RegExp(
  * 2026-11-06, toutes dans des copies de `src/shared/app-identity.ts`. Un dossier ignore par git ne
  * part jamais avec le projet ; `EXCLUDED` reste applique en plus pour `.claude/settings.json`, suivi.
  */
-function activeTextFiles(): string[] {
+function projectTextFiles(): string[] {
   const sortie = execFileSync(
     'git',
     ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
@@ -69,36 +70,59 @@ function activeTextFiles(): string[] {
       const dot = nom.lastIndexOf('.')
       return TEXT_EXTENSIONS.has(dot >= 0 ? nom.slice(dot) : '')
     })
-    .map((rel) => join(ROOT, rel))
-    .filter((path) => {
-      try {
-        const info = statSync(path)
-        return info.isFile() && info.size <= 1_000_000
-      } catch {
-        return false // supprime du disque mais encore indexe : plus rien a lire
-      }
-    })
 }
 
-describe('identite Autowin OS', () => {
-  it('conserve des sources textuelles sans octet NUL brut', () => {
-    const violations = activeTextFiles()
-      .filter((path) => readFileSync(path).includes(0))
-      .map((path) => relative(ROOT, path).replaceAll('\\', '/'))
+interface Releve {
+  lus: number
+  octetsNuls: string[]
+  anciennesMarques: string[]
+}
 
-    expect(violations).toEqual([])
+/** Le contenu, ou `null` pour ce que le controle ne lit pas : dossier, fichier de plus de 1 Mo. */
+async function lireSiActif(rel: string): Promise<Buffer | null> {
+  const path = join(ROOT, rel)
+  const info = await stat(path).catch(() => null) // supprime du disque mais encore indexe
+  return info?.isFile() && info.size <= 1_000_000 ? readFile(path) : null
+}
+
+async function releverLeProjet(): Promise<Releve> {
+  const releve: Releve = { lus: 0, octetsNuls: [], anciennesMarques: [] }
+  const restants = projectTextFiles()
+  const lecteur = async (): Promise<void> => {
+    for (let rel = restants.pop(); rel !== undefined; rel = restants.pop()) {
+      const octets = await lireSiActif(rel)
+      if (!octets) continue
+      releve.lus++
+      if (octets.includes(0)) releve.octetsNuls.push(rel)
+      const texte = octets.toString('utf8')
+      // Le motif ne franchit pas une fin de ligne : absent du texte entier, il l'est de ses lignes.
+      if (rel === ALLOWED_LEGACY_FILE || !forbidden.test(texte)) continue
+      texte.split(/\r?\n/).forEach((line, index) => {
+        if (forbidden.test(line))
+          releve.anciennesMarques.push(`${rel}:${index + 1}: ${line.trim()}`)
+      })
+    }
+  }
+  await Promise.all(Array.from({ length: 16 }, lecteur))
+  return releve
+}
+
+/*
+ * Une seule lecture du projet pour les deux controles : chacun relisait tous les fichiers, l'un
+ * apres l'autre, et approchait le delai du test des que le poste etait charge.
+ */
+let releve: Promise<Releve> | undefined
+const releveDuProjet = (): Promise<Releve> => (releve ??= releverLeProjet())
+
+describe('identite Autowin OS', () => {
+  it('conserve des sources textuelles sans octet NUL brut', async () => {
+    const { lus, octetsNuls } = await releveDuProjet()
+    expect(lus).toBeGreaterThan(0)
+    expect(octetsNuls).toEqual([])
   })
 
-  it('contains no legacy branding outside the single compatibility module', () => {
-    const violations = activeTextFiles().flatMap((path) => {
-      const rel = relative(ROOT, path).replaceAll('\\', '/')
-      if (rel === ALLOWED_LEGACY_FILE) return []
-      const lines = readFileSync(path, 'utf8').split(/\r?\n/)
-      return lines.flatMap((line, index) =>
-        forbidden.test(line) ? [`${rel}:${index + 1}: ${line.trim()}`] : []
-      )
-    })
-    expect(violations).toEqual([])
+  it('contains no legacy branding outside the single compatibility module', async () => {
+    expect((await releveDuProjet()).anciennesMarques).toEqual([])
   })
 
   it('packages and initializes the canonical Autowin OS identity', () => {
@@ -218,7 +242,9 @@ describe('identite Autowin OS', () => {
     // pour un retour en 106 ms, mais CACHE et sa boucle arretee : il n'est VISIBLE que sur
     // l'Accueil. On verifie ce choix-la (test aligne le 2026-10-22).
     // En mode Ville, la scene de la ville prend sa place : le village se repose aussi.
-    expect(appShell).toContain("<DecorDeFond actif={tab === 'accueil' && modeAccueil === 'village'} />")
+    expect(appShell).toContain(
+      "<DecorDeFond actif={tab === 'accueil' && modeAccueil === 'village'} />"
+    )
     expect(
       readFileSync(join(ROOT, 'src/renderer/src/components/DecorDeFond.tsx'), 'utf8')
     ).toContain("style={actif ? undefined : { display: 'none' }}")
