@@ -188,7 +188,10 @@ export async function runInner(
   return resultatDuParcours(dossier, issue)
 }
 
-/** Le règlement d'un conflit ou la correction d'un rouge écrit dans la copie : contrairement à un échange, il a le droit de la changer. */
+/**
+ * Le règlement d'un conflit ou la correction d'un rouge écrit dans la copie : contrairement à un échange, il
+ * a le droit de la changer.
+ */
 async function reprendreLeBuild(
   p: Parcours,
   session: NonNullable<EtatExecution['sessionDuBuild']>,

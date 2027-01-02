@@ -19,6 +19,51 @@ function demandeDeLUtilisateur(contenu: string): string {
   return garde.replace(/\r?\n/g, '\n    ')
 }
 
+/** En dessous, un renvoi coûterait à la lecture plus qu'il n'allège. */
+const RECOPIE_MIN_CARACTERES = 400
+
+const sansCommande = (ligne: string): string =>
+  ligne.replace(/^\s*\/[a-z][a-z0-9-]*\s+/i, '').trim()
+
+/**
+ * Un message de l'utilisateur sans les passages que la tâche, écrite plus haut, contient déjà. La
+ * demande d'un lot (20 000 caractères) revenait sinon une fois pour elle-même et une fois par essai
+ * précédent, relue à chaque appel de l'agent. Seules des lignes identiques partent, par passages
+ * entiers : ce qui diffère (un refus, une précision) reste à sa place.
+ */
+function sansLesPassagesDeLaTache(contenu: string, lignesDeLaTache: ReadonlySet<string>): string {
+  const rendu: string[] = []
+  let passage: string[] = []
+  const fermer = (): void => {
+    const pleines = passage.filter((ligne) => ligne.trim()).length
+    if (passage.join('\n').length >= RECOPIE_MIN_CARACTERES)
+      rendu.push(`[… déjà dans la tâche, non recopié : ${pleines} ligne${pleines > 1 ? 's' : ''}]`)
+    else rendu.push(...passage)
+    passage = []
+  }
+  for (const ligne of contenu.trim().split(/\r?\n/)) {
+    if (!ligne.trim() || lignesDeLaTache.has(sansCommande(ligne))) passage.push(ligne)
+    else {
+      fermer()
+      rendu.push(ligne)
+    }
+  }
+  fermer()
+  return rendu.join('\n')
+}
+
+const ENTETE_COLLECTE = '[COLLECTE DE CONTEXTE — effectuée avant RUN.md et délégation]'
+
+/**
+ * Le contexte collecté, pour un message qui porte DÉJÀ la tâche dans son propre bloc « TÂCHE ». Les
+ * sous-tâches d'un plan, qui ne reçoivent que ce contexte, gardent la version complète.
+ */
+export function sansRecopieDeLaTache(contexte: string, task: string): string {
+  const recopie = `${ENTETE_COLLECTE}\nTâche: ${task}\n`
+  if (task.length < RECOPIE_MIN_CARACTERES || !contexte.startsWith(recopie)) return contexte
+  return `${ENTETE_COLLECTE}\nTâche: [en entier dans le bloc « TÂCHE » de ce message]\n${contexte.slice(recopie.length)}`
+}
+
 /** Une réponse ANCIENNE de l'assistant : résumée sur une ligne, en disant ce qui manque. */
 function resumeDeReponse(contenu: string): string {
   const texte = contenu.replace(/\s+/g, ' ').trim()
@@ -133,10 +178,7 @@ function ligneDuSujet(groupe: readonly RunObserve[]): string {
 }
 
 export function collectOrchestrationContext(input: OrchestrationContextInput): string {
-  const lines = [
-    '[COLLECTE DE CONTEXTE — effectuée avant RUN.md et délégation]',
-    `Tâche: ${input.task}`
-  ]
+  const lines = [ENTETE_COLLECTE, `Tâche: ${input.task}`]
   if (input.conversation) {
     const runPaths = input.conversation.runPaths ?? []
     lines.push(
@@ -167,11 +209,12 @@ export function collectOrchestrationContext(input: OrchestrationContextInput): s
           : { ...message, content: pagesHtmlEnTexte(message.content) }
       )
     if (recents.length) {
+      const lignesDeLaTache = new Set(input.task.split(/\r?\n/).map(sansCommande))
       lines.push(
         'Échanges récents (le fil qui a produit la demande — sa lettre ne dit pas tout) :',
         ...recents.map((message) =>
           message.role === 'user'
-            ? `  UTILISATEUR: ${demandeDeLUtilisateur(message.content)}`
+            ? `  UTILISATEUR: ${demandeDeLUtilisateur(sansLesPassagesDeLaTache(message.content, lignesDeLaTache))}`
             : `  ASSISTANT: ${resumeDeReponse(message.content)}`
         )
       )
