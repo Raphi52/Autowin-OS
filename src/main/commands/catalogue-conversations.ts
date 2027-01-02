@@ -27,6 +27,30 @@ export const CATALOGUE_CONVERSATIONS: CommandSpec[] = [
     }
   },
   {
+    name: 'projet_creer',
+    description:
+      'Faire naître le projet d’une idée NEUVE (une app, un site, un outil à construire) : crée son ' +
+      'dossier à côté des autres projets, sa fiche PROJET.md et son historique local, puis y rattache ' +
+      'CE fil. À appeler AVANT tout code ou `orchestrate` ; ensuite, éclaircis l’idée par UNE question ' +
+      'à la fois. Jamais pour une question, un avis, un seul petit script, ni pour changer ce qui ' +
+      'existe. En doute sur le dossier du fil, appelle : refusé si le fil est déjà dans un projet. ' +
+      'Projet neuf ou projet du fil, vrai doute : `ask` à deux boutons d’abord. L’app affiche ' +
+      'elle-même la phrase de création : ne la répète pas.',
+    args: {
+      nom: 'nom court et parlant du projet, 2 à 4 mots (ex. « Suivi des plantes »)',
+      idee: 'facultatif — l’idée ; sans elle, les mots exacts du dernier message de l’utilisateur',
+      neuf: 'facultatif — true seulement si l’utilisateur a DIT vouloir un projet à part du projet de ce fil'
+    },
+    argsTypes: { neuf: { type: 'boolean' } },
+    argsFacultatifs: ['idee', 'neuf'],
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false
+    }
+  },
+  {
     /**
      * REGARDER son propre travail, sans avoir a le refaire.
      *

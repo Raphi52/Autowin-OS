@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { supprimerArbre } from '../fichiers/fs-supprimer'
+import { memeCheminSurDisque } from '../fichiers/meme-chemin'
 import { ConversationStore } from '../store/conversations'
 import { creerLeDossierDuTour } from './chat-dossier-du-tour'
 
@@ -146,6 +147,29 @@ describe('le passage dans la copie', () => {
       )
     await expect(tour('Corrige la facture', 'Que fait ce module ?')).resolves.toBe('rien')
     await expect(tour('Que fait ce module ?', 'Corrige la facture')).resolves.toBe('ouverte')
+  })
+})
+
+describe('la première écriture, en plein tour', () => {
+  it('le fil a reçu un projet neuf pendant ce tour : l’écriture y va, et le fil n’en ressort pas', async () => {
+    const t = monter('claude')
+    const neuf = join(racine, 'neuf')
+    mkdirSync(neuf)
+    t.conversations.rangerDansDossier(t.id, neuf)
+    const range = t.conversations.get(t.id)?.projectPath
+    const reponse = await t.dossier.ouvrirLaCopieEnPleinTour(t.id, t.depot)
+    expect(reponse.ok && memeCheminSurDisque(reponse.chemin, neuf)).toBe(true)
+    expect(d.ouvrir).not.toHaveBeenCalled()
+    expect(t.conversations.get(t.id)?.projectPath).toBe(range)
+  })
+
+  it('le fil n’a pas bougé : sa copie s’ouvre', async () => {
+    const t = monter('claude')
+    await expect(t.dossier.ouvrirLaCopieEnPleinTour(t.id, t.depot)).resolves.toMatchObject({
+      ok: true,
+      chemin: join(racine, 'copie')
+    })
+    expect(d.ouvrir).toHaveBeenCalledOnce()
   })
 })
 

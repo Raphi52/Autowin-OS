@@ -41,6 +41,7 @@ const TOOL_TITLES: Record<
   conversation_read: ['outil.conversation_read', 'outil.conversation_read.n'],
   retrospective: ['outil.retrospective', 'outil.retrospective.n'],
   create_conversation: ['outil.create_conversation', 'outil.create_conversation.n'],
+  projet_creer: ['outil.projet_creer', 'outil.projet_creer.n'],
   rename_conversation: ['outil.rename_conversation', 'outil.rename_conversation.n'],
   classer_conversation: ['outil.classer_conversation', 'outil.classer_conversation.n'],
   remove_conversation: ['outil.remove_conversation', 'outil.remove_conversation.n'],
