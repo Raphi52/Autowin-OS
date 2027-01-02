@@ -100,6 +100,23 @@ describe('le tri de ce que rend l’étude', () => {
     expect(gardees.map((q) => q.titre)).toEqual(['Neuve'])
   })
 
+  it('garde le pourquoi et le comment de chaque étape au même rang, et lit encore une étape nue', async () => {
+    const { gardees } = await trier([
+      brute('Détaillée', {
+        etapes: [
+          { pourquoi: 'sans quoi' },
+          'Comparer',
+          { quoi: 'Montrer', pourquoi: 'P', comment: 'C' }
+        ]
+      })
+    ])
+    expect(gardees[0].etapes).toEqual(['Comparer', 'Montrer'])
+    expect(gardees[0].details).toEqual([
+      { pourquoi: '', comment: '' },
+      { pourquoi: 'P', comment: 'C' }
+    ])
+  })
+
   it('ne coupe jamais une étape en plein mot', async () => {
     const longue = 'vérifier '.repeat(60).trim()
     const { gardees } = await trier([brute('Longue', { etapes: ['x'.repeat(390), longue] })])

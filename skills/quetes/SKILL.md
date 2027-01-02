@@ -85,6 +85,8 @@ franchement avec ce que le projet fait aujourd'hui.
   Sans nom de fonction ni de fichier, sans vanter l'idée.
 - Deux à quatre étapes, dans l'ordre, d'une phrase courte chacune. La dernière est le contrôle : le geste réel rejoué et le résultat
   attendu. Ce que seul un humain peut essayer (son téléphone, un vrai client) est dit comme tel.
+  Chacune porte son quoi (l'étape), son pourquoi (ce qui manquerait sans elle) et son comment (où et par quel
+  geste, d'après ce que tu as lu), une phrase courte chacun.
 - Une quête donne un seul résultat et tient en une séance. « Et » dans le titre, ou des étapes qui
   serviraient chacune sans les autres : c'en sont deux. Garde la part qui compte, laisse l'autre à la
   prochaine étude.

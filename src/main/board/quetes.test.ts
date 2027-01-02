@@ -98,6 +98,29 @@ describe('les quêtes', () => {
     expect(q.idees.map((i) => i.texte)).toEqual(['Importe la matrice de commande.'])
   })
 
+  it('chaque étape porte de quoi dire son pourquoi et son comment, sans les lignes de l’app', async () => {
+    const texte = cloture('- Prix conseillé').replace(
+      '1. Fait.',
+      '1. **Glisser** une pièce marche.\n2. Grow — ajout : rien.'
+    )
+    const messages = [user(0, 'fais moi le truc des rendements'), agent(1, texte)]
+    const [q] = await quetes(fil(messages), { fiches: ['f'], statuts: ['prouve'] })
+    expect(q.etapes.map((e) => e.detail)).toEqual([
+      { demande: 'fais moi le truc des rendements', fait: ['Glisser une pièce marche.'] },
+      { origine: 'Fais moi le truc des rendements', situation: 'En place.' }
+    ])
+  })
+
+  it('une étape laissée par un message de l’app se rattache à la demande de l’utilisateur', async () => {
+    const messages = [
+      ...un,
+      user(5, 'RÉVEIL DU PLAN DE LOTS « x »'),
+      agent(6, cloture('- Mesurer le gain'))
+    ]
+    const [q] = await quetes(fil(messages), { fiches: ['f', 'f'], statuts: ['prouve', 'prouve'] })
+    expect(q.etapes.at(-1)?.detail?.origine).toBe('Corriger Rendements : glisser les pièces')
+  })
+
   it('le tour suivant coche, retire ce qui est fait, ajoute le neuf et garde la date de l’ancien', async () => {
     const suite = [
       ...un,

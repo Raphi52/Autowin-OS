@@ -187,6 +187,56 @@ describe('PanneauQuetes', () => {
     expect(cadre.scrollTop).toBe(600)
   })
 
+  it('une catégorie ou un groupe se replie en gardant son nom, et le reste au retour', async () => {
+    await afficher()
+    const entete = (ou: string, niveau: string): HTMLButtonElement =>
+      partie(ou)!.querySelector<HTMLButtonElement>(`${niveau} button[aria-expanded]`)!
+    await act(async () => entete('quetes-secondaires', 'h4').click())
+    expect(partie('quetes-secondaires')?.querySelector('.quete-secondaire')).toBeNull()
+    expect(partie('quetes-secondaires')?.querySelector('h4')?.textContent).toBe('À poursuivre1')
+    await act(async () => entete('quete-principale', 'h3').click())
+    expect(partie('quete-principale')?.querySelector('.quete-frise')).toBeNull()
+    expect(partie('quete-principale')?.textContent).toContain('Rendements au premier clic')
+
+    await act(async () => racine.unmount())
+    racine = createRoot(boite)
+    await afficher()
+    expect(entete('quete-principale', 'h3').getAttribute('aria-expanded')).toBe('false')
+    expect(entete('quetes-secondaires', 'h4').getAttribute('aria-expanded')).toBe('false')
+    expect(entete('quetes-idees', 'h3').getAttribute('aria-expanded')).toBe('true')
+    await act(async () => entete('quete-principale', 'h3').click())
+    expect(partie('quete-principale')?.querySelector('.quete-frise')).not.toBeNull()
+  })
+
+  it('une étape s’ouvre sur son quoi, son pourquoi et son comment', async () => {
+    const texte = 'Glisser les pièces d’une ligne à l’autre'
+    const detail = { demande: 'fais glisser', fait: ['La pièce suit la souris.'] }
+    lire.mockResolvedValue([
+      quete('a', 'Rendements', [
+        etape('Glisser les pièces', 'faite', { texte, detail, constat: 'npm test → exit 0' }),
+        etape('Prix', 'a-faire', { detail: { origine: 'Glisser', situation: 'En place.' } })
+      ])
+    ])
+    await afficher()
+    const ouvrir = async (titre: string): Promise<(string | null)[]> => {
+      await cliquer(ligne('quete-principale', titre), titre)
+      const dds = ligne('quete-principale', titre)?.querySelectorAll('.quete-detail dd') ?? []
+      return [...dds].map((d) => d.textContent)
+    }
+    expect(await ouvrir('Glisser les pièces')).toEqual([
+      texte,
+      'Tu l’as demandé : « fais glisser »',
+      'La pièce suit la souris.'
+    ])
+    expect(await ouvrir('Prix')).toEqual([
+      'Prix',
+      'Reste de « Glisser ». En place.',
+      'Pas encore commencé. « Lancer » ouvre un fil qui part de ce texte.'
+    ])
+    await cliquer(ligne('quete-principale', 'Prix'), 'Prix')
+    expect(ligne('quete-principale', 'Prix')?.querySelector('.quete-detail')).toBeNull()
+  })
+
   it('« voir le fil » ouvre le fil qui a coché l’étape', async () => {
     const ouverts: unknown[] = []
     const noter = (e: Event): void => void ouverts.push((e as CustomEvent).detail)

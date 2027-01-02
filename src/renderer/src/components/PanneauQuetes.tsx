@@ -10,6 +10,7 @@ import type { LienDeLot } from './chat-view-outils'
 import type { Conv } from './chat-view-types'
 import { messageDErreur } from './equipe-demandes'
 import { lancerDansUnFilNeuf } from './lancer-une-quete'
+import { EtapeDetaillee } from './EtapeDetaillee'
 import { QuetesProposees } from './QuetesProposees'
 import { lancerLesVerifications } from './verification-du-board'
 import {
@@ -27,6 +28,7 @@ import {
   type QueteAffichee
 } from './quetes-du-poste'
 import { IconeDeRubrique, type TonDeRubrique } from './IconeDeRubrique'
+import { RubriqueDeQuetes } from './RubriqueDeQuetes'
 import { debutDuJour, type VueDesFils } from './vue-des-fils'
 import './PanneauQuetes.css'
 
@@ -82,6 +84,40 @@ function Marque({ etat }: { etat: EtapeAffichee['etat'] | 'idee' }): React.JSX.E
     <span className="quete-marque" data-etat={etat} aria-hidden="true">
       {etat === 'faite' ? <Glyphe>✓</Glyphe> : null}
     </span>
+  )
+}
+
+/** Les mots de l'utilisateur pour ce qui est vécu ; pour la suite, la demande qui l'a laissée. */
+function pourquoiDeLEtape({ detail, parToi }: EtapeAffichee, t: Textes): string {
+  if (detail?.demande) return t('detail.demande', { demande: detail.demande })
+  if (detail?.origine) {
+    const laissee = t('detail.origine', { origine: detail.origine })
+    return detail.situation ? `${laissee} ${detail.situation}` : laissee
+  }
+  return t(parToi === 'question' ? 'detail.question' : 'detail.gardee')
+}
+
+/** Ce qui a été fait, et le motif d'un échec ; pour la suite, le geste qui la fera avancer. */
+function commentDeLEtape(etape: EtapeAffichee, t: Textes): React.ReactNode {
+  if (etape.etat === 'a-toi') return t('detail.aToi')
+  if (etape.etat === 'a-faire') return t(etape.lancee ? 'detail.lancee' : 'detail.aFaire')
+  if (etape.etat === 'en-cours') return t('detail.enCours')
+  const fait = etape.detail?.fait
+  return (
+    <>
+      {fait ? (
+        <ul>
+          {fait.map((point, i) => (
+            <li key={i}>{point}</li>
+          ))}
+        </ul>
+      ) : (
+        t('detail.sansRecit')
+      )}
+      {etape.etat === 'refusee' && etape.constat && (
+        <div className="quete-dit">{t('detail.constat', { constat: etape.constat })}</div>
+      )}
+    </>
   )
 }
 
@@ -146,9 +182,12 @@ function Etape({
       <time>{vecue || recente ? heureOuJour(etape.quand, maintenant) : ''}</time>
       <Marque etat={etape.etat} />
       <div>
-        <div className="quete-nom" title={etape.texte}>
-          {etape.titre}
-        </div>
+        <EtapeDetaillee
+          titre={etape.titre}
+          quoi={etape.texte}
+          pourquoi={pourquoiDeLEtape(etape, t)}
+          comment={commentDeLEtape(etape, t)}
+        />
         {dits.length > 0 && (
           <div className="quete-dit" title={etape.constat}>
             {dits.map((dit, i) => (
@@ -291,12 +330,15 @@ function Groupe({
     return n < DORT_APRES_JOURS ? '' : ` · ${t('dort', { n })}`
   }
   return (
-    <div className="quete-groupe">
-      <h4>
-        <IconeDeRubrique nom={icone} ton={ton} />
-        <span>{groupe.nom}</span>
-        <em>{quetes.length}</em>
-      </h4>
+    <RubriqueDeQuetes
+      id={`${vue}-${groupe.cle}`}
+      niveau="h4"
+      className="quete-groupe"
+      icone={icone}
+      ton={ton}
+      nom={groupe.nom}
+      compte={quetes.length}
+    >
       {(toutes ? quetes : quetes.slice(0, SECONDAIRES_MONTREES)).map((q) => (
         <details key={q.cle} className="quete-secondaire">
           <summary>
@@ -329,7 +371,7 @@ function Groupe({
           {enPlus === 1 ? t('autres.un') : t('autres.plusieurs', { n: enPlus })}
         </button>
       )}
-    </div>
+    </RubriqueDeQuetes>
   )
 }
 
@@ -548,11 +590,14 @@ export function PanneauQuetes({
       ) : !principale ? (
         <p className="quete-vide">{t('vide')}</p>
       ) : (
-        <section className="quete-principale" data-testid="quete-principale">
-          <h3>
-            <IconeDeRubrique nom="favori" ton="gold" />
-            {t('principale')}
-          </h3>
+        <RubriqueDeQuetes
+          id="principale"
+          testId="quete-principale"
+          icone="favori"
+          ton="gold"
+          nom={t('principale')}
+          resume={principale.titre}
+        >
           <div className="quete-titre">{principale.titre}</div>
           <Barre quete={principale} t={t} />
           <div className="quete-dit">{sousTitre(principale)}</div>
@@ -563,15 +608,19 @@ export function PanneauQuetes({
               {t('ranger')}
             </button>
           </div>
-        </section>
+        </RubriqueDeQuetes>
       )}
       <QuetesProposees visible={visible} />
       {secondaires.length > 0 && (
-        <section ref={classees} data-testid="quetes-secondaires">
-          <h3>
-            <IconeDeRubrique nom="carte" ton="violet" />
-            {t('secondaires')}
-          </h3>
+        <RubriqueDeQuetes
+          id="secondaires"
+          testId="quetes-secondaires"
+          cadre={classees}
+          icone="carte"
+          ton="violet"
+          nom={t('secondaires')}
+          compte={secondaires.length}
+        >
           {grouperLesQuetes(secondaires, vue, maintenant, langue).map((groupe) => (
             <Groupe
               key={`${vue}-${groupe.cle}`}
@@ -582,14 +631,17 @@ export function PanneauQuetes({
               t={t}
             />
           ))}
-        </section>
+        </RubriqueDeQuetes>
       )}
       {idees.length > 0 && (
-        <section data-testid="quetes-idees">
-          <h3>
-            <IconeDeRubrique nom="modele" ton="rose" />
-            {t('idees')}
-          </h3>
+        <RubriqueDeQuetes
+          id="idees"
+          testId="quetes-idees"
+          icone="modele"
+          ton="rose"
+          nom={t('idees')}
+          compte={idees.length}
+        >
           <ul>
             {(toutesIdees ? idees : idees.slice(0, IDEES_MONTREES)).map((idee) => (
               <li key={idee.cle} className="quete-idee">
@@ -634,11 +686,11 @@ export function PanneauQuetes({
                 : t('autresIdees.plusieurs', { n: ideesEnPlus })}
             </button>
           )}
-        </section>
+        </RubriqueDeQuetes>
       )}
       {finies.length > 0 && (
         <details className="quete-finies" data-testid="quetes-finies">
-          <summary>
+          <summary className="quete-entete" data-ton="ok">
             <IconeDeRubrique nom="valider" ton="ok" />
             {finies.length === 1 ? t('finies.un') : t('finies.plusieurs', { n: finies.length })}
           </summary>
@@ -652,7 +704,7 @@ export function PanneauQuetes({
       )}
       {rangees.length > 0 && (
         <details className="quete-finies" data-testid="quetes-rangees">
-          <summary>
+          <summary className="quete-entete">
             {rangees.length === 1 ? t('rangees.un') : t('rangees.plusieurs', { n: rangees.length })}
           </summary>
           <ListeRepliee

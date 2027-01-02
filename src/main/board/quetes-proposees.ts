@@ -202,11 +202,27 @@ const momentDe = (valeur: unknown): MomentDuProjet =>
   MOMENTS.includes(valeur as MomentDuProjet) ? (valeur as MomentDuProjet) : 'depassement'
 const effortDe = (valeur: unknown): EffortDeQuete =>
   EFFORTS.includes(valeur as EffortDeQuete) ? (valeur as EffortDeQuete) : 'moyen'
-const etapesDe = (valeur: unknown): string[] =>
-  (Array.isArray(valeur) ? valeur : [])
-    .map((etape) => phrase(etape, 400))
-    .filter(Boolean)
+/** Une étape rendue nue reste lisible : elle n'a seulement pas de détail. */
+const etapesDe = (valeur: unknown): Pick<QueteProposee, 'etapes' | 'details'> => {
+  const lues = (Array.isArray(valeur) ? valeur : [])
+    .map((etape) => {
+      const { quoi, pourquoi, comment } = objet(etape)
+      return {
+        quoi: phrase(typeof etape === 'string' ? etape : quoi, 400),
+        pourquoi: phrase(pourquoi, 300),
+        comment: phrase(comment, 400)
+      }
+    })
+    .filter((etape) => etape.quoi)
     .slice(0, 4)
+  return {
+    etapes: lues.map((etape) => etape.quoi),
+    // Posé même vide : des étapes changées ne gardent pas le détail des anciennes.
+    details: lues.some((etape) => etape.pourquoi || etape.comment)
+      ? lues.map(({ pourquoi, comment }) => ({ pourquoi, comment }))
+      : undefined
+  }
+}
 
 /** La réponse du recalage ; `null` = rien d'exploitable, et le chemin ne bouge pas. */
 export function lireLeRecalage(texte: string): RecalageLu | null {
@@ -221,14 +237,14 @@ export function lireLeRecalage(texte: string): RecalageLu | null {
     (Array.isArray(valeur) ? valeur : []).map(objet)
   const contenu = (
     q: Record<string, unknown>
-  ): Pick<QueteProposee, 'titre' | 'pourquoi' | 'etapes'> => ({
+  ): Pick<QueteProposee, 'titre' | 'pourquoi' | 'etapes' | 'details'> => ({
     titre: ligne(q.titre, 90),
     pourquoi: phrase(q.pourquoi, 600),
-    etapes: etapesDe(q.etapes)
+    ...etapesDe(q.etapes)
   })
   return {
     quetes: liste(lu.quetes).map((q) => {
-      const { titre, pourquoi, etapes } = contenu(q)
+      const { titre, pourquoi, etapes, details } = contenu(q)
       return {
         id: ligne(q.id, 40),
         effet: ligne(q.effet, 20),
@@ -236,7 +252,7 @@ export function lireLeRecalage(texte: string): RecalageLu | null {
         contenu: {
           ...(titre ? { titre } : {}),
           ...(pourquoi ? { pourquoi } : {}),
-          ...(etapes.length ? { etapes } : {})
+          ...(etapes.length ? { etapes, details } : {})
         }
       }
     }),
@@ -305,7 +321,7 @@ export async function trierLesQuetes(entree: {
     const lue = objet(brute)
     const titre = ligne(lue.titre, 90)
     const pourquoi = phrase(lue.pourquoi, 600)
-    const etapes = etapesDe(lue.etapes)
+    const { etapes, details } = etapesDe(lue.etapes)
     const preuve = objet(lue.preuve)
     // Non rédigé ici : la citation doit se retrouver mot pour mot. Elle l'est juste après.
     const brut = {
@@ -334,6 +350,7 @@ export async function trierLesQuetes(entree: {
         moment: momentDe(lue.moment),
         pourquoi,
         etapes,
+        ...(details ? { details } : {}),
         effort: effortDe(lue.effort),
         ...(apres.length ? { apres } : {}),
         ...(promesses.length ? { promesses } : {}),
@@ -651,6 +668,7 @@ export function creerQuetesProposees(deps: {
             moment,
             pourquoi,
             etapes,
+            details,
             effort,
             audacieuse,
             preuve,
@@ -665,6 +683,7 @@ export function creerQuetesProposees(deps: {
             pourquoi,
             etapes,
             effort,
+            ...(details ? { details } : {}),
             ...(audacieuse ? { audacieuse } : {}),
             ...(preuve ? { preuve } : {}),
             ...(demande ? { demande } : {}),
@@ -1232,7 +1251,7 @@ export function creerQuetesProposees(deps: {
         return enAttenteDeLui(q) ? { ...q, etat: 'a-toi' } : q
       })
       const ajoutees: QueteGardee[] = [
-        ...neuves.map(({ extrait, titre, moment, pourquoi, etapes, effort }) => {
+        ...neuves.map(({ extrait, titre, moment, pourquoi, etapes, details, effort }) => {
           const promesse = noteesPar.get(titre)
           return {
             id: idDe(titre),
@@ -1241,6 +1260,7 @@ export function creerQuetesProposees(deps: {
             pourquoi,
             etapes,
             effort,
+            ...(details ? { details } : {}),
             demande: { fil: message.fil, extrait },
             ...(promesse ? { promesses: [promesse] } : {}),
             proposeeLe: maintenant()

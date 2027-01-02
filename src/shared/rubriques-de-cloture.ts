@@ -161,12 +161,12 @@ function aUnContenu(lignes: readonly string[], motif: RegExp, debut: number, fin
 }
 
 /**
- * Ce que la dernière clôture laisse à faire et ce qu'elle demande à l'utilisateur, ligne par ligne,
+ * Ce que la dernière clôture dit fait, où elle en est, ce qu'elle laisse et ce qu'elle demande, ligne par ligne,
  * puces comprises : l'appelant distingue ainsi un point de son détail. `null` sans clôture complète.
  */
 export function suitesDeLaCloture(
   reponse: string
-): { reste: string[]; aEclaircir: string[] } | null {
+): { fait: string[]; maintenant: string[]; reste: string[]; aEclaircir: string[] } | null {
   const lignes = texteLu(reponse).split(/\r?\n/u)
   const rangs = rangsDeLaCloture(lignes, markdownCodeLineProtection([lignes.join('\n')])[0])
   if (!rangs) return null
@@ -178,6 +178,8 @@ export function suitesDeLaCloture(
     ...lignes.slice(debut + 1, fin)
   ]
   return {
+    fait: lire(MOTIFS[0], rangs[0], rangs[1]),
+    maintenant: lire(MOTIFS[1], rangs[1], rangs[2]),
     reste: lire(MOTIFS[2], rangs[2], question < 0 ? rangs[3] : question),
     aEclaircir: question < 0 ? [] : lire(MOTIF_A_ECLAIRCIR, question, rangs[3])
   }

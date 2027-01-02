@@ -1,18 +1,10 @@
 /**
- * MÉMOIRE DES BLOCS « CE QUE ÇA COUVRE » REPLIÉS.
+ * MÉMOIRE DES BLOCS REPLIÉS (les catégories de l'onglet « Quêtes »).
  *
- * Lues une fois, les explications prennent de la place : l'utilisateur replie celles qu'il connaît,
- * et ce choix doit survivre au changement d'écran comme au redémarrage — d'où le stockage local,
- * un booléen par bloc. Seuls les blocs repliés y figurent : déplié est l'état par défaut.
+ * Ce que l'utilisateur replie doit le rester au changement d'écran comme au redémarrage : d'où le
+ * stockage local, un booléen par bloc. Seuls les blocs repliés y figurent : déplié est l'état par défaut.
  */
 export const CLE_BLOCS_REPLIES = 'autowin.ceQueCaCouvre.replies'
-
-/**
- * Le même bloc vit dans deux écrans montés en même temps (Agent Studio et Réglages gardent leur vue
- * montée) : replier l'un prévient l'autre par cet événement de fenêtre. L'événement `storage` du
- * navigateur ne part que vers les AUTRES fenêtres, il ne suffit donc pas.
- */
-export const EVENEMENT_BLOCS_REPLIES = 'autowin:ceQueCaCouvre'
 
 type Stockage = Pick<Storage, 'getItem' | 'setItem'>
 

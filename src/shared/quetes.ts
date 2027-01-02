@@ -32,6 +32,18 @@ export interface EtapeDeQuete {
   /** Fin d'une étape vécue, apparition d'une étape à venir (ms epoch). */
   quand?: number
   conversationId: string
+  detail?: DetailDEtape
+}
+
+/** De quoi dire le pourquoi et le comment d'une étape, avec ce que le fil a vraiment écrit. */
+export interface DetailDEtape {
+  /** Étape vécue : les mots de l'utilisateur. */
+  demande?: string
+  /** Étape vécue : ce que la réponse dit avoir fait. */
+  fait?: string[]
+  /** Étape à venir : la demande qui l'a laissée, et où elle en était. */
+  origine?: string
+  situation?: string
 }
 
 export interface IdeeDeQuete {

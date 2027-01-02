@@ -27,6 +27,7 @@ export const TEXTES_FR = {
   'proposees.voir': 'voir le fil',
   'proposees.etapes': 'Ses étapes · {n}',
   'proposees.ensuite': 'Ensuite · {n}',
+  'proposees.sansComment': 'L’étude ne l’a pas détaillé. « Actualiser » en demande une nouvelle.',
   'proposees.etudieLe': 'Étudié le {date}',
   'proposees.enchainer': 'Enchaîner les quêtes',
   'proposees.enchainerAide':
@@ -69,6 +70,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'proposees.voir': 'open thread',
   'proposees.etapes': 'Its steps · {n}',
   'proposees.ensuite': 'Next · {n}',
+  'proposees.sansComment': 'The study gave no detail. “Refresh” asks for a new one.',
   'proposees.etudieLe': 'Studied on {date}',
   'proposees.enchainer': 'Chain the quests',
   'proposees.enchainerAide':
