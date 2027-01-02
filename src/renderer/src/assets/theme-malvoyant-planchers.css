@@ -197,6 +197,9 @@
 /* components/ChatView.capsule-orchestration.css — tailles */
 :root[data-theme^='malvoyant-'] .thinking-block--orchestration > .orch-corps,
 :root[data-theme^='malvoyant-'] .thinking-block--orchestration .orch-titre,
+:root[data-theme^='malvoyant-'] .orch-etape-duree,
+:root[data-theme^='malvoyant-'] .thinking-block--orchestration .orch-repli-titre,
+:root[data-theme^='malvoyant-'] .orch-repli-chevron,
 :root[data-theme^='malvoyant-'] .thinking-block--orchestration .orch-attente {
   font-size: 13px;
 }
