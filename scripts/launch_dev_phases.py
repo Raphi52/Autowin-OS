@@ -93,6 +93,7 @@ ACTIVITE_APRES: tuple[tuple[str, str], ...] = (
     ("noyau applicatif construit", "Demarrage des clients Brain"),
     ("clients brain crees", "Inventaire des appels chat interrompus"),
     ("appels chat recuperables", "Chargement des conversations et des taches"),
+    ("conversations relues", "Chargement des taches programmees"),
     ("stores conversations et taches", "Relecture du catalogue de modeles"),
     ("catalogue de modeles relu", "Enregistrement des canaux applicatifs"),
     # 43 900 -> 43 992 ms
