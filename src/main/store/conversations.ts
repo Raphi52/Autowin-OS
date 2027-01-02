@@ -14,6 +14,7 @@ import {
 import type { ChatArtifact } from '../../shared/artifacts'
 import type { AutoKaizenConversationLink } from '../../shared/auto-kaizen-link'
 import { canonicalProjectPath, estCheminDeDossier } from '../../shared/project-path'
+import { projetDuDossierJetable } from '../../shared/copie-du-fil'
 import { texteQuiNomme, titreApresMessage, type OrigineTitre } from '../../shared/titre-automatique'
 import { parseAskDecision, type QuestionOuverte } from '../../renderer/src/components/ask-choices'
 import {
@@ -1309,12 +1310,16 @@ export class ConversationStore {
   ): Conversation | undefined {
     const conversation = this.get(id)
     const chemin = canonicalProjectPath(copie.chemin)
-    const depot = canonicalProjectPath(copie.depot)
+    const depot = canonicalProjectPath(projetDuDossierJetable(copie.depot))
     if (!conversation || !chemin || !depot) return undefined
     const dejaNotee =
       conversation.copieDuFil?.chemin === chemin ? conversation.copieDuFil : undefined
     const avant = dejaNotee ? dejaNotee.dossierAvant : conversation.projectPath
-    conversation.copieDuFil = { chemin, depot, ...(avant ? { dossierAvant: avant } : {}) }
+    conversation.copieDuFil = {
+      chemin,
+      depot,
+      ...(avant ? { dossierAvant: projetDuDossierJetable(avant) } : {})
+    }
     conversation.projectPath = chemin
     this.changed(id)
     return conversation

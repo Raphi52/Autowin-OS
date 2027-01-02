@@ -53,7 +53,9 @@ export function creerDemandes({ fichier, connecter, journal = () => {} }) {
       d.avant = Number(lu.messageCount) || 0
       await appeler('chat_send', {
         conversationId: d.fil,
-        message: `${d.texte}\n\n${CONSIGNE}`
+        message: `${d.texte}\n\n${CONSIGNE}`,
+        // Sans quoi la demande attendrait un redémarrage d'Autowin en file, comme celle d'un agent.
+        parUnePersonne: true
       })
       d.envoyee = true
       journal(`envoyé dans ${d.fil}`)

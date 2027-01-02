@@ -10,7 +10,7 @@ import type { RunPilotChat } from './run-pilot-chat'
  * Un redémarrage en file attend que plus aucun agent ne tourne : des agents qui se relaient sans
  * pause l'empêchaient d'arriver. Passé un délai (`relance-auto-moteur.ts`), les tours en cours
  * finissent et les nouveaux départs d'AGENTS attendent ici. Ce qu'une personne envoie n'y passe pas
- * (`ipc/chat.ts`) : elle resterait sans réponse tant que le plus long tour en cours n'a pas fini.
+ * (`ipc/chat.ts`, ou `pourUnePersonne` quand un script l'a dictée pour elle) : elle resterait sans réponse tant que le plus long tour en cours n'a pas fini.
  *
  * Un message retenu n'est encore écrit dans aucun fil : il est donc posé sur le DISQUE avant
  * d'attendre, et rejoué à l'ouverture suivante si l'app s'est relancée entre-temps, quelle que soit
@@ -34,6 +34,7 @@ export class RetenueDesDeparts {
   #dossier: string | undefined
   #ecrits = new Set<string>()
   readonly #attentes = new Set<Attente>()
+  readonly #personnes = new Set<string>()
 
   /** `dossier` : où poser les messages retenus. Sans lui, rien n'est retenu : un message se perdrait. */
   brancher(dossier: string): void {
@@ -71,11 +72,25 @@ export class RetenueDesDeparts {
   }
 
   /**
+   * Un envoi fait au nom d'une personne (dictée à Alexa) : son départ dans ce fil n'attend pas, comme
+   * un message tapé. Le laissez-passer tombe dès que l'envoi a rendu la main.
+   */
+  async pourUnePersonne<T>(conversationId: string, envoyer: () => Promise<T>): Promise<T> {
+    this.#personnes.add(conversationId)
+    try {
+      return await envoyer()
+    } finally {
+      this.#personnes.delete(conversationId)
+    }
+  }
+
+  /**
    * Laisse passer un départ, ou le fait attendre. Rend `false` s'il a été annulé entre-temps.
    * Sans `depart`, rien n'est posé sur le disque : l'appelant sait déjà le retrouver au démarrage.
    */
   async passer(depart?: DepartRetenu): Promise<boolean> {
     if (!this.#active) return true
+    if (depart && this.#personnes.has(depart.conversationId)) return true
     let fichier: string | undefined
     if (depart) {
       try {

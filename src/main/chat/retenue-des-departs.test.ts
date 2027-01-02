@@ -75,6 +75,25 @@ describe('retenue des départs', () => {
     expect(retenue.heritage()).toEqual([])
   })
 
+  it('la demande d’une personne part malgré la retenue, celle d’un agent dans un autre fil attend', async () => {
+    retenue.retenir()
+    const partie = await retenue.pourUnePersonne('a', async () => {
+      void retenue.passer(message('b'))
+      return retenue.passer(message('a'))
+    })
+    expect(partie).toBe(true)
+    expect(retenue.fils()).toEqual(['b'])
+    expect(readdirSync(dossier)).toHaveLength(1)
+  })
+
+  it('le laissez-passer ne vaut que pour cet envoi, même s’il échoue', async () => {
+    retenue.retenir()
+    const echec = retenue.pourUnePersonne('a', () => Promise.reject(new Error('fil inconnu')))
+    await expect(echec).rejects.toThrow('fil inconnu')
+    void retenue.passer(message('a'))
+    expect(retenue.fils()).toEqual(['a'])
+  })
+
   it('un fichier illisible est retiré, sans emporter les autres', () => {
     retenue.retenir()
     void retenue.passer(message('a'))
