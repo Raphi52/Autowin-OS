@@ -47,6 +47,7 @@ import {
   lotsQuiTrainent,
   marquerLance,
   noterDemandeDeCommit,
+  lotRattrapable,
   noterFinDeTour,
   noterLenteur,
   noterRepriseEnFile,
@@ -925,7 +926,7 @@ export class CoordinateurDesPlans {
       if (finDeReveil) this.#rappelerLaReception(fil)
       if (finDeReveil || this.#enAttente.has(fil)) await this.#reveiller(fil)
       // 2. Le fil fait un lot : en cours, interrompu dont l'agent a survécu au redémarrage, ou en
-      //    échec et rattrapé par un travail validé dans son fil (`noterFinDeTour`).
+      //    échec ou remis en file, et rattrapé par un travail validé dans son fil (`noterFinDeTour`).
       const plan = this.#plans.find((p) =>
         p.lots.some(
           (l) =>
@@ -933,7 +934,7 @@ export class CoordinateurDesPlans {
             (l.etat === 'en-cours' ||
               (l.etat === 'interrompu' && issue.repris) ||
               (l.etat === 'attend-publication' && l.raison === RAISON_ENVOI_A_REPRENDRE) ||
-              (l.etat === 'echec' && issue.orchestrationReussie === true))
+              (lotRattrapable(l) && issue.orchestrationReussie === true))
         )
       )
       if (!plan) {
@@ -946,7 +947,11 @@ export class CoordinateurDesPlans {
         return
       }
       const note = noterFinDeTour(plan, fil, issue, this.#maintenant())
-      if (note.effet !== 'note' || !note.lot) return
+      if (note.effet !== 'note' || !note.lot) {
+        // Succès sans preuve suffisante : le lot remis en file attendait quand même que son fil se libère.
+        if (note.lot?.etat === 'a-faire') await this.#lancerLesSuivants(plan.id)
+        return
+      }
       if (!this.#deps.existe(plan.chef)) {
         this.#poser(this.#arretChefSupprime(note.plan))
         return
