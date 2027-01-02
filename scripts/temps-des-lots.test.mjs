@@ -5,7 +5,13 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { lotsAPartir } from '../src/shared/plan-de-lots'
-import { attentes, parallelismeReel, relever, sansAttenteDeFichier } from './temps-des-lots.mjs'
+import {
+  attentes,
+  attentesApresTravail,
+  parallelismeReel,
+  relever,
+  sansAttenteDeFichier
+} from './temps-des-lots.mjs'
 
 const H = 3_600_000
 const lot = (rang, debut, fin, extra = {}) => ({
@@ -52,6 +58,37 @@ describe('temps des lots', () => {
       { rang: 2, ms: 4 * H, cause: 'un lot en vol annonçait le même fichier' },
       { rang: 4, ms: 1 * H, cause: 'réception du prérequis par le chef' }
     ])
+  })
+
+  it('compte le temps entre le travail fini et le lot « fait », selon qui l’a reconnu', () => {
+    const trace = (turnId, heure, type, actor = 'agent') =>
+      JSON.stringify({
+        turnId,
+        type,
+        actor: { id: actor },
+        timestamp: new Date(heure * H).toISOString()
+      })
+    const traces = {
+      // Le second tour ne fait que constater, et la dernière réponse suit la fin du lot.
+      'conv-1': [
+        trace('t1', 2, 'model-response'),
+        trace('t1', 3, 'gate'),
+        trace('t2', 5, 'tool-call', 'orchestrator'),
+        trace('t3', 9, 'model-response'),
+        '{"coupée'
+      ],
+      'conv-2': [trace('t1', 2, 'tool-call')]
+    }
+    const p = plan([
+      lot(1, 1, 7, { fil: 'conv-1', raison: 'validé par le chef : capture lue' }),
+      lot(2, 1, 3, { fil: 'conv-2', raison: 'contrôles automatiques réussis' }),
+      lot(3, 1, 3, { fil: 'conv-sans-trace' }),
+      lot(4, 1, 3, { fil: 'conv-2', etat: 'en-cours' })
+    ])
+    expect(attentesApresTravail([p], (fil) => traces[fil] ?? [])).toEqual({
+      'reconnus par le chef': { lots: 1, ms: 4 * H, duree: 6 * H },
+      'reconnus par les contrôles': { lots: 1, ms: 1 * H, duree: 2 * H }
+    })
   })
 
   it('le rejeu suit les vraies règles : mêmes fichiers en série, puis ensemble', () => {

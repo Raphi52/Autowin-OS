@@ -4,7 +4,7 @@
  * dureraient les mêmes plans avec les règles de départ d'aujourd'hui. À relever avant et après tout changement de
  * ces règles (`lotsAPartir`, `src/shared/plan-de-lots-transitions.ts`).
  *
- * Trois relevés :
+ * Quatre relevés :
  *  - RÉEL : durée du plan, durée cumulée de ses lots, donc le nombre moyen de lots à la fois ;
  *  - ATTENTES : pour chaque lot, le temps entre la fin de son dernier prérequis et son départ, rangé par cause. Un lot
  *    ajouté en route n'a pas d'heure d'ajout : sans prérequis, son attente est donnée à part, jamais comme un défaut ;
@@ -13,10 +13,13 @@
  *    (« apres ») entre lots aux fichiers communs, que le dépôt refuse désormais sans motif. Le rejeu ignore la charge
  *    du poste, les coupures et les réceptions du chef, et le dernier cas suppose qu'aucune de ces attentes n'était
  *    justifiée : ce sont des planchers, pas des promesses.
+ *  - APRÈS LE TRAVAIL : entre la dernière trace du travail d'un lot et son état « fait », selon qui l'a reconnu, le
+ *    chef ou les contrôles. Les heures de plusieurs lots s'additionnent : ce n'est pas le retard du plan. Un lot sans
+ *    trace n'y est pas.
  *
  * Usage : node scripts/temps-des-lots.mjs [--donnees <dossier autowin-os>] [--depuis AAAA-MM-JJ] [--json]
  */
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dossierDonneesParDefaut } from './autowin-client.mjs'
@@ -84,6 +87,50 @@ export function attentes(plan) {
     relevees.push({ rang: lot.rang, ms, cause })
   }
   return relevees
+}
+
+/**
+ * La dernière trace d'un tour où un agent a travaillé, jusqu'à la fin du lot. Un tour sans réponse de modèle ni outil
+ * d'agent ne fait que constater ou remettre en file : il n'est pas du travail.
+ */
+function finDuTravail(lignes, fin) {
+  const tours = new Map()
+  for (const ligne of lignes) {
+    let trace
+    try {
+      trace = JSON.parse(ligne)
+    } catch {
+      continue // Ligne vide, ou dernière ligne en cours d'écriture.
+    }
+    const a = Date.parse(trace.timestamp)
+    if (!(a <= fin)) continue
+    const tour = tours.get(trace.turnId) ?? { fin: 0, travaille: false }
+    tour.fin = Math.max(tour.fin, a)
+    tour.travaille ||=
+      trace.type === 'model-response' ||
+      (trace.type === 'tool-call' && trace.actor?.id !== 'orchestrator')
+    tours.set(trace.turnId, tour)
+  }
+  const fins = [...tours.values()].filter((t) => t.travaille).map((t) => t.fin)
+  return fins.length ? Math.max(...fins) : undefined
+}
+
+/** Le temps entre le travail fini et le lot noté « fait », par façon de le reconnaître. */
+export function attentesApresTravail(plans, tracesDuFil) {
+  const voies = {}
+  for (const lot of plans.flatMap((p) => p.lots)) {
+    if (lot.etat !== 'fait' || !lot.fil || !chronometre(lot)) continue
+    const fini = finDuTravail(tracesDuFil(lot.fil), lot.fin)
+    if (fini === undefined) continue
+    const voie = /validé par le chef/u.test(lot.raison ?? '')
+      ? 'reconnus par le chef'
+      : 'reconnus par les contrôles'
+    voies[voie] ??= { lots: 0, ms: 0, duree: 0 }
+    voies[voie].lots++
+    voies[voie].ms += lot.fin - fini
+    voies[voie].duree += lot.fin - lot.debut
+  }
+  return voies
 }
 
 /** Le plan sans les attentes entre lots aux fichiers communs. */
@@ -158,12 +205,17 @@ export function relever(plans, lotsAPartir) {
   return { causes, lignes }
 }
 
-function afficher({ causes, lignes }) {
+function afficher({ causes, lignes, apresTravail }) {
   const h = (ms) => (ms / HEURE).toFixed(1).replace('.', ',').padStart(7)
   const total = (cle) => somme(lignes.map((l) => l[cle]))
   console.log('Attentes (heures, lots)')
   for (const [cause, { lots, ms }] of Object.entries(causes).toSorted((a, b) => b[1].ms - a[1].ms))
     console.log(`${h(ms)}  ${String(lots).padStart(3)}  ${cause}`)
+  console.log('\nTravail fini, lot pas encore noté « fait » (heures, lots, part de leur durée)')
+  for (const [voie, { lots, ms, duree }] of Object.entries(apresTravail))
+    console.log(
+      `${h(ms)}  ${String(lots).padStart(3)}  ${String(Math.round((100 * ms) / duree)).padStart(3)} %  ${voie}`
+    )
   console.log(
     `\nDurée de ${lignes.length} plans finis, ${total('lots')} lots (heures, lots à la fois)`
   )
@@ -191,10 +243,15 @@ async function principal() {
   const { require: exiger } = await import('tsx/cjs/api')
   const regles = exiger('../src/shared/plan-de-lots.ts', import.meta.url)
   const { plans } = JSON.parse(readFileSync(join(donnees, 'plans-de-lots.json'), 'utf8'))
-  const releve = relever(
-    plans.filter((p) => p.creeLe >= depuis),
-    regles.lotsAPartir
-  )
+  const retenus = plans.filter((p) => p.creeLe >= depuis)
+  const tracesDuFil = (fil) => {
+    const fichier = join(donnees, 'causal-trace', `${fil}.jsonl`)
+    return existsSync(fichier) ? readFileSync(fichier, 'utf8').split('\n') : []
+  }
+  const releve = {
+    ...relever(retenus, regles.lotsAPartir),
+    apresTravail: attentesApresTravail(retenus, tracesDuFil)
+  }
   if (args.includes('--json')) console.log(JSON.stringify(releve))
   else afficher(releve)
 }
