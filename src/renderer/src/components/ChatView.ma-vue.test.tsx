@@ -155,8 +155,6 @@ describe('ChatView — « Ma vue »', () => {
     expect(choix('projet').getAttribute('aria-checked')).toBe('true')
     await fleche('ArrowLeft')
     await fleche('ArrowLeft')
-    expect(choix('quetes').getAttribute('aria-checked')).toBe('true')
-    await fleche('ArrowLeft')
     expect(choix('jour').getAttribute('aria-checked')).toBe('true')
   })
 
@@ -171,14 +169,33 @@ describe('ChatView — « Ma vue »', () => {
     expect(liste().at(-1)).toEqual(['À jour', '2', ['fini 30 min', 'lu 1 j']])
   })
 
-  it('« Quêtes » remplace la liste, et une recherche rend les fils', async () => {
+  it('« Quêtes » est un onglet au-dessus du classement, qui reste choisi et s’y change', async () => {
+    const onglet = (nom: string): HTMLButtonElement =>
+      h!.container.querySelector(`[data-testid="conv-onglets"] [data-onglet="${nom}"]`)!
+    const quetes = (): Element | null => h!.container.querySelector('[data-testid="conv-quetes"]')
     await monter()
-    await act(async () => choix('quetes').click())
-    expect(h!.container.querySelector('[data-testid="conv-quetes"]')).not.toBeNull()
+    await act(async () => choix('projet').click())
+    await act(async () => onglet('quetes').click())
+    expect(quetes()).not.toBeNull()
     expect(h!.container.querySelector('.conv-list')).toBeNull()
+    expect(choix('projet').getAttribute('aria-checked')).toBe('true')
+    await act(async () => choix('jour').click())
+    expect(quetes()).not.toBeNull()
+
+    await h!.unmount()
+    await monter()
+    expect(onglet('quetes').getAttribute('aria-selected')).toBe('true')
+
+    // Une recherche vise les fils ; revenir aux quêtes l'efface.
     await rechercher('Fil lu')
-    expect(h!.container.querySelector('[data-testid="conv-quetes"]')).toBeNull()
-    expect(liste().flatMap(([, , fils]) => fils)).toEqual(['lu 1 j'])
+    expect(quetes()).toBeNull()
+    expect(onglet('fils').getAttribute('aria-selected')).toBe('true')
+    expect(liste().flatMap(([, , fils]) => fils)).toHaveLength(1)
+    await act(async () => onglet('quetes').click())
+    expect(quetes()).not.toBeNull()
+
+    await act(async () => onglet('fils').click())
+    expect(liste()[0][0]).toBe('Aujourd’hui')
   })
 
   it('un groupe se replie, garde son compte, et une recherche montre quand même ses fils', async () => {

@@ -9,6 +9,9 @@
   line-height: 1.4;
 }
 .quetes h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 12px 0 5px;
   color: var(--text-dim);
   font-size: 12px;
@@ -167,6 +170,11 @@
     transform: rotate(360deg);
   }
 }
+@media (prefers-reduced-motion: no-preference) {
+  .quetes {
+    scroll-behavior: smooth;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .quete-marque[data-etat='en-cours'] {
     animation: none;
@@ -194,6 +202,28 @@
   gap: 4px 14px;
   padding: 6px 3px 2px;
   font-size: 12px;
+}
+/* Le nom et le compte d'un groupe, comme ceux de la liste des fils. */
+.quete-groupe h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 2px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.quete-groupe h4 > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quete-groupe h4 em {
+  margin-left: auto;
+  color: var(--text-dim);
+  font-style: normal;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 .quete-secondaire {
   padding: 5px 0;
@@ -256,6 +286,10 @@
   transform: rotate(90deg);
 }
 .quete-finies summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   padding-top: 12px;
   text-align: center;
 }

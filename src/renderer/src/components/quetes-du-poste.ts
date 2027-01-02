@@ -6,6 +6,10 @@ import {
   type IdeeDeQuete,
   type Quete
 } from '../../../shared/quetes'
+import type { Langue } from '../../../shared/langue'
+import { traduireQuetes } from '../textes-ecrans/quetes'
+import { grouperConversations, ordonnerGroupes } from './conversation-groups'
+import { grouperParJour, type VueDesFils } from './vue-des-fils'
 
 /**
  * CE QUE L'UTILISATEUR DÉCIDE PAR-DESSUS LES QUÊTES CALCULÉES : sa quête principale, celles qu'il
@@ -169,6 +173,54 @@ export function tableauDesQuetes(entree: {
     ),
     finies: affichees.filter((q) => q.finie && q.derniere >= debutDuMois.getTime())
   }
+}
+
+/** Les groupes de la vue « État », dans l'ordre d'affichage : ce qui t'attend d'abord. */
+const ETATS_DE_QUETE = ['a-toi', 'en-cours', 'a-reprendre', 'a-poursuivre'] as const
+type EtatDeQuete = (typeof ETATS_DE_QUETE)[number]
+
+/** Où en est une quête ouverte. Sans étape à venir, ce qui la tient ouverte est un échec à reprendre. */
+export function etatDeLaQuete({ etapes }: Pick<QueteAffichee, 'etapes'>): EtatDeQuete {
+  const a = (etat: EtapeAffichee['etat']): boolean => etapes.some((e) => e.etat === etat)
+  if (a('en-cours')) return 'en-cours'
+  if (a('a-toi')) return 'a-toi'
+  if (!a('a-faire') || etapes.filter(estVecue).at(-1)?.etat === 'refusee') return 'a-reprendre'
+  return 'a-poursuivre'
+}
+
+export interface GroupeDeQuetes {
+  cle: string
+  nom: string
+  quetes: QueteAffichee[]
+}
+
+/** Les quêtes rangées par le classement de la liste, celui des fils. L'ordre reçu se garde dans chaque groupe. */
+export function grouperLesQuetes(
+  quetes: readonly QueteAffichee[],
+  vue: VueDesFils,
+  maintenant: number,
+  langue: Langue
+): GroupeDeQuetes[] {
+  if (vue === 'etat')
+    return ETATS_DE_QUETE.map((etat) => ({
+      cle: etat,
+      nom: traduireQuetes(`groupe.${etat}`, langue),
+      quetes: quetes.filter((q) => etatDeLaQuete(q) === etat)
+    })).filter((groupe) => groupe.quetes.length > 0)
+  const entrees = quetes.map((quete) => ({ id: quete.cle, categorie: quete.projet, quete }))
+  const groupes =
+    vue === 'jour'
+      ? grouperParJour(entrees, (e) => e.quete.derniere, maintenant, langue)
+      : ordonnerGroupes(
+          grouperConversations(entrees, undefined, langue),
+          (groupe) => groupe.items[0].quete.derniere,
+          'desc'
+        )
+  return groupes.map(({ key, label, items }) => ({
+    cle: key,
+    nom: label,
+    quetes: items.map((e) => e.quete)
+  }))
 }
 
 const sans = <T>(table: Record<string, T>, cle: string): Record<string, T> =>

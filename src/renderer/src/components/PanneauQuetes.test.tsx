@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EtapeDeQuete, Quete } from '../../../shared/quetes'
 import type { Conv } from './chat-view-types'
 import { PanneauQuetes } from './PanneauQuetes'
+import type { VueDesFils } from './vue-des-fils'
 import { CLE_CHOIX_DES_QUETES, lireChoixDesQuetes } from './quetes-du-poste'
 
 /**
@@ -84,8 +85,13 @@ describe('PanneauQuetes', () => {
     vi.useRealTimers()
     vi.restoreAllMocks()
   })
-  const afficher = async (fils: Conv[] = [fil('conv-1'), fil('conv-2')]): Promise<void> => {
-    await act(async () => racine.render(createElement(PanneauQuetes, { fils, liensDeLots: LIENS })))
+  const afficher = async (
+    fils: Conv[] = [fil('conv-1'), fil('conv-2')],
+    vue: VueDesFils = 'etat'
+  ): Promise<void> => {
+    await act(async () =>
+      racine.render(createElement(PanneauQuetes, { fils, liensDeLots: LIENS, vue }))
+    )
     await act(async () => vi.advanceTimersByTimeAsync(5_000))
   }
   const partie = (id: string): HTMLElement | null => boite.querySelector(`[data-testid="${id}"]`)
@@ -129,6 +135,56 @@ describe('PanneauQuetes', () => {
     expect(secondaires?.textContent).toContain('dort depuis 9 jours')
     expect(partie('quetes-finies')?.textContent).toContain('1 quête finie ce mois-ci')
     expect(boite.textContent).not.toContain('Un lot')
+  })
+
+  it('les secondaires suivent le classement de la liste : par état, par projet ou par jour', async () => {
+    const suite = etape('Suite', 'a-faire')
+    lire.mockResolvedValue([
+      quete('tete', 'En tête', [etape('Un', 'faite'), suite]),
+      quete('echec', 'Échouée', [etape('Un', 'refusee'), suite], { projet: 'Jeu' }),
+      quete('ouverte', 'Ouverte', [etape('Un', 'faite'), suite], { derniere: MAINTENANT - JOUR }),
+      quete('tourne', 'Lancée', [etape('Un', 'en-cours'), etape('Deux', 'a-toi')], {
+        derniere: MAINTENANT - JOUR
+      }),
+      quete('attend', 'Bloquée', [etape('Un', 'faite'), etape('Deux', 'a-toi')], {
+        projet: 'Jeu',
+        derniere: MAINTENANT - JOUR
+      })
+    ])
+    const groupes = (): string[][] =>
+      [...(partie('quetes-secondaires')?.querySelectorAll('.quete-groupe') ?? [])].map((g) => [
+        g.querySelector('h4')?.textContent ?? '',
+        ...[...g.querySelectorAll('.quete-secondaire summary > span')].map(
+          (s) => s.textContent ?? ''
+        )
+      ])
+    await afficher(undefined, 'etat')
+    expect(groupes()).toEqual([
+      ['À toi1', 'Bloquée'],
+      ['En cours1', 'Lancée'],
+      ['À reprendre1', 'Échouée'],
+      ['À poursuivre1', 'Ouverte']
+    ])
+    await afficher(undefined, 'projet')
+    expect(groupes()).toEqual([
+      ['Jeu2', 'Échouée', 'Bloquée'],
+      ['Gestion Boucherie2', 'Ouverte', 'Lancée']
+    ])
+    await afficher(undefined, 'jour')
+    expect(groupes()).toEqual([
+      ['Aujourd’hui1', 'Échouée'],
+      ['Hier3', 'Ouverte', 'Lancée', 'Bloquée']
+    ])
+    expect(partie('quete-principale')?.textContent).toContain('En tête')
+
+    // Un classement choisi sous une longue quête principale amène ses groupes à l'écran.
+    const cadre = partie('conv-quetes')!
+    partie('quetes-secondaires')!.getBoundingClientRect = () => ({ top: 640 }) as DOMRect
+    cadre.getBoundingClientRect = () => ({ top: 40 }) as DOMRect
+    await afficher(undefined, 'jour')
+    expect(cadre.scrollTop).toBe(0)
+    await afficher(undefined, 'etat')
+    expect(cadre.scrollTop).toBe(600)
   })
 
   it('« voir le fil » ouvre le fil qui a coché l’étape', async () => {

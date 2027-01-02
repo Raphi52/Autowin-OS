@@ -9,14 +9,14 @@ import {
 } from './conversation-groups'
 
 /**
- * « MA VUE » : chacun choisit comment sa liste de fils se classe — par état, par projet, par jour, ou
- * en quêtes — et l'app s'en souvient. Le classement par projet vit dans `conversation-groups.ts` et les
- * quêtes dans `quetes-du-poste.ts` ; ce module porte les deux autres, le choix mémorisé et la date écrite
- * au bout de chaque ligne.
+ * « MA VUE » : chacun choisit comment sa liste se classe — par état, par projet ou par jour — et l'app
+ * s'en souvient. Le même choix classe les fils et les quêtes (`quetes-du-poste.ts`). Le classement par
+ * projet vit dans `conversation-groups.ts` ; ce module porte les deux autres, le choix mémorisé, l'onglet
+ * ouvert et la date écrite au bout de chaque ligne.
  *
  * Logique PURE : testable sans DOM ; l'heure qu'il est se passe en argument.
  */
-export const VUES_DES_FILS = ['etat', 'projet', 'jour', 'quetes'] as const
+export const VUES_DES_FILS = ['etat', 'projet', 'jour'] as const
 export type VueDesFils = (typeof VUES_DES_FILS)[number]
 
 export const CLE_VUE_DES_FILS = 'autowin.chat.vueDesFils'
@@ -24,6 +24,16 @@ export const CLE_VUE_DES_FILS = 'autowin.chat.vueDesFils'
 /** Le choix relu du stockage local : tout ce qui n'est pas une vue connue retombe sur l'état. */
 export function lireVueDesFils(brut: string | null | undefined): VueDesFils {
   return VUES_DES_FILS.find((vue) => vue === brut) ?? 'etat'
+}
+
+/** Ce que la liste montre, au-dessus du classement : les fils, ou les quêtes qu'ils font avancer. */
+export const ONGLETS_DE_LA_LISTE = ['fils', 'quetes'] as const
+export type OngletDeLaListe = (typeof ONGLETS_DE_LA_LISTE)[number]
+
+export const CLE_ONGLET_DE_LA_LISTE = 'autowin.chat.ongletDeLaListe'
+
+export function lireOngletDeLaListe(brut: string | null | undefined): OngletDeLaListe {
+  return ONGLETS_DE_LA_LISTE.find((onglet) => onglet === brut) ?? 'fils'
 }
 
 // ———————————————————————————————————————————————————————————————— par état

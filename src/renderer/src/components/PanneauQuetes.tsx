@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { localeDeLangue } from '../../../shared/langue'
 import { estVecue, type Quete } from '../../../shared/quetes'
+import type { ObjetIcone } from '../apparence/dessins-icones'
 import { Glyphe } from '../apparence/icones'
-import { langueCourante } from '../langue'
+import { langueCourante, useLangue } from '../langue'
 import { useTextesQuetes } from '../textes-ecrans/quetes'
 import { useAfficheALEcran } from './chat-collegue-choisi'
 import type { LienDeLot } from './chat-view-outils'
@@ -10,14 +11,17 @@ import type { Conv } from './chat-view-types'
 import {
   appliquerLeGeste,
   CLE_CHOIX_DES_QUETES,
+  grouperLesQuetes,
   lireChoixDesQuetes,
   tableauDesQuetes,
   type ChoixDesQuetes,
   type EtapeAffichee,
   type GesteSurLesQuetes,
+  type GroupeDeQuetes,
   type QueteAffichee
 } from './quetes-du-poste'
-import { debutDuJour } from './vue-des-fils'
+import { IconeDeRubrique, type TonDeRubrique } from './IconeDeRubrique'
+import { debutDuJour, type VueDesFils } from './vue-des-fils'
 import './PanneauQuetes.css'
 
 const MIN_MS = 60_000
@@ -200,6 +204,78 @@ function Barre({ quete, t }: { quete: QueteAffichee; t: Textes }): React.JSX.Ele
   )
 }
 
+const ICONE_DES_ETATS: Readonly<Record<string, readonly [ObjetIcone, TonDeRubrique]>> = {
+  'a-toi': ['notifications', 'rose'],
+  'en-cours': ['vitesse', 'violet'],
+  'a-reprendre': ['relancer', 'err'],
+  'a-poursuivre': ['boussole', 'ok']
+}
+const iconeDuGroupe = (vue: VueDesFils, cle: string): readonly [ObjetIcone, TonDeRubrique] => {
+  if (vue === 'projet') return ['dossier', 'gold']
+  return (vue === 'etat' && ICONE_DES_ETATS[cle]) || ['task-manager', 'violet']
+}
+
+/** Un groupe du classement choisi : son nom, son compte, une ligne par quête. Un long groupe se replie. */
+function Groupe({
+  vue,
+  groupe,
+  maintenant,
+  agir,
+  t
+}: {
+  vue: VueDesFils
+  groupe: GroupeDeQuetes
+  maintenant: number
+  agir: Agir
+  t: Textes
+}): React.JSX.Element {
+  const [toutes, setToutes] = useState(false)
+  const { quetes } = groupe
+  const [icone, ton] = iconeDuGroupe(vue, groupe.cle)
+  const enPlus = quetes.length - SECONDAIRES_MONTREES
+  const sommeil = (q: QueteAffichee): string => {
+    const n = Math.floor((maintenant - q.derniere) / (24 * 60 * MIN_MS))
+    return n < DORT_APRES_JOURS ? '' : ` · ${t('dort', { n })}`
+  }
+  return (
+    <div className="quete-groupe">
+      <h4>
+        <IconeDeRubrique nom={icone} ton={ton} />
+        <span>{groupe.nom}</span>
+        <em>{quetes.length}</em>
+      </h4>
+      {(toutes ? quetes : quetes.slice(0, SECONDAIRES_MONTREES)).map((q) => (
+        <details key={q.cle} className="quete-secondaire">
+          <summary>
+            <span>{q.titre}</span>
+            <em>
+              {q.faites} / {q.etapes.length}
+            </em>
+          </summary>
+          <div className="quete-dit">
+            {q.projet}
+            {sommeil(q)}
+          </div>
+          <Frise quete={q} maintenant={maintenant} agir={agir} t={t} />
+          <div className="quete-gestes">
+            <button type="button" onClick={() => agir({ geste: 'principale', quete: q.cle })}>
+              {t('enFaireLaPrincipale')}
+            </button>
+            <button type="button" onClick={() => agir({ geste: 'terminer', quete: q.cle })}>
+              {t('terminer')}
+            </button>
+          </div>
+        </details>
+      ))}
+      {enPlus > 0 && !toutes && (
+        <button type="button" className="quete-plus" onClick={() => setToutes(true)}>
+          {enPlus === 1 ? t('autres.un') : t('autres.plusieurs', { n: enPlus })}
+        </button>
+      )}
+    </div>
+  )
+}
+
 /** Les quêtes du poste, relues quand un fil bouge et seulement si le panneau est à l'écran. */
 function useQuetes(
   fils: readonly Conv[],
@@ -244,24 +320,27 @@ function useQuetes(
 
 /**
  * L'ONGLET « QUÊTES » : une quête principale en grand, ses étapes en frise autour de « maintenant », les
- * autres en lignes fines, puis les idées d'Autowin. Tout se remplit et se coche d'après le travail des
- * fils ; les gestes d'ici ne font que l'organiser.
+ * autres en lignes fines sous le classement de la liste, puis les idées d'Autowin. Tout se remplit et se
+ * coche d'après le travail des fils ; les gestes d'ici ne font que l'organiser.
  */
 export function PanneauQuetes({
   fils,
-  liensDeLots
+  liensDeLots,
+  vue
 }: {
   fils: readonly Conv[]
   liensDeLots: ReadonlyMap<string, LienDeLot>
+  /** Le classement de la liste : il range aussi les quêtes secondaires. */
+  vue: VueDesFils
 }): React.JSX.Element {
   const { t } = useTextesQuetes()
+  const langue = useLangue()
   const boite = useRef<HTMLDivElement>(null)
   const visible = useAfficheALEcran(boite)
   const { quetes, luesA, echec, relire } = useQuetes(fils, visible)
   const [choix, setChoix] = useState<ChoixDesQuetes>(() =>
     lireChoixDesQuetes(window.localStorage.getItem(CLE_CHOIX_DES_QUETES))
   )
-  const [toutes, setToutes] = useState(false)
   const [toutesIdees, setToutesIdees] = useState(false)
   const [battue, setBattue] = useState(() => Date.now())
   // Une lecture neuve peut porter une étape plus récente que le dernier battement.
@@ -288,8 +367,18 @@ export function PanneauQuetes({
     })
   }, [quetes, choix, fils, liensDeLots, maintenant, t])
 
+  // La principale remplit souvent la hauteur : sans ce défilement, changer de classement ne montrerait rien.
+  const classees = useRef<HTMLElement>(null)
+  const vueMontree = useRef(vue)
+  useEffect(() => {
+    if (vueMontree.current === vue) return
+    vueMontree.current = vue
+    const [cadre, section] = [boite.current, classees.current]
+    if (cadre && section)
+      cadre.scrollTop += section.getBoundingClientRect().top - cadre.getBoundingClientRect().top
+  }, [vue])
+
   const { principale, secondaires, idees, finies } = tableau
-  const enPlus = secondaires.length - SECONDAIRES_MONTREES
   const ideesEnPlus = idees.length - IDEES_MONTREES
   const compte = (q: QueteAffichee): Record<string, string | number> => ({
     faites: q.faites,
@@ -298,11 +387,6 @@ export function PanneauQuetes({
   })
   const sousTitre = (q: QueteAffichee): string =>
     q.etapes.length === 1 ? t('etapes.un', compte(q)) : t('etapes.plusieurs', compte(q))
-  const sommeil = (q: QueteAffichee): string => {
-    const n = Math.floor((maintenant - q.derniere) / (24 * 60 * MIN_MS))
-    if (n < DORT_APRES_JOURS) return ''
-    return ` · ${t('dort', { n })}`
-  }
   return (
     <div ref={boite} className="quetes" data-testid="conv-quetes">
       {echec && !quetes ? (
@@ -320,7 +404,10 @@ export function PanneauQuetes({
         <p className="quete-vide">{t('vide')}</p>
       ) : (
         <section className="quete-principale" data-testid="quete-principale">
-          <h3>{t('principale')}</h3>
+          <h3>
+            <IconeDeRubrique nom="favori" ton="gold" />
+            {t('principale')}
+          </h3>
           <div className="quete-titre">{principale.titre}</div>
           <Barre quete={principale} t={t} />
           <div className="quete-dit">{sousTitre(principale)}</div>
@@ -336,41 +423,29 @@ export function PanneauQuetes({
         </section>
       )}
       {secondaires.length > 0 && (
-        <section data-testid="quetes-secondaires">
-          <h3>{t('secondaires')}</h3>
-          {(toutes ? secondaires : secondaires.slice(0, SECONDAIRES_MONTREES)).map((q) => (
-            <details key={q.cle} className="quete-secondaire">
-              <summary>
-                <span>{q.titre}</span>
-                <em>
-                  {q.faites} / {q.etapes.length}
-                </em>
-              </summary>
-              <div className="quete-dit">
-                {q.projet}
-                {sommeil(q)}
-              </div>
-              <Frise quete={q} maintenant={maintenant} agir={agir} t={t} />
-              <div className="quete-gestes">
-                <button type="button" onClick={() => agir({ geste: 'principale', quete: q.cle })}>
-                  {t('enFaireLaPrincipale')}
-                </button>
-                <button type="button" onClick={() => agir({ geste: 'terminer', quete: q.cle })}>
-                  {t('terminer')}
-                </button>
-              </div>
-            </details>
+        <section ref={classees} data-testid="quetes-secondaires">
+          <h3>
+            <IconeDeRubrique nom="carte" ton="violet" />
+            {t('secondaires')}
+          </h3>
+          {grouperLesQuetes(secondaires, vue, maintenant, langue).map((groupe) => (
+            <Groupe
+              key={`${vue}-${groupe.cle}`}
+              vue={vue}
+              groupe={groupe}
+              maintenant={maintenant}
+              agir={agir}
+              t={t}
+            />
           ))}
-          {enPlus > 0 && !toutes && (
-            <button type="button" className="quete-plus" onClick={() => setToutes(true)}>
-              {enPlus === 1 ? t('autres.un') : t('autres.plusieurs', { n: enPlus })}
-            </button>
-          )}
         </section>
       )}
       {idees.length > 0 && (
         <section data-testid="quetes-idees">
-          <h3>{t('idees')}</h3>
+          <h3>
+            <IconeDeRubrique nom="modele" ton="rose" />
+            {t('idees')}
+          </h3>
           <ul>
             {(toutesIdees ? idees : idees.slice(0, IDEES_MONTREES)).map((idee) => (
               <li key={idee.cle} className="quete-idee">
@@ -415,6 +490,7 @@ export function PanneauQuetes({
       {finies.length > 0 && (
         <details className="quete-finies" data-testid="quetes-finies">
           <summary>
+            <IconeDeRubrique nom="valider" ton="ok" />
             {finies.length === 1 ? t('finies.un') : t('finies.plusieurs', { n: finies.length })}
           </summary>
           <ul>

@@ -71,10 +71,10 @@ export const dateDuFil = (f: FilDeLIndex): number => Date.parse(f.derniereActivi
 
 /**
  * La vue de sa liste. Son index ne dit l'état que de ses lots (`convDuFilDuCollegue`) : classer ses
- * fils par état les rangerait tous au même endroit, à tort, et il ne dit rien de ses quêtes. Ces deux vues
- * lui laissent donc « Projet ».
+ * fils par état les rangerait tous au même endroit, à tort. Cette vue lui
+ * laisse donc « Projet ».
  */
-export function vueChezLeCollegue(vue: VueDesFils): Exclude<VueDesFils, 'etat' | 'quetes'> {
+export function vueChezLeCollegue(vue: VueDesFils): Exclude<VueDesFils, 'etat'> {
   return vue === 'jour' ? 'jour' : 'projet'
 }
 

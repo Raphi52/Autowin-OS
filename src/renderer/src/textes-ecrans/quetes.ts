@@ -7,6 +7,10 @@ import { tableDeTextes } from '../textes'
 export const TEXTES_FR = {
   principale: 'Quête principale',
   secondaires: 'Quêtes secondaires',
+  'groupe.a-toi': 'À toi',
+  'groupe.en-cours': 'En cours',
+  'groupe.a-reprendre': 'À reprendre',
+  'groupe.a-poursuivre': 'À poursuivre',
   idees: 'Idées d’Autowin',
   'etapes.un': '{faites} / {total} étape · {projet}',
   'etapes.plusieurs': '{faites} / {total} étapes · {projet}',
@@ -52,6 +56,10 @@ export const TEXTES_FR = {
 export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   principale: 'Main quest',
   secondaires: 'Side quests',
+  'groupe.a-toi': 'Your turn',
+  'groupe.en-cours': 'In progress',
+  'groupe.a-reprendre': 'To resume',
+  'groupe.a-poursuivre': 'To continue',
   idees: 'Ideas from Autowin',
   'etapes.un': '{faites} / {total} step · {projet}',
   'etapes.plusieurs': '{faites} / {total} steps · {projet}',
