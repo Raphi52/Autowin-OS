@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProjetAQuetes } from '../../../shared/quetes-proposees'
 import { QuetesProposees } from './QuetesProposees'
+import { masquerLeGuide } from './guide-masque'
 
 /**
  * LES QUÊTES PROPOSÉES À L'ÉCRAN. ENTRÉES QUI DOIVENT FAIRE ÉCHOUER CES TESTS : un bouton qui n'étudie
@@ -101,6 +102,20 @@ describe('les quêtes proposées', () => {
     const lectures = api.quetesProposees.mock.calls.length
     await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)))
     expect(api.quetesProposees.mock.calls.length).toBeLessThanOrEqual(lectures + 1)
+  })
+
+  it('dit ce qui reste à essayer, et non que tout est fini', async () => {
+    api.quetesProposees.mockResolvedValue([projet('A', { abouti: true, aEssayer: 2, quetes: [] })])
+    await ouvrir()
+    expect(hote.textContent).toContain('À essayer toi-même : 2')
+    expect(hote.textContent).not.toContain('Chemin parcouru')
+  })
+
+  it('un guide retiré des fils se remet d’ici', async () => {
+    masquerLeGuide('A', true)
+    await ouvrir()
+    await cliquer('Remettre le guide')
+    expect(hote.textContent).not.toContain('Remettre le guide')
   })
 
   const filsOuverts = (): { vus: unknown[]; fin: () => void } => {

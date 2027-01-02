@@ -3,7 +3,7 @@
  * essai joué dans le dossier partagé, une commande fournie par l'écran, un chemin inventé quand rien n'est branché.
  */
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -74,6 +74,28 @@ it('la commande vient de la fiche, jamais de l’écran', async () => {
     statut: 'accord',
     aAccepter: 'node recettes.js',
     dossier: racine
+  })
+})
+
+it('la fiche et l’essai viennent du dossier du projet, pas de la copie du fil', async () => {
+  const projet = join(racine, 'vrai')
+  mkdirSync(projet)
+  writeFileSync(
+    join(projet, 'PROJET.md'),
+    '# Recettes à jour\n\n## Pour l’essayer\n\nDémarrage : node neuf.js\n'
+  )
+  brancherLeChemin(() => ({
+    cle: projet,
+    quetes: [],
+    finies: 1,
+    enchaine: true,
+    abouti: false,
+    etude: 'faite'
+  }))
+  expect(await appeler('guide:lire', 'range')).toMatchObject({ fiche: { nom: 'Recettes à jour' } })
+  expect(await appeler('guide:essayer', 'range')).toMatchObject({
+    aAccepter: 'node neuf.js',
+    dossier: projet
   })
 })
 

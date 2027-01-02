@@ -21,6 +21,8 @@ export interface ProjetAEtudier {
   prises: readonly string[]
   ecartees: readonly string[]
   ouvertes: readonly string[]
+  /** Ce que `PROJET.md` promet et que rien n'a encore montré, « R1 : … » ; absent sans fiche à couvrir. */
+  promesses?: readonly string[]
 }
 
 export function consigneDeLEtude(procedure: string, projet: ProjetAEtudier): string {
@@ -44,10 +46,21 @@ export function consigneDeLEtude(procedure: string, projet: ProjetAEtudier): str
           '`perimees`, titre recopié tel quel. Une quête seulement moins bonne que les neuves n’y va pas.'
         ]
       : []),
+    ...(projet.promesses
+      ? [
+          ...liste('PROMESSES DE `PROJET.md` À TENIR :', projet.promesses),
+          '',
+          'Ce projet est éclairci, et son allure choisie s’il a un écran : aucune quête `eclaircir`, ne remets en',
+          'question aucune décision. Chaque promesse est servie par une quête, qui la cite dans `promesses` ; une',
+          'quête peut en servir plusieurs. Rends autant de quêtes qu’il en faut, dix au plus. La première donne un',
+          'projet qui s’ouvre, et remplit « Pour l’essayer ». Sans code encore, la `preuve` est une ligne de',
+          '`PROJET.md`.'
+        ]
+      : []),
     '',
     'RENDS un seul bloc, en dernière position :',
     '```json',
-    '{"ideal":"…","perimees":[],"quetes":[{"titre":"…","moment":"coeur","pourquoi":"…","etapes":["…"],"effort":"court","apres":[],"audacieuse":false,"preuve":{"fichier":"chemin/relatif.ext","citation":"…"}}]}',
+    `{"ideal":"…","perimees":[],"quetes":[{"titre":"…","moment":"coeur","pourquoi":"…","etapes":["…"],"effort":"court","apres":[],${projet.promesses ? '"promesses":["R1"],' : ''}"audacieuse":false,"preuve":{"fichier":"chemin/relatif.ext","citation":"…"}}]}`,
     '```',
     '`moment` : `eclaircir`, `bases`, `coeur`, `solidite`, `finition` ou `depassement`. `quetes` suit l’ordre du chemin.',
     '`apres` : les titres, recopiés tels quels, des quêtes précédentes ou encore proposées dont elle a besoin.',
@@ -72,7 +85,20 @@ export interface MessageASituer {
   /** La réponse de l'agent ; absente tant qu'il travaille. */
   reponse?: string
   prouvee: boolean
+  /** Les promesses de la fiche, « R1 : … », et celles qui attendent son essai. Absent sans fiche. */
+  promesses?: readonly { id: string; texte: string; aEssayer: boolean }[]
 }
+
+const LA_FICHE = [
+  '',
+  'LA FICHE suit aussi, seulement quand ses mots le disent :',
+  '- une quête de `neuves` porte `promesse` : son souhait en « un geste → ce qu’on voit » (« Je touche une recette →',
+  '  elle s’ouvre »). Sans elle si le souhait est flou, ou si une promesse le dit déjà ;',
+  '- `promesses` : celles qu’il change (`texte`, la promesse entière réécrite) ou ne veut plus (sans `texte`) ;',
+  '- `essais` : il a essayé lui-même et dit que ça marche, ou non. `vu` : ce qu’il a vu, dans ses mots. Un oui ne',
+  '  vaut que pour une promesse marquée « attend son essai ».',
+  'Ajoute-les au bloc : "promesses":[{"id":"R2","texte":"…","extrait":"…"}],"essais":[{"id":"R3","marche":false,"vu":"…","extrait":"…"}]'
+]
 
 export function consigneDuRecalage(m: MessageASituer): string {
   return [
@@ -87,6 +113,15 @@ export function consigneDuRecalage(m: MessageASituer): string {
       : ['(aucune)']),
     ...(m.autres.length
       ? ['', 'DÉJÀ PRISES, FINIES OU REFUSÉES :', ...m.autres.map((t) => `- ${t}`)]
+      : []),
+    ...(m.promesses?.length
+      ? [
+          '',
+          'PROMESSES DE LA FICHE :',
+          ...m.promesses.map(
+            (p) => `- ${p.id}${p.aEssayer ? ' (attend son essai)' : ''} : ${p.texte}`
+          )
+        ]
       : []),
     '',
     '<message_du_proprietaire>',
@@ -119,6 +154,7 @@ export function consigneDuRecalage(m: MessageASituer): string {
     '{"quetes":[{"id":"…","effet":"commencee","extrait":"…"}],"neuves":[{"titre":"…","moment":"coeur","pourquoi":"…","etapes":["…"],"effort":"court","extrait":"…"}]}',
     '```',
     '`moment` : `eclaircir`, `bases`, `coeur`, `solidite`, `finition` ou `depassement`. `effort` : `court`, `moyen`, `long`.',
-    'Rien à changer : {"quetes":[],"neuves":[]}'
+    'Rien à changer : {"quetes":[],"neuves":[]}',
+    ...(m.promesses ? LA_FICHE : [])
   ].join('\n')
 }

@@ -19,7 +19,8 @@ retouché deux cents fois. Et un projet moyen l'est parce que personne n'a dit c
 
 ## 1. Comprends le projet
 
-Lis `PROJET.md` s'il existe : il dit ce qui a été décidé. Lis ce qui dit à quoi il sert et à qui, puis ce
+Lis `PROJET.md` s'il existe : il dit ce qui a été décidé. Ses promesses (`Réussi quand`) sont le contrat :
+chacune est servie par une quête, qui la nomme. Lis ce qui dit à quoi il sert et à qui, puis ce
 qu'il fait vraiment : ses écrans, ses textes, ses données, ses sorties. Ouvre au moins huit fichiers de
 nature différente s'il en a autant. Ignore les dépendances et les dossiers générés.
 
@@ -70,9 +71,10 @@ Note pour toi une douzaine d'idées, puis jette :
   dernière demande ;
 - ce dont tu ne sais pas dire ce que ça change, dans un moment réel, pour une personne réelle.
 
-Garde six quêtes au plus. Celles d'avant `depassement` sont le chemin : ce sans quoi le projet n'est pas
+Garde six quêtes au plus, sauf si on te demande d'en couvrir davantage. Celles d'avant `depassement` sont le chemin : ce sans quoi le projet n'est pas
 fini, dans l'ordre où chacune s'appuie sur la précédente. N'en invente pas pour remplir : un projet dont
-tous les moments sont franchis n'en a plus. Une seule, l'audacieuse, est un `depassement` : elle rompt
+tous les moments sont franchis n'en a plus. Une fiche dont les promesses sont écrites est déjà éclaircie, et
+l'essai final n'est pas à proposer : l'app l'ajoute ([recette](references/recette.md)). Une seule, l'audacieuse, est un `depassement` : elle rompt
 franchement avec ce que le projet fait aujourd'hui.
 
 ## 6. Ce que porte chaque quête
@@ -102,6 +104,7 @@ Parcours-le quête par quête, à la place du propriétaire qui les lance sans l
   et ce qui est déjà saisi est repris ;
 - un constat qu'une quête précédente aura rendu faux ;
 - un titre ou un pourquoi qui promet plus que ses étapes ne livrent ;
+- une promesse de `PROJET.md` qu'aucune quête ne sert : il en manque une ;
 - une promesse de l'idéal que ni le projet ni le chemin ne tient : couvre-la, ou baisse l'idéal ;
 - un souhait que le propriétaire a écrit noir sur blanc (« que ce soit beau », « au téléphone ») et qu'aucune
   quête ne sert : il compte plus que tes propres trouvailles ;

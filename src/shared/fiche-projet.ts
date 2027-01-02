@@ -211,6 +211,8 @@ interface PromesseLue extends PromesseDuProjet {
   ligne: Ligne
   /** Le numéro est écrit sur la ligne, et n'y répète pas celui d'une autre. */
   numeroEcrit: boolean
+  /** Sa dernière ligne, quand elle se poursuit. */
+  fin: number
 }
 
 const etatEcrit = (marque: string): EtatDePromesse => {
@@ -221,19 +223,23 @@ const etatEcrit = (marque: string): EtatDePromesse => {
 }
 
 function lirePromesses(lignes: readonly Ligne[]): PromesseLue[] {
-  const groupes: { ligne: Ligne; suite: string[]; marge: number }[] = []
+  const groupes: { ligne: Ligne; suite: string[]; marge: number; fin: number }[] = []
+  const poursuivre = (groupe: (typeof groupes)[number], { texte, numero }: Ligne): void => {
+    groupe.suite.push(texte)
+    groupe.fin = numero
+  }
   let colle = false
   for (const ligne of lignes) {
     const marge = /^\s*/.exec(ligne.texte)![0].length
     const dernier = groupes.at(-1)
     const numerotee = /^\s*(?:\*\*|__)?R\d+(?!\w)/i.test(ligne.texte)
     if (!ligne.texte.trim()) colle = false
-    else if (dernier && marge > dernier.marge && !numerotee) dernier.suite.push(ligne.texte)
+    else if (dernier && marge > dernier.marge && !numerotee) poursuivre(dernier, ligne)
     else if (PUCE.test(ligne.texte) || numerotee || (!colle && FLECHE.test(ligne.texte))) {
       if (estVide(ligne.texte)) continue
-      groupes.push({ ligne, suite: [], marge })
+      groupes.push({ ligne, suite: [], marge, fin: ligne.numero })
       colle = true
-    } else if (dernier && colle) dernier.suite.push(ligne.texte)
+    } else if (dernier && colle) poursuivre(dernier, ligne)
   }
 
   const ecrits = groupes.map(({ ligne }) => {
@@ -245,7 +251,7 @@ function lirePromesses(lignes: readonly Ligne[]): PromesseLue[] {
   const vus = new Set<string>()
   let libre = 1
 
-  return groupes.map(({ ligne, suite }, i) => {
+  return groupes.map(({ ligne, suite, fin }, i) => {
     const ecrit = ecrits[i]
     const numeroEcrit = ecrit !== undefined && !vus.has(ecrit)
     while (!numeroEcrit && pris.has(`R${libre}`)) libre++
@@ -275,7 +281,8 @@ function lirePromesses(lignes: readonly Ligne[]): PromesseLue[] {
       etat: annonce === 'prouve' && !preuve ? 'a-faire' : annonce,
       preuve,
       ligne,
-      numeroEcrit
+      numeroEcrit,
+      fin
     }
   })
 }
@@ -481,3 +488,91 @@ export function noterUnePreuve(
     brute.slice(0, debut) + ligneNeuve + brute.slice(debut + visee.ligne.texte.length)
   return lignes.join('\n')
 }
+
+// ── Ce qui change en route ───────────────────────────────────────────────────────────────────────
+
+/**
+ * Ce document a nos sections, et pas seulement notre nom de fichier : un `PROJET.md` écrit librement dit
+ * des choses utiles, mais rien ne permet d'y contrôler quoi que ce soit.
+ */
+export function suitLeFormat(texte: string): boolean {
+  const vues = new Set(
+    [...texte.matchAll(/^\s{0,3}#{1,6}\s+(.+?)\s*$/gm)].map((m) =>
+      SECTION_PAR_TITRE.get(cleDeTitre(m[1]))
+    )
+  )
+  return vues.has('pourQui') && vues.has('promesses')
+}
+
+/** Ajoute une ligne au bout d'une section, à la place de son « à préciser » ; la crée si elle manque. */
+function ajouterALaSection(texte: string, section: SectionDeLaFiche, ligne: string): string {
+  const fin = texte.includes('\r\n') ? '\r' : ''
+  const derniere = decouper(texte).sections[section].findLast((l) => l.texte.trim())
+  const lignes = texte.split('\n')
+  if (derniere) {
+    const remplace = estVide(derniere.texte) ? 1 : 0
+    // La dernière ligne du fichier n'a pas forcément de retour : la précédente en a besoin d'un.
+    if (!remplace && fin && !lignes[derniere.numero].endsWith(fin)) lignes[derniere.numero] += fin
+    lignes.splice(derniere.numero + 1 - remplace, remplace, ligne + fin)
+    return lignes.join('\n')
+  }
+  const titre = lignes.findIndex((l) => {
+    const m = /^\s{0,3}#{1,6}\s+(.+?)\s*$/.exec(l)
+    return m !== null && SECTION_PAR_TITRE.get(cleDeTitre(m[1])) === section
+  })
+  if (titre >= 0) {
+    lignes.splice(titre + 1, 0, fin, ligne + fin)
+    return lignes.join('\n')
+  }
+  const saut = `${fin}\n`
+  return `${texte.trimEnd()}${saut}${saut}## ${TITRES_DE_LA_FICHE[section]}${saut}${saut}${ligne}${saut}`
+}
+
+/** `undefined` si rien n'est ajouté : promesse déjà là, ou qui ne s'essaie pas. */
+export function ajouterUnePromesse(
+  texte: string,
+  promesse: string
+): { texte: string; id: string } | undefined {
+  const neuve = uneLigne(promesse)
+  const connues = lireLaFiche(texte).promesses
+  if (!estObservable(neuve)) return undefined
+  if (connues.some((p) => cleDeTitre(p.texte) === cleDeTitre(neuve))) return undefined
+  const id = `R${Math.max(0, ...connues.map((p) => Number(p.id.slice(1)))) + 1}`
+  return {
+    id,
+    texte: ajouterALaSection(
+      texte,
+      'promesses',
+      `- ${id} (${ETATS_DE_PROMESSE['a-faire']}) : ${neuve}`
+    )
+  }
+}
+
+/** Réécrit une promesse, à refaire prouver, ou la retire sans `neuve`. `undefined` si rien ne change. */
+export function changerUnePromesse(
+  texte: string,
+  id: string,
+  neuve: string | undefined
+): string | undefined {
+  const visee = lirePromesses(decouper(texte).sections.promesses).find((p) => p.id === id)
+  const propre = neuve === undefined ? undefined : uneLigne(neuve)
+  if (!visee || (propre !== undefined && (!estObservable(propre) || propre === visee.texte)))
+    return undefined
+  const lignes = texte.split('\n')
+  const { numero, debut } = visee.ligne
+  const puce = LIGNE_DE_PROMESSE.exec(visee.ligne.texte)![1]
+  const fin = lignes[numero].endsWith('\r') ? '\r' : ''
+  lignes.splice(
+    numero,
+    visee.fin - numero + 1,
+    ...(propre === undefined
+      ? []
+      : [
+          `${lignes[numero].slice(0, debut)}${puce}${id} (${ETATS_DE_PROMESSE['a-faire']}) : ${propre}${fin}`
+        ])
+  )
+  return lignes.join('\n')
+}
+
+export const ajouterUneDecision = (texte: string, le: string, choix: string): string =>
+  ajouterALaSection(texte, 'decisions', `- ${le} — ${uneLigne(choix)}`)

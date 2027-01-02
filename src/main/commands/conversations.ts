@@ -24,6 +24,7 @@ import {
   faireNaitreLeProjet,
   phraseDeNaissance
 } from '../projets/naissance-du-projet'
+import { consigneDEclaircir } from '../board/suite-des-quetes'
 
 /**
  * `conversation_read` : ce qu'on garde d'un message trop long, son DÉBUT et sa FIN. Le bilan d'une
@@ -149,7 +150,8 @@ async function creerLeProjetDuFil(
       historique: projet.historique,
       // Le processus du modèle garde son dossier de départ jusqu'à la fin du tour ; l'app, elle, a basculé.
       suite:
-        `L’utilisateur a déjà lu la création : ne la répète pas. Aucun code maintenant : pose UNE question ` +
+        `L’utilisateur a déjà lu la création : ne la répète pas. Aucun code maintenant : ` +
+        `${consigneDEclaircir(projet.dossier)} Dans ce tour, pose UNE question ` +
         `simple avec \`ask\`, avec un choix conseillé et « Choisis pour moi » ; ton tour s’arrête là et le ` +
         `prochain partira dans ${projet.dossier}. D’ici là ton terminal est resté dans l’ancien dossier : ` +
         `tout ce que tu lis ou écris pour ce projet porte son chemin complet sous ${projet.dossier} ` +
