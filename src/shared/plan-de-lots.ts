@@ -1,4 +1,5 @@
 import { lireBrancheDuLot } from './branche-de-lot'
+import { alertesDeDecoupage } from './plan-de-lots-decoupage'
 import { MOTIF_APRES_MAX, MOTIF_APRES_MIN } from './plan-de-lots-enchainement'
 import {
   type PlanDeLots,
@@ -207,6 +208,7 @@ export function lirePlanDeLots(brut: unknown, copiesSeparees = false): LecturePl
   if (!limites.ok) return limites
   const { parallele } = limites
   if (!copiesSeparees) avertirDesConflits(lots, avertissements)
+  avertissements.push(...alertesDeDecoupage(lots.map((l, i) => ({ ...l, rang: i + 1 }))))
   const titre =
     typeof plan.titre === 'string' ? plan.titre.trim().slice(0, TITRE_MAX) : `Plan de ${n} lots`
   return {
@@ -684,6 +686,10 @@ export function ajouterLots(
       ...nouveaux
     ]
   }
+  // Seulement ce que l'ajout change : le reste a été dit au dépôt, et un lot fini ne fait plus attendre.
+  const ouverts = (p: PlanDeLots): LotDuPlan[] => p.lots.filter((l) => l.etat !== 'fait')
+  const deja = new Set(alertesDeDecoupage(ouverts(plan)))
+  avertissements.push(...alertesDeDecoupage(ouverts(etendu)).filter((a) => !deja.has(a)))
   return { ok: true, plan: statutApresLancements(etendu), avertissements }
 }
 

@@ -1,0 +1,247 @@
+[
+  {
+    "titre": "Règles des bâtiments et données",
+    "fichiers": [
+      "docs/village.md",
+      "donnees/village.json",
+      "scripts/jeu/batiments.gd",
+      "tests/jeu/test_batiments.gd",
+      "donnees/boutique.json",
+      "scripts/jeu/boutique.gd",
+      "scripts/jeu/partie.gd",
+      "scripts/jeu/jeu.gd"
+    ],
+    "apres": []
+  },
+  {
+    "titre": "Brancher les 5 bâtiments et les merveilles dans la partie",
+    "fichiers": [
+      "scripts/jeu/partie.gd",
+      "scripts/jeu/village.gd",
+      "scripts/jeu/jeu.gd",
+      "scripts/jeu/carburant.gd",
+      "scripts/jeu/sauvages.gd",
+      "scripts/jeu/atelier.gd",
+      "scripts/jeu/boutique.gd",
+      "donnees/equilibrage.json",
+      "donnees/boutique.json",
+      "tests/jeu/test_village.gd"
+    ],
+    "apres": [
+      1,
+      12
+    ]
+  },
+  {
+    "titre": "Tout le jeu en pépettes et conversion des parties",
+    "fichiers": [
+      "scripts/jeu/partie.gd",
+      "scripts/jeu/points.gd",
+      "scripts/jeu/atelier.gd",
+      "scripts/jeu/atelier_auto.gd",
+      "scripts/jeu/runes.gd",
+      "scripts/jeu/consommables.gd",
+      "scripts/jeu/talents_village.gd",
+      "scripts/jeu/frappes.gd",
+      "scripts/jeu/carburant.gd",
+      "scripts/croisement/visites.gd",
+      "scripts/croisement/boss_semaine.gd",
+      "donnees/points.json",
+      "donnees/recettes.json",
+      "donnees/runes.json",
+      "donnees/glyphes.json",
+      "donnees/consommables.json",
+      "donnees/talents.json",
+      "donnees/equilibrage.json",
+      "donnees/croisement.json",
+      "tests/jeu/test_sauvegarde.gd"
+    ],
+    "apres": [
+      2
+    ]
+  },
+  {
+    "titre": "Écran Village et Tirelire sur la bande",
+    "fichiers": [
+      "scripts/interface/village.gd",
+      "scripts/interface/paysage_village.gd",
+      "scripts/interface/menu_mon.gd",
+      "scripts/interface/apercu_bande.gd",
+      "scripts/bande.gd",
+      "scripts/jeu/decoration_village.gd",
+      "traductions/interface.csv",
+      "tests/interface/test_village.gd",
+      "tests/interface/test_paysage_village.gd",
+      "tests/interface/test_menu_mon.gd"
+    ],
+    "apres": [
+      2,
+      13
+    ]
+  },
+  {
+    "titre": "Dessins des six merveilles",
+    "fichiers": [
+      "assets/village/merveilles/colosse.png",
+      "assets/village/merveilles/volcan.png",
+      "assets/village/merveilles/arbre.png",
+      "assets/village/merveilles/oeil.png",
+      "assets/village/merveilles/jardin.png",
+      "assets/village/merveilles/observatoire.png"
+    ],
+    "apres": []
+  },
+  {
+    "titre": "Magie devient Rage",
+    "fichiers": [
+      "traductions/interface.csv",
+      "donnees/points.json",
+      "donnees/particularites.json",
+      "donnees/pouvoirs.json",
+      "donnees/competences.json",
+      "donnees/glyphes.json",
+      "docs/glyphes.md",
+      "docs/sorts.md",
+      "tests/interface/test_traductions.gd"
+    ],
+    "apres": []
+  },
+  {
+    "titre": "Tous les autres écrans en pépettes",
+    "fichiers": [
+      "scripts/interface/page_ressources.gd",
+      "scripts/interface/atelier.gd",
+      "scripts/interface/ecran_points.gd",
+      "scripts/interface/etabli_runes.gd",
+      "scripts/interface/fabrique_runes.gd",
+      "scripts/interface/ecran_glyphes.gd",
+      "scripts/interface/page_consommables.gd",
+      "scripts/interface/talents_village.gd",
+      "scripts/interface/nurserie.gd",
+      "scripts/interface/expedition.gd",
+      "scripts/interface/bilan_retour.gd",
+      "scripts/interface/guide.gd",
+      "scripts/interface/interface.gd",
+      "scripts/interface/style.gd",
+      "traductions/interface.csv"
+    ],
+    "apres": [
+      3
+    ]
+  },
+  {
+    "titre": "Duels : même total de points pour tous",
+    "fichiers": [
+      "scripts/croisement/fiche_duel.gd",
+      "scripts/croisement/combat_duel.gd",
+      "scripts/croisement/arene.gd",
+      "scripts/croisement/equipes_maison.gd",
+      "scripts/croisement/raisons_duel.gd",
+      "donnees/croisement.json",
+      "traductions/interface.csv"
+    ],
+    "apres": []
+  },
+  {
+    "titre": "Équilibrer l'économie en pépettes",
+    "fichiers": [
+      "tests/simulation/village.gd",
+      "tests/simulation/rythme.gd",
+      "tests/simulation/talents.gd",
+      "tests/simulation/boutique.gd",
+      "donnees/village.json",
+      "donnees/boutique.json",
+      "donnees/points.json",
+      "donnees/talents.json",
+      "donnees/recettes.json",
+      "donnees/aventure.json",
+      "docs/economie-pepettes.md"
+    ],
+    "apres": [
+      3,
+      11,
+      12,
+      14
+    ]
+  },
+  {
+    "titre": "Assemblage, documentation et version Windows",
+    "fichiers": [
+      "AGENTS.md",
+      "docs/village.md",
+      "docs/fondations.md",
+      "docs/essai-du-coeur.md",
+      "tests/jeu/test_parcours_complet.gd"
+    ],
+    "apres": [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      11,
+      12,
+      13
+    ]
+  },
+  {
+    "titre": "Le Farm fait tomber plus de coffres et d'œufs",
+    "fichiers": [
+      "scripts/jeu/coffres.gd",
+      "scripts/jeu/points.gd",
+      "scripts/jeu/partie.gd",
+      "scripts/interface/ecran_points.gd",
+      "scripts/interface/aventure.gd",
+      "donnees/coffres.json",
+      "donnees/points.json",
+      "traductions/interface.csv",
+      "tests/simulation/farmeur.gd",
+      "AGENTS.md"
+    ],
+    "apres": [
+      2
+    ]
+  },
+  {
+    "titre": "Règles du Puits sacrificiel, à la place des merveilles",
+    "fichiers": [
+      "scripts/jeu/batiments.gd",
+      "donnees/village.json",
+      "tests/jeu/test_batiments.gd",
+      "docs/village.md",
+      "AGENTS.md"
+    ],
+    "apres": [
+      1
+    ]
+  },
+  {
+    "titre": "Dessin du Puits sacrificiel, retrait des six merveilles",
+    "fichiers": [
+      "assets/village/batiments/puits.png",
+      "outils-art/merveilles.py",
+      "outils-art/test_merveilles.py"
+    ],
+    "apres": []
+  },
+  {
+    "titre": "Duels : vrais points placés et bonus du Puits",
+    "fichiers": [
+      "scripts/croisement/fiche_duel.gd",
+      "scripts/croisement/duel.gd",
+      "scripts/croisement/arene.gd",
+      "scripts/croisement/equipe_fantome.gd",
+      "scripts/croisement/equipes_maison.gd",
+      "donnees/croisement.json",
+      "scripts/interface/arene.gd",
+      "traductions/interface.csv",
+      "tests/croisement/test_duel.gd",
+      "tests/croisement/test_arene.gd",
+      "tests/interface/test_arene.gd",
+      "tests/jeu/test_village_en_pepettes.gd",
+      "tests/simulation/duels.gd"
+    ],
+    "apres": []
+  }
+]
