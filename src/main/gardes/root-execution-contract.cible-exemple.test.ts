@@ -183,4 +183,39 @@ describe('ciblesNommees : un fichier cité en exemple n’est pas un fichier à 
   it('jumeau : « exemples » sans deux-points ne protège rien', () => {
     expect(ciblesNommees('Les exemples de src/a.ts:12 sont faux.')).toEqual(['src/a.ts'])
   })
+  // 2027-01-02 : cause d'un rouge, recopiée mot pour mot d'un lot de plan. Le fichier était cité comme
+  // APPELANT, pour expliquer ce qui manquait au test ; le contrôle a exigé sa modification, que la
+  // demande interdisait (« Ne touche pas au code de production »), et refusé un travail juste.
+  it('cause verbatim : « cette fonction, que X:295 appelle » situe l’appelant, sans rien exiger', () => {
+    expect(
+      ciblesNommees(
+        "Rouge stable : « os.autoCloseEnabled is not a function ». Le faux os du test n'a pas cette fonction, que src/main/ipc/chat-dossier-du-tour.ts:295 appelle. Compléter le faux os comme dans src/main/ipc/chat-dossier-du-tour.test.ts:77."
+      )
+    ).toEqual([])
+  })
+
+  it('l’appelant est reconnu entre accents graves, avec une plage de lignes ou un lecteur', () => {
+    expect(ciblesNommees('Il manque la fonction que `src/a.ts:12-15` utilise.')).toEqual([])
+    expect(ciblesNommees('Il manque la fonction que `D:\\Projet\\src\\a.ts:12` appelle.')).toEqual(
+      []
+    )
+  })
+
+  it('jumeau : une correction demandée dans la phrase de l’appelant garde la cible', () => {
+    for (const demande of [
+      'Corrige la fonction que src/a.ts:12 appelle.',
+      'Cette fonction, que src/a.ts:12 appelle deux fois : retire le second appel.'
+    ])
+      expect(ciblesNommees(demande)).toEqual(['src/a.ts'])
+  })
+
+  it('jumeau : l’appelant demandé à corriger dans une autre phrase reste une cible', () => {
+    expect(
+      ciblesNommees('Le test ignore la fonction que src/a.ts:12 appelle. Corrige src/a.ts:12.')
+    ).toEqual(['src/a.ts'])
+  })
+
+  it('jumeau : « que X:12 » sans verbe d’appel garde la cible', () => {
+    expect(ciblesNommees('Il faut que src/a.ts:12 rende un nombre.')).toEqual(['src/a.ts'])
+  })
 })

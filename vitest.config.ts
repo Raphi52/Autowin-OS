@@ -193,6 +193,8 @@ const GIT_LOURDS = [
   'src/main/git/avance-des-lots.test.ts',
   // Un vrai historique local par projet créé.
   'src/main/projets/naissance-du-projet.test.ts',
+  // Un vrai dépôt par cas, et la photo d'une copie : à côté de nombreux processus, git y dépasse son délai.
+  'src/main/ipc/chat-dossier-du-tour.copie-ouverte-a-part.test.ts',
   'src/main/chat/fin-de-tour.travail-separe.test.ts',
   // 1 436 commandes git pour ses six cas (2026-12-31), près de 240 chacun : un seul passage a pris de 194 à 537 s.
   'src/main/chat/fin-de-tour.demande-finie.test.ts',
