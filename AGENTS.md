@@ -145,6 +145,8 @@
     `controle` = à l'outil suivant, `tour` = entre deux appels au modèle, `rendue` = en fin de tour) ;
   - attente des lots d'un plan : `node scripts/temps-des-lots.mjs` dit combien tournent ensemble, ce qui
     retient les autres, et rejoue les plans finis avec les règles de départ du code ;
+  - temps passé À L'INTÉRIEUR d'un lot (modèle, tests, attente, terminal) et poids de son contexte :
+    `node scripts/temps-dans-les-lots.mjs --depuis AAAA-MM-JJ` ;
   - dépense d'un fil : `node scripts/cout-du-fil.mjs <id du fil>` la répartit par exécution et par
     étape, et range les refus du contrôle final par origine (juge, fix-gate, nettoyage).
 

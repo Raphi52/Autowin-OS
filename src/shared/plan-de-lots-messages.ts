@@ -143,6 +143,12 @@ export function promptDuLot(
     lignes.push(
       `Critère de réception : ${lot.critere}. Donne la preuve constatée. Les contrôles automatiques réussis libèrent les lots suivants. En cas d’anomalie ou de preuve manquante, le chef intervient. Un seul juge relit ensuite l’ensemble du plan.`
     )
+  // Sans cette ligne, un lot jouait avant de finir les longues listes que l'entrée rejoue juste après :
+  // un cinquième du temps des lots mesurés. Un lot à branche n'entre pas par ce contrôle.
+  if (plan.copiesSeparees && !lot.branche)
+    lignes.push(
+      'À l’entrée de ton travail, l’app joue elle-même les tests liés à tes fichiers et nomme les rouges. Joue seulement les tests que tu écris ou modifies, ceux qui couvrent directement ton changement et ceux d’un rouge déjà nommé : ni `test:cibles`, ni une longue liste de tests « pour être sûr », même si la demande ou un fichier du projet le conseille avant de finir.'
+    )
   // Pour TOUS les lots : le lot 23 de plan-39b038a7, un lot ordinaire, a passé 5 h sur 7 à rejouer ses
   // simulations, dont une déjà bonne ; l'alerte au chef ne vient qu'après 1 h.
   lignes.push(

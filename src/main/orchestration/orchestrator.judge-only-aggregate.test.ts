@@ -11,6 +11,7 @@ import type {
 } from '../providers/types'
 import { RoleModelConfig } from '../profil/roles'
 import { TrustLedger } from '../trust/ledger'
+import { collectOrchestrationContext } from './orchestration-context'
 import { makeTestWorktrees } from './orchestrator.test-helpers'
 import { tacheAvecLectureRetenue } from '../chat/deux-lectures'
 
@@ -79,7 +80,15 @@ function harnais() {
   return {
     provider,
     lancer: () =>
-      orch.run('/judge la clôture du chantier chat', undefined, undefined, undefined, undefined, undefined, [])
+      orch.run(
+        '/judge la clôture du chantier chat',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        []
+      )
   }
 }
 
@@ -120,6 +129,33 @@ describe('juge sans phase d’exécution : le prompt ne réclame pas un agrégat
     expect(promptDuJuge).toContain('Ajoute à PaperTrading2 une validation')
     // Le fil précède la TÂCHE : le juge sait de quoi parle « le Projet » avant de lire l'énoncé.
     expect(promptDuJuge.indexOf('PaperTrading2')).toBeLessThan(promptDuJuge.indexOf('TÂCHE:'))
+  })
+
+  it.each([
+    ['le juge seul', []],
+    ['une phase', ['build' as const]]
+  ])('%s reçoit une longue demande UNE fois, pas une fois par bloc', async (_qui, execPhases) => {
+    const provider = new CapturingProvider()
+    const orch = new Orchestrator({
+      registry: new ProviderRegistry().register(provider),
+      roles: new RoleModelConfig({
+        subagent: { provider: provider.id, model: 'ouvrier' },
+        judge: { provider: provider.id, model: 'juge-dedie' }
+      }),
+      cost: new CostAggregator(),
+      trust: new TrustLedger(),
+      executionWorkspace: 'C:\\base',
+      worktrees: makeTestWorktrees('C:\\base'),
+      execPhases
+    })
+    const tache = `analyse le projet\n${'une consigne du lot. '.repeat(40)}\nREPERE-UNIQUE`
+    const collecte = collectOrchestrationContext({
+      task: tache,
+      conversation: { id: 'c', messages: [{ role: 'user', content: tache }] }
+    })
+    await orch.run(tache, undefined, undefined, undefined, undefined, collecte, [])
+    const envoi = provider.prompts.find((t) => t.includes('[COLLECTE DE CONTEXTE')) ?? ''
+    expect(envoi.split('REPERE-UNIQUE').length - 1).toBe(1)
   })
 
   it('un run AVEC phases garde le contrat de preuve d’origine', async () => {

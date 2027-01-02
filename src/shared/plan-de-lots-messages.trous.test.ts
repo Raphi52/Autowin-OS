@@ -52,6 +52,24 @@ const plan = (lots: LotDuPlan[], champs: Partial<PlanDeLots> = {}): PlanDeLots =
 })
 const HEURE = 3_600_000
 
+describe('ce que l’app contrôle à l’entrée est dit au lot', () => {
+  const regle = 'l’app joue elle-même les tests liés à tes fichiers'
+
+  it('un lot dans sa copie ne rejoue pas les longues listes de tests', () => {
+    const p = plan([lot(1)], { copiesSeparees: true })
+    const texte = promptDuLot(p, p.lots[0]!)
+    expect(texte).toContain(regle)
+    expect(texte).toContain('ni `test:cibles`')
+  })
+
+  it('un lot que ce contrôle ne voit pas garde ses propres tests', () => {
+    const commun = plan([lot(1)])
+    expect(promptDuLot(commun, commun.lots[0]!)).not.toContain(regle)
+    const branche = plan([lot(1, { branche: 'b', base: 'main' })], { copiesSeparees: true })
+    expect(promptDuLot(branche, branche.lots[0]!, 'D:/copie')).not.toContain(regle)
+  })
+})
+
 describe('l’avancement', () => {
   it('compte chaque état, et ne nomme que ceux qui existent', () => {
     const etats: EtatDuLot[] = ['fait', 'fait', 'echec', 'en-cours', 'a-faire']

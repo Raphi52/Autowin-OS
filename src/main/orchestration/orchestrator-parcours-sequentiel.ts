@@ -39,6 +39,7 @@ import { shaHeadSurDisque } from '../git/depot-git'
 import { fichiersCommitesIci } from '../git/fichiers-commites-ici'
 import { ajusterNotesSurChoix, lecteurAncrageDepuisDisque, marquerDejaFait, plafonnerNotesScout, type SujetDejaFait } from '../scout/scout-plafond'
 import { blocPistesDejaConnues, type FacteursChoix } from '../scout/scout-memoire'
+import { sansRecopieDeLaTache } from './orchestration-context'
 import { sortieFrameAvecCasLimites } from './frame-cas-limites'
 import { consigneDeDecisionDuCadrage, consigneDeReprise, decisionDuCadrageRepris, issueDeRelecturePourLeCout, ligneDeDecisionDuCadrage, ligneDePanneDeRelecture, ligneDeRelecture, lireRelecture, promptDeRelecture, relectureAPasser, type IssueDeRelecture } from '../juge/relecture-froide'
 import { briefArbitrage, createMidPhaseSupervision, readRouteVerdict, type DriftTrip, type RouteVerdict } from '../modeles/route-drift'
@@ -927,7 +928,7 @@ function preparerContexte(
         ]
       : []),
     contexteNomme('tache', taskContext),
-    ...(collectedContext ? [contexteNomme('collectedContext', collectedContext)] : [])
+    ...(collectedContext ? [contexteNomme('collectedContext', sansRecopieDeLaTache(collectedContext, task))] : [])
   ]
   /**
    * Une demande de mutation reste le BUT du workflow, pas la mission immédiate des phases amont.
@@ -2804,7 +2805,7 @@ function messageDuJuge({ p, avis, exec }: Dossier): Message[] {
    */
   const filPourJugeSeul =
     jugeSeul && collectedContext.trim()
-      ? `${collectedContext.trim()}\n` +
+      ? `${sansRecopieDeLaTache(collectedContext, task).trim()}\n` +
         `[FIN DU FIL — « le projet », « ça » dans la TÂCHE renvoient à CE fil. S'il désigne un autre ` +
         `dossier que ton dossier de travail, inspecte celui qu'il désigne ou dis l'écart, au lieu de juger le mauvais.]\n`
       : ''
