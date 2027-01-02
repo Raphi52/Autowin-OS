@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,6 +8,7 @@ import { lotsAPartir } from '../src/shared/plan-de-lots'
 import {
   attentes,
   attentesApresTravail,
+  etapesDesLots,
   parallelismeReel,
   relever,
   sansAttenteDeFichier
@@ -61,21 +62,19 @@ describe('temps des lots', () => {
   })
 
   it('compte le temps entre le travail fini et le lot « fait », selon qui l’a reconnu', () => {
-    const trace = (turnId, heure, type, actor = 'agent') =>
-      JSON.stringify({
-        turnId,
-        type,
-        actor: { id: actor },
-        timestamp: new Date(heure * H).toISOString()
-      })
+    const trace = (turnId, heure, type, actor = 'agent') => ({
+      turnId,
+      type,
+      actor: { id: actor },
+      timestamp: new Date(heure * H).toISOString()
+    })
     const traces = {
       // Le second tour ne fait que constater, et la dernière réponse suit la fin du lot.
       'conv-1': [
         trace('t1', 2, 'model-response'),
         trace('t1', 3, 'gate'),
         trace('t2', 5, 'tool-call', 'orchestrator'),
-        trace('t3', 9, 'model-response'),
-        '{"coupée'
+        trace('t3', 9, 'model-response')
       ],
       'conv-2': [trace('t1', 2, 'tool-call')]
     }
@@ -110,6 +109,37 @@ describe('temps des lots', () => {
     expect(sansAttenteDeFichier(p).lots[1].apres).toEqual([1])
   })
 
+  it('découpe la durée d’un lot : essais ratés, agent, entrée, reconnaissance', () => {
+    const evenement = (turnId, heure, type, acteur = 'claude') => ({
+      turnId,
+      timestamp: new Date(heure * H).toISOString(),
+      type,
+      actor: { id: acteur }
+    })
+    const trace = [
+      evenement('rate', 1, 'message', 'user'),
+      evenement('rate', 2, 'model-response'),
+      evenement('bon', 4, 'message', 'user'),
+      evenement('bon', 5, 'model-response'),
+      // Un geste de l'app, pas de l'agent : il fait partie de l'entrée.
+      evenement('bon', 7, 'tool-call', 'orchestrator'),
+      // Une note de l'app, sans agent, ne passe pas pour le dernier essai.
+      evenement('note', 8, 'message', 'user'),
+      // Après la fin du lot : un autre travail du même fil.
+      evenement('apres', 20, 'model-response')
+    ]
+    const p = plan([lot(1, 1, 10, { fil: 'conv-1' }), lot(2, 1, 10, { fil: 'sans-trace' })])
+    expect(etapesDesLots([p], (fil) => (fil === 'conv-1' ? trace : []))).toEqual({
+      lots: 1,
+      ms: {
+        'essais ratés avant le bon': 3 * H,
+        'agent au dernier essai': 1 * H,
+        'attente et contrôle d’entrée': 2 * H,
+        'lot entré, pas encore reconnu fini': 3 * H
+      }
+    })
+  })
+
   it('ne rejoue pas un plan dont un lot n’a pas fini', () => {
     const p = plan([lot(1, 1, 3), lot(2, 1, 3), { ...lot(3, 0, 0), etat: 'a-faire' }])
     expect(relever([p], lotsAPartir).lignes).toEqual([])
@@ -127,7 +157,14 @@ describe('node scripts/temps-des-lots.mjs', () => {
     try {
       writeFileSync(
         join(donnees, 'plans-de-lots.json'),
-        JSON.stringify({ plans: [plan([lot(1, 1, 3), lot(2, 1, 3)])] })
+        JSON.stringify({ plans: [plan([lot(1, 1, 3, { fil: 'conv-1' }), lot(2, 1, 3)])] })
+      )
+      // La dernière ligne, coupée en pleine écriture, ne fait perdre que la sienne.
+      mkdirSync(join(donnees, 'causal-trace'))
+      const reponse = { turnId: 't1', type: 'model-response', timestamp: new Date(2 * H) }
+      writeFileSync(
+        join(donnees, 'causal-trace', 'conv-1.jsonl'),
+        `${JSON.stringify(reponse)}\n{"coupée`
       )
       const script = fileURLToPath(new URL('./temps-des-lots.mjs', import.meta.url))
       const r = spawnSync(process.execPath, [script, '--donnees', donnees, '--json'], {
@@ -136,7 +173,10 @@ describe('node scripts/temps-des-lots.mjs', () => {
       })
       expect(r.stderr).toBe('')
       expect(r.status).toBe(0)
-      expect(JSON.parse(r.stdout).lignes).toHaveLength(1)
+      const releve = JSON.parse(r.stdout)
+      expect(releve.lignes).toHaveLength(1)
+      expect(releve.etapes.lots).toBe(1)
+      expect(releve.apresTravail['reconnus par les contrôles'].lots).toBe(1)
     } finally {
       rmSync(donnees, { recursive: true, force: true })
     }

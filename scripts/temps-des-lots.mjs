@@ -8,6 +8,8 @@
  *  - RÉEL : durée du plan, durée cumulée de ses lots, donc le nombre moyen de lots à la fois ;
  *  - ATTENTES : pour chaque lot, le temps entre la fin de son dernier prérequis et son départ, rangé par cause. Un lot
  *    ajouté en route n'a pas d'heure d'ajout : sans prérequis, son attente est donnée à part, jamais comme un défaut ;
+ *  - ÉTAPES : où passe la durée des lots finis, lue dans la trace de leur fil : essais ratés, agent du dernier essai,
+ *    attente et contrôle d'entrée, puis temps mis à reconnaître un lot déjà entré ;
  *  - REJEU : le vrai `lotsAPartir` rejoue chaque plan dont tous les lots ont fini, avec la durée réelle de chacun :
  *    comme si les lots écrivaient tous dans le même dossier ; comme si chacun avait sa copie ; et sans les attentes
  *    (« apres ») entre lots aux fichiers communs, que le dépôt refuse désormais sans motif. Le rejeu ignore la charge
@@ -93,15 +95,9 @@ export function attentes(plan) {
  * La dernière trace d'un tour où un agent a travaillé, jusqu'à la fin du lot. Un tour sans réponse de modèle ni outil
  * d'agent ne fait que constater ou remettre en file : il n'est pas du travail.
  */
-function finDuTravail(lignes, fin) {
+function finDuTravail(evenements, fin) {
   const tours = new Map()
-  for (const ligne of lignes) {
-    let trace
-    try {
-      trace = JSON.parse(ligne)
-    } catch {
-      continue // Ligne vide, ou dernière ligne en cours d'écriture.
-    }
+  for (const trace of evenements) {
     const a = Date.parse(trace.timestamp)
     if (!(a <= fin)) continue
     const tour = tours.get(trace.turnId) ?? { fin: 0, travaille: false }
@@ -116,11 +112,11 @@ function finDuTravail(lignes, fin) {
 }
 
 /** Le temps entre le travail fini et le lot noté « fait », par façon de le reconnaître. */
-export function attentesApresTravail(plans, tracesDuFil) {
+export function attentesApresTravail(plans, lireTrace) {
   const voies = {}
   for (const lot of plans.flatMap((p) => p.lots)) {
     if (lot.etat !== 'fait' || !lot.fil || !chronometre(lot)) continue
-    const fini = finDuTravail(tracesDuFil(lot.fil), lot.fin)
+    const fini = finDuTravail(lireTrace(lot.fil), lot.fin)
     if (fini === undefined) continue
     const voie = /validé par le chef/u.test(lot.raison ?? '')
       ? 'reconnus par le chef'
@@ -131,6 +127,64 @@ export function attentesApresTravail(plans, tracesDuFil) {
     voies[voie].duree += lot.fin - lot.debut
   }
   return voies
+}
+
+/**
+ * Les étapes d'un lot fini, en ms, d'après les événements de la trace causale de son fil ; `undefined` si aucun de
+ * ses tours n'a fait travailler un agent. Ce qui suit la fin du lot est un autre travail.
+ */
+export function etapesDuLot(lot, evenements) {
+  const tours = new Map()
+  for (const { turnId, timestamp, type, actor } of evenements) {
+    const quand = Date.parse(timestamp)
+    if (!(quand <= lot.fin)) continue
+    const tour = tours.get(turnId) ?? { debut: quand, fin: quand, agent: undefined }
+    tour.debut = Math.min(tour.debut, quand)
+    tour.fin = Math.max(tour.fin, quand)
+    if (type === 'model-response' || (type === 'tool-call' && actor?.id !== 'orchestrator'))
+      tour.agent = Math.max(tour.agent ?? 0, quand)
+    tours.set(turnId, tour)
+  }
+  const dernier = [...tours.values()]
+    .filter((t) => t.agent !== undefined)
+    .toSorted((a, b) => b.debut - a.debut)[0]
+  if (!dernier) return undefined
+  return {
+    'essais ratés avant le bon': Math.max(0, dernier.debut - lot.debut),
+    'agent au dernier essai': dernier.agent - dernier.debut,
+    'attente et contrôle d’entrée': dernier.fin - dernier.agent,
+    'lot entré, pas encore reconnu fini': lot.fin - dernier.fin
+  }
+}
+
+/** La somme des étapes des lots finis ; `lireTrace` rend les événements d'un fil, vides sans trace. */
+export function etapesDesLots(plans, lireTrace) {
+  const total = { lots: 0, ms: {} }
+  for (const lot of plans.flatMap((p) => p.lots)) {
+    if (!lot.fil || !chronometre(lot)) continue
+    const etapes = etapesDuLot(lot, lireTrace(lot.fil))
+    if (!etapes) continue
+    total.lots++
+    for (const [nom, ms] of Object.entries(etapes)) total.ms[nom] = (total.ms[nom] ?? 0) + ms
+  }
+  return total
+}
+
+function lecteurDeTraces(donnees) {
+  return (fil) => {
+    const fichier = join(donnees, 'causal-trace', `${fil}.jsonl`)
+    if (!existsSync(fichier)) return []
+    return readFileSync(fichier, 'utf8')
+      .split('\n')
+      .flatMap((ligne) => {
+        try {
+          return ligne ? [JSON.parse(ligne)] : []
+        } catch {
+          // Une ligne coupée par un arrêt de l'app : les autres restent lisibles.
+          return []
+        }
+      })
+  }
 }
 
 /** Le plan sans les attentes entre lots aux fichiers communs. */
@@ -205,12 +259,16 @@ export function relever(plans, lotsAPartir) {
   return { causes, lignes }
 }
 
-function afficher({ causes, lignes, apresTravail }) {
+function afficher({ causes, lignes, etapes, apresTravail }) {
   const h = (ms) => (ms / HEURE).toFixed(1).replace('.', ',').padStart(7)
   const total = (cle) => somme(lignes.map((l) => l[cle]))
   console.log('Attentes (heures, lots)')
   for (const [cause, { lots, ms }] of Object.entries(causes).toSorted((a, b) => b[1].ms - a[1].ms))
     console.log(`${h(ms)}  ${String(lots).padStart(3)}  ${cause}`)
+  const duree = somme(Object.values(etapes.ms))
+  console.log(`\nOù passe la durée de ${etapes.lots} lots finis (heures, part)`)
+  for (const [nom, ms] of Object.entries(etapes.ms).toSorted((a, b) => b[1] - a[1]))
+    console.log(`${h(ms)}  ${String(Math.round((100 * ms) / duree)).padStart(3)} %  ${nom}`)
   console.log('\nTravail fini, lot pas encore noté « fait » (heures, lots, part de leur durée)')
   for (const [voie, { lots, ms, duree }] of Object.entries(apresTravail))
     console.log(
@@ -244,13 +302,11 @@ async function principal() {
   const regles = exiger('../src/shared/plan-de-lots.ts', import.meta.url)
   const { plans } = JSON.parse(readFileSync(join(donnees, 'plans-de-lots.json'), 'utf8'))
   const retenus = plans.filter((p) => p.creeLe >= depuis)
-  const tracesDuFil = (fil) => {
-    const fichier = join(donnees, 'causal-trace', `${fil}.jsonl`)
-    return existsSync(fichier) ? readFileSync(fichier, 'utf8').split('\n') : []
-  }
+  const lireTrace = lecteurDeTraces(donnees)
   const releve = {
     ...relever(retenus, regles.lotsAPartir),
-    apresTravail: attentesApresTravail(retenus, tracesDuFil)
+    etapes: etapesDesLots(retenus, lireTrace),
+    apresTravail: attentesApresTravail(retenus, lireTrace)
   }
   if (args.includes('--json')) console.log(JSON.stringify(releve))
   else afficher(releve)
