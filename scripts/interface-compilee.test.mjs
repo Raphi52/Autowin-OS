@@ -100,7 +100,9 @@ describe('interface compilée du mode dev', () => {
     const { texte } = await demarrer()
     const page = await texte('/?instance=test')
     expect(page).toContain('compilée')
-    expect(page).toContain('/@vite/client')
+    // Le client de Vite ne retient pas l'affichage : il se charge une fois la page prête.
+    const [client] = /\/__autowin\/[\w.]+/u.exec(page)
+    expect(await texte(client)).toMatch(/'load'.*import\('\/@vite\/client'\)/u)
     expect(await texte('/assets/index-abc.js')).toBe('const n = "42"')
     expect(await texte('/src/main.tsx')).toBe('vite')
   })
@@ -129,6 +131,20 @@ describe('interface compilée du mode dev', () => {
     // Tous les modules, pas seulement le premier : sinon la page rechargée attend qu'ils se préparent.
     expect(serveur.transformRequest.mock.calls.flat()).toEqual(['/src/main.tsx', '/src/App.tsx'])
     expect(await texte('/')).toBe('vite')
+  })
+
+  it('une source modifiée entre l’ouverture sans Vite et son démarrage recharge la page', async () => {
+    await publier()
+    const inchangee = await demarrer({ dejaServie: await empreinteDesSources(racine) })
+    const { serveur } = await demarrer({ dejaServie: 'une-autre-empreinte' })
+    await vi.waitFor(() => expect(serveur.ws.send).toHaveBeenCalledOnce(), { timeout: 5_000 })
+    expect(inchangee.serveur.ws.send).not.toHaveBeenCalled()
+    // Ouverte sans Vite, la page reste suivie par lui.
+    ecrire('src/shared/partage.ts', 'deux')
+    inchangee.serveur.watcher.emit('all', 'change', join(racine, 'src/shared/partage.ts'))
+    await vi.waitFor(() => expect(inchangee.serveur.ws.send).toHaveBeenCalledOnce(), {
+      timeout: 5_000
+    })
   })
 
   it('un test modifié ne touche ni la page ni l’empreinte', async () => {

@@ -379,8 +379,13 @@ describe('ArtifactPreview', () => {
         content: maliciousGltf
       })
     )
-    await act(async () => {})
-    expect(container.querySelector('.artifact-preview__blocked')).not.toBeNull()
+    // L'aperçu 3D se charge à la demande : son refus arrive un instant après.
+    await act(async () => {
+      await import('./ArtifactModel3dPreview')
+    })
+    await vi.waitFor(() =>
+      expect(container.querySelector('.artifact-preview__blocked')).not.toBeNull()
+    )
   })
 
   it('maintient le rendu Mermaid strict face à une tentative de CSS hors diagramme', async () => {

@@ -18,7 +18,7 @@
  */
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, statSync } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { extname, join, relative, resolve, sep } from 'node:path'
 
@@ -42,6 +42,12 @@ export const VERSIONS_GARDEES = 2
  * l'appelle avant de se relancer (`demanderInterfaceCompilee`, `src/main/providers/relance-auto-moteur.ts`).
  */
 const ADRESSE_PREPARATION = '/__autowin/interface-compilee'
+/**
+ * Le client de Vite : c'est par lui que la page apprend qu'une source a changé. Chargé APRÈS la page, il
+ * ne retient pas son affichage quand Vite se prépare encore (`scripts/dev-rapide.mjs`).
+ */
+const ADRESSE_CLIENT = '/__autowin/client.js'
+const CLIENT = "addEventListener('load', () => void import('/@vite/client'))\n"
 /** Des sources qui changent sans arrêt ne doivent pas faire construire sans fin. */
 const ESSAIS_DE_PREPARATION = 3
 /** Le démarrage et les rafales de fichiers (une mise à jour) passent avant la construction. */
@@ -189,23 +195,81 @@ async function preparerLesModules(serveur) {
   await suivre()
 }
 
+const cheminDemande = (requete) => decodeURIComponent((requete.url ?? '').split(/[?#]/u)[0])
+const estLaPage = (chemin) => chemin === '/' || chemin === '/index.html'
+
 /**
- * Le greffon du serveur de développement.
+ * Répond avec la version compilée. Rend `false`, sans avoir touché à la réponse, quand la demande n'est pas
+ * pour elle. Sans Vite : `scripts/dev-rapide.mjs` s'en sert avant qu'il soit prêt.
  *
- * @param {{ racine: string, identite: { nombre: string, sha: string }, active?: boolean,
+ * @param {{ racine: string, identite: { nombre: string, sha: string } }} options
+ */
+export function servirLaVersion({ racine, identite }) {
+  const poserLIdentite = (texte) =>
+    texte
+      .replaceAll(REPERES.__BUILD_NUMBER__, identite.nombre)
+      .replaceAll(REPERES.__BUILD_SHA__, identite.sha)
+  return async (requete, reponse, version) => {
+    const chemin = cheminDemande(requete)
+    if (estLaPage(chemin)) {
+      if (!version) return false
+      const html = await readFile(join(version.dossier, 'index.html'), 'utf8')
+      reponse.setHeader('Content-Type', TYPES['.html'])
+      reponse.setHeader('Cache-Control', 'no-store')
+      reponse.end(
+        html.replace('<head>', `<head><script type="module" src="${ADRESSE_CLIENT}"></script>`)
+      )
+      return true
+    }
+    if (chemin === ADRESSE_CLIENT) {
+      reponse.setHeader('Content-Type', TYPES['.js'])
+      reponse.end(CLIENT)
+      return true
+    }
+    // `/assets/` n'existe que dans une version compilée ; la page ouverte peut encore demander
+    // un morceau de la sienne après un changement.
+    if (!chemin.startsWith('/assets/')) return false
+    const candidates = version ? [version] : await versions(racine)
+    const trouve = candidates
+      .map(({ dossier }) => resolve(dossier, `.${chemin}`))
+      .find((f, i) => f.startsWith(join(candidates[i].dossier, 'assets') + sep) && existsSync(f))
+    if (!trouve) return false
+    const type = TYPES[extname(trouve).toLowerCase()] ?? 'application/octet-stream'
+    reponse.setHeader('Content-Type', type)
+    if (extname(trouve) !== '.js') {
+      reponse.setHeader('Cache-Control', 'max-age=31536000, immutable')
+      envoyer(trouve, requete, reponse)
+      return true
+    }
+    const etag = `"${identite.sha}-${identite.nombre}"`
+    reponse.setHeader('Cache-Control', 'no-cache')
+    reponse.setHeader('ETag', etag)
+    if (requete.headers['if-none-match'] === etag) {
+      reponse.statusCode = 304
+      reponse.end()
+      return true
+    }
+    reponse.end(poserLIdentite(await readFile(trouve, 'utf8')))
+    return true
+  }
+}
+
+/**
+ * Le greffon du serveur de développement. `dejaServie` : l'empreinte de la version que
+ * `scripts/dev-rapide.mjs` a ouverte avant que Vite soit prêt.
+ *
+ * @param {{ racine: string, identite: { nombre: string, sha: string }, active?: boolean, dejaServie?: string,
  *   construireVersion?: (racine: string) => Promise<string | undefined>, calmeMs?: number }} options
  */
 export function pluginInterfaceCompilee({
   racine,
   identite,
   active = process.env.AUTOWIN_INTERFACE !== 'dev',
+  dejaServie = process.env.AUTOWIN_INTERFACE_SERVIE,
   construireVersion = construireAPart,
   calmeMs = CALME_AVANT_CONSTRUCTION_MS
 }) {
-  const poserLIdentite = (texte) =>
-    texte
-      .replaceAll(REPERES.__BUILD_NUMBER__, identite.nombre)
-      .replaceAll(REPERES.__BUILD_SHA__, identite.sha)
+  const servir = servirLaVersion({ racine, identite })
   return {
     name: 'autowin:interface-compilee',
     apply: 'serve',
@@ -220,7 +284,7 @@ export function pluginInterfaceCompilee({
       let version = await chercher()
       let exterieurs = version?.exterieurs ?? []
       /** La page ouverte vient de la version compilée : Vite ne la mettra pas à jour lui-même. */
-      let pageCompilee = false
+      let pageCompilee = Boolean(dejaServie)
       let changements = 0
       let construction
       let minuterieConstruction
@@ -280,6 +344,12 @@ export function pluginInterfaceCompilee({
         serveur.ws.send({ type: 'full-reload', path: '*' })
       }
 
+      const rechargerBientot = () => {
+        if (!pageCompilee) return
+        clearTimeout(minuterieRechargement)
+        minuterieRechargement = setTimeout(passerEnDeveloppement, CALME_AVANT_RECHARGEMENT_MS)
+      }
+
       serveur.watcher.add([
         ...DOSSIERS_SOURCES.map((dossier) => join(racine, dossier)),
         ...exterieurs.map((chemin) => join(racine, chemin))
@@ -292,10 +362,10 @@ export function pluginInterfaceCompilee({
         changements += 1
         version = undefined
         programmerLaConstruction()
-        if (!pageCompilee) return
-        clearTimeout(minuterieRechargement)
-        minuterieRechargement = setTimeout(passerEnDeveloppement, CALME_AVANT_RECHARGEMENT_MS)
+        rechargerBientot()
       })
+      // Une source a changé après l'ouverture de la page, avant que Vite ne surveille.
+      if (dejaServie && dejaServie !== version?.empreinte) rechargerBientot()
       let surveillancePrete = false
       serveur.watcher.once('ready', () => (surveillancePrete = true))
       serveur.httpServer?.once('close', () => {
@@ -305,55 +375,15 @@ export function pluginInterfaceCompilee({
       if (!version) programmerLaConstruction()
 
       serveur.middlewares.use((requete, reponse, suite) => {
-        const chemin = decodeURIComponent((requete.url ?? '').split(/[?#]/u)[0])
+        const chemin = cheminDemande(requete)
         if (chemin === ADRESSE_PREPARATION && requete.method === 'POST') {
           return preparer().then((etat) => {
             reponse.setHeader('Content-Type', TYPES['.json'])
             reponse.end(JSON.stringify({ etat }))
           }, suite)
         }
-        if (chemin === '/' || chemin === '/index.html') {
-          pageCompilee = version !== undefined
-          if (!version) return suite()
-          const html = readFileSync(join(version.dossier, 'index.html'), 'utf8')
-          reponse.setHeader('Content-Type', TYPES['.html'])
-          reponse.setHeader('Cache-Control', 'no-store')
-          // Le client de Vite : c'est par lui que la page apprend qu'une source a changé.
-          return reponse.end(
-            html.replace('<head>', '<head><script type="module" src="/@vite/client"></script>')
-          )
-        }
-        // `/assets/` n'existe que dans une version compilée ; la page ouverte peut encore demander
-        // un morceau de la sienne après un changement.
-        if (!chemin.startsWith('/assets/')) return suite()
-        servirUnMorceau(chemin).then((servi) => (servi ? undefined : suite()), suite)
-
-        async function servirUnMorceau() {
-          const candidates = version ? [version] : await versions(racine)
-          const trouve = candidates
-            .map(({ dossier }) => resolve(dossier, `.${chemin}`))
-            .find(
-              (f, i) => f.startsWith(join(candidates[i].dossier, 'assets') + sep) && existsSync(f)
-            )
-          if (!trouve) return false
-          const type = TYPES[extname(trouve).toLowerCase()] ?? 'application/octet-stream'
-          reponse.setHeader('Content-Type', type)
-          if (extname(trouve) === '.js') {
-            const etag = `"${identite.sha}-${identite.nombre}"`
-            reponse.setHeader('Cache-Control', 'no-cache')
-            reponse.setHeader('ETag', etag)
-            if (requete.headers['if-none-match'] === etag) {
-              reponse.statusCode = 304
-              reponse.end()
-              return true
-            }
-            reponse.end(poserLIdentite(await readFile(trouve, 'utf8')))
-            return true
-          }
-          reponse.setHeader('Cache-Control', 'max-age=31536000, immutable')
-          envoyer(trouve, requete, reponse)
-          return true
-        }
+        if (estLaPage(chemin)) pageCompilee = version !== undefined
+        servir(requete, reponse, version).then((servi) => (servi ? undefined : suite()), suite)
       })
     }
   }

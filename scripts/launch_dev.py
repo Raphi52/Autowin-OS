@@ -34,6 +34,7 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -458,6 +459,16 @@ def npm() -> str | None:
     return None
 
 
+def commande_dev(npm_cmd: str, moteur_prouve: bool) -> list[str]:
+    """Un moteur prouve a jour s'ouvre sans attendre : `scripts/dev-rapide.mjs` lance Electron pendant que
+    l'interface se prepare (mesure du 2026-12-27, bureau cache : 7,5 s par npm, 3,2 s ainsi). Sinon npm, qui
+    compile ; de meme sans `node` dans le PATH. `scripts.dev` reste nu (dev-sans-watch.test.ts)."""
+    if not moteur_prouve:
+        return [npm_cmd, "run", "dev"]
+    node = shutil.which("node")
+    return [node, "scripts/dev-rapide.mjs"] if node else [npm_cmd, "run", "dev", "--", "--rendererOnly"]
+
+
 SONDE_ARMEE = RACINE / ".autowin-data" / "sonde-demarrage.armee"
 
 
@@ -790,8 +801,6 @@ def main() -> int:
             issue, detail_moteur = preparer_moteur(RACINE)
             journaliser(f"moteur : {issue} ({detail_moteur})")
             etat_dev["moteur_prouve"] = issue != "a-compiler"
-            # `scripts.dev` reste nu (dev-sans-watch.test.ts) : l'option passe par ici.
-            options = ["--", "--rendererOnly"] if etat_dev["moteur_prouve"] else []
             # Decide ici : `electron.vite.config.ts` ne refait pas le controle.
             env_dev = {**env_dev, "AUTOWIN_MOTEUR": issue}
             JOURNAL.parent.mkdir(parents=True, exist_ok=True)
@@ -801,7 +810,9 @@ def main() -> int:
                 # d'attente SUIT ce fichier depuis la position d'avant le lancement.
                 depuis = SORTIE_APP.stat().st_size if SORTIE_APP.is_file() else 0
                 amorcer_catalogue_modeles()
-                processus = demarrer_dev([commande, "run", "dev", *options], RACINE, SORTIE_APP, env=env_dev)
+                processus = demarrer_dev(
+                    commande_dev(commande, bool(etat_dev["moteur_prouve"])), RACINE, SORTIE_APP, env=env_dev
+                )
                 etat_dev["processus"] = processus
                 demarrer_enregistreur(processus.pid)
                 telecharger_pour_la_prochaine_fois()
@@ -882,7 +893,8 @@ def main() -> int:
     def veiller() -> None:
         """Constate le SILENCE. Un demarrage lent est normal ; un demarrage muet ne l'est pas."""
         while not splash.fini:
-            time.sleep(2.0)  # sleep-ok: cadence de veille sur un processus externe
+            # L'ecran d'attente couvre la fenetre de l'app : a 2 s de cadence, il la cachait encore jusqu'a 2 s.
+            time.sleep(0.25)  # sleep-ok: cadence de veille sur un processus externe
             splash.suivi.voir_fenetre(bool(fenetres_app() - deja_ouvertes))
             if splash.suivi.fermer():
                 journaliser(f"fenetre application detectee — ecran d'attente retire (etape={splash.suivi.etape})")

@@ -29,7 +29,7 @@ const GENRES = [
   {
     genre: 'à chaud',
     motif:
-      /\bnext(\.js)?["']?\s+dev\b|\bvite(\.js)?["']?(\s|$)|webpack(-dev-server|\s+serve)|--reload\b|\bnodemon\b|electron-vite(\.js)?["']?\s+dev\b/i
+      /\bnext(\.js)?["']?\s+dev\b|\bvite(\.js)?["']?(\s|$)|webpack(-dev-server|\s+serve)|--reload\b|\bnodemon\b|electron-vite(\.js)?["']?\s+dev\b|\bdev-rapide\.mjs\b/i
   }
 ]
 
