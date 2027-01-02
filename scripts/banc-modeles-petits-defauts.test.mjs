@@ -1,7 +1,11 @@
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   DEFAUTS,
+  DEPOT,
+  GROS_JSON,
   MODELES,
   EFFORT,
   choisirDefauts,
@@ -36,6 +40,18 @@ describe('banc-modeles-petits-defauts (conv-1097)', () => {
         existe
       )
     ).toEqual(['src/main/a.test.ts'])
+  })
+
+  it('sépare les fichiers temporaires de deux essais lancés ensemble', () => {
+    expect(prompt('poids')).toMatch(/temporaires vont dans \.tmp\/.*jamais dans \/tmp/)
+  })
+
+  // Sur une seule ligne, un mot trouvé dedans par `git grep` ramène le fichier entier à l'agent.
+  it('les gros JSON du dépôt tiennent sur plusieurs lignes', () => {
+    for (const f of GROS_JSON) {
+      const lignes = readFileSync(path.join(DEPOT, f), 'utf8').split('\n')
+      expect(Math.max(...lignes.map((l) => l.length)), f).toBeLessThan(20_000)
+    }
   })
 
   it('donne au modèle le fichier et le symptôme, jamais le correctif ni le nom du test caché', () => {

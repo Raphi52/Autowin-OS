@@ -1265,6 +1265,11 @@ export function reglagesCliAutowin(hookGarde: string, hookNpm?: string): Record<
     // settings.json de l'utilisateur. Ce n'est qu'un conseil au modèle : sans effet tant que l'outil
     // n'est pas chargé (`demandeUnChantier`). https://code.claude.com/docs/en/workflows.md
     workflowSizeGuideline: 'unrestricted',
+    // RÉSULTAT DE COMMANDE AFFICHÉ EN ENTIER jusqu'ici. Au-delà, le CLI ne rend qu'un aperçu, et l'agent
+    // relance ou relit par morceaux. Sa limite d'origine (30 000) tombait juste sous la taille courante :
+    // sur 143 résultats coupés en 7 jours, 125 faisaient moins de 60 Ko.
+    // `BASH_MAX_OUTPUT_LENGTH` seul n'y change rien (CLI 2.1.358).
+    bashOutputMaxChars: 60_000,
     hooks: {
       PreToolUse: [
         {

@@ -33,6 +33,7 @@
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -46,13 +47,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { noterDuel } from './arena-duel.mjs'
 
-const DEPOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+export const DEPOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 /** Règles communes à tous les essais, mot pour mot. */
 export const REGLES = `Règles :
 - Travaille uniquement dans ce dossier. Ne commite pas, ne pousse pas.
 - N'installe aucune dépendance : node_modules est partagé avec un autre dépôt.
 - Ne modifie aucun fichier hors de src/main/.
+- Tes fichiers temporaires vont dans .tmp/ (ignoré par git), jamais dans /tmp : d'autres agents y écrivent.
 - Vérifie de façon ciblée : \`npx vitest run <fichier de test>\` (jamais toute la suite) et
   \`npx tsc --noEmit -p tsconfig.node.json --composite false\`.
 - Termine en donnant le code de sortie des tests que tu as LU.`
@@ -240,6 +242,11 @@ const git = (cwd, args, opts = {}) =>
     ...opts
   })
 
+export const GROS_JSON = [
+  'src/renderer/src/components/__corpus__/clotures-reelles.json',
+  'src/renderer/src/assets/quartier/donnees.json'
+]
+
 const TAR = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
 
 /** Copie jetable au PARENT du correctif, un seul commit, node_modules en jonction. */
@@ -252,8 +259,14 @@ export function preparer(defaut, dossier) {
   git(DEPOT, ['archive', '--format=tar', '-o', archive, `${d.correctif}^`])
   execFileSync(process.platform === 'win32' ? TAR : 'tar', ['-xf', archive, '-C', dossier])
   rmSync(archive)
+  // Fichiers du dépôt d'aujourd'hui : dans le passé rejoué, ils tiennent sur une seule ligne, et une
+  // recherche git qui la touche ramène 1,3 Mo. Ce défaut du dépôt n'est pas celui qu'on mesure.
+  for (const f of GROS_JSON)
+    if (existsSync(path.join(dossier, f))) copyFileSync(path.join(DEPOT, f), path.join(dossier, f))
   const ident = ['-c', 'user.name=banc', '-c', 'user.email=banc@local', '-c', 'core.autocrlf=false']
   git(dossier, ['init', '-q'])
+  writeFileSync(path.join(dossier, '.git', 'info', 'exclude'), '.tmp/\n')
+  mkdirSync(path.join(dossier, '.tmp'))
   git(dossier, [...ident, 'add', '-A'])
   git(dossier, [...ident, 'commit', '-q', '-m', 'base'])
   const nm = path.join(dossier, 'node_modules')

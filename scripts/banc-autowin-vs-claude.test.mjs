@@ -30,6 +30,27 @@ describe('banc-autowin-vs-claude', () => {
     expect(r.outils).toEqual({ Bash: 2 })
   })
 
+  it('dit où part ce que l’agent écrit, et compte les résultats trop gros', () => {
+    const bloc = (type, b) => ({ t: 0, e: { type, message: { content: [b] } } })
+    const { ecrit } = lireFlux([
+      bloc('assistant', { type: 'text', text: 'abcd' }),
+      bloc('assistant', { type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'ls' } }),
+      bloc('user', {
+        type: 'tool_result',
+        tool_use_id: 'a',
+        content: '<persisted-output>\nOutput too large (1.3MB).'
+      })
+    ])
+    expect(ecrit).toEqual({ commandes: 16, texte: 4, gestes: 1, debordements: 1 })
+    const essai = { defaut: 'd', camp: 'claude', jetonsSortie: 10, ecrit }
+    const usage = { output_tokens_details: { thinking_tokens: 3 } }
+    expect(bilan([{ ...essai, usage }]).camps.claude.ecrit).toEqual({
+      jetons: 10,
+      reflexion: 3,
+      ...ecrit
+    })
+  })
+
   it('compare défaut par défaut : un seul défaut très long ne décide pas', () => {
     const e = (defaut, camp, dureeMs) => ({
       defaut,
