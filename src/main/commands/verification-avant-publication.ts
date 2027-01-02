@@ -37,6 +37,7 @@ import {
 } from '../verify/envoi-allege'
 import { declareVitest, dossierDeTests, parDossierDeTests } from '../verify/projet-de-tests'
 import { contenuTeste, noterSuiteVerte, suiteDejaVerte } from '../verify/suites-deja-vertes'
+import { rougesDuLot } from '../verify/rouges-du-lot'
 import { testsCiblesDuProjet } from '../verify/tests-cibles-du-projet'
 import { verdictDUneCoupure } from '../verify/tests-coupes'
 import { controleANoter, vientDeLotsOuverts } from '../orchestration/controle-d-un-lot'
@@ -175,7 +176,11 @@ async function suiteDuProjet(
   duLot?: readonly string[]
 ): Promise<VerificationAvantPublication | undefined> {
   if (declareVitest(repo) || !decideVerifyCommand(repo).allowed) return undefined
-  const cibles = duLot && (await testsCiblesDuProjet(bus, repo, duLot))
+  const cibles =
+    duLot &&
+    (await testsCiblesDuProjet(bus, repo, duLot, undefined, (echec, sinon) =>
+      rougesDuLot({ bus, repo, fichiers: duLot, echec, sinon })
+    ))
   if (cibles) return cibles
   const contenu = await contenuTeste(repo)
   const commande = suiteDejaVerte(contenu)

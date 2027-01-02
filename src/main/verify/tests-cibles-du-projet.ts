@@ -31,6 +31,8 @@ interface Rapport {
   enEchec: string[]
 }
 
+type EchecDesTests = Extract<VerificationAvantPublication, { statut: 'echec' }>
+
 const chemins = (valeur: unknown): string[] =>
   Array.isArray(valeur)
     ? valeur.filter((v): v is string => typeof v === 'string').map((v) => v.replaceAll('\\', '/'))
@@ -63,7 +65,12 @@ export async function testsCiblesDuProjet(
   repo: string,
   fichiers: readonly string[],
   /** La suite de fin de plan passe les siennes. */
-  plafond: PlafondParSilence = bornesALEntreeDUnLot()
+  plafond: PlafondParSilence = bornesALEntreeDUnLot(),
+  /** À qui imputer des rouges NOMMÉS ; `sinon` = le verdict sans eux. Absent, tout rouge refuse. */
+  imputer?: (
+    echec: EchecDesTests,
+    sinon: VerificationAvantPublication
+  ) => Promise<VerificationAvantPublication>
 ): Promise<VerificationAvantPublication | undefined> {
   if (!scriptsDeclares(repo)?.[SCRIPT_DES_TESTS_CIBLES]?.trim()) return undefined
   const commande = `npm run ${SCRIPT_DES_TESTS_CIBLES}`
@@ -85,7 +92,7 @@ export async function testsCiblesDuProjet(
     )
     if (!mesure.allowed)
       return { statut: 'non-verifie', raison: mesure.reason ?? 'tests ciblés indisponibles' }
-    const echec = (detail: string, testsEnEchec: string[]): VerificationAvantPublication => ({
+    const echec = (detail: string, testsEnEchec: string[]): EchecDesTests => ({
       statut: 'echec',
       commande,
       detail,
@@ -104,12 +111,15 @@ export async function testsCiblesDuProjet(
       })
     if (!mesure.ok || rapport?.enEchec.length) {
       const rouges = rapport?.enEchec ?? []
-      return echec(
+      const refus = echec(
         rouges.length
           ? `test(s) ciblé(s) en échec : ${rouges.join(', ')}`
           : `code de sortie ${mesure.exitCode}`,
         rouges
       )
+      return rapport && rouges.length && imputer
+        ? await imputer(refus, verdict(commande, repo, fichiers, rapport))
+        : refus
     }
     if (!rapport)
       return {
