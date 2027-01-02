@@ -32,6 +32,9 @@ import type { FinalizeResult } from './worktree-manager'
 import type { WorktreePublicationState } from './worktree-run-state'
 import { poserLaFusionDuRun, type ControleDeLaFusionDuRun } from './controle-de-la-fusion-du-run'
 
+/** L'identifiant nul de git : ne vaut l'arbre d'aucune fusion. */
+const AUCUN_ARBRE_CONTROLE = '0'.repeat(40)
+
 /**
  * UN RUN ARRÊTÉ PAR LE MUR DE QUOTA N'EST PAS UN RUN REFUSÉ. Sa reprise rouvre CETTE copie
  * (`resumeExisting`) : libérée, elle rendrait « copie durable absente » et la reprise échouerait. Il garde
@@ -403,6 +406,10 @@ export class FinalisationDesRuns {
       return { outcome: 'blocked', agentId: runId, reason, files, detail }
     }
     if (controle?.etat === 'vert') options = { ...options, arbreControle: controle.arbre }
+    // `finalize` garde le refus et son adresse d'attente. Si les fichiers se libèrent juste avant lui, un
+    // arbre qu'aucune fusion ne donne l'empêche d'entrer sans contrôle : refus passager, donc repris.
+    if (controle?.etat === 'fichiers-occupes')
+      options = { ...options, arbreControle: AUCUN_ARBRE_CONTROLE }
     return this.ecrireLaFusion(runId, options)
   }
 

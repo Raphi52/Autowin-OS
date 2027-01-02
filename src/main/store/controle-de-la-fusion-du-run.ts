@@ -1,10 +1,9 @@
-import { existsSync, rmSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync } from 'node:fs'
 import { execFileHorsFil } from '../gel/execution-hors-fil'
 import { ouvrirCopieDeBase, type CopieDeBase } from '../git/comparaison-a-la-base'
 import type { TravailPose } from '../git/entree-groupee'
-import { estUnPassageDePorte } from '../orchestration/garder-un-essai'
-import type { VerificationAvantPublication } from '../runs/run-autoclose'
+import { arbreDeLaCopie, estUnPassageDePorte } from '../orchestration/garder-un-essai'
+import { parsePorcelainPaths, type VerificationAvantPublication } from '../runs/run-autoclose'
 import { controlerAvantPublication } from '../verify/controles-de-publication'
 import { seuleDocumentationNonTestee } from '../verify/documentation-non-testee'
 import { typerCeQuiPart, type Typeur } from '../verify/typage-avant-publication'
@@ -46,6 +45,8 @@ export type IssueDuControleDeFusion =
   /** Rien à contrôler : aucun apport, ou fusion en conflit (`finalize` le dira lui-même). */
   | { etat: 'sans-controle' }
   | { etat: 'vert'; arbre: string }
+  /** Des fichiers visés sont modifiés sans commit dans la base : `finalize` refusera, contrôler serait perdu. */
+  | { etat: 'fichiers-occupes' }
   | {
       etat: 'bloque'
       reason: 'fusion-rouge' | 'controle-indisponible' | 'base-in-progress'
@@ -132,14 +133,8 @@ export async function controlerLaFusionDuRun(entree: {
       base = (await gitHorsFil(['rev-parse', '--verify', 'HEAD^{commit}'], entree.repo)).trim()
       arbre = await arbreFusionne(entree.repo, base, photo, entree.conflictStrategy)
       if (!arbre) return { etat: 'sans-controle' }
-      fichiers = (
-        await gitHorsFil(
-          ['diff-tree', '-r', '-z', '--name-only', '--no-renames', base, arbre],
-          entree.repo
-        )
-      )
-        .split('\0')
-        .filter(Boolean)
+      fichiers = await fichiersChanges(entree.repo, base, arbre)
+      if (await desFichiersSontOccupes(entree.repo, fichiers)) return { etat: 'fichiers-occupes' }
     } catch (erreur) {
       return indisponible(`fusion simulée impossible : ${messageDe(erreur)}`)
     }
@@ -208,7 +203,34 @@ async function issueSiLeVertVautEncore(
   }
 }
 
-/** Pose à blanc le travail d'un run sur `tete`, pour l'entrée groupée ; `undefined` : rien à poser, ou conflit. */
+async function fichiersChanges(repo: string, base: string, arbre: string): Promise<string[]> {
+  const sortie = await gitHorsFil(
+    ['diff-tree', '-r', '-z', '--name-only', '--no-renames', base, arbre],
+    repo
+  )
+  return sortie.split('\0').filter(Boolean)
+}
+
+/**
+ * La question de `blockingDirtyFiles` (`finalize`), posée AVANT le contrôle : posée après, un refus certain
+ * coûtait un contrôle entier, qui tenait la file de tout le projet.
+ */
+async function desFichiersSontOccupes(repo: string, fichiers: string[]): Promise<boolean> {
+  if (fichiers.length === 0) return false
+  const occupes = new Set(
+    parsePorcelainPaths(
+      await gitHorsFil(['status', '--porcelain=v1', '-z', '--untracked-files=all'], repo, {
+        GIT_OPTIONAL_LOCKS: '0'
+      })
+    )
+  )
+  return fichiers.some((fichier) => occupes.has(fichier))
+}
+
+/**
+ * Pose à blanc le travail d'un run sur `tete`, pour l'entrée groupée ; `undefined` : rien à poser, conflit, ou
+ * fichiers occupés dans la base (il passe seul, et son refus ne coûte aucun contrôle au groupe).
+ */
 export async function poserLaFusionDuRun(entree: {
   repo: string
   copie: string
@@ -220,13 +242,15 @@ export async function poserLaFusionDuRun(entree: {
   const photo = await photographierLaCopie(repo, copie, runId)
   const arbre = photo && (await arbreFusionne(repo, tete, photo, conflictStrategy))
   if (!photo || !arbre) return undefined
+  if (await desFichiersSontOccupes(repo, await fichiersChanges(repo, tete, arbre))) return undefined
   const empreinte = (await gitHorsFil(['rev-parse', `${photo}^{tree}`], repo)).trim()
   return { arbre, parent: photo, empreinte }
 }
 
 /**
  * Le commit qu'aura la copie quand `finalize` la committera (`add -A`, comme `commitCopyIfDirty`),
- * calculé dans un index À PART : ni l'index ni les fichiers de la copie ne bougent.
+ * calculé sur une COPIE de son index : ni l'index ni les fichiers de la copie ne bougent, et git ne relit
+ * que ce qui a changé (parti d'un index neuf, il relisait tout et dépassait son délai).
  */
 async function photographierLaCopie(
   repo: string,
@@ -241,29 +265,17 @@ async function photographierLaCopie(
     return recuperation.trim() || undefined
   }
   const tete = (await gitHorsFil(['rev-parse', '--verify', 'HEAD^{commit}'], copie)).trim()
-  const index = resolve(
-    copie,
-    (
-      await gitHorsFil(['rev-parse', '--git-path', `index-controle-fusion-${process.pid}`], copie)
-    ).trim()
+  const arbre = await arbreDeLaCopie(copie, (args, cwd, options) =>
+    gitHorsFil(args, cwd, options?.env)
   )
-  const env = { GIT_INDEX_FILE: index }
-  try {
-    await gitHorsFil(['read-tree', tete], copie, env)
-    await gitHorsFil(['add', '-A'], copie, env)
-    const arbre = (await gitHorsFil(['write-tree'], copie, env)).trim()
-    const arbreDeTete = (await gitHorsFil(['rev-parse', `${tete}^{tree}`], copie)).trim()
-    if (arbre === arbreDeTete) return tete
-    return (
-      await gitHorsFil(
-        ['commit-tree', arbre, '-p', tete, '-m', 'contrôle de la fusion du run'],
-        copie
-      )
-    ).trim()
-  } finally {
-    rmSync(index, { force: true })
-    rmSync(`${index}.lock`, { force: true })
-  }
+  const arbreDeTete = (await gitHorsFil(['rev-parse', `${tete}^{tree}`], copie)).trim()
+  if (arbre === arbreDeTete) return tete
+  return (
+    await gitHorsFil(
+      ['commit-tree', arbre, '-p', tete, '-m', 'contrôle de la fusion du run'],
+      copie
+    )
+  ).trim()
 }
 
 /** L'arbre de la fusion, sans rien écrire ; `undefined` = conflit (git rend le code 1). */

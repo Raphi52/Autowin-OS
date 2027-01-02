@@ -123,6 +123,34 @@ describe('fin de run : la fusion avec la base actuelle est contrôlée avant d�
     expect(git(copie, 'status', '--porcelain')).toBe('?? run.txt')
   })
 
+  /**
+   * Partie d'un index neuf, la photo relisait tous les fichiers de la copie : plus de 280 s sur un disque
+   * chargé, contre 10 s, donc coupée à 120 s à chaque essai. `skip-worktree` ne vit que dans l'index de la
+   * copie : le fichier ainsi marqué dit lequel des deux a servi.
+   */
+  it('la photo repart de l’index de la copie, qui évite de relire tous ses fichiers', async () => {
+    const repo = tempRepo()
+    commit(repo, 'marque.txt', 'version de la base\n')
+    const copie = vraiGestionnaire(repo).acquire('run-a')
+    git(copie, 'update-index', '--skip-worktree', 'marque.txt')
+    writeFileSync(join(copie, 'marque.txt'), 'réglage laissé hors du travail\n')
+    writeFileSync(join(copie, 'run.txt'), 'travail du run\n')
+    const vus: string[][] = []
+
+    const issue = await controlerLaFusionDuRun({
+      repo,
+      copie,
+      runId: 'run-a',
+      controler: async ({ fichiers }) => {
+        vus.push(fichiers)
+        return { statut: 'vert' }
+      }
+    })
+
+    expect(issue).toMatchObject({ etat: 'vert' })
+    expect(vus).toEqual([['run.txt']])
+  })
+
   it('rouge : la base ne bouge pas, la copie reste, et la cause n’est PAS relancée', async () => {
     const b = banc(async () => ({ statut: 'rouge', detail: 'tests rouges (banc) : x.test.ts' }))
     const main = git(b.repo, 'rev-parse', 'main')
@@ -146,6 +174,20 @@ describe('fin de run : la fusion avec la base actuelle est contrôlée avant d�
     expect(git(b.repo, 'rev-parse', 'main^{tree}')).toBe(b.controles[0].arbre)
     expect(lireLF(join(b.repo, 'run.txt'))).toBe('travail du run\n')
     expect(lireLF(join(b.repo, 'autre.txt'))).toBe('entré après la copie\n')
+  })
+
+  it('fichier visé modifié sans commit dans la base : refus nommé, sans lancer aucun contrôle', async () => {
+    const b = banc(async () => ({ statut: 'vert' }))
+    const main = git(b.repo, 'rev-parse', 'main')
+    writeFileSync(join(b.repo, 'run.txt'), 'travail en cours d’un autre fil\n')
+
+    const refus = await b.co.endAsync('run-a')
+
+    expect(refus).toMatchObject({ outcome: 'blocked', reason: 'base-dirty', files: ['run.txt'] })
+    // Le travail reste joignable, et la base n'a pas bougé.
+    expect(refus).toHaveProperty('stagedRef')
+    expect(b.controles).toEqual([])
+    expect(git(b.repo, 'rev-parse', 'main')).toBe(main)
   })
 
   it('la base avance pendant le contrôle : recontrôlée, et c’est le second arbre qui entre', async () => {
