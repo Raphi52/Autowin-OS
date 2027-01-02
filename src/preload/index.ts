@@ -866,6 +866,8 @@ const api = {
     ipcRenderer.invoke('os:providerMode:set', provider, mode),
   setProviderFastMode: (provider: string, fastMode: boolean): Promise<ProviderState> =>
     ipcRenderer.invoke('os:providerFastMode:set', provider, fastMode),
+  setProviderReveil: (provider: string, actif: boolean): Promise<unknown> =>
+    ipcRenderer.invoke('os:providerReveil:set', provider, actif),
   promptTraceSummary: (): Promise<NativePreflightTrace[]> =>
     ipcRenderer.invoke('os:promptTraceSummary'),
   authorizeDiagnostics: (): Promise<string | null> => ipcRenderer.invoke('os:authorizeDiagnostics'),

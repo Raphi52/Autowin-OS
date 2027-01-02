@@ -158,6 +158,7 @@ export type RaisonDeRepriseManuelle =
   | 'hors-du-chat'
   | 'branche'
   | 'relais-possible'
+  | 'reveil-coupe'
 
 /**
  * Où en est un fil coupé par le quota. `reprendA` : l'instant du départ, marge comprise. Décidé côté

@@ -592,6 +592,7 @@ interface ChatApi {
     mode: 'active' | 'standby'
   ) => Promise<{ mode: 'active' | 'standby' }>
   setProviderFastMode: (provider: string, fastMode: boolean) => Promise<ProviderState>
+  setProviderReveil: (provider: string, actif: boolean) => Promise<unknown>
   promptTraceSummary: () => Promise<NativePreflightTrace[]>
   authorizeDiagnostics: () => Promise<string | null>
   promptTracesGlobal: (capability: string) => Promise<NativePreflightTrace[]>

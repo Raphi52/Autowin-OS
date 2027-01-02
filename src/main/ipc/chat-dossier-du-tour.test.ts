@@ -73,7 +73,8 @@ function monter(provider = 'codex') {
         executionWorkspace: depot,
         waitUntilReady: async () => {},
         roles: { getBinding: () => ({ provider }), all: () => ({}) },
-        registry: { send: envoyer }
+        registry: { send: envoyer },
+        autoCloseEnabled: () => true
       }
     } as never,
     { avisAvantTour: { annoncer }, reglageCopieParFil: () => reglage } as never

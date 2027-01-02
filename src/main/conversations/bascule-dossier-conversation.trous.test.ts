@@ -199,6 +199,7 @@ describe('préparer le dossier d’un tour', () => {
       fil: {},
       depotPartage: DEPOT,
       actif: true,
+      publicationAuto: true,
       ouvrirCopie,
       passer: (copie) => void passes.push(copie),
       revenir,

@@ -234,9 +234,19 @@ export function registerProvidersIpc({
       )
     ]
   }
-  ipcMain.handle('os:providerStatus', (event) => {
+  ipcMain.handle('os:providerStatus', async (event) => {
     assertTrustedRendererSender(event, 'Provider status')
-    return lireStatuts()
+    return (await lireStatuts()).map((statut) => ({
+      ...statut,
+      reveilApresQuota: providerStateStore.reveilApresQuotaActif(statut.provider)
+    }))
+  })
+  ipcMain.handle('os:providerReveil:set', (event, provider: unknown, actif: unknown) => {
+    assertTrustedRendererSender(event, 'Réveil après quota')
+    return providerStateStore.setReveilApresQuota(
+      fournisseurRoute(provider),
+      guardBoolean(actif, 'actif')
+    )
   })
   ipcMain.handle('os:providerMode:set', (event, provider: unknown, mode: unknown) => {
     assertTrustedRendererSender(event, 'Provider mode')

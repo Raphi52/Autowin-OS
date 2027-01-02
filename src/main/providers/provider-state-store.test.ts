@@ -17,6 +17,21 @@ afterEach(() => {
 })
 
 describe('ProviderStateStore', () => {
+  it('coupe le réveil après la limite pour UN modèle IA, sans toucher les autres, et survit à la relecture', () => {
+    const { path } = fixture()
+    const store = new ProviderStateStore(path)
+    expect(store.reveilApresQuotaActif('claude')).toBe(true)
+    store.setMode('codex', 'standby')
+    store.setReveilApresQuota('claude', false)
+    const relu = new ProviderStateStore(path)
+    expect(relu.reveilApresQuotaActif('claude')).toBe(false)
+    expect(relu.reveilApresQuotaActif('codex')).toBe(true)
+    expect(relu.get('codex').mode).toBe('standby')
+    expect(relu.reveilApresQuotaActif(undefined)).toBe(true)
+    relu.setReveilApresQuota('claude', true)
+    expect(new ProviderStateStore(path).get('claude')).toEqual({ mode: 'active' })
+  })
+
   it('refuse un chemin implicite pour ne jamais fuiter entre profils Electron', () => {
     expect(() => new ProviderStateStore()).toThrow('Chemin du store provider requis.')
   })

@@ -224,6 +224,10 @@ export const TEXTES_FR = {
   'routeur.vitesse.codex': 'Avec Fast, ChatGPT peut consommer plus de quota.',
   'routeur.vitesse.claude': 'Avec Fast, Claude utilise des crédits payants hors abonnement.',
   'routeur.vitesse.nonConfirmee': 'Préférence de vitesse non confirmée.',
+  'routeur.reveil.actif': 'Reprise auto après limite : oui',
+  'routeur.reveil.coupe': 'Reprise auto après limite : non',
+  'routeur.reveil.aide':
+    'Oui : un travail coupé par la limite d’usage de ce modèle repart seul quand elle se lève. Non : il attend ton clic « Reprendre ».',
   'routeur.actionImpossible': 'Action impossible : {raison}',
   'routeur.comptes': 'Comptes Claude',
   'routeur.retirer': 'Retirer {nom}',
@@ -541,6 +545,10 @@ export const TEXTES_EN: Record<CleSettings, string> = {
   'routeur.vitesse.codex': 'Fast may use more of your ChatGPT allowance.',
   'routeur.vitesse.claude': 'Fast uses paid credits outside your Claude subscription.',
   'routeur.vitesse.nonConfirmee': 'Speed preference could not be confirmed.',
+  'routeur.reveil.actif': 'Auto-resume after limit: on',
+  'routeur.reveil.coupe': 'Auto-resume after limit: off',
+  'routeur.reveil.aide':
+    'On: work cut off by this model’s usage limit restarts by itself when the limit lifts. Off: it waits for your “Resume” click.',
   'routeur.actionImpossible': 'Action not possible: {raison}',
   'routeur.comptes': 'Claude accounts',
   'routeur.retirer': 'Remove {nom}',

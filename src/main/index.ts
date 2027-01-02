@@ -213,6 +213,7 @@ import {
   admitLiveReattachment,
   electStartupOrchestrationResumes,
   repriseAutoRetenueParQuota,
+  providerDuMurDeQuota,
   type OrchestrationRunState
 } from './runs/orchestration-state'
 import {
@@ -2673,6 +2674,16 @@ app.whenReady().then(async () => {
       if (state.conversationId) suiviDuPlan.repriseEnFile(state.conversationId, state.turnId)
       return false
     }
+    // Réveil coupé par l'utilisateur pour ce modèle IA (page Routeur) : le run coupé par sa limite
+    // attend « Reprendre », même au démarrage.
+    if (state.quotaWall && !providerStateStore.reveilApresQuotaActif(providerDuMurDeQuota(state))) {
+      console.warn(
+        '[resume-orchestration]',
+        state.runId,
+        '-> réveil après quota coupé pour ce modèle IA'
+      )
+      return false
+    }
     const publication = publishedWorktreeProofForResume(state.runId, worktreeActivityAtStartup)
     const tourDuRun = state.conversationId
       ? os.conversations
@@ -2834,9 +2845,12 @@ app.whenReady().then(async () => {
     mettreEnFile,
     relancer: (state) => relaunchResumableRun(state),
     cibleLibre: async () => (await os.registry.comptesLibres()) > 0,
+    reveilAutorise: (state) =>
+      providerStateStore.reveilApresQuotaActif(providerDuMurDeQuota(state)),
     journal: (message) => console.warn('[resume-orchestration]', message)
   })
   os.onMurDeQuota(() => reveilApresQuota.replanifier())
+  providerStateStore.quandReveilChange(() => reveilApresQuota.replanifier())
   reveilApresQuota.replanifier()
   ipcMain.handle('runs:resumeAll', (event) => {
     assertTrustedRendererSender(event, 'Reprendre tout')

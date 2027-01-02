@@ -39,6 +39,8 @@ export interface ProviderStatus {
   testable: boolean
   detail?: string
   lastCheckedAt?: number
+  /** Réveil après la limite d'usage permis pour ce modèle IA (réglage de la page Routeur). */
+  reveilApresQuota?: boolean
 }
 
 function preference(
