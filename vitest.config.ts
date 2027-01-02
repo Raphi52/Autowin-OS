@@ -188,6 +188,8 @@ const GIT_LOURDS = [
   // Joues a trois, leur pire cas prenait plus des trois quarts de son delai (55 s sur 60, 78 s sur 90) ;
   // seul, le premier tombe a 20 s (2026-12-28). Les treize autres suites longues mesurees gardaient de la marge.
   'src/main/git/photo-du-code.test.ts',
+  // Un vrai dépôt et sa copie par cas, face à la vraie garde lancée comme le CLI la lance.
+  'src/main/copies/brouillons-a-poser.test.ts',
   'src/main/git/avance-des-lots.test.ts',
   // Un vrai historique local par projet créé.
   'src/main/projets/naissance-du-projet.test.ts',

@@ -1,3 +1,4 @@
+import { envDesBrouillonsAPoser } from '../copies/brouillons-a-poser'
 import { abortFailure } from './abort-diagnostic'
 import { ProviderCallError } from './types'
 import { confirmerFastResponses, droitFast, porteeRefusFast, type DroitFast } from './fast-mode'
@@ -937,6 +938,7 @@ async function executerCodex(
       env: {
         ...env,
         ...(opts.conversationId?.trim() ? { AUTOWIN_FIL_DU_CHAT: opts.conversationId.trim() } : {}),
+        ...envDesBrouillonsAPoser(opts.conversationId),
         ...copieALaDemande?.env
       },
       onJournalPrepared:

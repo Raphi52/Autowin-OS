@@ -1,4 +1,5 @@
 // fix-ok: cause mesurée — le hook PreToolUse (matcher Bash|PowerShell seul) ne vérifiait que git destructeur ; prod-niveau/autorite/passphrase.json passaient par Bash et Edit/Write (test rouge 3/4 : « Unexpected end of JSON input », « expected [Bash, PowerShell] to include Edit »).
+import { envDesBrouillonsAPoser } from '../copies/brouillons-a-poser'
 import { FluxClaude } from './claude-evenements'
 import { armerCopieALaDemande } from '../copies/copie-a-la-demande-app'
 import { assertArgvWithinLimit, createStreamWatchdog, killEscalate } from './watchdog'
@@ -2442,7 +2443,8 @@ export class ClaudeCliAdapter implements ProviderAdapter {
           // run », et livrerait alors autrement les messages des autres fils.
           ...(opts.conversationId?.trim()
             ? { AUTOWIN_FIL_DU_CHAT: opts.conversationId.trim() }
-            : {})
+            : {}),
+          ...envDesBrouillonsAPoser(opts.conversationId)
         },
         execution?.agentEnv
       )

@@ -33,6 +33,9 @@
  * (checkout, commit…), une écriture à travers un lien de la copie (`node_modules`, relié au dépôt :
  * c'est la garde npm qui le protège), une commande coupée par Grok au-delà de 128 Kio.
  *
+ * UNE SEULE EXCEPTION (`poseDeBrouillons`) : pendant un tour de réparation, remplacer un brouillon intact du
+ * même fil par la version de sa copie, sans quoi la porte le refuserait sans fin.
+ *
  * SECONDE RÈGLE, pour tout agent, dans une copie ou non (`refusALaRacineDuDisque`) : aucune entrée
  * NEUVE à la racine d'un disque (`D:\x.log`, `D:\tmp-lot9\`, `git worktree add D:\Projet-lot1`) ; de
  * même à la racine des copies de travail (`refusALaRacineDesCopies`), qui n'appartient qu'à l'app ;
@@ -52,7 +55,8 @@
  * refuser tous les outils de tous les agents.
  */
 import { spawnSync } from 'node:child_process'
-import { readFileSync, realpathSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -832,6 +836,55 @@ function ciblesDeLAppel(appel, sonde) {
   return []
 }
 
+/** Posée par l'app au lancement d'un tour de réparation (src/main/copies/brouillons-a-poser.ts). */
+export const VARIABLE_BROUILLONS_A_POSER = 'AUTOWIN_BROUILLONS_A_POSER'
+
+/** Un chemin écrit en clair : entre guillemets sans rien d'évalué, ou nu sans caractère du shell. */
+const MOT_LITTERAL = String.raw`("[^"$\`]+"|'[^']+'|[^\s"'$\`*?&|;<>(){}\\]+)`
+const COPIE_D_UN_FICHIER = new RegExp(
+  `^(?:cp|copy-item)\\s+${MOT_LITTERAL}\\s+${MOT_LITTERAL}$`,
+  'i'
+)
+
+/** Les brouillons que l'app autorise à remplacer depuis CETTE copie : chemin complet → empreinte. */
+function brouillonsAutorises(ctx, sonde) {
+  const releve = sonde.brouillons?.()
+  if (!releve?.copie || !releve.fichiers || cle(releve.copie) !== cle(ctx.copie)) return new Map()
+  return new Map(
+    Object.entries(releve.fichiers).map(([f, empreinte]) => [
+      cle(join(ctx.partage, f)),
+      { fichier: f, empreinte }
+    ])
+  )
+}
+
+/**
+ * La commande ne fait-elle QUE poser la version de la copie sur des brouillons autorisés ? Chaque morceau est
+ * un `cp <copie>/<f> <partage>/<f>` du même fichier, écrit en clair, et le brouillon est resté celui que l'app
+ * a relevé. Tout le reste (option, variable, autre commande accolée) retombe dans le refus.
+ */
+function poseDeBrouillons({ nom, cwd, commande }, ctx, autorises, sonde) {
+  if (!autorises.size || !OUTILS_SHELL.has(nom) || typeof commande !== 'string') return false
+  return commande
+    .trim()
+    .split(/\s*(?:&&|;|\r?\n)\s*/)
+    .every((morceau) => {
+      const m = COPIE_D_UN_FICHIER.exec(morceau)
+      if (!m) return false
+      const [source, cible] = [m[1], m[2]].map((mot) =>
+        cheminDuMot(mot.replace(/^(["'])(.*)\1$/, '$2'), cwd, sonde.resoudre)
+      )
+      const brouillon = cible && autorises.get(cle(cible))
+      return Boolean(
+        brouillon &&
+        source &&
+        cle(source) === cle(join(ctx.copie, brouillon.fichier)) &&
+        sonde.empreinte(source) &&
+        sonde.empreinte(cible) === brouillon.empreinte
+      )
+    })
+}
+
 export function refusEcritureHorsCopie(entree, sonde) {
   const appel = appelDe(entree)
   if (!appel) return undefined
@@ -844,12 +897,17 @@ export function refusEcritureHorsCopie(entree, sonde) {
   const cibles = ciblesDeLAppel(appel, sonde)
   const fautive = cibles.find((c) => interdit(c, ctx, sonde))
   if (!fautive) return undefined
+  const autorises = brouillonsAutorises(ctx, sonde)
+  if (poseDeBrouillons(appel, ctx, autorises, sonde)) return undefined
   const dansLaCopie = join(ctx.copie, relative(ctx.partage, fautive))
   return (
     `Refusé : ce fil travaille dans sa copie ${ctx.copie}, et cette écriture viserait ${fautive}, dans le dossier partagé ${ctx.partage}. ` +
     "L'app tourne depuis ce dossier : le travail d'un fil n'y entre que par la porte de fin de tour (« Garder »), jamais par une écriture directe. " +
     `Écris dans ta copie à la place (${dansLaCopie}) ; la porte le fera entrer. ` +
-    `Seules les données de l'app (${join(ctx.partage, DONNEES_APP)}) restent ouvertes en écriture.`
+    `Seules les données de l'app (${join(ctx.partage, DONNEES_APP)}) restent ouvertes en écriture.` +
+    (autorises.size
+      ? ` Exception de cette réparation, un \`cp\` par fichier et rien d'autre dans la commande, pour ces brouillons de ton fil s'ils n'ont pas bougé : ${[...autorises.values()].map((b) => b.fichier).join(', ')}.`
+      : '')
   )
 }
 
@@ -1421,6 +1479,23 @@ export const sondeSysteme = {
     }
   },
   resoudre: (base, relatif) => resolve(cheminWindows(base), cheminWindows(relatif)),
+  /** Ce que l'app a relevé au lancement ; `undefined` hors d'un tour de réparation. */
+  brouillons() {
+    try {
+      return JSON.parse(process.env[VARIABLE_BROUILLONS_A_POSER] ?? '')
+    } catch {
+      return undefined
+    }
+  },
+  /** sha256 d'un fichier ordinaire ; `undefined` s'il manque ou si c'est un lien. */
+  empreinte(chemin) {
+    try {
+      if (!lstatSync(chemin).isFile()) return undefined
+      return createHash('sha256').update(readFileSync(chemin)).digest('hex')
+    } catch {
+      return undefined
+    }
+  },
   /** Le dossier personnel, que `~`, `$HOME` ou `$env:USERPROFILE` désignent dans un appel. */
   maison: homedir(),
   git(dossier) {

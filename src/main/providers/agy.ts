@@ -8,6 +8,7 @@
  * Les événements intermédiaires n'ont pas pu être mesurés sans connexion : ils sont lus de façon
  * tolérante (tout champ texte connu), et c'est `result.response` qui fait foi en fin de tour.
  */
+import { envDesBrouillonsAPoser } from '../copies/brouillons-a-poser'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -1203,6 +1204,7 @@ export class AgyAdapter implements ProviderAdapter {
       ...process.env,
       ...envDuCoffre('agy'),
       ...(opts.conversationId?.trim() ? { AUTOWIN_FIL_DU_CHAT: opts.conversationId.trim() } : {}),
+      ...envDesBrouillonsAPoser(opts.conversationId),
       ...opts.execution?.agentEnv,
       ...NON_INTERACTIVE_ENV,
       ...copieALaDemande.env,

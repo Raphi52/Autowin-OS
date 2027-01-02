@@ -51,6 +51,7 @@ import { photographierLeCode } from '../git/photo-du-code'
 import { noterLaDemandeFinie } from '../copies/demande-finie'
 import { cleDuProjet } from '../git/file-par-projet'
 import { inscrireCopieALaDemande } from '../copies/copie-a-la-demande-app'
+import { ouvrirLesBrouillonsAPoser } from '../copies/brouillons-a-poser'
 import { engagerLEnvoi, type DebutDuTour } from '../copies/copie-de-tache'
 import { suivreLesGestes } from '../activity/gestes-en-direct'
 import { join } from 'node:path'
@@ -320,7 +321,17 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
           : () => undefined
       if (args[5]?.background) enArrierePlan.add(conversationId)
       try {
-        const resultat = await lancerTour(...args)
+        // Une réparation remplace les restes du fil dans le dossier partagé : la garde n'accepte que ceux-là.
+        const copieDuFil = os.conversations.get(conversationId)?.copieDuFil
+        const fermerLesBrouillons =
+          copieDuFil && estUneReparationDuRefus(args[1].findLast((m) => m.role === 'user')?.content)
+            ? await ouvrirLesBrouillonsAPoser({
+                conversationId,
+                copie: copieDuFil.chemin,
+                depot: copieDuFil.depot
+              })
+            : undefined
+        const resultat = await lancerTour(...args).finally(() => fermerLesBrouillons?.())
         const commandesDuTour = gestesDuTour?.commandes() ?? []
         // Avant toute décision d'envoi : elle dépend de la copie que porte le fil.
         await noterLaCopieDejaOuverte(conversationId)
