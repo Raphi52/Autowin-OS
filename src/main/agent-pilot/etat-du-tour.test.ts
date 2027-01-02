@@ -112,6 +112,7 @@ const attendu = {
   iterationNatif: 0,
   appelNatifIndex: 0,
   gesteDansLAppel: false,
+  orientationsRelues: 1_234_567,
   texteDepuisLeDernierGeste: '',
   replisNatifsDits: new Set<string>(),
   basculesDites: new Set<string>(),

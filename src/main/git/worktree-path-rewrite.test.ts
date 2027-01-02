@@ -141,8 +141,10 @@ describe('câblage — l’alignement a lieu APRÈS le verdict de fusion', () =>
     // Un run vert dont la fusion CONFLICTE ne doit pas voir ses chemins reecrits vers la base.
     expect(source).toContain("=== 'merged'")
     expect(source).toMatch(
-      /const finalized = this\.deps\.worktrees\?\.endAsync\s*\? await this\.deps\.worktrees\.endAsync\(runId, finalizeOptions\)\s*: this\.deps\.worktrees\?\.end\?\.\(runId, finalizeOptions\)/
+      /\bfinalized = this\.deps\.worktrees\?\.endAsync\s*\? await this\.deps\.worktrees\.endAsync\(runId, finalizeOptions\)\s*: this\.deps\.worktrees\?\.end\?\.\(runId, finalizeOptions\)/
     )
+    // Aucune autre valeur ne lui est donnée : le retour de la fin reste la seule source du verdict.
+    expect(source.match(/\bfinalized = /g)).toHaveLength(1)
   })
 
   it('le rapport rendu est MUTÉ (réassigner la variable ne changerait pas la valeur retournée)', () => {

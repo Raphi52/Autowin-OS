@@ -92,6 +92,14 @@ function aUneValeurDeSecours(texte: string, positionApresNom: number): boolean {
   return false
 }
 
+const textes = new Map<string, string>()
+/** Chaque fichier se lit une fois : les deux controles du depot parcourent les memes. */
+function lire(fichier: string): string {
+  const texte = textes.get(fichier) ?? readFileSync(fichier, 'utf8')
+  textes.set(fichier, texte)
+  return texte
+}
+
 export function analyseVariablesCss(fichiers: string[]): {
   definies: Set<string>
   usages: Map<string, Usage[]>
@@ -100,7 +108,7 @@ export function analyseVariablesCss(fichiers: string[]): {
   const usages = new Map<string, Usage[]>()
 
   for (const fichier of fichiers) {
-    const texte = readFileSync(fichier, 'utf8')
+    const texte = lire(fichier)
     const relatif = relative(RACINE, fichier).split(sep).join(posix.sep)
 
     // Declaration CSS : `--nom: valeur`.
@@ -201,6 +209,8 @@ describe('variables CSS appelees mais jamais definies', () => {
     ...fichiersSources(join(RACINE, 'src')),
     ...fichiersSources(join(RACINE, 'resources'))
   ]
+  // Lus ici, hors du delai d'un test : ce delai juge l'analyse, pas un disque sature (20 s depassees).
+  fichiers.forEach(lire)
 
   it('scanne bien les feuilles du produit', () => {
     // Garde-fou du garde-fou : si le parcours de dossiers casse, le test principal devient vert a
