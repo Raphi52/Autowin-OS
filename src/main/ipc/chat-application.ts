@@ -147,11 +147,12 @@ export function registerApplicationIpc(ctx: ContexteIpcChat): void {
     mascotteDuBureau.changerStyle(styleAffiche(lireStyleMascotte(), ctx.themeDeLaMascotte))
     return true
   })
-  // La même mascotte sur l'accueil d'un fil vide : sa vraie page, puis son humeur.
+  // La même mascotte sur l'accueil d'un fil vide : sa vraie page, puis son humeur. Le thème la
+  // recouvre comme sur le bureau (la machine pour NieR, le crabe pour les thèmes Claude).
   ipcMain.handle('os:mascotte:page', (event) => {
     assertTrustedRendererSender(event, 'Mascotte du bureau')
     return {
-      html: htmlDeMascotte(lireStyleMascotte()),
+      html: htmlDeMascotte(styleAffiche(lireStyleMascotte(), ctx.themeDeLaMascotte)),
       largeur: LARGEUR_MASCOTTE,
       hauteur: HAUTEUR_MASCOTTE
     }
@@ -162,7 +163,7 @@ export function registerApplicationIpc(ctx: ContexteIpcChat): void {
     return cssDeLAccueil(
       connue ? (humeur as HumeurAccueil) : 'eveil',
       typeof agents === 'number' && Number.isFinite(agents) ? Math.floor(agents) : 0,
-      lireStyleMascotte()
+      styleAffiche(lireStyleMascotte(), ctx.themeDeLaMascotte)
     )
   })
   ipcMain.handle('app:titlebar-symbol-color', (event, couleur: unknown) => {

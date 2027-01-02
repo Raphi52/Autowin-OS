@@ -74,8 +74,10 @@ type ReglageMascotte = {
  * `machine` : la petite machine de NieR, rendue en 3D ; c'est elle que montre le thème NieR.
  * `panda` : le panda boss (lunettes-écran, chaîne et médaillon d'or), modelé en three.js et rendu en
  *   planches, un geste par état.
+ * `claude` : le crabe pixel terracotta de Claude, dessiné en carrés SVG ; c'est lui que montrent les
+ *   thèmes Claude.
  */
-export const STYLES_MASCOTTE = ['magicien', 'basique', 'machine', 'panda'] as const
+export const STYLES_MASCOTTE = ['magicien', 'basique', 'machine', 'panda', 'claude'] as const
 export type StyleMascotte = (typeof STYLES_MASCOTTE)[number]
 export const STYLE_MASCOTTE_PAR_DEFAUT: StyleMascotte = 'magicien'
 
@@ -153,7 +155,7 @@ export function lireStyleMascotte(env: NodeJS.ProcessEnv = process.env): StyleMa
 }
 
 /**
- * Garde le style. Seuls `magicien` et `basique` sont acceptés : une valeur douteuse venue de
+ * Garde le style. Seuls ceux de `STYLES_MASCOTTE` sont acceptés : une valeur douteuse venue de
  * l'interface ne doit pas changer la mascotte. Rend `true` seulement si le fichier a changé.
  */
 export function ecrireStyleMascotte(
@@ -161,7 +163,9 @@ export function ecrireStyleMascotte(
   env: NodeJS.ProcessEnv = process.env
 ): boolean {
   if (!estUnStyleMascotte(valeur))
-    throw new Error('Style de la mascotte invalide (magicien, basique, machine ou panda attendu).')
+    throw new Error(
+      'Style de la mascotte invalide (magicien, basique, machine, panda ou claude attendu).'
+    )
   const fichier = mascotteReglageFile(env)
   if (!fichier)
     throw new Error('Dossier de données introuvable (APPDATA) : style de la mascotte non gardé.')
@@ -179,6 +183,16 @@ export function ecrireStyleMascotte(
  * le style gardé revient de lui-même — aucun « style d'avant » à mémoriser, donc rien à perdre.
  */
 export const THEME_DE_LA_MACHINE = 'nier-automata'
+
+/**
+ * LE CRABE SUIT LES THÈMES CLAUDE (demande : « pour le thème claude je veux que la mascotte soit
+ * celle de claude ») : même recouvrement que la machine, pour les deux versions du thème (sombre et
+ * claire). Le style gardé n'est pas touché.
+ */
+export const THEMES_DU_CRABE: readonly string[] = ['ninja-claude', 'vanilla-claude']
+
 export function styleAffiche(garde: StyleMascotte, theme: string | null): StyleMascotte {
-  return theme === THEME_DE_LA_MACHINE ? 'machine' : garde
+  if (theme === THEME_DE_LA_MACHINE) return 'machine'
+  if (theme && THEMES_DU_CRABE.includes(theme)) return 'claude'
+  return garde
 }

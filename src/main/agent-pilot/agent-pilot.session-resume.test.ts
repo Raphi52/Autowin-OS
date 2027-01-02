@@ -446,6 +446,7 @@ describe('chat() — un fil qui passe dans sa copie garde la session de l’outi
       fil: store.get(id),
       depotPartage: DEPOT,
       actif: true,
+      publicationAuto: true,
       ouvrirCopie: async () => ({
         ok: true,
         chemin: COPIE,

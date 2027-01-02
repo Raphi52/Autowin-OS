@@ -748,3 +748,42 @@ describe('mascotte du bureau — style panda boss', () => {
     expect(pointSurLaBille({ x: 2, y: 130 }, 'panda')).toBe(false)
   })
 })
+
+describe('mascotte du bureau — style Claude (le crabe pixel)', () => {
+  const css = (
+    etat: 'calme' | 'travail' | 'attente' | 'probleme',
+    pastille: string | null = null
+  ) => cssDeLEtat({ etat, pastille, fil: null }, 'claude')
+
+  it('la page dessine le crabe en pixels nets, sans script ni image', () => {
+    const html = htmlDeMascotte('claude')
+    expect(html).not.toMatch(/<script/iu)
+    expect(html).not.toContain('data:image')
+    expect(html).toContain('shape-rendering="crispEdges"')
+    // Deux yeux et quatre pattes, comme le vrai.
+    expect(html.match(/class="pt[^"]*"/gu)).toHaveLength(4)
+    expect(html.match(/class="oe"/gu)).toHaveLength(2)
+    expect(html).toContain('href="#fermer"')
+  })
+
+  it('chaque état a son geste, et le compte ne s’affiche que s’il y en a un', () => {
+    expect(css('calme')).toContain('body .z{display:block}')
+    expect(css('calme')).not.toContain('.n{')
+    expect(css('travail', '2')).toContain('content:"2"')
+    expect(css('travail')).toContain('body .pt')
+    expect(css('attente')).toContain('content:"✓"')
+    expect(css('probleme')).toContain('content:"!"')
+  })
+
+  it('le corps et la croix restent cliquables, le vide sous lui laisse passer', () => {
+    const g = geometrieMascotte('claude')
+    expect(pointSurLaBille({ x: g.centre.x, y: g.centre.y }, 'claude')).toBe(true)
+    expect(pointSurLaBille({ x: g.croix.x + 9, y: g.croix.y + 9 }, 'claude')).toBe(true)
+    expect(pointSurLaBille({ x: 2, y: g.hauteur - 2 }, 'claude')).toBe(false)
+  })
+
+  it('sur l’accueil, il lit comme il travaille et s’éveille sans feuille', () => {
+    expect(cssDeLAccueil('lecture', 0, 'claude')).toBe(css('travail'))
+    expect(cssDeLAccueil('eveil', 0, 'claude')).toBe('')
+  })
+})

@@ -266,7 +266,7 @@ describe('préparer le dossier d’un tour', () => {
 
 describe('l’annonce d’une copie ouverte en plein tour', () => {
   const dire = (repris?: string[], sansAuteur?: string[]): string =>
-    annonceDeCopieOuverteALaPremiereEcriture(DEPOT, COPIE, repris, sansAuteur)
+    annonceDeCopieOuverteALaPremiereEcriture(DEPOT, COPIE, true, repris, sansAuteur)
 
   it('nomme cinq fichiers au plus, compte les autres, et s’accorde', () => {
     const f = (n: number): string[] => Array.from({ length: n }, (_, i) => `f${i + 1}`)

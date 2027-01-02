@@ -54,6 +54,7 @@ import {
   PANDA_TRAVAIL
 } from './mascotte-panda-images'
 import type { StyleMascotte } from './mascotte-reglage'
+import { GEOMETRIE_DU_CRABE, htmlDuCrabe, reglesDuCrabe } from './mascotte-claude'
 import {
   LARGEUR_POPUP,
   MARGE_CARTE,
@@ -137,7 +138,9 @@ const GEOMETRIES: Record<StyleMascotte, GeometrieMascotte> = {
     centre: { x: 73, y: 78 },
     retraitCote: 8,
     croix: { x: 111, y: 4, taille: 18 }
-  }
+  },
+  // Le crabe de Claude : sa grille de 96x60 px posée au bas d'une fenêtre de 120x104 (`mascotte-claude.ts`).
+  claude: GEOMETRIE_DU_CRABE
 }
 export function geometrieMascotte(style: StyleMascotte = 'magicien'): GeometrieMascotte {
   return GEOMETRIES[style]
@@ -401,6 +404,7 @@ export function htmlDeMascotte(style: StyleMascotte = 'magicien'): string {
   if (style === 'basique') return htmlDeLaBilleBasique()
   if (style === 'machine') return htmlDeLaMachine()
   if (style === 'panda') return htmlDuPanda()
+  if (style === 'claude') return htmlDuCrabe(FRAGMENT_FERMER)
   const cx = CENTRE_BILLE.x
   const cy = CENTRE_BILLE.y
   const halo = HALO_DANS_LA_FENETRE
@@ -1027,6 +1031,7 @@ export function cssDeLEtat(etat: EtatMascotte, style: StyleMascotte = 'magicien'
   if (style === 'basique') return enFeuille(reglesDeLaBilleBasique(etat.etat, pastille))
   if (style === 'machine') return enFeuille(reglesDeLaMachine(etat.etat, pastille))
   if (style === 'panda') return enFeuille(reglesDuPanda(etat.etat, pastille))
+  if (style === 'claude') return enFeuille(reglesDuCrabe(etat.etat, pastille))
   const regles: Array<[string, string]> = reglesDuPersonnage(etat.etat, pastille)
   switch (etat.etat) {
     case 'calme':
@@ -1096,13 +1101,19 @@ export function cssDeLAccueil(
       return cssDeLEtat({ etat: 'attente', pastille: null, fil: null }, style)
     // La bille basique n'a ni bras ni grimoire : son halo qui tourne dit qu'elle est attentive. Le
     // panda non plus n'a pas de grimoire : il se penche sur son médaillon, et son éveil est son repos.
+    // Le crabe de Claude lit en trottant sur place.
     case 'lecture':
-      return style === 'basique' || style === 'panda'
+      return sansGrimoire(style)
         ? cssDeLEtat({ etat: 'travail', pastille: null, fil: null }, style)
         : enFeuille(reglesDeLAccueil('lecture'))
     case 'eveil':
-      return style === 'basique' || style === 'panda' ? '' : enFeuille(reglesDeLAccueil('eveil'))
+      return sansGrimoire(style) ? '' : enFeuille(reglesDeLAccueil('eveil'))
   }
+}
+
+/** Seul le magicien a un grimoire et ses gestes d'accueil propres. */
+function sansGrimoire(style: StyleMascotte): boolean {
+  return style === 'basique' || style === 'panda' || style === 'claude'
 }
 
 /** Chaque sélecteur préfixé par `body ` (voir `cssDeLEtat`). */
