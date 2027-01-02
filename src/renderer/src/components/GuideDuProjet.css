@@ -1,0 +1,132 @@
+/* Le guide au-dessus de la saisie : une ligne, sans cadre ; il s'ouvre vers le haut, sur le fil. */
+.guide-projet {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column-reverse;
+  margin: 4px 14px 2px;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.guide-ligne {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.guide-projet button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.guide-projet button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.guide-projet button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.guide-projet .guide-ouvrir {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-width: 0;
+  text-align: left;
+}
+.guide-ouvrir b {
+  flex: 0 0 auto;
+  color: var(--text);
+  font-weight: 600;
+}
+.guide-fait {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.guide-fait[data-echec='true'] {
+  color: var(--err);
+}
+.guide-ligne > :not(.guide-ouvrir, .guide-fait) {
+  flex: 0 0 auto;
+}
+.guide-projet .guide-main[data-a-toi='true'] {
+  color: var(--text);
+  font-weight: 600;
+}
+.guide-projet button.guide-main,
+.guide-projet .guide-lien,
+.guide-projet .guide-geste {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.guide-projet .guide-geste {
+  color: var(--text);
+  font-weight: 600;
+}
+.guide-accord {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding-bottom: 6px;
+}
+.guide-accord span {
+  overflow-wrap: anywhere;
+}
+/* Lue en entier avant d'être acceptée : elle passe à la ligne, jamais coupée. */
+.guide-accord code {
+  flex: 1 0 100%;
+  max-height: 30vh;
+  overflow: auto;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.guide-detail {
+  max-height: 40vh;
+  padding-bottom: 8px;
+  overflow-y: auto;
+}
+.guide-detail h4 {
+  margin: 6px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.guide-detail ol,
+.guide-detail ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guide-detail li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.guide-detail li[data-etat='ici'],
+.guide-detail li[data-etat='a-essayer'] {
+  color: var(--text);
+  font-weight: 600;
+}
+.guide-detail li > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.guide-detail small {
+  font-size: inherit;
+  text-align: right;
+}
+.guide-detail li[data-etat='prouve'] small {
+  color: var(--ok);
+}
+.guide-detail pre {
+  margin: 0;
+  overflow-x: auto;
+  white-space: pre-wrap;
+}

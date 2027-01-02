@@ -438,6 +438,33 @@ const api = {
     ipcRenderer.on('lancement:maj', handler)
     return () => ipcRenderer.removeListener('lancement:maj', handler)
   },
+  // Le guide au-dessus de la saisie : où en est le projet du fil, et son essai.
+  guideLire: (
+    conversationId: string
+  ): Promise<import('../shared/guide-du-projet').LectureDuGuide> =>
+    ipcRenderer.invoke('guide:lire', conversationId),
+  guideEssayer: (
+    conversationId: string,
+    accord?: string
+  ): Promise<import('../shared/guide-du-projet').EtatDeLEssai> =>
+    ipcRenderer.invoke('guide:essayer', conversationId, accord),
+  guideArreter: (
+    conversationId: string
+  ): Promise<import('../shared/guide-du-projet').EtatDeLEssai> =>
+    ipcRenderer.invoke('guide:arreter', conversationId),
+  onGuideEssai: (
+    cb: (maj: {
+      conversationId: string
+      essai: import('../shared/guide-du-projet').EtatDeLEssai
+    }) => void
+  ): (() => void) => {
+    const handler = (
+      _e: unknown,
+      maj: { conversationId: string; essai: import('../shared/guide-du-projet').EtatDeLEssai }
+    ): void => cb(maj)
+    ipcRenderer.on('guide:essai', handler)
+    return () => ipcRenderer.removeListener('guide:essai', handler)
+  },
   // Onglet « Projet » : arborescence + editeur. Chemins RELATIFS ; la racine vit cote principal.
   // `conversationId` : la racine devient le CWD de cette conversation (resolu cote principal).
   projectRoot: (conversationId?: string): Promise<string> =>

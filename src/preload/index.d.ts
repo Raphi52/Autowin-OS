@@ -262,6 +262,26 @@ interface ChatApi {
     conversationId: string
   ) => Promise<import('../shared/historique-local').HistoriqueLocalCree>
   /**
+   * Le guide au-dessus de la saisie : le chemin, la fiche et l'essai du projet du fil. `accord` est le
+   * texte que l'utilisateur vient d'accepter ; sans lui, une commande nouvelle revient en `accord`.
+   */
+  guideLire: (
+    conversationId: string
+  ) => Promise<import('../shared/guide-du-projet').LectureDuGuide>
+  guideEssayer: (
+    conversationId: string,
+    accord?: string
+  ) => Promise<import('../shared/guide-du-projet').EtatDeLEssai>
+  guideArreter: (
+    conversationId: string
+  ) => Promise<import('../shared/guide-du-projet').EtatDeLEssai>
+  onGuideEssai: (
+    cb: (maj: {
+      conversationId: string
+      essai: import('../shared/guide-du-projet').EtatDeLEssai
+    }) => void
+  ) => () => void
+  /**
    * Bouton « Lancer » (panneau Fichiers) : état, démarrage, arrêt du lancement déclaré pour le
    * dossier de la conversation, et mises à jour poussées pendant qu'il tourne.
    */

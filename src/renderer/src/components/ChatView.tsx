@@ -2068,6 +2068,12 @@ export function ChatView({
           modelChangePending={modelChangePending}
           modeleSousAgentsDuFil={modeleSousAgentsDuFil}
           navigateurOuvert={navigateurOuvert}
+          ouvrirDansLeNavigateur={ouvrirDansLeNavigateur}
+          ouvrirLesQuetes={() => {
+            setConvQuery('')
+            setVueDesFils('quetes')
+            setListeTelOuverte(true)
+          }}
           ongletDuFilOuvert={ongletDuFilOuvert}
           openRunsCount={openRunsCount}
           pagesNonVues={pagesNonVues}
