@@ -23,7 +23,9 @@ aucune preuve, il **reste** en « À vérifier » : l'utilisateur tranche alors 
 ## Procédure
 
 1. **Relis la demande visée** : le dernier message de l'utilisateur AVANT ce `/check` (pas `/check`
-   lui-même), et la réponse finale qui l'a suivi. Note ce qui a CHANGÉ (fichiers, commit, réglage)
+   lui-même), et la réponse finale qui l'a suivi. `/check « … »` (bouton « Vérifier » d'une étape du
+   panneau Quêtes) NOMME la demande, parfois coupée par « … » : retrouve dans ce fil celle qui porte
+   ces mots et vérifie celle-là, pas la dernière. Note ce qui a CHANGÉ (fichiers, commit, réglage)
    et ce qui a été PROMIS.
 2. **Classe le livrable** et choisis la preuve la moins chère qui reproduit ce que voit l'utilisateur :
    - code modifié → le test à côté du fichier touché (`x.ts` → `x.test.ts`), plus le typage si le

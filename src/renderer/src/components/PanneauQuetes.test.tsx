@@ -306,31 +306,63 @@ describe('PanneauQuetes', () => {
     expect(partie('quete-principale')?.textContent).toContain('Imports du magasin')
   })
 
-  it('sans preuve, une quête reste à vérifier, et « Vérifier » envoie /check dans son fil', async () => {
-    const commande = vi.fn(async () => ({ ok: true }))
-    Object.assign(window, { api: { quetes: lire, appCommand: commande } })
-    lire.mockResolvedValue([
-      quete('a', 'Bouton bleu', [etape('Un', 'faite'), etape('Deux', 'sans-preuve')]),
-      quete('b', 'Ancienne sans preuve', [etape('Un', 'sans-preuve'), etape('Deux', 'faite')])
-    ])
-    await afficher()
-    expect(partie('quete-principale')?.textContent).toContain('1 / 2 étapes')
-    expect(partie('quetes-finies')?.textContent).toContain('Ancienne sans preuve')
-    await cliquer(partie('quete-principale'), 'Vérifier')
-    expect(commande).toHaveBeenCalledWith('chat_send', {
-      conversationId: 'conv-1',
-      message: '/check'
+  describe('vérifier', () => {
+    let commande: ReturnType<typeof vi.fn<() => Promise<{ ok: boolean; error?: string }>>>
+    beforeEach(() => {
+      commande = vi.fn(async () => ({ ok: true }))
+      Object.assign(window, { api: { quetes: lire, appCommand: commande } })
     })
-  })
 
-  it('« Vérifier » n’est pas offert quand le fil est passé à une autre demande', async () => {
-    lire.mockResolvedValue([
-      quete('a', 'Laissée derrière', [etape('Un', 'sans-preuve')]),
-      quete('b', 'Suivante', [etape('Deux', 'faite', { quand: MAINTENANT - MIN })])
-    ])
-    await afficher()
-    expect(partie('quete-principale')?.textContent).toContain('Laissée derrière')
-    expect(partie('quete-principale')?.querySelector('.quete-lancer')).toBeNull()
+    it('sans preuve, une quête reste à vérifier, et « Vérifier » envoie /check dans son fil', async () => {
+      lire.mockResolvedValue([
+        quete('a', 'Bouton bleu', [etape('Un', 'faite'), etape('Deux', 'sans-preuve')]),
+        quete('b', 'Ancienne sans preuve', [etape('Un', 'sans-preuve'), etape('Deux', 'faite')])
+      ])
+      await afficher()
+      expect(partie('quete-principale')?.textContent).toContain('1 / 2 étapes')
+      expect(partie('quetes-finies')?.textContent).toContain('Ancienne sans preuve')
+      await cliquer(partie('quete-principale'), 'Vérifier')
+      expect(commande).toHaveBeenCalledWith('chat_send', {
+        conversationId: 'conv-1',
+        message: '/check « Deux »'
+      })
+    })
+
+    it('chaque étape « fini, non vérifié » a son bouton, même quand il reste du travail ou que le fil est passé à autre chose', async () => {
+      const sansPreuve = { preuve: 'aucune' as const }
+      lire.mockResolvedValue([
+        quete('a', 'Boutons', [
+          etape('Bleu', 'sans-preuve', {
+            ...sansPreuve,
+            conversationId: 'conv-2',
+            detail: { demande: 'fais le bouton bleu' }
+          }),
+          etape('Reprise', 'sans-preuve', { preuve: 'reprise' }),
+          etape('Rouge', 'sans-preuve', { ...sansPreuve, quand: MAINTENANT - 2 * MIN }),
+          etape('Vert', 'a-faire')
+        ]),
+        quete('b', 'Suivante', [etape('Autre', 'faite', { quand: MAINTENANT - MIN })])
+      ])
+      await afficher()
+      expect(ligne('quete-principale', 'Rouge')?.textContent).not.toContain('coché')
+      const boutons = [
+        ...partie('quete-principale')!.querySelectorAll('[aria-label^="Vérifier «"]')
+      ].map((b) => b.getAttribute('aria-label'))
+      expect(boutons).toEqual(['Vérifier « Bleu »', 'Vérifier « Rouge »'])
+      await cliquer(ligne('quete-principale', 'Bleu'), 'Vérifier « Bleu »')
+      expect(commande).toHaveBeenCalledWith('chat_send', {
+        conversationId: 'conv-2',
+        message: '/check « fais le bouton bleu »'
+      })
+    })
+
+    it('un envoi refusé se dit', async () => {
+      commande.mockResolvedValue({ ok: false, error: 'ce fil travaille déjà' })
+      lire.mockResolvedValue([quete('a', 'Bleu', [etape('Un', 'sans-preuve')])])
+      await afficher()
+      await cliquer(partie('quete-principale'), 'Vérifier')
+      expect(boite.querySelector('[role="alert"]')?.textContent).toContain('ce fil travaille déjà')
+    })
   })
 
   describe('lancer', () => {

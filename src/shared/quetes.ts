@@ -81,3 +81,14 @@ export const cleDuTexte = (texte: string): string =>
     .trim()
     .toLowerCase()
     .slice(0, 160)
+
+/** Le message qui fait vérifier UNE demande de son fil (`skills/check/SKILL.md`) ; `/check` seul vise la dernière. */
+export const messageDeVerification = (demande: string): string => `/check « ${demande} »`
+
+const VERIFICATION = /^\s*\/check(?:\s+«\s*([\s\S]+?)\s*»)?\s*$/u
+
+/** La demande qu'un message fait vérifier, `''` pour la dernière du fil, `null` si ce n'est pas un `/check`. */
+export function demandeAVerifier(message: string): string | null {
+  const lu = VERIFICATION.exec(message)
+  return lu && (lu[1] ?? '')
+}

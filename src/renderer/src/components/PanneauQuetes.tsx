@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { localeDeLangue } from '../../../shared/langue'
-import { estVecue, type Quete } from '../../../shared/quetes'
+import { estProuvee, estVecue, messageDeVerification, type Quete } from '../../../shared/quetes'
 import type { ObjetIcone } from '../apparence/dessins-icones'
 import { Glyphe } from '../apparence/icones'
 import { langueCourante, useLangue } from '../langue'
@@ -12,12 +12,12 @@ import { messageDErreur } from './equipe-demandes'
 import { lancerDansUnFilNeuf } from './lancer-une-quete'
 import { EtapeDetaillee } from './EtapeDetaillee'
 import { QuetesProposees } from './QuetesProposees'
-import { lancerLesVerifications } from './verification-du-board'
+import { COMMANDE_DE_VERIFICATION } from './verification-du-board'
 import {
   appliquerLeGeste,
   CLE_CHOIX_DES_QUETES,
+  etapeAVerifier,
   etapesALancer,
-  etatDeLaQuete,
   grouperLesQuetes,
   lireChoixDesQuetes,
   tableauDesQuetes,
@@ -49,8 +49,8 @@ type Gestes = {
   agir: Agir
   /** Ouvre un fil neuf qui fait ces étapes. */
   lancer: (quete: QueteAffichee, etapes: readonly EtapeAffichee[]) => void
-  /** Envoie `/check` dans le fil de la quête, comme le Board. */
-  verifier: (quete: QueteAffichee) => void
+  /** Envoie `/check` dans le fil de l'étape, en nommant la demande : ce fil a pu passer à une autre. */
+  verifier: (etape: EtapeAffichee) => void
   /** Un fil s'ouvre : un second clic en ouvrirait un autre pour le même travail. */
   occupe: boolean
 }
@@ -144,10 +144,24 @@ function Etape({
     etape.etat !== 'en-cours' &&
     etape.etat !== 'refusee'
   const dits: React.ReactNode[] = []
-  if (recente) dits.push(<b key="neuf">{t(vecue ? 'cocheeALInstant' : 'ajouteeALInstant')}</b>)
+  if (recente && (!vecue || estProuvee(etape)))
+    dits.push(<b key="neuf">{t(vecue ? 'cocheeALInstant' : 'ajouteeALInstant')}</b>)
   if (etape.preuve) dits.push(t(`preuve.${etape.preuve}`))
   else if (etape.etat === 'a-toi') dits.push(t('aToi'))
   else if (ensuite && !recente) dits.push(t('ensuite'))
+  if (etape.preuve === 'aucune')
+    dits.push(
+      <button
+        key="verifier"
+        type="button"
+        disabled={gestes.occupe}
+        aria-label={t('verifierLEtape', { titre: etape.titre })}
+        title={t('verifierAide', { titre: etape.titre })}
+        onClick={() => gestes.verifier(etape)}
+      >
+        {t('verifier')}
+      </button>
+    )
   if (etape.etat === 'a-faire' && !etape.lancee)
     dits.push(
       <button
@@ -259,7 +273,7 @@ function BoutonDeLaQuete({
   t: Textes
 }): React.JSX.Element | null {
   const etapes = etapesALancer(quete)
-  const aVerifier = quete.derniereDuFil && etatDeLaQuete(quete) === 'a-verifier'
+  const aVerifier = etapeAVerifier(quete)
   if (!etapes.length && !aVerifier) return null
   return (
     <button
@@ -270,7 +284,7 @@ function BoutonDeLaQuete({
       onClick={(e) => {
         // Posé sur la ligne repliable d'une quête secondaire : le clic ne doit pas aussi la déplier.
         e.preventDefault()
-        if (aVerifier) gestes.verifier(quete)
+        if (aVerifier) gestes.verifier(aVerifier)
         else gestes.lancer(quete, etapes)
       }}
     >
@@ -509,14 +523,14 @@ export function PanneauQuetes({
         const fil = await lancerDansUnFilNeuf(quete, etapes, fils)
         agir({ geste: 'lancer', quete: quete.cle, etapes: etapes.map((e) => e.cle), fil })
       }),
-    verifier: (quete) =>
+    verifier: ({ conversationId, lancee, detail, texte, titre }) =>
       void unSeul(async () => {
-        const { echecs } = await lancerLesVerifications(
-          [quete.conversationId],
-          (conversationId, message) =>
-            window.api.appCommand('chat_send', { conversationId, message })
-        )
-        if (echecs.length) throw new Error(echecs[0].raison)
+        // Une étape lancée d'ici porte les mots de son fil d'origine : le fil neuf ne les connaît pas.
+        const message = lancee
+          ? COMMANDE_DE_VERIFICATION
+          : messageDeVerification(detail?.demande ?? texte ?? titre)
+        const envoi = await window.api.appCommand('chat_send', { conversationId, message })
+        if (!envoi.ok) throw new Error(envoi.error ?? t('envoiRefuse'))
       })
   }
   const tableau = useMemo(() => {

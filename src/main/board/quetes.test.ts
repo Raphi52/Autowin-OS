@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { DemandeDeLaCarte, StatutDemande } from '../../shared/carte-des-besoins'
+import { messageDeVerification } from '../../shared/quetes'
 import { demandesDuFil, type MessageStockePourLaCarte } from './carte-des-besoins'
 import {
   creerLecteurDeDemandes,
@@ -119,6 +120,73 @@ describe('les quêtes', () => {
     ]
     const [q] = await quetes(fil(messages), { fiches: ['f', 'f'], statuts: ['prouve', 'prouve'] })
     expect(q.etapes.at(-1)?.detail?.origine).toBe('Corriger Rendements : glisser les pièces')
+  })
+
+  describe('/check rend son verdict à l’étape qu’il vérifie, sans en devenir une', () => {
+    const suivi = (verification: string): ConversationPourLesQuetes =>
+      fil([
+        user(0, 'ajoute le bouton bleu'),
+        agent(1, cloture('- Prix conseillé')),
+        user(2, 'ajoute le bouton rouge'),
+        agent(3, cloture('- Prix conseillé')),
+        user(4, verification),
+        agent(5, cloture('- Rien.'))
+      ])
+    const etats = async (
+      verification: string,
+      statut: StatutDemande,
+      fiches: (string | undefined)[] = ['f', 'f']
+    ): Promise<string[][]> =>
+      (
+        await quetes(suivi(verification), {
+          fiches,
+          statuts: ['sans-preuve', 'sans-preuve', statut]
+        })
+      ).map((q) => q.etapes.map((e) => `${e.titre} ${e.etat}`))
+
+    it('seul, il vise la dernière demande ; nommée, une plus ancienne, même d’une autre quête', async () => {
+      expect(await etats('/check', 'refuse')).toEqual([
+        [
+          'Ajoute le bouton bleu sans-preuve',
+          'Ajoute le bouton rouge refusee',
+          'Prix conseillé a-faire'
+        ]
+      ])
+      const nomme = messageDeVerification('ajoute le bouton bleu')
+      expect((await etats(nomme, 'en-cours'))[0].slice(0, 2)).toEqual([
+        'Ajoute le bouton bleu en-cours',
+        'Ajoute le bouton rouge sans-preuve'
+      ])
+      expect((await etats(nomme, 'refuse', ['bleu', 'rouge', 'neuve'])).flat()).toContain(
+        'Ajoute le bouton bleu refusee'
+      )
+    })
+
+    it('un test vert la coche ; un contrôle qui n’a rien rejoué la laisse à vérifier', async () => {
+      const conversation = suivi('/check')
+      const avec = (constat: string): ReturnType<typeof quetesDeLaCarte> =>
+        quetesDeLaCarte({
+          carte: {
+            projets: [
+              {
+                cle: 'p',
+                libelle: 'P',
+                nature: 'dossier',
+                demandes: demandesDuFil(conversation).map((d, i) => ({
+                  ...d,
+                  ...(i < 2 ? { statut: 'sans-preuve', fiche: 'f' } : { statut: 'prouve', constat })
+                }))
+              }
+            ]
+          } as never,
+          conversations: [conversation],
+          maintenant: T0 + 60 * MIN
+        })
+      const [verte] = await avec('npx vitest run a.test.ts → exit 0')
+      expect(verte.etapes[1]).toMatchObject({ etat: 'faite', preuve: 'tests' })
+      const [vide] = await avec('rien à vérifier — aucun fichier écrit')
+      expect(vide.etapes[1]).toMatchObject({ etat: 'sans-preuve', preuve: 'aucune' })
+    })
   })
 
   it('le tour suivant coche, retire ce qui est fait, ajoute le neuf et garde la date de l’ancien', async () => {

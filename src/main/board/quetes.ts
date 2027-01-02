@@ -14,7 +14,7 @@ import type {
   NatureDePreuve,
   Quete
 } from '../../shared/quetes'
-import { cleDuTexte } from '../../shared/quetes'
+import { cleDuTexte, demandeAVerifier } from '../../shared/quetes'
 import {
   lireRecommandation,
   recommandationDitRien,
@@ -209,6 +209,15 @@ const extrait = (texte: string): string => {
   return net.length <= DETAIL_MAX ? net : `${net.slice(0, DETAIL_MAX).replace(/\s+\S*$/u, '')}…`
 }
 
+/** La demande telle que l'écran la cite, et telle que « Vérifier » la renvoie dans son fil. */
+const demandeCitee = (d: DemandeDeLaCarte): string => extrait(d.texte ?? d.titre)
+
+/** Un `/check` qui n'a rien rejoué, ou coupé avant la fin, n'apprend rien sur la demande qu'il vise. */
+function conclut({ statut, constat }: DemandeDeLaCarte): boolean {
+  const nature = natureDeLaPreuve(statut, constat)
+  return nature !== 'aucune' && nature !== 'reponse' && nature !== 'interrompue'
+}
+
 const S_ADRESSE_A_TOI = /(?<![\p{L}-])(?:tu|toi|ton|ta|tes|t['’]\p{L}+)(?![\p{L}])/iu
 
 /** Les points d'une rubrique : une puce en retrait, un titre ou un extrait de code n'en sont pas. */
@@ -385,7 +394,7 @@ function assembler(
           quand: v.quand,
           conversationId: v.demande.conversationId,
           detail: {
-            demande: extrait(v.demande.texte ?? v.demande.titre),
+            demande: demandeCitee(v.demande),
             ...(v.lecture.fait.length
               ? { fait: v.lecture.fait.slice(0, POINTS_FAITS_MAX).map(extrait) }
               : {})
@@ -415,12 +424,25 @@ export async function quetesDeLaCarte(entree: {
   for (const projet of carte.projets) {
     if (projet.nature === 'kaizen') continue
     const ficheDuFil = new Map<string, string>()
+    const posees = new Map<string, DemandeDeLaCarte[]>()
     const parHeure = [...projet.demandes].sort(
       (a, b) => (a.debut ?? 0) - (b.debut ?? 0) || a.rang - b.rang
     )
-    for (const demande of parHeure) {
+    for (const lue of parHeure) {
+      // Copie : un `/check` posé plus loin y écrira son verdict, sans toucher à la carte.
+      const demande = { ...lue }
       const conversation = fils.get(demande.conversationId)
       if (!conversation || conversation.enCoulisses || conversation.autoKaizen) continue
+      const visee = demandeAVerifier(conversation.messages[demande.rang]?.content ?? '')
+      const duFil = posees.get(conversation.id) ?? []
+      if (visee !== null) {
+        const cible = duFil.findLast(
+          (d) => !visee || cleDuTexte(demandeCitee(d)) === cleDuTexte(visee)
+        )
+        if (cible && conclut(demande))
+          Object.assign(cible, { statut: demande.statut, constat: demande.constat })
+        continue
+      }
       // La fiche s'écrit en fin de tour : d'ici là, la demande en cours poursuit la quête de son fil.
       const cle =
         demande.fiche ??
@@ -429,6 +451,7 @@ export async function quetesDeLaCarte(entree: {
           : undefined)
       if (!cle) continue
       if (demande.fiche) ficheDuFil.set(conversation.id, demande.fiche)
+      posees.set(conversation.id, [...duFil, demande])
       const groupe = groupes.get(cle)
       if (groupe) groupe.demandes.push(demande)
       else groupes.set(cle, { projet: projet.libelle, fil: conversation.id, demandes: [demande] })
