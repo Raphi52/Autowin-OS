@@ -220,6 +220,13 @@ export interface LotDuPlan {
    * ciblés. `nonCouverts` : ses fichiers sans test, jugés par la suite de fin de plan. Absent : inconnu.
    */
   controle?: { suiteEntiere: boolean; nonCouverts?: string[] }
+  /**
+   * Son travail est fini, ses tests ciblés sont verts et il attend d'entrer dans la branche : le commit qui le
+   * réunit à elle. Un lot qui n'attend plus que lui en part aussitôt.
+   */
+  avance?: string
+  /** Parti avant l'entrée de ce prérequis, depuis ce commit : son propre travail n'entrera qu'après le sien. */
+  partiEnAvanceSur?: { rang: number; commit: string }
 }
 
 /** La suite complète jouée sur le travail réuni, avant le juge, qui en reçoit la preuve. */

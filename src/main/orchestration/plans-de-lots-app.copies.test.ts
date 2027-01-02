@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { CoordinateurDesPlans, type DepsPlans } from './plans-de-lots-app'
 
 /** Chaque lot dans sa copie : le vrai coordinateur, sur de faux fils et sans aucun appel de modèle. */
@@ -137,5 +137,25 @@ describe('plan de lots dont chaque fil a sa copie', () => {
     await expect(
       b.coord.outil(b.lances[0], { action: 'paralleliser', parallele: 4 })
     ).rejects.toThrow('seul le fil chef')
+  })
+
+  it('un lot part avant l’entrée de son prérequis, dès que l’avance de celui-ci est prête', async () => {
+    const b = banc(() => true)
+    await deposer(b, [
+      lot(1),
+      lot(2, { apres: [1], motifApres: 'lit les tables que le lot 1 crée' })
+    ])
+    const [premier] = b.lances
+    expect(b.coord.avanceAttendue(premier)).toBe(true)
+    b.coord.avancePrete(premier, 'c1')
+    await vi.waitFor(() => expect(b.lances).toHaveLength(2))
+    const second = b.lances[1]
+    expect(b.coord.planDuFil('conv-1')?.plan.lots.map((l) => l.etat)).toEqual([
+      'en-cours',
+      'en-cours'
+    ])
+    expect(b.coord.departEnAvance(second)).toBe('c1')
+    expect(b.coord.departEnAvance(premier)).toBeUndefined()
+    expect(b.coord.avanceAttendue(premier)).toBe(false)
   })
 })

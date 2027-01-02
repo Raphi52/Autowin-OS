@@ -186,6 +186,7 @@ const GIT_LOURDS = [
   // Joues a trois, leur pire cas prenait plus des trois quarts de son delai (55 s sur 60, 78 s sur 90) ;
   // seul, le premier tombe a 20 s (2026-12-28). Les treize autres suites longues mesurees gardaient de la marge.
   'src/main/git/photo-du-code.test.ts',
+  'src/main/git/avance-des-lots.test.ts',
   'src/main/chat/fin-de-tour.travail-separe.test.ts',
   // 1 436 commandes git pour ses six cas (2026-12-31), près de 240 chacun : un seul passage a pris de 194 à 537 s.
   'src/main/chat/fin-de-tour.demande-finie.test.ts',

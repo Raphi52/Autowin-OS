@@ -8,6 +8,7 @@
  * Invariant : aucun chemin de refus n'efface du travail. Un travail refusé garde sa copie, ou une adresse
  * git durable quand la copie est rangée.
  */
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { estVerrouGitTenu, motifDeBlocagePublication } from '../../shared/blocage-git-verrou'
 import { raisonDeLErreur } from '../../shared/raison-de-l-erreur'
@@ -16,6 +17,7 @@ import type {
   WorktreeConflictResolutionResult,
   WorktreeState
 } from '../../shared/worktree-activity-model'
+import { avancesDesLots, reposerSurLaBranche } from '../git/avance-des-lots'
 import { cleDuProjet, entreesParProjet } from '../git/file-par-projet'
 import { leverVerrouIndexOrphelin } from '../git/verrou-index-orphelin'
 import { ESSAIS_MAX } from './delai-de-reprise'
@@ -215,6 +217,9 @@ export class FinalisationDesRuns {
       tracked.files = await this.mesurer(runId)
       this.suivi.persist(tracked, 'green', 'integrating')
       const publication = this.suivreLaPublication(tracked)
+      // Un lot parti en avance n'entre qu'après son prérequis : sa copie est alors reposée sur la branche.
+      await avancesDesLots.attendre(tracked.conversationId)
+      await this.reposer(tracked)
       const entrer = (): Promise<FinalizeResult> =>
         this.fusionner(runId, { ...optionsDeFusion(tracked), ...publication.rappels })
       let res = await entrer()
@@ -355,6 +360,20 @@ export class FinalisationDesRuns {
       () => undefined
     )
     return tour
+  }
+
+  /** Repose sur la branche la copie d'un run parti en avance, une fois son prérequis entré. */
+  async reposer(tracked: RunSuivi): Promise<void> {
+    const { manager } = this.suivi
+    const { baseRepo: repo } = manager
+    const copie = manager.pathFor?.(tracked.runId)
+    if (!repo || !copie || !tracked.sourceSha || tracked.sourceSha === tracked.baseSha) return
+    if (!existsSync(copie)) return
+    const tete = await reposerSurLaBranche({ repo, copie, depart: tracked.sourceSha })
+    if (!tete) return
+    tracked.baseSha = tete
+    tracked.sourceSha = tete
+    this.suivi.persist(tracked, 'green', 'integrating')
   }
 
   /**

@@ -1,3 +1,4 @@
+import { avancesDesLots } from '../git/avance-des-lots'
 import { app } from 'electron'
 import { travailGardeDuFil } from '../../shared/plan-de-lots-travail-garde'
 import { join } from 'path'
@@ -367,6 +368,7 @@ export function demarrerLesPlansEtLesTaches(
       return r.data
     },
     signaler: () => {
+      avancesDesLots.relire()
       broadcast({ type: 'refresh', scope: 'plans-de-lots' })
       broadcast({ type: 'refresh', scope: 'conversations' })
     }
@@ -377,6 +379,7 @@ export function demarrerLesPlansEtLesTaches(
     enCours: (cle) => desLotsTravaillent(coordinateurDesPlans.plans(), cle)
   })
   suiviDesPlans.coordinateur = coordinateurDesPlans
+  avancesDesLots.brancher(coordinateurDesPlans)
   setInterval(
     () =>
       void coordinateurDesPlans

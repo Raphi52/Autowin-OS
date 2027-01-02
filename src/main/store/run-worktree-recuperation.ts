@@ -6,6 +6,7 @@
  * La reprise publie seulement ce qu'un verdict VERT durable autorise, et seulement si la garde du
  * gestionnaire reconnaît la copie. Sinon elle dit pourquoi, et laisse la copie en place.
  */
+import { avancesDesLots } from '../git/avance-des-lots'
 import { motifDeBlocagePublication } from '../../shared/blocage-git-verrou'
 import { raisonDeLErreur } from '../../shared/raison-de-l-erreur'
 import { etatBureauRecupere } from '../../shared/worktree-activity-model'
@@ -173,10 +174,17 @@ export class RecuperationDesRuns {
         files: await this.suivi.changedFilesAsync(runId)
       })
     this.inscrire(tracked, timestamp)
+    // Son prérequis n'est pas entré : l'attendre ici retiendrait toutes les autres reprises.
+    if (avancesDesLots.retenu(tracked.conversationId)) {
+      this.suivi.waitingForProcess.add(runId)
+      return
+    }
     const accord = this.passerLaGarde(tracked, record && (await this.valider(record)))
     if (!accord) return
     try {
       const plan = planDeReprise(record, tracked, accord.decision)
+      // Un commit déjà préparé est celui que la reprise attend : le changer la ferait refuser.
+      if (!plan.expectedAgentSha && !plan.rangement) await this.finalisation.reposer(tracked)
       const publication = this.finalisation.suivreLaPublication(tracked, plan.preparee)
       const options = { ...optionsDeReprise(tracked, plan), ...publication.rappels }
       const result = await this.rejouer(runId, plan, options)

@@ -44,8 +44,11 @@ import {
   jugementFinalAttendu,
   lotsAPartir,
   marquerEchec,
+  avanceUtile,
+  departDuLotEnAvance,
   lotsQuiTrainent,
   marquerLance,
+  noterAvance,
   noterDemandeDeCommit,
   lotRattrapable,
   noterFinDeTour,
@@ -519,6 +522,32 @@ export class CoordinateurDesPlans {
       if (lot) return { plan: this.#plans[i], role: 'enfant', rang: lot.rang }
     }
     return undefined
+  }
+
+  /** Un lot n'attend-il plus que le travail de ce fil pour partir ? */
+  avanceAttendue(fil: string): boolean {
+    const vu = this.planDuFil(fil)
+    return vu?.rang !== undefined && avanceUtile(vu.plan, vu.rang)
+  }
+
+  /** Le travail de ce fil est vérifié et attend son entrée : les lots qui n'attendaient que lui partent. */
+  avancePrete(fil: string, commit: string): void {
+    const vu = this.planDuFil(fil)
+    if (vu?.rang === undefined) return
+    const avance = noterAvance(vu.plan, vu.rang, commit)
+    if (avance === vu.plan) return
+    this.#poser(avance)
+    void this.#lancerLesSuivants(avance.id).catch((e) =>
+      this.#journal(`départ en avance du plan ${avance.id}`, e)
+    )
+  }
+
+  /** Le commit d'où ce fil est parti, tant que son prérequis n'est pas entré. Un plan clos ne retient personne. */
+  departEnAvance(fil: string): string | undefined {
+    const vu = this.planDuFil(fil)
+    if (vu?.role !== 'enfant' || !PLAN_VIVANT.has(vu.plan.statut)) return undefined
+    const lot = vu.plan.lots.find((l) => l.rang === vu.rang)
+    return lot && departDuLotEnAvance(vu.plan, lot)
   }
 
   deposer(chef: string, brut: unknown): ResultatPlan {

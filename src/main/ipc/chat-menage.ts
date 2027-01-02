@@ -1,3 +1,4 @@
+import { avancesDesLots } from '../git/avance-des-lots'
 import { pendantOperation } from '../gel/gel-main'
 import { app } from 'electron'
 import { join } from 'node:path'
@@ -203,8 +204,14 @@ export function demarrerLeMenageDuChat(
                 if (annonceRefusDuProjet(os.conversations, fil, projet, { reparation }))
                   broadcast({ type: 'refresh', scope: 'chat', convId: fil })
               }
-              const refus = refusDePublication()
-              if (refus) annoncer(refus)
+              const interdit = refusDePublication()
+              if (interdit) annoncer(interdit)
+              // Sans annonce : rien n'est refusé, la passe suivante le fera entrer après son prérequis.
+              const refus =
+                interdit ??
+                (avancesDesLots.retenu(fil)
+                  ? 'Lot parti en avance : il entrera après son prérequis.'
+                  : undefined)
               const controle = controleDeLaFusion(
                 {
                   conversationId: fil,
