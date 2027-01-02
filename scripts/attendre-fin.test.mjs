@@ -42,7 +42,8 @@ const attendre = (...args) =>
 
 /** Un travail qui tient le journal ouvert pendant `ms`, comme une commande redirigée. */
 const travail = (ms, fichier = journal) => {
-  const fd = openSync(fichier, 'w')
+  // En ajout : un enfant lent à démarrer écraserait sinon ce que le test a déjà écrit dans le journal.
+  const fd = openSync(fichier, 'a')
   const enfant = spawn(
     process.execPath,
     ['-e', `console.log('début');setTimeout(()=>console.log('terminé'),${ms})`],
