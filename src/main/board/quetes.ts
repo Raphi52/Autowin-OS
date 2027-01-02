@@ -7,6 +7,7 @@
  */
 import type { CarteDesBesoins, DemandeDeLaCarte } from '../../shared/carte-des-besoins'
 import { FLUX_LECTURE_RETENUE, texteDeLaLectureRetenue } from '../../shared/lecture-retenue'
+import type { PlanDeLots } from '../../shared/plan-de-lots-contrats'
 import type {
   EtapeDeQuete,
   EtatDEtape,
@@ -24,6 +25,7 @@ import {
 import { suitesDeLaCloture } from '../../shared/rubriques-de-cloture'
 import { redigerTexte } from '../../shared/trace-redact'
 import type { ConversationPourLaCarte, MessageStockePourLaCarte } from './carte-des-besoins'
+import { travailDejaConfie } from './travail-deja-confie'
 
 const JOUR_MS = 24 * 60 * 60 * 1000
 /** Au-delà, une quête sans signe de vie n'aide plus à savoir où on en est. */
@@ -416,8 +418,10 @@ export async function quetesDeLaCarte(entree: {
   conversations: readonly ConversationPourLesQuetes[]
   maintenant: number
   lire?: (conversation: ConversationPourLesQuetes, rang: number) => LectureDeLaDemande
+  /** Les plans de lots du poste, du plus ancien au plus récent. */
+  plans?: readonly PlanDeLots[]
 }): Promise<Quete[]> {
-  const { carte, conversations, maintenant } = entree
+  const { carte, conversations, maintenant, plans = [] } = entree
   const lire = entree.lire ?? ((c, rang) => lireLaDemande(c.messages, rang))
   const fils = new Map(conversations.map((c) => [c.id, c]))
   const groupes = new Map<string, { projet: string; fil: string; demandes: DemandeDeLaCarte[] }>()
@@ -458,6 +462,12 @@ export async function quetesDeLaCarte(entree: {
     }
   }
   const quandDe = (d: DemandeDeLaCarte): number => d.dernierSigne ?? d.debut ?? 0
+  const filsAuTravail = new Set(
+    carte.projets
+      .flatMap((p) => p.demandes)
+      .filter((d) => d.statut === 'en-cours')
+      .map((d) => d.conversationId)
+  )
   const quetes: Quete[] = []
   let tranche = performance.now()
   for (const [cle, { projet, fil, demandes }] of groupes) {
@@ -479,7 +489,13 @@ export async function quetesDeLaCarte(entree: {
       }
     })
     const quete = assembler(cle, projet, vecues, conversation)
-    if (quete) quetes.push(quete)
+    if (!quete) continue
+    for (const etape of quete.etapes) {
+      const suivi =
+        etape.etat === 'a-faire' ? travailDejaConfie(etape, plans, filsAuTravail) : undefined
+      if (suivi) etape.suivi = suivi
+    }
+    quetes.push(quete)
   }
   return quetes.sort((a, b) => b.derniere - a.derniere)
 }

@@ -15,7 +15,15 @@ export type EtatDEtape = 'faite' | 'sans-preuve' | 'en-cours' | 'refusee' | 'a-f
 
 /** Ce qui justifie l'état d'une étape vécue ; l'écran en écrit les mots. */
 export type NatureDePreuve =
-  'tests' | 'controle' | 'reponse' | 'aucune' | 'rouge' | 'interrompue' | 'reprise' | 'en-cours'
+  | 'tests'
+  | 'controle'
+  | 'reponse'
+  | 'aucune'
+  | 'rouge'
+  | 'interrompue'
+  | 'reprise'
+  | 'en-cours'
+  | 'plan'
 
 export interface EtapeDeQuete {
   /** Stable d'un calcul à l'autre : la demande pour une étape vécue, son texte pour une étape à venir. */
@@ -33,6 +41,16 @@ export interface EtapeDeQuete {
   quand?: number
   conversationId: string
   detail?: DetailDEtape
+  /** Étape à venir dont un lot, un plan ou un autre fil s'occupe déjà : rien à lancer. */
+  suivi?: SuiviDEtape
+}
+
+/** Où en est le travail qui traite l'étape, et dans quel fil le voir. */
+export interface SuiviDEtape {
+  etat: 'en-cours' | 'faite'
+  preuve: NatureDePreuve
+  conversationId: string
+  quand?: number
 }
 
 /** De quoi dire le pourquoi et le comment d'une étape, avec ce que le fil a vraiment écrit. */

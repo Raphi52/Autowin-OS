@@ -290,6 +290,8 @@ export function registerConversationsEtBoardIpc(
     racineDuPoste: app.getPath('userData'),
     // Un post-it par RUN.md léger : la fiche de chaque demande rangée.
     lireFiches: fichesDeDemande.fichesParDemande,
+    // Câblé plus loin au démarrage : relu à chaque lecture des quêtes.
+    lirePlans: () => bus.plansDeLots?.plans?.() ?? [],
     // Un projet coché ou décoché : les tanukis suivent dans les 5 s, sans attendre le battement.
     apresChoixDesProjets: () => publicationDeLaPresence.reglageChange()
   })

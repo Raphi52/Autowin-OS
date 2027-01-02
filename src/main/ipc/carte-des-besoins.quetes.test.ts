@@ -23,7 +23,7 @@ afterAll(() => rmSync(racine, { recursive: true, force: true }))
 
 const maintenant = Date.now()
 const CLOTURE =
-  '✅ Fait\n1. Posé.\n\n📍 Maintenant\nEn place.\n\n⏳ Reste à faire\n- Prix conseillé\n\n👉 Recommandé\nRegarde.'
+  '✅ Fait\n1. Posé.\n\n📍 Maintenant\nEn place.\n\n⏳ Reste à faire\n- Prix conseillé\n- Le lot 1 doit finir\n\n👉 Recommandé\nRegarde.'
 const fil = Object.freeze({
   id: 'conv-1',
   title: 'Un fil',
@@ -62,6 +62,15 @@ describe('le canal des quêtes', () => {
     } as never,
     lireFiches: async () =>
       new Map(['conv-1', 'conv-2'].map((id) => [cleDuJournal(id, 'u1'), `${id}/pieces/RUN.md`])),
+    lirePlans: () =>
+      [
+        {
+          chef: 'conv-1',
+          statut: 'en-cours',
+          creeLe: 0,
+          lots: [{ rang: 1, etat: 'en-cours', fil: 'conv-9' }]
+        }
+      ] as never,
     racineDuPoste: racine,
     prechauffageApres: new Promise(() => undefined)
   })
@@ -69,7 +78,17 @@ describe('le canal des quêtes', () => {
   it('rend la quête de la fiche, étape vécue puis reste à faire', async () => {
     const [quete] = await quetes()
     expect(quete.cle).toBe('conv-1/pieces/RUN.md')
-    expect(quete.etapes.map((e) => e.titre)).toEqual(['Glisse les pièces', 'Prix conseillé'])
+    expect(quete.etapes.map((e) => e.titre)).toEqual([
+      'Glisse les pièces',
+      'Prix conseillé',
+      'Le lot 1 doit finir'
+    ])
+    // Par le vrai canal : les plans du poste arrivent jusqu'au calcul.
+    expect(quete.etapes.map((e) => e.suivi?.conversationId)).toEqual([
+      undefined,
+      'conv-1',
+      'conv-9'
+    ])
     expect(garde).toHaveBeenCalledWith({}, 'Quêtes')
   })
 

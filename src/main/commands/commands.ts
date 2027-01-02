@@ -1,21 +1,12 @@
 import { filtrerListeBrain, type Condenseur } from '../brain/brain-condenseur'
 import { dossierDeLectureDuFil } from '../conversations/bascule-dossier-conversation'
 import { avecDossierDuTour, dossierDuTourCourant } from '../chat/dossier-du-tour-courant'
-import {
-  existsSync,
-  writeFileSync
-} from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { brainCorpusForWorkspace, scopeBrainRetrieval } from '../brain/brain-corpus-scope'
 import { buildBrainOutcome, decideBrainQuery, type BrainQueryOutcome } from './brain-query-command'
-import {
-  demarrerBrainPerso,
-  envDuBrainPerso,
-  fusionnerListesBrain
-} from '../brain/brain-perso'
+import { demarrerBrainPerso, envDuBrainPerso, fusionnerListesBrain } from '../brain/brain-perso'
 import { retrieveBrainContext } from '../brain/brain-retrieval'
-import {
-  type VerifyOutcome
-} from './verify-command'
+import { type VerifyOutcome } from './verify-command'
 import { refusAvecIssue } from '../chat/issue-de-refus'
 import { rappelDesEchangesPasses } from '../consignes/rappel-conversations'
 import type { VerificationAvantPublication } from '../runs/run-autoclose'
@@ -33,9 +24,7 @@ import {
 } from '../conversations/messages-entre-fils-app'
 import type { CoordinateurDesPlans } from '../orchestration/plans-de-lots-app'
 import { planTourneEncore } from '../git/git-apres-fil'
-import {
-  type TaskCreateDeps
-} from '../task-manager/task-create-command'
+import { type TaskCreateDeps } from '../task-manager/task-create-command'
 import { preparerVideoAMontrer } from './show-video-command'
 import { preparerBlocAMontrer, type ReduireImage } from './montrer-bloc-command'
 import { preparerReponseComposee } from './composer-reponse-command'
@@ -60,33 +49,44 @@ import type {
 } from '../bureau/hdesk-tv'
 import type { AttenteArbre, ImageAvecArbre } from '../bureau/hdesk-arbre'
 import type { DemandeCreationBureau, ResultatCreationBureau } from '../../shared/hdesk-gestion'
-import type {
-  ActionAgentNavigateur
-} from '../../shared/navigateur'
+import type { ActionAgentNavigateur } from '../../shared/navigateur'
 import {
   OutcomeLearningSupervisor,
   type OutcomeLearningResult
 } from '../brain/outcome-learning-supervisor'
-import {
-  type IndependentLearningAttestation
-} from '../brain/outcome-learning-proposal'
+import { type IndependentLearningAttestation } from '../brain/outcome-learning-proposal'
 
 // Le code libre du bus vit dans commands/*.ts (lot 5) ; ré-exporté pour les appelants.
 export type { CommandSpec, CommandResult, AppSnapshot, PromptSnapshot, AppEvent } from './types'
 import type { CommandSpec, CommandResult, AppSnapshot, PromptSnapshot, AppEvent } from './types'
 import { DEFAULT_COMMAND_ANNOTATIONS } from './types'
 export { ligneDeSkill, skillsInvocables } from './skills'
-export { parseDisplayArg, listeEnvoyee, argumentAbsent, entierEnvoye, booleenEnvoye } from './arguments'
+export {
+  parseDisplayArg,
+  listeEnvoyee,
+  argumentAbsent,
+  entierEnvoye,
+  booleenEnvoye
+} from './arguments'
 import { parseDisplayArg } from './arguments'
 export { demandeEcranReel } from './refus'
 import { refusEcranReel, refusActionSansDemande, demandeEcranReel, assumeEcranReel } from './refus'
 export { actionFingerprint } from './rejeu'
-import { actionFingerprint, OUTILS_REFUSES_SI_REJEU_APRES_ECHEC, avecNoteDeRejeu, redactedArgs } from './rejeu'
+import {
+  actionFingerprint,
+  OUTILS_REFUSES_SI_REJEU_APRES_ECHEC,
+  avecNoteDeRejeu,
+  redactedArgs
+} from './rejeu'
 import type { RejeuConnu } from './rejeu'
 export type { NavigateurDeLAgent, TerminalDeLAgent } from './navigateur-terminal'
 import type { NavigateurDeLAgent, TerminalDeLAgent, OutilNavigateur } from './navigateur-terminal'
 import { estOutilNavigateur } from './navigateur-terminal'
-export { ORCHESTRATE_PHASES, isolateWatchdogPromptPaths, watchdogEvidenceIdentity } from './orchestration-entrees'
+export {
+  ORCHESTRATE_PHASES,
+  isolateWatchdogPromptPaths,
+  watchdogEvidenceIdentity
+} from './orchestration-entrees'
 export { circonstanceDePublication, restaurer } from './publication'
 import type { MesureVerifiee } from './publication'
 
@@ -190,7 +190,10 @@ export class AppCommandBus {
    * le fil du tour qui supprime ; sans lui, le fil actif. S'il s'agit du même fil, le tour est coupé
    * SANS être attendu : il attend lui-même la fin de cet appel.
    */
-  /** @internal */ arreterAvantSuppression(id: string, appelant: string | undefined): Promise<void> {
+  /** @internal */ arreterAvantSuppression(
+    id: string,
+    appelant: string | undefined
+  ): Promise<void> {
     return arreterLesTravauxDuFil(
       id,
       { couperLeRun: (fil, motif) => this.abortOrchestration(fil, motif), tours: this.toursDeChat },
@@ -456,6 +459,7 @@ export class AppCommandBus {
     Partial<
       Pick<
         CoordinateurDesPlans,
+        | 'plans'
         | 'planDuFil'
         | 'lancerApresDemarrage'
         | 'reprendreApresRedemarrage'
@@ -617,7 +621,11 @@ export class AppCommandBus {
   }
 
   /** Corps : `commands/instantanes.ts` (lot 6). */
-  /** @internal */ jalonne<T>(jalon: ((nom: string) => void) | undefined, nom: string, lecture: () => T): T {
+  /** @internal */ jalonne<T>(
+    jalon: ((nom: string) => void) | undefined,
+    nom: string,
+    lecture: () => T
+  ): T {
     return instantanes.jalonne<T>(jalon, nom, lecture)
   }
 
@@ -864,12 +872,7 @@ export class AppCommandBus {
       }
       if (name === 'montrer_bloc') {
         // Le bloc part par `blocs` (le texte du fil), jamais par `data` (le modèle IA).
-        const bloc = preparerBlocAMontrer(
-          args,
-          this.workspaceDuTour,
-          undefined,
-          this.reduireImage
-        )
+        const bloc = preparerBlocAMontrer(args, this.workspaceDuTour, undefined, this.reduireImage)
         if (!bloc.ok) throw new Error(`montrer_bloc refusé : ${bloc.raison}`)
         this.trace?.(name, redactedArgs(name, args), true)
         noterIssue(true)
@@ -896,7 +899,9 @@ export class AppCommandBus {
         // message etait « fais le toi stp » : le clic aurait ete refuse.
         // Lu AVANT le premier refus : c'est lui qui dit si la porte de sortie
         // `ecran_utilisateur: true` existe vraiment — voir `refusActionSansDemande`.
-        const dernierMessage = [...(this.os.conversations?.get?.(conversationId ?? '')?.messages ?? [])]
+        const dernierMessage = [
+          ...(this.os.conversations?.get?.(conversationId ?? '')?.messages ?? [])
+        ]
           .reverse()
           .find((m) => m.role === 'user')?.content
         const demande = demandeEcranReel(dernierMessage)
@@ -908,7 +913,8 @@ export class AppCommandBus {
           return {
             ok: false,
             error: demande
-              ? refusEcranReel.replace('`desktop_observe` regarde', '`desktop_act` agit sur') + ' Pour cliquer ou taper dans le bureau cache : `powershell -NoProfile -File scripts/hdesk-act.ps1 -InstanceId <id> -X <x> -Y <y> [-Texte "..."] [-Entree]`.'
+              ? refusEcranReel.replace('`desktop_observe` regarde', '`desktop_act` agit sur') +
+                ' Pour cliquer ou taper dans le bureau cache : `powershell -NoProfile -File scripts/hdesk-act.ps1 -InstanceId <id> -X <x> -Y <y> [-Texte "..."] [-Entree]`.'
               : refusActionSansDemande
           }
         }
@@ -1004,7 +1010,15 @@ export class AppCommandBus {
       case 'chat_send':
         return executerInterface(this, name, a, conversationId)
       case 'orchestrate':
-        return executerOrchestration(this, name, a, conversationId, bindingOverride, turnId, onProgress)
+        return executerOrchestration(
+          this,
+          name,
+          a,
+          conversationId,
+          bindingOverride,
+          turnId,
+          onProgress
+        )
       case 'create_conversation':
       case 'projet_creer':
       case 'classer_conversation':
@@ -1090,7 +1104,14 @@ export class AppCommandBus {
     /** Octets du fichier AVANT l'edition, lus APRES l'action — socle de la baseline. */
     lireOctetsAvant?: () => Buffer | undefined
   ): Promise<T> {
-    return editionIsolee.withIsolatedMutation<T>(this, command, conversationId, action, cible, lireOctetsAvant)
+    return editionIsolee.withIsolatedMutation<T>(
+      this,
+      command,
+      conversationId,
+      action,
+      cible,
+      lireOctetsAvant
+    )
   }
 
   /** Ecriture de fichier, remplacable par un test pour prouver la branche « non restaure ». */
@@ -1137,7 +1158,13 @@ export class AppCommandBus {
     rejouer: () => Promise<MesureVerifiee>,
     commandeAttendue: string
   ): Promise<MesureVerifiee | undefined> {
-    return verificationAvantPublication.baselineAvantEdition(this, absolu, octetsAvant, rejouer, commandeAttendue)
+    return verificationAvantPublication.baselineAvantEdition(
+      this,
+      absolu,
+      octetsAvant,
+      rejouer,
+      commandeAttendue
+    )
   }
 
   /** Corps : `commands/edition-isolee.ts` (lot 6). */

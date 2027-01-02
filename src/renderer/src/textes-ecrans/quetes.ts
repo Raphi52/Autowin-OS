@@ -28,6 +28,7 @@ export const TEXTES_FR = {
   'preuve.reprise': 'en échec, repris ensuite',
   'preuve.interrompue': 'arrêté avant la fin',
   'preuve.en-cours': 'Autowin y travaille',
+  'preuve.plan': 'son plan de lots avance encore',
   cocheeALInstant: 'coché à l’instant',
   ajouteeALInstant: 'ajouté par Autowin',
   ensuite: 'ensuite',
@@ -58,6 +59,8 @@ export const TEXTES_FR = {
   'detail.lancee': 'Commencé dans un autre fil, où il reste du travail.',
   'detail.aToi': 'Réponds ou agis dans son fil : Autowin reprend de là.',
   'detail.enCours': 'Autowin y travaille : ce qu’il fait se lit dans son fil.',
+  'detail.plan':
+    'Le plan de lots de ce fil n’a pas fini. À la fin, Autowin redit ici ce qui reste vraiment.',
   'detail.sansRecit': 'La réponse n’a pas laissé de résumé : elle se lit dans son fil.',
   'detail.constat': 'Constat : {constat}',
   'autres.un': 'voir l’autre quête',
@@ -98,6 +101,7 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'preuve.reprise': 'failed, picked up later',
   'preuve.interrompue': 'stopped before the end',
   'preuve.en-cours': 'Autowin is on it',
+  'preuve.plan': 'its batch plan is still running',
   cocheeALInstant: 'just ticked',
   ajouteeALInstant: 'added by Autowin',
   ensuite: 'next',
@@ -128,6 +132,8 @@ export const TEXTES_EN: Record<keyof typeof TEXTES_FR, string> = {
   'detail.lancee': 'Started in another thread, where some work is left.',
   'detail.aToi': 'Answer or act in its thread: Autowin picks up from there.',
   'detail.enCours': 'Autowin is on it: what it does can be read in its thread.',
+  'detail.plan':
+    'The batch plan of this thread is not finished. At the end, Autowin restates what is really left.',
   'detail.sansRecit': 'The answer left no summary: it can be read in its thread.',
   'detail.constat': 'Finding: {constat}',
   'autres.un': 'show the other quest',

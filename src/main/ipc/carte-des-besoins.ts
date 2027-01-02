@@ -31,6 +31,7 @@ import {
   quetesDeLaCarte,
   type ConversationPourLesQuetes
 } from '../board/quetes'
+import type { PlanDeLots } from '../../shared/plan-de-lots-contrats'
 import type { Quete } from '../../shared/quetes'
 import { creerLecteurDesEcritures, creerTriDesPresents } from '../board/fichiers-des-demandes'
 import { villeDuPoste } from '../board/ville'
@@ -131,6 +132,7 @@ export function registerCarteDesBesoinsIpc({
   racineDuPoste,
   prechauffageApres,
   lireFiches,
+  lirePlans,
   apresChoixDesProjets
 }: {
   os: Pick<AutowinOS, 'conversations' | 'runsWithGate' | 'executionWorkspace'>
@@ -150,6 +152,8 @@ export function registerCarteDesBesoinsIpc({
   prechauffageApres?: Promise<unknown>
   /** La fiche de chaque demande (`fiches-de-demande.ts`) : un post-it par RUN.md léger. */
   lireFiches?: () => Promise<ReadonlyMap<string, string>>
+  /** Les plans de lots : un « reste à faire » confié à un lot n'est pas à relancer. */
+  lirePlans?: () => readonly PlanDeLots[]
   /** Les projets cochés ont changé : la présence des tanukis (`quartier-presence.ts`) les suit. */
   apresChoixDesProjets?: () => void
 }): {
@@ -275,7 +279,8 @@ export function registerCarteDesBesoinsIpc({
       carte: await calculateur.calculer(),
       conversations: lireConversations() as readonly ConversationPourLesQuetes[],
       maintenant: Date.now(),
-      lire: lireDemande
+      lire: lireDemande,
+      ...(lirePlans ? { plans: lirePlans() } : {})
     })
   })
 

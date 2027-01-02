@@ -424,6 +424,29 @@ describe('PanneauQuetes', () => {
       }
     })
 
+    it('une étape qu’un lot traite déjà n’offre ni « lancer » ni « annuler », mais mène au fil du lot', async () => {
+      const suivi = { etat: 'en-cours', preuve: 'en-cours', conversationId: 'conv-8' } as const
+      lire.mockResolvedValue([
+        quete('a', 'Mode auto', [
+          etape('Le bouton', 'faite'),
+          etape('Le lot 8 doit finir', 'a-faire', { quand: MAINTENANT - MIN, suivi })
+        ])
+      ])
+      await afficher([fil('conv-1', { lastAssistantAsksUser: true })])
+      const lot = ligne('quete-principale', 'Le lot 8 doit finir')
+      expect(lot?.dataset.etat).toBe('en-cours')
+      expect(lot?.textContent).toContain('Autowin y travaille')
+      expect(lot?.textContent).not.toMatch(/lancer|annuler|ajouté par Autowin/)
+      expect(partie('quete-principale')?.querySelector('.quete-lancer')).toBeNull()
+      expect(ligne('quete-principale', 'Répondre à sa question')).toBeDefined()
+      const ouverts: string[] = []
+      const noterLeFil = (e: Event): void => void ouverts.push((e as CustomEvent).detail)
+      window.addEventListener('autowin:open-conversation', noterLeFil)
+      await cliquer(lot, 'voir le fil')
+      window.removeEventListener('autowin:open-conversation', noterLeFil)
+      expect(ouverts).toEqual(['conv-8'])
+    })
+
     it('un fil neuf resté sans travail rend l’étape à lancer', async () => {
       await afficher(FILS)
       await cliquer(

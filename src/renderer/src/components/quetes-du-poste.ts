@@ -89,7 +89,7 @@ export function lireChoixDesQuetes(brut: string | null | undefined): ChoixDesQue
 /** Une étape telle qu'elle s'affiche : `parToi` dit qu'elle vient de l'utilisateur. */
 export type EtapeAffichee = EtapeDeQuete & {
   parToi?: 'gardee' | 'question'
-  /** Traitée dans un fil ouvert d'ici : son état est celui de ce fil. */
+  /** Traitée dans un autre fil, ouvert d'ici ou par un plan de lots : son état est celui de ce fil. */
   lancee?: boolean
 }
 
@@ -171,7 +171,8 @@ export function tableauDesQuetes(entree: {
         .map((e) => {
           const lancement = choix.lancees[cleDEtape(q.cle, e.cle)]
           const suite = lancement && queteDuFil(lancement.fil, q.cle)
-          return suivreLeLancement(e, lancement, suite, maintenant)
+          const suivie = suivreLeLancement(e, lancement, suite, maintenant)
+          return !suivie.lancee && e.suivi ? { ...e, ...e.suivi, lancee: true } : suivie
         })
       // La question posée en carte n'est dans aucune rubrique : sans elle, une quête arrêtée là semblerait finie.
       const premiereDuFil = !filsVus.has(q.conversationId)
@@ -179,7 +180,8 @@ export function tableauDesQuetes(entree: {
       if (
         premiereDuFil &&
         questionEnAttente(q.conversationId) &&
-        !etapes.some((e) => e.etat === 'en-cours')
+        // Un lot au travail n'empêche pas son chef d'attendre une réponse.
+        !etapes.some((e) => e.etat === 'en-cours' && !e.suivi)
       )
         etapes.push({
           cle: 'question',

@@ -101,7 +101,8 @@ function pourquoiDeLEtape({ detail, parToi }: EtapeAffichee, t: Textes): string 
 function commentDeLEtape(etape: EtapeAffichee, t: Textes): React.ReactNode {
   if (etape.etat === 'a-toi') return t('detail.aToi')
   if (etape.etat === 'a-faire') return t(etape.lancee ? 'detail.lancee' : 'detail.aFaire')
-  if (etape.etat === 'en-cours') return t('detail.enCours')
+  if (etape.etat === 'en-cours')
+    return t(etape.preuve === 'plan' ? 'detail.plan' : 'detail.enCours')
   const fait = etape.detail?.fait
   return (
     <>
