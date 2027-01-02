@@ -1064,7 +1064,10 @@ describe('critique #2 — handlers IPC agentiques gardés', () => {
     //   (`attentes/reglage.json`), qui permet ou non d'arrêter une commande figée d'un agent.
     // 2026-12-28 (3) — 348 → 347 : un retrait, `perf:dureeHabituelle` : la mention « d’habitude »
     //   débordait du bloc Raisonnement et ne servait pas.
-    expect(handlers).toHaveLength(347)
+    // 2027-01-02 — 347 → 348 : un ajout, reprise automatique après la limite d'usage (page Routeur).
+    //   ipc/providers.ts : os:providerReveil:set vérifie l'expéditeur (« Réveil après quota »),
+    //   n'accepte qu'un fournisseur routé et un booléen, et n'écrit que ce réglage.
+    expect(handlers).toHaveLength(348)
     expect(unguarded).toEqual([])
   })
 
