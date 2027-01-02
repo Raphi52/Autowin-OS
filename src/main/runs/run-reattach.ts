@@ -36,6 +36,7 @@ import {
 } from '../providers/agy'
 import { isSameProcessIdentity } from '../app/process-identity'
 import { separationEntreBlocsTexte } from '../../shared/collage-blocs-texte'
+import { tourneEnFond } from '../../shared/garde-commande-longue'
 import { estMurDeQuota } from '../../shared/reprise-quota'
 
 /**
@@ -887,7 +888,7 @@ function detachedClaudeEvidence(lines: string[]): ExecutionEvidence[] {
           name: part.name,
           command: String(input?.command ?? filePath),
           filePath,
-          enFond: input?.run_in_background === true,
+          enFond: tourneEnFond(part.name, input),
           writtenLineFingerprints: claudeWrittenLineFingerprints(input)
         })
       }

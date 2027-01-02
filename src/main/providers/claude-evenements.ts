@@ -47,6 +47,7 @@ import { creerCoupeBoucle, erreurDeBoucle, sortieComparable } from '../chat/coup
 import { avancementDepuisCommande } from './arene-avancement'
 import { attenteDeLaCommande, filDuLancement } from '../../../scripts/places-de-tests.mjs'
 import { dureeLisible } from '../../shared/duree-lisible'
+import { tourneEnFond } from '../../shared/garde-commande-longue'
 
 type Evenement = Record<string, unknown>
 type Diffuser = (morceau: StreamChunk) => void
@@ -629,7 +630,7 @@ class TachesClaude {
     if (nom === 'Bash' && typeof input?.command === 'string') {
       this.shells.set(id, {
         commande: input.command,
-        enFond: input.run_in_background === true,
+        enFond: tourneEnFond(nom, input),
         ...(dossier ? { dossier } : {})
       })
     }

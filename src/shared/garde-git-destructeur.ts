@@ -1,7 +1,7 @@
 // fix-ok: cause mesurée — le hook PreToolUse (matcher Bash|PowerShell seul) ne vérifiait que git destructeur ; prod-niveau/autorite/passphrase.json passaient par Bash et Edit/Write (test rouge 3/4 : « Unexpected end of JSON input », « expected [Bash, PowerShell] to include Edit »).
 // Le MODULE importe ; les fonctions de garde, elles, restent autoportées (sérialisées dans le hook).
 import { refusEcriturePythonCrlf } from './garde-python-crlf'
-import { refusCommandeLongueAuPremierPlan } from './garde-commande-longue'
+import { AVIS_COMMANDE_EN_FOND, commandeLongueEnFond } from './garde-commande-longue'
 import { refusRechercheRecursive } from './garde-recherche-recursive'
 import { decouperHeredocs, sansHeredocsDeDonnees } from './heredocs'
 import { refusArretHote, refusBoucle } from './garde-hote-et-boucle'
@@ -136,6 +136,29 @@ export function refusGitDestructeur(commande: string): string | undefined {
   // seul (`>`, `2>`, `>>`) : il emporte le mot suivant.
   const redirection = /^\d*(>>?|<)/
   const redirectionSeule = /^\d*(>>?|<)&?$/
+  /**
+   * Les fichiers qu'une cible désigne quand la commande les écrit EN CLAIR : variable posée plus haut
+   * (`F="a.ts b.ts"`, `dossier/$F`, toutes ses affectations comptent) ou liste `dossier/{a.ts,b.ts}`. Sans valeur
+   * littérale (`F=$(…)`, `F=$G`, variable héritée) la cible reste telle quelle, donc large.
+   */
+  const depliees = (cible: string): string[] => {
+    const liste = /^([^{}]*)\{([^{}]*,[^{}]*)\}([^{}]*)$/.exec(cible)
+    if (liste) return liste[2].split(',').map((m) => liste[1] + m + liste[3])
+    const nom = /^([\w./-]*)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})([\w./-]*)$/.exec(cible)
+    if (!nom) return [cible]
+    const affectation = new RegExp(
+      `(?<![\\w$])${nom[2] ?? nom[3]}\\+?=(?:"([^"]*)"|'([^']*)'|([^\\s;&|"']*)(?=[\\s;&|]|$))?`,
+      'g'
+    )
+    const valeurs = [...c.matchAll(affectation)].map((m) => m[1] ?? m[2] ?? m[3] ?? '')
+    // Collée à du texte (`dossier/$F`), une variable ne vaut qu'un seul mot.
+    const colle = Boolean(nom[1] || nom[4])
+    if (colle && valeurs.some((v) => /\s/.test(v.trim()))) return [cible]
+    const fichiers = valeurs.flatMap((v) =>
+      v.split(/\s+/).flatMap((f) => (f ? [nom[1] + f + nom[4]] : []))
+    )
+    return valeurs.every((v) => v.trim() && !/[$`]/.test(v)) && fichiers.length ? fichiers : [cible]
+  }
   const jugerPrettier = (args: string[]): string | undefined => {
     if (!args.some((m) => /^(--write|-w)$/i.test(m))) return undefined
     const cibles: string[] = []
@@ -146,7 +169,7 @@ export function refusGitDestructeur(commande: string): string | undefined {
       } else if (!args[j].startsWith('-')) cibles.push(args[j])
     }
     const large = (t: string): boolean => /[*?]/.test(t) || !/\.[A-Za-z0-9]+$/.test(t)
-    return cibles.some(large) ? motifFormatage : undefined
+    return cibles.flatMap(depliees).some(large) ? motifFormatage : undefined
   }
   /** Un APPEL de npm/pnpm/yarn/npx/prettier (`appel[0]` = le programme) : reformate-t-il tout ? */
   const jugerFormatage = (appel: string[]): string | undefined => {
@@ -244,6 +267,11 @@ export function refusGitDestructeur(commande: string): string | undefined {
     }
     return undefined
   }
+  /** Accolades DANS un mot (`src/{a,b}.ts`, `${F}`), pas un bloc de commandes `{ …; }`. */
+  const accolades = (source: string, i: number, mot: string): boolean =>
+    mot.endsWith('$')
+      ? /^\{[A-Za-z_]\w*\}(?=[\w./\s;&|)-]|$)/.test(source.slice(i))
+      : mot.includes('/') && /^\{[^\s{}$`"';&|()]*,[^\s{}$`"';&|()]*\}/.test(source.slice(i))
   function chercher(source: string, profondeur: number): string | undefined {
     if (profondeur > 4) return lectureLarge(source)
     const commandes: string[][] = [[]]
@@ -306,7 +334,11 @@ export function refusGitDestructeur(commande: string): string | undefined {
         q = ch
         ouvert = true
       } else if (ch === ' ' || ch === '\t') finMot()
-      else if ('\r\n;|&(){}'.includes(ch)) {
+      else if (ch === '{' && accolades(source, i, mot)) {
+        const fin = source.indexOf('}', i)
+        mot += source.slice(i, fin + 1)
+        i = fin
+      } else if ('\r\n;|&(){}'.includes(ch)) {
         finMot()
         commandes.push([])
       } else {
@@ -359,10 +391,10 @@ export const GARDES_DU_HOOK: readonly { fn: string; label: string; description: 
       'Refuse un grep récursif lancé sur toute la racine : il lit aussi les copies de travail des autres fils et dure plusieurs minutes. La voie est git grep, 1 à 2 secondes.'
   },
   {
-    fn: 'refusCommandeLongueAuPremierPlan',
+    fn: 'commandeLongueEnFond',
     label: 'Commande longue au premier plan',
     description:
-      "Refuse une commande lancée au premier plan avec un délai de plus de 10 min : l'agent attendrait sans rien faire. Il la relance en fond et avance sur le reste. L'attente finale (attendre-fin.ps1) reste libre."
+      "Passe en fond une commande lancée au premier plan avec un délai de plus de 10 min : l'agent attendrait sans rien faire. Il avance sur le reste pendant qu'elle tourne. L'attente finale (attendre-fin.ps1) reste libre."
   },
   {
     fn: 'refusSuiteEntiere',
@@ -465,7 +497,7 @@ export function scriptHookGardes(
 const sansHeredocsDeDonnees = ${sansHeredocsDeDonnees.toString()};
 const refusGitDestructeur = ${refusGitDestructeur.toString()};
 const refusRechercheRecursive = ${refusRechercheRecursive.toString()};
-const refusCommandeLongueAuPremierPlan = ${refusCommandeLongueAuPremierPlan.toString()};
+const commandeLongueEnFond = ${commandeLongueEnFond.toString()};
 const refusEcriturePythonCrlf = ${refusEcriturePythonCrlf.toString()};
 const refusArretHote = ${refusArretHote.toString()};
 const refusBoucle = ${refusBoucle.toString()};
@@ -803,7 +835,6 @@ export function controlerAppel(j, fichiers, confirme) {
     const { existsSync } = process.getBuiltinModule('node:fs');
     return existsSync(dossier + '/.autowin-tmp') || existsSync(dossier + '/.autowin-data');
   });
-  motif ||= refusCommandeLongueAuPremierPlan(String(j.tool_name || ''), t);
   // Avant la copie du fil : un geste refusé ici n'a pas à en ouvrir une.
   motif ||= refusAvantBilanGrow(cible(chemins[0]), shell);
   let versLaCopie, alerte;
@@ -845,10 +876,11 @@ export function controlerAppel(j, fichiers, confirme) {
   // Pas de refus : les orientations de l'utilisateur PUIS les messages en attente partent avec cet
   // appel d'outil (un refus les laisse pour le suivant), et les rappels à la suite (conv-1457).
   const avis = versLaCopie && '📂 Ce fil travaille dans sa copie ' + versLaCopie.copie + ', pas dans le dossier partagé. Autowin y a envoyé cette écriture : le fichier est ' + versLaCopie.chemin + '. C’est voulu, ne la refais pas. Jusqu’à la fin du tour, lis et écris sous ' + versLaCopie.copie + ' (et \`cd "' + versLaCopie.copie + '"\` pour le terminal) : c’est ce qui entre dans le dépôt à la fin du tour.' + alerte;
-  const recus = [avis, orientationsEnAttente(), messagesEnAttente(j), ...chemins.map(chemin => rappelsAuBonMoment(cible(chemin), shell))].filter(Boolean).join('\\n\\n');
+  const enFond = fichiers ? undefined : commandeLongueEnFond(String(j.tool_name || ''), j.tool_input);
+  const recus = [avis, enFond && ${JSON.stringify(AVIS_COMMANDE_EN_FOND)}, orientationsEnAttente(), messagesEnAttente(j), ...chemins.map(chemin => rappelsAuBonMoment(cible(chemin), shell))].filter(Boolean).join('\\n\\n');
   // Sans décision : la redirection ne donne aucune autorisation, et le refus d'une autre garde l'emporte.
   // https://code.claude.com/docs/en/hooks.md#pretooluse-decision-control
-  if (recus) return { hookSpecificOutput: { hookEventName: 'PreToolUse', ...(versLaCopie ? { updatedInput: j.tool_input } : {}), additionalContext: recus } };
+  if (recus) return { hookSpecificOutput: { hookEventName: 'PreToolUse', ...(versLaCopie || enFond ? { updatedInput: enFond || j.tool_input } : {}), additionalContext: recus } };
 }
 // fix-ok: node résout les liens de import.meta.url, pas ceux de argv[1]. Un dossier temporaire atteint
 // par un lien laissait passer « git reset --hard » sans un mot. Comparer les deux chemins réels.
