@@ -53,7 +53,8 @@ export const CATALOGUE_APP_ET_SAVOIR: CommandSpec[] = [
       'seule dans cette conversation au redémarrage — rédige-la comme un ordre autonome, elle sera ' +
       'lue sans le fil courant. À n’utiliser QUE si la tâche demandée ne peut pas avancer sans ' +
       '(variable non rechargeable par `reload_env`, app bloquée), jamais pour activer un correctif ' +
-      'd’Autowin : l’app charge seule son code modifié au prochain repos. Si d’autres ' +
+      'd’Autowin : l’app charge seule son code modifié quand plus aucun agent ne tourne, parfois ' +
+      'des heures plus tard (`appEnRetard` dans l’état de l’app). Si d’autres ' +
       'conversations ou des runs tournent, le redémarrage est MIS EN FILE (`enFile: true`) : il part ' +
       'tout seul quand plus aucun agent ne tourne, après un préavis — personne n’est coupé, ne ' +
       'demande donc pas à l’utilisateur s’il faut attendre. Sinon l’app redémarre tout de suite.',

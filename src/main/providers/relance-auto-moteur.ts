@@ -188,6 +188,8 @@ export interface RelanceMoteurArmee {
   etat(): {
     empreinteChargee: string | null | undefined
     relanceEnAttente: boolean
+    /** Depuis quand la relance attend un repos ; `null` sans relance en attente. */
+    attendDepuis: number | null
     preavisEnCours: boolean
     demandeEnFile: string | null
     departsRetenus: boolean
@@ -235,6 +237,7 @@ export function armerRelanceAutoMoteur(
   let compilationEnCours = false
   let recompilerEnsuite = false
   let relanceEnAttente = false
+  let attendDepuis: number | null = null
   let reposDepuis: number | null = null
   let finPreavis: number | null = null
   /** Interface demandée pendant CE repos : un travail repris depuis a pu la changer. */
@@ -291,6 +294,7 @@ export function armerRelanceAutoMoteur(
   const annulerRelance = (): void => {
     retenirDeparts(false)
     relanceEnAttente = false
+    attendDepuis = null
     finPreavis = null
     couperVerification()
   }
@@ -350,6 +354,7 @@ export function armerRelanceAutoMoteur(
 
   const attendreLeRepos = (): void => {
     relanceEnAttente = true
+    attendDepuis ??= Date.now()
     if (!verification) {
       reposDepuis = null
       verification = setInterval(verifierRepos, reglages.intervalleVerificationMs)
@@ -507,6 +512,7 @@ export function armerRelanceAutoMoteur(
     etat: () => ({
       empreinteChargee,
       relanceEnAttente,
+      attendDepuis,
       preavisEnCours: finPreavis !== null,
       demandeEnFile: demande?.cause ?? null,
       departsRetenus
