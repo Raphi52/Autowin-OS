@@ -37,7 +37,7 @@ export type ConversationPourLesQuetes = ConversationPourLaCarte & {
 }
 
 /** Écrits par l'app ou par un autre agent : leur réponse compte, mais ce ne sont pas des étapes de l'utilisateur. */
-const MESSAGE_DE_MACHINE =
+export const MESSAGE_DE_MACHINE =
   /^\s*(?:\[Reprise automatique\]|RÉVEIL DU PLAN DE LOTS\b|Ordre de conv-\d+ \(message )/u
 /** Le message qui lance un lot est une consigne d'agent : le nom du lot dit mieux ce qu'il fait. */
 const TITRE_DE_LOT = /^Lot \d+\/\d+ — (.+)$/u

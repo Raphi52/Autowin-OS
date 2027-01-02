@@ -8,7 +8,7 @@ type Deps = Parameters<typeof registerConversationsIpc>[0]
 const d = vi.hoisted(() => ({ deps: undefined as unknown }))
 vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false } }))
 vi.mock('electron', () => ({
-  app: { getPath: () => 'profil', on: vi.fn() },
+  app: { once: vi.fn(), getPath: () => 'profil', on: vi.fn() },
   BrowserWindow: class {},
   ipcMain: { handle: vi.fn(), on: vi.fn() }
 }))

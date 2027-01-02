@@ -1,6 +1,14 @@
 import { nomUtilisateurCourant } from '../profil/identite-utilisateur'
 import { registerConversationsIpc } from './conversations'
 import { registerCarteDesBesoinsIpc } from './carte-des-besoins'
+import { registerQuetesProposeesIpc } from './quetes-proposees'
+import {
+  creerAppelDeLEtude,
+  creerAppelDuRecalage,
+  creerQuetesProposees
+} from '../board/quetes-proposees'
+import { limiteDuMateriel } from '../app/limite-du-materiel'
+import { bindingSousAgentsPourAppelCourt } from '../profil/roles'
 import { creerDossierDuBoard, sousDossierDuPoste } from '../board/board-dossier'
 import { creerPublicationDeLaPresence } from '../mascotte/quartier-presence'
 import { groupeDe } from '../../renderer/src/components/conversation-groups'
@@ -28,7 +36,7 @@ import { ensureAutowinAppData } from '../app/app-data'
 import { homedir } from 'node:os'
 import { canonicalProjectPath } from '../../shared/project-path'
 import { DOSSIER_DES_COPIES_DE_FIL } from '../../shared/copie-du-fil'
-import { branchesARattacher } from '../store/conversations'
+import { branchesARattacher, resumeDuFil } from '../store/conversations'
 import type { SuiviDesFilsCoupes, SuiviDesPlans } from './chat-boites'
 import type { ContexteIpcChat } from '../index'
 
@@ -283,6 +291,60 @@ export function registerConversationsEtBoardIpc(
     // Un projet coché ou décoché : les tanukis suivent dans les 5 s, sans attendre le battement.
     apresChoixDesProjets: () => publicationDeLaPresence.reglageChange()
   })
+  const quetesProposees = creerQuetesProposees({
+    racine: app.getPath('userData'),
+    lireLaCarte: boardDuPoste.lireLaCarte,
+    demander: creerAppelDeLEtude({
+      registry: os.registry,
+      cost: os.cost,
+      roles: () => os.roles.all()
+    }),
+    situer: creerAppelDuRecalage({
+      registry: os.registry,
+      cost: os.cost,
+      modele: (fil) => bindingSousAgentsPourAppelCourt(os.roles, os.conversations, fil)
+    }),
+    prendrePlace: limiteDuMateriel.prendrePlace,
+    apresChangement: () => broadcast({ type: 'refresh', scope: 'quetes' }),
+    fils: {
+      prets: os.conversations.archivesChargees,
+      ouvrir: (titre, dossier) => {
+        const { id } = os.conversations.create({
+          title: titre,
+          provider: os.roles.all().orchestrator?.provider ?? 'claude',
+          projectPath: dossier
+        })
+        broadcast({ type: 'refresh', scope: 'conversations' })
+        return id
+      },
+      // Câblé plus loin au démarrage, comme pour les demandes entre postes.
+      lancer: (fil, message) =>
+        bus.lancerDansConversation
+          ? bus.lancerDansConversation(fil, message)
+          : Promise.resolve({ ok: false, error: 'lancement dans un fil non câblé' }),
+      lire: (id) => {
+        const fil = os.conversations.get(id)
+        if (!fil) return undefined
+        const demande = [...fil.messages].reverse().find((m) => m.role === 'user')
+        return {
+          ...(demande ? { demande: { ts: demande.ts, texte: demande.content } } : {}),
+          // Publier compte : la quête suivante part du projet où ce travail est arrivé.
+          occupe: bus.filAuTravail(id) || bus.publicationEnVol?.(id) === true,
+          question: resumeDuFil(fil).lastAssistantAsksUser === true,
+          dernier: fil.messages.at(-1)
+        }
+      },
+      bouges: (depuis) =>
+        os.conversations
+          .list()
+          .filter((fil) => fil.updatedAt >= depuis && !fil.enCoulisses)
+          .map((fil) => fil.id)
+    },
+    // Une instance d'essai ne paie rien que personne n'a demandé.
+    seule: repriseDesFilsActive
+  })
+  registerQuetesProposeesIpc(quetesProposees)
+  if (repriseDesFilsActive) app.once('before-quit', quetesProposees.demarrer())
   // Les RUN.md légers comparés au Board : le Board est lu, jamais changé.
   const mesureDesEcarts = creerMesureDesEcarts({
     racine: app.getPath('userData'),

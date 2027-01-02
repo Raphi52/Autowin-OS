@@ -1005,6 +1005,28 @@ const api = {
   }): Promise<CarteDesBesoins> => ipcRenderer.invoke('os:carteDesBesoins', options),
   /** L'onglet « Quêtes » : le travail de tous les fils en checklists, sans modèle. */
   quetes: (): Promise<import('../shared/quetes').Quete[]> => ipcRenderer.invoke('os:quetes'),
+  /** Les quêtes qu'un modèle propose après avoir étudié un projet ; l'ouvrir peut lancer une étude. */
+  quetesProposees: (): Promise<import('../shared/quetes-proposees').ProjetAQuetes[]> =>
+    ipcRenderer.invoke('os:quetes-proposees'),
+  quetesProposeesEtudier: (
+    cle: string
+  ): Promise<import('../shared/quetes-proposees').ProjetAQuetes[]> =>
+    ipcRenderer.invoke('os:quetes-proposees:etudier', cle),
+  quetesProposeesEcarter: (
+    cle: string,
+    id: string
+  ): Promise<import('../shared/quetes-proposees').ProjetAQuetes[]> =>
+    ipcRenderer.invoke('os:quetes-proposees:ecarter', cle, id),
+  quetesProposeesLancer: (
+    cle: string,
+    id: string
+  ): Promise<import('../shared/quetes-proposees').ProjetAQuetes[]> =>
+    ipcRenderer.invoke('os:quetes-proposees:lancer', cle, id),
+  quetesProposeesEnchainer: (
+    cle: string,
+    oui: boolean
+  ): Promise<import('../shared/quetes-proposees').ProjetAQuetes[]> =>
+    ipcRenderer.invoke('os:quetes-proposees:enchainer', cle, oui),
   /** La ville de l'Accueil : par projet, les demandes et les fichiers qu'elles ont écrits. */
   ville: (): Promise<import('../shared/ville').VilleDuPoste> => ipcRenderer.invoke('os:ville'),
   /** La dernière ville mesurée sur ce poste, rendue sans calcul ; `null` si aucune n'est gardée. */
