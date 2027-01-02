@@ -6,9 +6,12 @@ export const AIDE =
   'Dis ta demande. Tu peux aussi dire : sur mon écran, puis ce que je dois faire. ' +
   'Ou : continue, puis la suite. Ou encore : liste les réponses, et lis la réponse deux.'
 
+/** Redit par habitude alors que la skill est déjà ouverte : ce n'est pas la demande. */
+const APPEL = /^(alexa,? )?(demande|dis) à mon pilote\b,?\s*(de |d['’]|prompt )?/i
+
 /** Une phrase libre est triée ici : Alexa met souvent toute la phrase dans la demande. */
 export function comprendre(phrase) {
-  const p = phrase.trim()
+  const p = phrase.trim().replace(APPEL, '')
   if (/^(stop|arrête|annule|au revoir|c'est tout|rien|non|non merci)$/i.test(p))
     return { type: 'fin' }
   if (/^(alexa )?(ouvre|lance|démarre) mon pilote$/i.test(p)) return { type: 'accueil' }

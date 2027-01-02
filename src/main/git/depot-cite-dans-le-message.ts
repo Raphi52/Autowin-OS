@@ -4,7 +4,7 @@ import { estUneRepriseAutomatique } from '../chat/relance-taches-de-fond'
 import { estUneConsigneDeRedemarrage } from '../app/redemarrage-reprise'
 import { formeDuChemin, memeCheminSurDisque } from '../fichiers/meme-chemin'
 import { estEcritParLApp } from '../../shared/message-ecrit-par-l-app'
-import { estDansLesDonneesDeLApp } from '../../shared/copie-du-fil'
+import { estDansLesDonneesDeLApp, projetDuDossierJetable } from '../../shared/copie-du-fil'
 
 /**
  * LE DEPOT CITE PAR LA DEMANDE — pour aligner le dossier de travail sur ce dont l'utilisateur PARLE.
@@ -97,7 +97,8 @@ export function depotCiteDansLeMessage(
     // La ponctuation de fin de phrase colle au chemin : « travaille dans D:\Foo. » -> `D:\Foo.`
     const chemin = brut.replace(/[.,;:!?)\]]+$/, '')
     if (!chemin || !existe(chemin)) continue
-    const racine = racineDepot(chemin, existe)
+    // Une copie jetable citée désigne son projet, même quand le fil vient d'un autre dépôt.
+    const racine = racineDepot(projetDuDossierJetable(chemin), existe)
     if (!racine) continue
     // Le depot actif (ou un fichier qu'il contient) nomme AVANT tout autre : le dossier choisi tient.
     if (dossierActif.trim() && memeCheminSurDisque(racine, dossierActif)) return null

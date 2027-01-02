@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CATALOG } from '../commands/commands'
+import { sourceProcessPrincipal } from './source-process-principal.test-helpers'
 import {
   COMMANDES_POINT_ENTREE,
   demarrerPointEntreeLocal,
@@ -103,6 +104,34 @@ describe('point d’entrée local — ce qu’il sert', () => {
     expect(args.conversationId).toBe('conv-1')
     expect(String(args.message).startsWith(MARQUE_SCRIPT)).toBe(true)
     expect(String(args.message).endsWith('corrige X')).toBe(true)
+  })
+
+  it('dit à l’app quand la demande vient d’une personne, et seulement alors', async () => {
+    const { appeler, exec } = await ouvrir()
+    for (const parUnePersonne of [true, undefined, 'oui'])
+      await appeler({
+        jsonrpc: '2.0',
+        id: 10,
+        method: 'tools/call',
+        params: {
+          name: 'chat_send',
+          arguments: { message: 'x', conversationId: 'conv-1', parUnePersonne }
+        }
+      })
+    const appels = exec.mock.calls as unknown as [string, Record<string, unknown>, unknown][]
+    expect(appels.map(([, , origine]) => origine)).toEqual([
+      { parUnePersonne: true },
+      undefined,
+      undefined
+    ])
+    // Le drapeau ne regarde que cette porte : la commande de l'app ne le reçoit jamais.
+    for (const [, args] of appels) expect(args).not.toHaveProperty('parUnePersonne')
+  })
+
+  it('câblage : la demande d’une personne n’attend pas un redémarrage en file', () => {
+    expect(sourceProcessPrincipal()).toMatch(
+      /origine\?\.parUnePersonne\s*\? activeChatTurns\.departs\.pourUnePersonne\(String\(args\.conversationId\)\.trim\(\), envoyer\)/
+    )
   })
 
   it('garde « /skill » en tête : la marque passe alors à la fin', async () => {

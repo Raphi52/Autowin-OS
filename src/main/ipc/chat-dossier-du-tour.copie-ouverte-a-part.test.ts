@@ -50,7 +50,7 @@ async function filSansCopie() {
   const fil = conversations.create({ title: 'Lot', provider: 'codex' })
   fil.projectPath = depot
   const broadcast = vi.fn()
-  const { noterLaCopieDejaOuverte } = creerLeDossierDuTour(
+  const { noterLaCopieDejaOuverte, passerLeFilDansSaCopie } = creerLeDossierDuTour(
     {
       appDataRoot: donnees,
       broadcast,
@@ -69,7 +69,15 @@ async function filSansCopie() {
     if (!ouverte.ok) throw new Error(ouverte.raison)
     return ouverte.chemin
   }
-  return { fil, depot, broadcast, conversations, noterLaCopieDejaOuverte, ouvrirAPart }
+  return {
+    fil,
+    depot,
+    broadcast,
+    conversations,
+    noterLaCopieDejaOuverte,
+    passerLeFilDansSaCopie,
+    ouvrirAPart
+  }
 }
 
 describe('copie ouverte sans l’app', () => {
@@ -100,5 +108,18 @@ describe('copie ouverte sans l’app', () => {
     t.conversations.passerDansLaCopie(t.fil.id, notee)
     await t.noterLaCopieDejaOuverte(t.fil.id)
     expect(t.conversations.get(t.fil.id)?.copieDuFil?.chemin).toBe(notee.chemin)
+  })
+
+  it('un fil déjà rattaché à une copie jetable retrouve son projet au début du tour', async () => {
+    const t = await filSansCopie()
+    const chemin = await t.ouvrirAPart()
+    t.fil.modeleChoisi = { provider: 'codex', model: 'x' }
+    t.fil.projectPath = chemin
+    t.fil.copieDuFil = { chemin, depot: join(t.depot, '.autowin-tmp', 'conv-1', 'copie') }
+    await t.passerLeFilDansSaCopie(t.fil.id, [])
+    expect(t.conversations.get(t.fil.id)).toMatchObject({
+      projectPath: chemin,
+      copieDuFil: { chemin, depot: t.depot }
+    })
   })
 })

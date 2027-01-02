@@ -43,6 +43,7 @@ import {
   OrchestrationRunOptions,
   OrchestrationRuntimeSnapshot,
   OrchestrationStep,
+  SessionDuBuild,
   appelsRequisParWorkflow,
   hasVerifiedExternalGitMutation,
   instantaneAssaini,
@@ -78,6 +79,7 @@ export async function run(
     phase: NodePhase
     text: string
     agentToken?: string
+    session?: SessionDuBuild
     executionEvidence?: ExecutionEvidence[]
   }[] = [],
   /** Conversation d'origine, persistée avec l'acquis pour qu'une reprise s'affiche au bon endroit. */

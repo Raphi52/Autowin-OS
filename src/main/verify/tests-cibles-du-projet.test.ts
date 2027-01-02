@@ -230,7 +230,7 @@ describe('tests ciblés déclarés par un projet sans vitest', () => {
     ['rapport illisible', `writeFileSync(process.argv[3], '{')`, 'non-verifie'],
     [
       'code 0 avec un test déclaré en échec',
-      `writeFileSync(process.argv[3], JSON.stringify({ couvertures: { 'jeu.gd': ['tests/test_jeu.gd'] }, enEchec: ['tests/test_jeu.gd'] }))`,
+      `writeFileSync(process.argv[3], JSON.stringify({ couvertures: { 'jeu.gd': ['tests/test_jeu.gd'] }, enEchec: readFileSync('jeu.gd', 'utf8').includes('casse') ? ['tests/test_jeu.gd'] : [] }))`,
       'echec'
     ],
     [
@@ -241,7 +241,11 @@ describe('tests ciblés déclarés par un projet sans vitest', () => {
     ['un fichier oublié', `writeFileSync(process.argv[3], '{"couvertures":{}}')`, 'sans-objet'],
     ['code 3', 'process.exit(3)', 'echec']
   ])('ne devient jamais un vert : %s', async (_, corps, statut) => {
-    const repo = declarant({ 'cibles.mjs': `import { writeFileSync } from 'node:fs'\n${corps}\n` })
+    const repo = declarant({
+      'cibles.mjs': `import { readFileSync, writeFileSync } from 'node:fs'\n${corps}\n`
+    })
+    // Le lot casse le jeu : un échec que la base aurait déjà ne lui serait pas imputé.
+    writeFileSync(join(repo, 'jeu.gd'), 'casse\n')
     const { bus } = await banc(repo)
     const v = await bus.verifierAvantPublication(repo, ['jeu.gd'], ['fil-lot'])
     expect(v.statut).toBe(statut)

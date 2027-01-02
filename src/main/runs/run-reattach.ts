@@ -1475,6 +1475,15 @@ export function settleCompletedDetachedPhase(
         phase,
         text: success.text,
         agentToken: attribution.agent.token,
+        ...(phase === 'build' && success.sessionId
+          ? {
+              session: {
+                id: success.sessionId,
+                provider: attribution.agent.provider,
+                ...(attribution.agent.model ? { model: attribution.agent.model } : {})
+              }
+            }
+          : {}),
         ...(success.executionEvidence?.length
           ? { executionEvidence: success.executionEvidence }
           : {})
