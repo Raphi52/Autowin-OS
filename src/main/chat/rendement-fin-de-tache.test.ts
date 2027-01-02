@@ -247,6 +247,29 @@ describe('après une tâche', () => {
     expect(prompt).toContain('fil-trop-long')
   })
 
+  it('un lot de plan est long par construction : mesuré, jamais compté « sans fin »', async () => {
+    const long = {
+      ts: new Date(T0).toISOString(),
+      kind: 'chat-usage',
+      costUsd: 6,
+      durationMs: 45 * 60_000,
+      model: 'opus',
+      reasoningEffort: 'low',
+      derniereEntree: 400_000
+    }
+    const d = deps({
+      activite: async (fil) => [{ ...long, turnId: `tour-${fil}` }],
+      envoyerTour: undefined
+    })
+    await rendementEnFinDeTache(d, tache('conv-1', { lotDePlan: true }))
+    await rendementEnFinDeTache(d, tache('conv-2', { lotDePlan: false }))
+    const causes = new Map((await lireReleves(donnees)).map((r) => [r.fil, r.causes]))
+    // Les autres causes d'un lot restent des gaspillages.
+    expect(causes.get('conv-1')).toEqual(['fil-trop-long'])
+    expect(causes.get('conv-2')).toEqual(['fil-trop-long', 'tour-sans-fin'])
+    expect((await lireReleves(donnees)).map((r) => r.minutes)).toEqual([45, 45])
+  })
+
   it('ne se mesure pas lui-même, et se tait si la skill est éteinte ou le tour arrêté', async () => {
     await ajouterReleves(donnees, serie(5, T0 - JOUR, { causes: ['fil-trop-long'] }))
     const d = deps()

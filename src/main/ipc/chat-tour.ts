@@ -426,6 +426,7 @@ export function creerLeTourDuChat(ctx: ContexteIpcChat, deps: DependancesTourDuC
             turnId: resultat.turnId,
             ok: resultat.ok,
             annule: resultat.cancelled === true,
+            lotDePlan,
             demande: demandeDuTour,
             reponse: resultat.text,
             travailRetenu: () =>
