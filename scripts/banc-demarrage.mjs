@@ -7,7 +7,8 @@
  *
  * `demarrages.jsonl` ne compte qu'à partir du moteur : npm et le serveur d'interface, qui le précèdent, n'y
  * sont pas. Chaque essai a un profil neuf et jetable ; l'app ouverte n'est pas touchée. Le moteur lancé est
- * celui de `out/`, et l'interface celle qui est déjà compilée : les construire avant si les sources ont changé.
+ * celui de `out/`, à construire avant si les sources ont changé. Sans interface compilée à jour, le banc refuse :
+ * Vite la préparerait pendant l'essai, et les deux voies paraîtraient aussi lentes l'une que l'autre.
  *
  * Bureau caché : le banc se relance lui-même par `hdesk-lancer.ps1`, et ses enfants héritent du bureau.
  */
@@ -24,6 +25,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { versionAJour } from './interface-compilee.mjs'
 
 const RACINE = join(fileURLToPath(new URL('.', import.meta.url)), '..')
 const ESSAI_MAX_MS = 90_000
@@ -178,6 +180,10 @@ async function principal() {
   const sortie = option('--sortie-interne')
   if (sortie) return dansLeBureauCache(sortie, voie, essais)
   commandeDeLaVoie(voie, [])
+  if (!(await versionAJour(RACINE)))
+    throw new Error(
+      'interface compilée absente ou périmée : node scripts/construire-interface-compilee.mjs'
+    )
   const dossier = mkdtempSync(join(tmpdir(), 'autowin-banc-sortie-'))
   const releve = join(dossier, 'releve.jsonl')
   const interne = [fileURLToPath(import.meta.url), '--sortie-interne', releve]

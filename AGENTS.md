@@ -56,7 +56,7 @@
 - Le lanceur (`scripts/launch_dev.py`) reprend le moteur déjà compilé s'il correspond aux sources
   (`scripts/launch_dev_moteur.py`), sinon il compile ; `npm run dev` tapé à la main fait de même.
 - Moteur à jour, le lanceur passe par `scripts/dev-rapide.mjs` : Electron s'ouvre sans attendre Vite. Mesurer un
-  lancement complet dans un bureau caché : `node scripts/banc-demarrage.mjs` (3,2 s, contre 7,5 s par npm).
+  lancement complet dans un bureau caché : `node scripts/banc-demarrage.mjs` (3,5 s, contre 6,0 s par npm).
 - Cache de Vite de l'interface : `.autowin-data/vite/`, un par copie de travail (`electron.vite.config.ts`).
 
 ## Scripts — chercher avant d'écrire, ranger selon leur durée de vie
