@@ -105,7 +105,10 @@ function runsDontLAgentTourne<T extends Pick<RunEntry, 'session' | 'conversation
  * comme avant. Présent (chemin chaud du chat), il IMPUTE le temps à la lecture responsable —
  * `snapshot` seul disait « c'est lent » sans jamais dire OÙ.
  */
-export async function snapshot(bus: AppCommandBus, jalon?: (nom: string) => void): Promise<AppSnapshot> {
+export async function snapshot(
+  bus: AppCommandBus,
+  jalon?: (nom: string) => void
+): Promise<AppSnapshot> {
   const runs = await bus.os.runsWithGate()
   jalon?.('snapshot:runs')
   const maintenant = Date.now()
@@ -174,7 +177,11 @@ export async function snapshot(bus: AppCommandBus, jalon?: (nom: string) => void
 }
 
 /** Exécute `lecture` puis pose le jalon : le temps mesuré est celui de CETTE lecture. */
-export function jalonne<T>(jalon: ((nom: string) => void) | undefined, nom: string, lecture: () => T): T {
+export function jalonne<T>(
+  jalon: ((nom: string) => void) | undefined,
+  nom: string,
+  lecture: () => T
+): T {
   /*
    * L'operation est DECLAREE au detecteur de gel avant d'etre jouee. C'est ce qui permet a un
    * « ce programme ne repond pas » d'etre ATTRIBUE a une lecture nommee plutot que deduit : si la
@@ -209,6 +216,30 @@ function reperesDeCoutPourLePrompt(
   return { reperesDeCout: reperes }
 }
 
+/** En dessous, la relance suit d'ordinaire la fin des agents en cours : rien à dire à l'agent. */
+const RETARD_A_DIRE_MS = 60 * 60_000
+
+function appEnRetardPourLePrompt(bus: AppCommandBus): Pick<PromptSnapshot, 'appEnRetard'> {
+  const relance = bus.relanceEnAttente?.()
+  const attente = relance ? Date.now() - relance.attendDepuis : 0
+  if (!relance || attente < RETARD_A_DIRE_MS) return {}
+  const demarreeLe = new Date(relance.demarreLe).toISOString()
+  return {
+    appEnRetard: {
+      demarreeLe,
+      attendDepuisHeures: Math.floor(attente / RETARD_A_DIRE_MS),
+      consigne:
+        'L’app ouverte n’a pas chargé les corrections d’Autowin écrites depuis son démarrage : elle ' +
+        'attend que plus aucun agent ne tourne. Défaut d’Autowin constaté : regarde d’abord s’il est ' +
+        `déjà corrigé (\`git log --since=${demarreeLe} -- src\` dans le dépôt d’Autowin) ; si oui, ` +
+        'n’enquête pas de nouveau. Une correction d’Autowin se dit « pas encore active, l’app attend ' +
+        'depuis N h », jamais « active au prochain repos ». Si ce retard coûte à l’utilisateur, dis-le-lui ' +
+        'une fois dans ce fil : le bouton de l’avertissement du menu retient les nouveaux départs et ' +
+        'redémarre à la fin des agents en cours. Ce choix est le sien.'
+    }
+  }
+}
+
 /** Version réduite pour l'injection prompt — voir {@link PromptSnapshot}. */
 export async function snapshotForPrompt(
   bus: AppCommandBus,
@@ -238,6 +269,7 @@ export async function snapshotForPrompt(
     ...(skillsDisponibles.length > 0 ? { skillsDisponibles } : {}),
     ...clesDuCoffrePourLePrompt(),
     ...reperesDeCoutPourLePrompt(bus, conversationId),
+    ...appEnRetardPourLePrompt(bus),
     ...(bus.travauxNonAnnonces(full.travauxNonPublies).length > 0
       ? {
           travauxNonFusionnes: {

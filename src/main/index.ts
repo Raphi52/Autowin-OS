@@ -1917,6 +1917,10 @@ const controleFinalEnCours = (): boolean => !!bus.plansDeLots?.filsEnControleFin
 // `remove_conversation(s)` arrête le tour et le run du fil supprimé, comme le Stop.
 bus.toursDeChat = activeChatTurns
 bus.redemarrerAuRepos = (demande) => relanceMoteurHandle?.mettreEnFile(demande) ?? false
+bus.relanceEnAttente = () => {
+  const attendDepuis = relanceMoteurHandle?.etat().attendDepuis ?? null
+  return attendDepuis === null ? null : { demarreLe: demarrageDuMoteurMs, attendDepuis }
+}
 // `before-quit` coupe la relance. La fermeture reste engagée, même pour un plan qui débute.
 bus.fermetureEngagee = () => fermetureEngagee
 // Outil `bureau_cache_fermer` (lot 1) : meme racine de scripts que la TV et les gestes,

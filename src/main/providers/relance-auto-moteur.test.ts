@@ -106,6 +106,27 @@ describe('relance automatique du moteur', () => {
     expect(h.etat.relances).toEqual([])
   })
 
+  it('l’attente d’un repos garde sa première date, et s’efface si le code revient à celui chargé', async () => {
+    const h = harnais()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.armee.etat().attendDepuis).toBeNull()
+    h.etat.repos = false
+    h.etat.prochaine = { ok: true, empreinte: 'B' }
+    h.modifier()
+    await vi.advanceTimersByTimeAsync(150)
+    const debut = h.armee.etat().attendDepuis
+    expect(debut).toBeTypeOf('number')
+    h.etat.prochaine = { ok: true, empreinte: 'C' }
+    await vi.advanceTimersByTimeAsync(5_000)
+    h.modifier()
+    await vi.advanceTimersByTimeAsync(150)
+    expect(h.armee.etat().attendDepuis).toBe(debut)
+    h.etat.prochaine = { ok: true, empreinte: 'A' }
+    h.modifier()
+    await vi.advanceTimersByTimeAsync(150)
+    expect(h.armee.etat().attendDepuis).toBeNull()
+  })
+
   it('un moteur qui ne compile pas ne relance JAMAIS, et le motif est dit une fois', async () => {
     const h = harnais()
     await vi.advanceTimersByTimeAsync(0)

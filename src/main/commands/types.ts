@@ -211,6 +211,11 @@ export interface PromptSnapshot {
    */
   reperesDeCout?: ReperesDeCout
   /**
+   * L'app exécute un code plus ancien que ses sources, et attend depuis plus d'une heure un repos pour
+   * charger le nouveau. Absent sinon. Sans lui, un agent rouvre l'enquête sur un défaut déjà corrigé.
+   */
+  appEnRetard?: { demarreeLe: string; attendDepuisHeures: number; consigne: string }
+  /**
    * DU TRAVAIL NON FUSIONNE, et la consigne pour le trier — ABSENT quand il n'y en a pas.
    *
    * Le recensement repare le 2026-08-26 rend ces travaux VISIBLES dans `get_state`. Mais voir n'est

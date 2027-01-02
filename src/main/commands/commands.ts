@@ -364,6 +364,12 @@ export class AppCommandBus {
    */
   redemarrerAuRepos?: (demande: { cause: string; avantRelance?: () => void }) => boolean
 
+  /**
+   * Relance qui attend un repos pour charger du code déjà écrit ; `null` ou absent : l'app est à jour,
+   * ou cette instance n'a pas de file. Lu par `snapshotForPrompt` (`appEnRetard`).
+   */
+  relanceEnAttente?: () => { demarreLe: number; attendDepuis: number } | null
+
   /** La fermeture interdit aussi le premier lancement d'un plan. */
   fermetureEngagee?: () => boolean
 
