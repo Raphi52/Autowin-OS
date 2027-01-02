@@ -258,6 +258,56 @@ describe('fin d’appel — une seule photo du dépôt pour toutes les écriture
 })
 
 describe('appendWorkspaceMutationTrace — photo fournie', () => {
+  // Le terminal garde son dossier d'une commande à l'autre : sans le suivre, le fichier de la copie était noté
+  // écrit dans le dossier partagé, et le travail d'un autre fil y passait pour celui de ce fil.
+  it('après un `cd` dans la copie, la commande suivante écrit dans la copie, pas dans le dossier partagé', async () => {
+    const repo = depot(['a.ts'])
+    const copie = join(repo, 'copies', 'conv-1')
+    mkdirSync(copie, { recursive: true })
+    writeFileSync(join(copie, 'a.ts'), 'copie\n')
+    writeFileSync(join(repo, 'a.ts'), 'travail d’un autre fil\n')
+    const base = dossierTemporaire('autowin-trace-base-')
+
+    await appendCallMutationTraces(
+      {
+        conversationId: 'conv-1',
+        workspaceRoot: repo,
+        evidence: [
+          commande(`cd "${copie.replaceAll('\\', '/')}" && ls`),
+          commande('npx prettier --write a.ts')
+        ]
+      },
+      base
+    )
+
+    const chemins = (await tracesDuFil(base, 'conv-1')).flatMap((trace) => trace.paths)
+    expect(chemins.map((chemin) => chemin.replaceAll('\\', '/'))).toEqual(['copies/conv-1/a.ts'])
+  })
+
+  it.each([
+    ['un `cd` en échec', { ok: false }],
+    ['un terminal remis à son point de départ', { stdout: 'x\nShell cwd was reset to DEPOT' }],
+    ['un outil dont chaque commande repart du projet', { type: 'command_execution' }]
+  ])('%s ne déplace pas la commande suivante', async (_cas, extra) => {
+    const repo = depot(['a.ts'])
+    mkdirSync(join(repo, 'sous'))
+    writeFileSync(join(repo, 'a.ts'), 'suite\n')
+    const base = dossierTemporaire('autowin-trace-base-')
+    const avant: ExecutionEvidence = { ...commande('cd sous'), ...extra }
+    avant.stdout = avant.stdout?.replace('DEPOT', repo)
+
+    await appendCallMutationTraces(
+      {
+        conversationId: 'conv-1',
+        workspaceRoot: repo,
+        evidence: [avant, commande('npx prettier --write a.ts')]
+      },
+      base
+    )
+
+    expect((await tracesDuFil(base, 'conv-1')).flatMap((trace) => trace.paths)).toEqual(['a.ts'])
+  })
+
   it('une photo déjà prise n’est pas reprise', async () => {
     const repo = depot(['a.ts'])
     const base = dossierTemporaire('autowin-trace-base-')

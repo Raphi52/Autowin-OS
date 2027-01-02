@@ -5,7 +5,7 @@ import {
 } from '../providers/workspace-mutation-evidence'
 import type { ExecutionEvidence } from '../providers/types'
 import { ensureAutowinAppData } from '../app/app-data'
-import { cheminsEcritsParCommande } from './chemins-ecrits-par-commande'
+import { cheminsEcritsParCommande, dossierApresCommande } from './chemins-ecrits-par-commande'
 import {
   appendConversationFileTrace,
   normalizeWorkspaceTracePath,
@@ -128,6 +128,16 @@ type EcritureDeLAppel = {
   nommeParCommande?: boolean
 }
 
+/** Ligne que Claude Code ajoute quand il ramène le terminal à un dossier autorisé. */
+const TERMINAL_REMIS = /^Shell cwd was reset to (.+?)\s*$/m
+
+/** Où la commande SUIVANTE du même terminal partira. */
+function dossierDeLaSuite(item: ExecutionEvidence, depart: string): string {
+  const remis = TERMINAL_REMIS.exec(item.stdout ?? '')?.[1]
+  if (remis) return remis
+  return item.ok && item.command ? dossierApresCommande(item.command, depart) : depart
+}
+
 /**
  * ÉCRITURES EN LIGNE DE COMMANDE DU FIL. Une commande shell réussie qui NOMME un fichier en écriture
  * (`prettier --write x`, `cat >> x <<EOF`, `sed -i … x`) est tracée au nom du fil avec
@@ -144,10 +154,15 @@ function ecrituresDeLAppel(
   workspaceRoot: string
 ): EcritureDeLAppel[] {
   const ecritures: EcritureDeLAppel[] = []
+  // Seul le `Bash` de Claude Code garde son dossier d'une commande à l'autre ; ailleurs, chacune repart du projet.
+  let terminal = workspaceRoot
   for (const item of evidence) {
-    if (!item.ok || !item.command?.trim()) continue
+    if (!item.command?.trim()) continue
     const dossier = item.workspaceRoot ?? workspaceRoot
-    const paths = cheminsEcritsParCommande(item.command, dossier)
+    const depart = item.type === 'Bash' && !item.workspaceRoot ? terminal : dossier
+    if (item.type === 'Bash') terminal = dossierDeLaSuite(item, depart)
+    if (!item.ok) continue
+    const paths = cheminsEcritsParCommande(item.command, depart)
     if (paths.length > 0) ecritures.push({ workspaceRoot: dossier, paths, nommeParCommande: true })
   }
   for (const item of evidence) {

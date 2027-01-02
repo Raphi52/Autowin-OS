@@ -172,6 +172,8 @@ interface CommandeSimple {
   argv: string[]
   /** Fichiers ouverts en écriture par une redirection. */
   cibles: string[]
+  /** Parenthèse d'un sous-terminal, où un `cd` n'agit que jusqu'à sa fermeture. */
+  sousTerminal?: '(' | ')'
 }
 
 function commandesSimples(jetons: Jeton[]): CommandeSimple[] {
@@ -184,6 +186,8 @@ function commandesSimples(jetons: Jeton[]): CommandeSimple[] {
       courante.argv.push(jeton.valeur)
     } else if (SEPARATEURS.has(jeton.valeur)) {
       commandes.push(courante)
+      if (jeton.valeur === '(' || jeton.valeur === ')')
+        commandes.push({ argv: [], cibles: [], sousTerminal: jeton.valeur })
       courante = { argv: [], cibles: [] }
     } else if (suivant?.type === 'mot') {
       // Toute redirection consomme le mot qui la suit ; seules celles en écriture le retiennent.
@@ -194,7 +198,9 @@ function commandesSimples(jetons: Jeton[]): CommandeSimple[] {
     }
   }
   commandes.push(courante)
-  return commandes.filter((commande) => commande.argv.length || commande.cibles.length)
+  return commandes.filter(
+    ({ argv, cibles, sousTerminal }) => argv.length || cibles.length || sousTerminal
+  )
 }
 
 /** `node_modules/.bin/prettier.cmd` → `prettier`. */
@@ -425,15 +431,23 @@ interface ProgrammeLance {
   absolu: (mot: string) => string | undefined
 }
 
-/** Les programmes d'une commande, dans l'ordre. Un `cd <dossier>` déplace la base de ceux qui suivent. */
+/**
+ * Les programmes d'une commande, dans l'ordre. Un `cd <dossier>` déplace la base de ceux qui suivent ; rend le
+ * dossier où le terminal finit.
+ */
 function* programmesLances(
   commande: string,
   dossier: string,
   plateforme: NodeJS.Platform
-): Generator<ProgrammeLance> {
+): Generator<ProgrammeLance, string> {
   const chemins = plateforme === 'win32' ? win32 : posix
   let courant = dossier
-  for (const { argv, cibles } of commandesSimples(decouper(commande))) {
+  const dossiersDesParents: string[] = []
+  for (const { argv, cibles, sousTerminal } of commandesSimples(decouper(commande))) {
+    if (sousTerminal === '(') dossiersDesParents.push(courant)
+    // Une parenthèse jamais ouverte est celle d'un `case` : elle ne ferme aucun sous-terminal.
+    else if (sousTerminal === ')') courant = dossiersDesParents.pop() ?? courant
+    if (sousTerminal) continue
     const base = courant
     const absolu = (mot: string): string | undefined => cheminAbsolu(mot, base, chemins)
     const programme = sansEnveloppe(argv)
@@ -442,6 +456,19 @@ function* programmesLances(
     if ((nom === 'cd' || nom === 'pushd') && programme.length === 2)
       courant = absolu(programme[1]) ?? courant
   }
+  return courant
+}
+
+/** Le dossier où un terminal qui garde son état reste après `commande`, lancée dans `dossier`. */
+export function dossierApresCommande(
+  commande: string,
+  dossier: string,
+  plateforme: NodeJS.Platform = process.platform
+): string {
+  const programmes = programmesLances(commande, dossier, plateforme)
+  let etape = programmes.next()
+  while (!etape.done) etape = programmes.next()
+  return etape.value
 }
 
 /** Chemins ABSOLUS que `commande`, lancée dans `dossier`, écrit en les nommant. */

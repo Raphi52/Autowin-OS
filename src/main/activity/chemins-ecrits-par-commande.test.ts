@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { cheminsEcritsParCommande, scriptsLances } from './chemins-ecrits-par-commande'
+import {
+  cheminsEcritsParCommande,
+  dossierApresCommande,
+  scriptsLances
+} from './chemins-ecrits-par-commande'
 import { COMMANDE_CONV_932, COMMANDE_CONV_933 } from './commandes-ecriture-2026-10-13.fixture'
 
 const DEPOT = 'D:\\AutoWinOS'
@@ -75,6 +79,25 @@ describe('cheminsEcritsParCommande — ce qui n’est PAS une écriture nommée'
       '/d/x.ts',
       '/depot/y.ts'
     ])
+  })
+})
+
+describe('dossierApresCommande — où le terminal reste après la commande', () => {
+  it.each([
+    ['cd outils && ls', DEPOT + '\\outils'],
+    ['cd outils; cd sous; ls', DEPOT + '\\outils\\sous'],
+    ['cd "$DOSSIER" && ls', DEPOT],
+    ['(cd outils && npx prettier -w a.ts); ls', DEPOT],
+    ['cd outils; (cd sous; (cd fond)); ls', DEPOT + '\\outils'],
+    ['ls', DEPOT]
+  ])('%s', (commande, attendu) => {
+    expect(dossierApresCommande(commande, DEPOT, 'win32')).toBe(attendu)
+  })
+
+  it('le `cd` d’un sous-terminal ne déplace pas ce qui le suit', () => {
+    expect(
+      cheminsEcritsParCommande('(cd outils && echo a > a.ts); echo b > b.ts', DEPOT, 'win32')
+    ).toEqual([DEPOT + '\\outils\\a.ts', DEPOT + '\\b.ts'])
   })
 })
 
